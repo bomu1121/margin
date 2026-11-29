@@ -13,6 +13,7 @@ defineProps<{
 
 const emit = defineEmits<{
   select: []
+  edit: []
   remove: []
   preview: []
   unpreview: []
@@ -45,7 +46,7 @@ onBeforeUnmount(() => window.clearTimeout(confirmTimer))
 
 <template>
   <div
-    class="anno anno-card"
+    class="anno anno-margin-note"
     :class="[`is-${annotation.color || 'gold'}`, { 'is-active': active, 'is-hover': preview }]"
     :data-anno="annotation.id"
     title="点击定位原文"
@@ -53,23 +54,23 @@ onBeforeUnmount(() => window.clearTimeout(confirmTimer))
     @mouseenter="$emit('preview')"
     @mouseleave="$emit('unpreview')"
   >
+    <div class="anno-margin-head">
+      <span class="anno-n">{{ String(index + 1).padStart(2, '0') }}</span>
+      <span class="anno-time">{{ time }}</span>
+    </div>
+    <div class="anno-b">{{ annotation.body }}</div>
     <div class="anno-q">{{ annotation.quote }}</div>
-    <div v-if="annotation.body" class="anno-b">{{ annotation.body }}</div>
     <div class="anno-foot">
       <template v-if="confirmingDelete">
-        <span class="anno-confirm-q">删除这条标注？</span>
+        <span class="anno-confirm-q">删除这条批注？</span>
         <span class="anno-actions" aria-live="polite">
           <button type="button" @click.stop="cancelDelete">取消</button>
           <button type="button" class="danger is-confirm" @click.stop="confirmDelete">确认删除</button>
         </span>
       </template>
       <template v-else>
-        <span class="anno-meta">
-          <span class="anno-n">{{ String(index + 1).padStart(2, '0') }}</span>
-          <span class="anno-sep">·</span>
-          <span class="anno-time">{{ time }}</span>
-        </span>
         <span class="anno-actions">
+          <button type="button" class="anno-edit" @click.stop="$emit('edit')">编辑</button>
           <button type="button" class="danger" @click.stop="armDelete">删除</button>
         </span>
       </template>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ComponentPublicInstance } from 'vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Folder, FolderOpen, Pin } from 'lucide-vue-next'
+import { Folder, FolderOpen, Pin, Users } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
 
 import MapPanelLauncher from './MapPanelLauncher.vue'
@@ -30,6 +30,11 @@ const router = useRouter()
 const COLLAPSED_KEY = 'yebian.sidebar.collapsed'
 const PINNED_KEY = 'yebian.sidebar.pinned'
 const SORT_KEY = 'yebian.sidebar.sort'
+const GROUPING_KEY = 'yebian.sidebar.grouping'
+const UP_ORDER_KEY = 'yebian.sidebar.upOrder'
+
+type Grouping = 'folder' | 'up'
+type UpOrder = 'desc' | 'asc'
 
 type Target = { kind: 'note' | 'folder' | 'root'; relPath: string; name: string; noteId?: string }
 
@@ -55,6 +60,8 @@ const pinned = ref<string[]>(readJson<string[]>(PINNED_KEY, []))
 const sort = ref<SortMode>(
   SORT_MODES.includes(readJson<SortMode>(SORT_KEY, 'time')) ? readJson<SortMode>(SORT_KEY, 'time') : 'time',
 )
+const grouping = ref<Grouping>(readJson<Grouping>(GROUPING_KEY, 'folder') === 'up' ? 'up' : 'folder')
+const upOrder = ref<UpOrder>(readJson<UpOrder>(UP_ORDER_KEY, 'desc') === 'asc' ? 'asc' : 'desc')
 const query = ref('')
 const searchInput = ref<HTMLInputElement | null>(null)
 const searchResults = ref<NoteMeta[]>([])
@@ -142,6 +149,52 @@ const tree = computed(() => buildTree(props.notes, sort.value, folders.value))
 const rows = computed(() =>
   flattenTree(tree.value, filtering.value ? new Set<string>() : collapsed.value),
 )
+
+function videoDate(note: NoteMeta): string {
+  return (note.published || '').trim()
+}
+
+function formatVideoDate(note: NoteMeta): string {
+  return videoDate(note) || '视频日期未记录'
+}
+
+function compareVideoDate(a: string, b: string, order: UpOrder): number {
+  if (!a && !b) return 0
+  if (!a) return 1
+  if (!b) return -1
+  return order === 'asc' ? a.localeCompare(b) : b.localeCompare(a)
+}
+
+const upGroups = computed(() => {
+  const groups = new Map<string, NoteMeta[]>()
+  for (const note of props.notes) {
+    const name = note.up.trim() || '未知 UP 主'
+    const list = groups.get(name)
+    if (list) list.push(note)
+    else groups.set(name, [note])
+  }
+  return [...groups.entries()]
+    .map(([name, notes]) => {
+      const sorted = notes.slice().sort((a, b) => compareVideoDate(videoDate(a), videoDate(b), upOrder.value) || a.title.localeCompare(b.title, 'zh-Hans-CN'))
+      const latest = notes.map(videoDate).filter(Boolean).sort((a, b) => b.localeCompare(a))[0] || ''
+      return { name, notes: sorted, latest, count: sorted.length }
+    })
+    .sort((a, b) => compareVideoDate(a.latest, b.latest, 'desc') || a.name.localeCompare(b.name, 'zh-Hans-CN'))
+})
+
+function setGrouping(value: Grouping): void {
+  grouping.value = value
+  persist(GROUPING_KEY, value)
+}
+
+function toggleGrouping(): void {
+  setGrouping(grouping.value === 'folder' ? 'up' : 'folder')
+}
+
+function toggleUpOrder(): void {
+  upOrder.value = upOrder.value === 'desc' ? 'asc' : 'desc'
+  persist(UP_ORDER_KEY, upOrder.value)
+}
 
 // The tree can hold 10k rows; only the rows near the viewport are mounted.
 // Heights must match sidebar.css exactly, or the scrollbar will jump.
@@ -890,10 +943,16 @@ watch(moving, async (value) => {
 // folder around the note you are reading is a legitimate thing to do.
 let revealedFor = ''
 watch(
-  () => [props.activeId, props.notes] as const,
+  () => [props.activeId, props.notes, grouping.value] as const,
   () => {
     const id = props.activeId
     if (!id || id === revealedFor) return
+    if (grouping.value !== 'folder') {
+      // UP mode has its own list; the folder-tree reveal math would scroll a
+      // hidden tree and jump the shared sidebar scroller.
+      revealedFor = ''
+      return
+    }
     const note = props.notes.find((item) => item.id === id)
     if (!note) return
     revealedFor = id
@@ -913,9 +972,21 @@ watch(
 <template>
   <div class="side-nav">
     <div class="side-head">
-      <span class="side-title">笔记库</span>
+      <span class="side-title">笔记库<span v-if="grouping === 'up'" class="side-mode">UP 主</span></span>
       <div class="side-tools">
         <button
+          type="button"
+          class="side-tool"
+          :class="{ 'is-active': grouping === 'up' }"
+          :title="grouping === 'up' ? '切回文件夹视图' : '按 UP 主查看，按视频时间排序'"
+          :aria-label="grouping === 'up' ? '切回文件夹视图' : '按 UP 主查看'"
+          :aria-pressed="grouping === 'up'"
+          @click="toggleGrouping"
+        >
+          <Users :size="15" :stroke-width="1.7" />
+        </button>
+        <button
+          v-if="grouping === 'folder'"
           type="button"
           class="side-tool"
           title="在当前文件夹新建笔记"
@@ -925,6 +996,7 @@ watch(
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
         </button>
         <button
+          v-if="grouping === 'folder'"
           type="button"
           class="side-tool"
           :title="SORT_HINT[sort]"
@@ -936,6 +1008,7 @@ watch(
           </svg>
         </button>
         <button
+          v-if="grouping === 'folder'"
           type="button"
           class="side-tool"
           :title="allCollapsed ? '展开所有文件夹' : '收起所有文件夹'"
@@ -990,7 +1063,7 @@ watch(
       </button>
     </div>
 
-    <section v-if="!filtering && !newOnly && pinnedNotes.length" class="pinned" aria-label="收藏">
+    <section v-if="!filtering && !newOnly && grouping === 'folder' && pinnedNotes.length" class="pinned" aria-label="收藏">
       <div class="section-label">
         <span>收藏</span>
         <span class="section-count">{{ pinnedNotes.length }}</span>
@@ -1093,7 +1166,7 @@ watch(
       </div>
 
       <div
-        v-if="!filtering && !newOnly"
+        v-if="!filtering && !newOnly && grouping === 'folder'"
         ref="treeRef"
         class="tree-body"
         role="tree"
@@ -1214,6 +1287,41 @@ watch(
             </template>
           </template>
         </div>
+      </div>
+
+      <div v-else-if="!filtering && !newOnly" class="up-view">
+        <div class="up-toolbar">
+          <span>{{ upGroups.length }} 位 UP 主 · {{ notes.length }} 篇</span>
+          <button type="button" class="up-order" @click="toggleUpOrder">
+            视频时间 {{ upOrder === 'desc' ? '新 → 旧' : '旧 → 新' }}
+          </button>
+        </div>
+        <section v-for="group in upGroups" :key="group.name" class="up-group">
+          <div class="up-head">
+            <span class="up-name" :title="group.name">{{ group.name }}</span>
+            <span class="up-count">{{ group.count }}</span>
+          </div>
+          <div
+            v-for="note in group.notes"
+            :key="note.id"
+            class="tree-row note-row up-row"
+            :class="{ 'is-active': note.id === activeId }"
+            role="link"
+            tabindex="0"
+            @click="openNote(note)"
+            @keydown.enter.prevent="openNote(note)"
+          >
+            <span class="tree-text">
+              <span class="tree-title" :title="note.title">{{ note.title }}</span>
+              <span class="tree-meta">
+                <span class="up-date">{{ formatVideoDate(note) }}</span>
+                <span v-if="isNew(note)" class="tree-new" role="img" title="尚未查看" aria-label="尚未查看"></span>
+                <span v-if="note.annotationCount" class="tree-anno">{{ note.annotationCount }}</span>
+              </span>
+            </span>
+          </div>
+        </section>
+        <p v-if="!upGroups.length" class="side-empty">没有笔记</p>
       </div>
 
       <div

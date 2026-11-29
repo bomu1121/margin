@@ -13,7 +13,7 @@ import {
   visiblePrompts,
   visibleTemplates,
 } from '../../stores/production'
-import type { AsrUsageSummary, AutoSettings, BalanceResult, ModelOption, ModelPrice, PriceQuote, ProductionDataUsage, ProductionSaveSettings, ProviderPreset, SaveAutoSettings, TestModelResult, UsageSummary } from '../../types'
+import type { AsrUsageSummary, AutoSettings, BalanceResult, ModelOption, PriceQuote, ProductionDataUsage, ProductionSaveSettings, ProviderPreset, SaveAutoSettings, TestModelResult, UsageSummary } from '../../types'
 
 const emit = defineEmits<{ login: [] }>()
 
@@ -69,11 +69,6 @@ const testError = ref('')
 const priceQuote = ref<PriceQuote | null>(null)
 const modelSort = ref<'recommended' | 'context' | 'input' | 'output'>('recommended')
 const copyNotice = ref('')
-const manualPrices = ref<ModelPrice[]>([])
-const manualInput = ref('')
-const manualOutput = ref('')
-const manualSaving = ref(false)
-const manualError = ref('')
 const confirmClearResumable = ref(false)
 let copyTimer = 0
 let modelSeq = 0
@@ -92,6 +87,9 @@ const form = reactive({
   asrBaseUrl: '',
   asrModel: '',
   asrKey: '',
+  asrFallbackBaseUrl: '',
+  asrFallbackModel: 'whisper-small',
+  asrFallbackKey: '',
   searchProvider: 'deepseek',
   searchKey: '',
   ctextKey: '',
@@ -149,9 +147,6 @@ const hasSavedKeyForForm = computed(() => Boolean(production.settings?.hasAiKey 
 const selectedModel = computed(() => models.value.find((item) => item.id === form.aiModel))
 const selectedPrice = computed(() => selectedModel.value?.price ?? priceQuote.value)
 const displayPrice = computed(() => selectedPrice.value)
-const manualPrice = computed(() => manualPrices.value.find((item) => item.provider === form.aiProvider && item.model === form.aiModel.trim()))
-const hasCatalogPrice = computed(() => Boolean(selectedPrice.value && selectedPrice.value.source !== 'manual'))
-const showManualPrice = computed(() => Boolean(!selectedProvider.value?.local && form.aiModel.trim() && (form.aiProvider === 'custom' || !hasCatalogPrice.value)))
 const matchedModels = computed(() => {
   const query = modelSearch.value.trim().toLowerCase()
   if (!query) return models.value
@@ -195,6 +190,8 @@ function fill(): void {
   form.asrEngine = settings.asrEngine
   form.asrBaseUrl = settings.asrBaseUrl
   form.asrModel = settings.asrModel
+  form.asrFallbackBaseUrl = settings.asrFallbackBaseUrl || ''
+  form.asrFallbackModel = settings.asrFallbackModel || 'whisper-small'
   form.searchProvider = settings.searchProvider
   form.searchMaxResults = settings.searchMaxResults
   form.defaultTemplate = settings.defaultTemplate
@@ -221,6 +218,8 @@ async function save(): Promise<void> {
     asrEngine: form.asrEngine,
     asrBaseUrl: form.asrBaseUrl,
     asrModel: form.asrModel,
+    asrFallbackBaseUrl: form.asrFallbackBaseUrl,
+    asrFallbackModel: form.asrFallbackModel,
     searchProvider: form.searchProvider,
     searchMaxResults: form.searchMaxResults,
     ctextKey: form.ctextKey,
@@ -233,12 +232,14 @@ async function save(): Promise<void> {
   }
   if (form.aiKey.trim()) input.aiKey = form.aiKey.trim()
   if (form.asrKey.trim()) input.asrKey = form.asrKey.trim()
+  if (form.asrFallbackKey.trim()) input.asrFallbackKey = form.asrFallbackKey.trim()
   if (form.searchKey.trim()) input.searchKey = form.searchKey.trim()
   if (form.ctextKey.trim()) input.ctextKey = form.ctextKey.trim()
   try {
     production.settings = await api.productionSaveSettings(input)
     form.aiKey = ''
     form.asrKey = ''
+    form.asrFallbackKey = ''
     form.searchKey = ''
     form.ctextKey = ''
     notice.value = '设置已保存'
@@ -362,14 +363,6 @@ async function loadPrice(force = false): Promise<void> {
   }
 }
 
-async function loadManualPrices(): Promise<void> {
-  try {
-    manualPrices.value = await api.productionModelPrices()
-  } catch (cause) {
-    manualError.value = api.errorText(cause)
-  }
-}
-
 async function copyModelId(modelId: string): Promise<void> {
   // navigator.clipboard makes WebView2 show a "read clipboard" permission
   // prompt. The Tauri clipboard plugin writes directly through Rust.
@@ -384,64 +377,6 @@ async function copyModelId(modelId: string): Promise<void> {
   window.clearTimeout(copyTimer)
   copyTimer = window.setTimeout(() => { copyNotice.value = '' }, 2200)
 }
-
-async function saveManualPrice(): Promise<void> {
-  const provider = form.aiProvider
-  const model = form.aiModel.trim()
-  if (!provider || !model) return
-  const inputText = manualInput.value.trim()
-  const outputText = manualOutput.value.trim()
-  if (!inputText || !outputText) {
-    manualError.value = '输入价和输出价都要填；不知道就留空，不保存手动价目。'
-    return
-  }
-  const inputCny = Number(inputText)
-  const outputCny = Number(outputText)
-  if (!Number.isFinite(inputCny) || !Number.isFinite(outputCny) || inputCny < 0 || outputCny < 0) {
-    manualError.value = '价格必须是 0 或正数。'
-    return
-  }
-  manualSaving.value = true
-  manualError.value = ''
-  try {
-    const saved = await api.productionSetModelPrice(provider, model, inputCny, outputCny)
-    manualPrices.value = manualPrices.value.filter((item) => !(item.provider === provider && item.model === model)).concat(saved)
-    await loadPrice(true)
-    const row = models.value.find((item) => item.id === model)
-    if (row) row.price = priceQuote.value
-    notice.value = '手动价目已保存；任务估算会优先使用它。'
-  } catch (cause) {
-    manualError.value = api.errorText(cause)
-  } finally {
-    manualSaving.value = false
-  }
-}
-
-async function clearManualPrice(): Promise<void> {
-  const provider = form.aiProvider
-  const model = form.aiModel.trim()
-  if (!provider || !model) return
-  manualSaving.value = true
-  manualError.value = ''
-  try {
-    await api.productionDeleteModelPrice(provider, model)
-    manualPrices.value = manualPrices.value.filter((item) => !(item.provider === provider && item.model === model))
-    await loadPrice(true)
-    const row = models.value.find((item) => item.id === model)
-    if (row) row.price = priceQuote.value
-    notice.value = '手动价目已清除。'
-  } catch (cause) {
-    manualError.value = api.errorText(cause)
-  } finally {
-    manualSaving.value = false
-  }
-}
-
-watch(manualPrice, (price) => {
-  manualInput.value = price ? String(price.inputCny) : ''
-  manualOutput.value = price ? String(price.outputCny) : ''
-  manualError.value = ''
-}, { immediate: true })
 
 function formatContext(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(value % 1_000_000 === 0 ? 0 : 1)}M`
@@ -744,7 +679,6 @@ onMounted(async () => {
   }
   void loadUsage()
   void loadUsageSummary()
-  void loadManualPrices()
   void loadAutoSettings()
   void loadSync()
   void loadSyncHealth()
@@ -790,7 +724,7 @@ onUnmounted(() => {
       <div v-if="error" class="prod-error-box" style="margin-bottom: 10px"><p>{{ error }}</p></div>
 
       <section v-if="active === 'ai'" class="prod-settings-panel is-active">
-        <div class="prod-panel-head"><h2>AI 模型</h2><p>选服务商、填 Key、拉取模型。目录价自动折算成人民币；目录没收录时才可选填手动价。</p></div>
+        <div class="prod-panel-head"><h2>AI 模型</h2><p>选服务商、填 Key、拉取模型。价格优先用服务商返回值，缺失时按 models.dev 目录价折算；没有目录价就标未计价，不需要手动填写。</p></div>
 
         <div class="prod-provider-bar">
           <label class="prod-field"><span>服务商</span>
@@ -881,31 +815,13 @@ onUnmounted(() => {
             </div>
           </div>
           <p v-else-if="!modelLoading && modelSearch" class="prod-wizard-hint">没有匹配「{{ modelSearch }}」的模型。</p>
-          <p v-if="modelSource" class="prod-source-line">模型列表：{{ modelSource === 'provider' ? '服务商返回' : modelSource === 'catalog' ? '内置目录' : modelSource }} · 价格：models.dev 目录（美元折算，估算值）</p>
+          <p v-if="modelSource" class="prod-source-line">模型列表：{{ modelSource === 'provider' ? '服务商返回' : modelSource === 'catalog' ? '内置目录' : modelSource }} · 价格：服务商返回优先，缺失时用 models.dev 目录估算</p>
           <p v-if="modelWarning" class="prod-warning-line">{{ modelWarning }}</p>
-        </div>
-
-        <div v-if="showManualPrice" class="prod-manual-price">
-          <div class="prod-section-line">
-            <span class="prod-section-title">手动价目（可选）</span>
-            <span class="prod-section-hint">目录没收录时，用你填写的人民币价估算</span>
-          </div>
-          <p class="prod-manual-lead">只影响成本估算，不影响服务商实际扣费。单位：人民币 / 100 万 token。</p>
-          <div class="prod-manual-grid">
-            <label class="prod-field"><span>输入价 ¥ / 百万 token</span><input v-model="manualInput" class="prod-input" inputmode="decimal" placeholder="例如 4.75" /></label>
-            <label class="prod-field"><span>输出价 ¥ / 百万 token</span><input v-model="manualOutput" class="prod-input" inputmode="decimal" placeholder="例如 14.26" /></label>
-          </div>
-          <div class="prod-field-actions">
-            <button type="button" class="prod-btn" :disabled="manualSaving" @click="saveManualPrice"><LoaderCircle v-if="manualSaving" :size="13" class="prod-spin" />{{ manualSaving ? '保存中' : '保存手动价目' }}</button>
-            <button v-if="manualPrice" type="button" class="prod-btn" :disabled="manualSaving" @click="clearManualPrice">清除手动价目</button>
-            <span v-if="manualPrice" class="prod-badge is-gold">当前使用手动价</span>
-          </div>
-          <p v-if="manualError" class="prod-warning-line is-error">{{ manualError }}</p>
         </div>
 
         <div v-if="displayPrice" class="prod-price-card">
           <div class="prod-price-head">
-            <b>参考价 <span v-if="displayPrice.source === 'manual'" class="prod-badge is-gold">手动</span></b>
+            <b>参考价</b>
             <span>每 100 万 token · 估算</span>
           </div>
           <div class="prod-price-grid">
@@ -934,7 +850,7 @@ onUnmounted(() => {
 
         <div class="prod-usage-card">
           <div class="prod-usage-head">
-            <div><span class="prod-section-title">本月用量</span><small v-if="usageSummary">{{ usageSummary.month }} · 本地账本</small></div>
+            <div><span class="prod-section-title">本月用量</span><small v-if="usageSummary">{{ usageSummary.month }} · 本地账本{{ usageSummary.actualJobs ? ` · ${usageSummary.actualJobs} 个实报` : '' }}</small></div>
             <span class="prod-usage-amount">{{ formatMoney(usageSummary?.spendCny ?? 0) }}<small v-if="usageSummary?.budgetCny"> / {{ formatMoney(usageSummary.budgetCny) }}</small></span>
           </div>
           <div v-if="usageSummary?.budgetCny" class="prod-budget-track"><span :class="{ 'is-over': usageSummary.percent >= 80 }" :style="{ width: Math.min(100, usageSummary.percent) + '%' }"></span></div>
@@ -945,6 +861,7 @@ onUnmounted(() => {
             <span><b>{{ usageSummary.tokens.toLocaleString() }}</b> tokens</span>
             <span><b>{{ usageSummary.jobs }}</b> 个任务</span>
             <span><b>{{ usageSummary.pricedJobs }}</b> 个有价任务</span>
+            <span v-if="usageSummary.actualJobs"><b>{{ usageSummary.actualJobs }}</b> 个实报任务</span>
             <span v-if="usageSummary.usageEvents"><b>{{ usageSummary.usageEvents }}</b> 次单次调用</span>
           </div>
           <div v-if="usageSummary?.byModel.length" class="prod-usage-models">
@@ -960,7 +877,7 @@ onUnmounted(() => {
               <time>{{ formatDate(row.createdAt) }}</time>
             </div>
           </div>
-          <p class="prod-source-line">金额 = token × 目录参考价，属于估算；余额是账户级，不是单次任务账单。</p>
+          <p class="prod-source-line">{{ usageSummary?.actualJobs ? '金额优先用服务商实报，ASR 按官方价、其余任务和单次调用按目录参考价估算；' : '金额 = token × 目录参考价，属于估算；' }}余额是账户级，不是单次任务账单。</p>
         </div>
 
         <div v-if="balance" class="prod-balance-card">
@@ -983,6 +900,13 @@ onUnmounted(() => {
           <label class="prod-field"><span>模型</span><input v-model="form.asrModel" class="prod-input" /></label>
           <label class="prod-field is-wide"><span>接口地址</span><input v-model="form.asrBaseUrl" class="prod-input" /></label>
           <label class="prod-field is-wide"><span>API Key</span><input v-model="form.asrKey" type="password" class="prod-input" :placeholder="production.settings?.hasAsrKey ? '已保存，留空不修改' : 'API Key'" /></label>
+          <div class="prod-section-line" style="grid-column: 1 / -1">
+            <span class="prod-section-title">本地兜底（可选）</span>
+            <span class="prod-section-hint">主 ASR 拒答/失败时，改用你本机运行的 OpenAI 兼容转写服务</span>
+          </div>
+          <label class="prod-field is-wide"><span>本地接口地址</span><input v-model="form.asrFallbackBaseUrl" class="prod-input" placeholder="例如 http://127.0.0.1:8790/v1" /></label>
+          <label class="prod-field"><span>本地模型名</span><input v-model="form.asrFallbackModel" class="prod-input" placeholder="whisper-small" /></label>
+          <label class="prod-field"><span>本地 Key（可空）</span><input v-model="form.asrFallbackKey" type="password" class="prod-input" :placeholder="production.settings?.hasAsrFallbackKey ? '已保存，留空不修改' : '本地服务不需要 Key 可留空'" /></label>
           <div class="asr-auto-price">
             <span>计费</span>
             <b>{{ asrPriceLabel }}</b>
@@ -991,6 +915,7 @@ onUnmounted(() => {
         </div>
         <p class="prod-wizard-hint">MiMo 按官方 ¥0.5/小时自动计算；没有目录价的模型会标「未计价」，不需要你填价格。</p>
         <p class="prod-wizard-hint">MiMo 走 <code>chat/completions</code> 传 base64 音频；单次上限约 10MB，长音频会自动转 48kbps MP3。超过上限请缩短音频或改用 OpenAI 兼容转写。</p>
+        <p class="prod-wizard-hint">本地兜底不打包模型：需要你自己运行 faster-whisper / whisper.cpp 等 OpenAI 兼容服务，提供 <code>POST /v1/audio/transcriptions</code>、返回 <code>{"text":"..."}</code>；主 ASR 失败时页边只把该音频分段发给这个地址，不会上传到第三方。</p>
         <section class="asr-usage-card">
           <div class="asr-usage-head">
             <div>

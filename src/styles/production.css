@@ -944,10 +944,6 @@
 .prod-model-name small { color: var(--ink-3); font-size: 12px; }
 .prod-model-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 9px; flex: none; color: var(--ink-3); font-size: 12px; }
 .prod-model-price { color: var(--blue); font-family: var(--mono); }
-.prod-manual-price { margin-top: 13px; padding: 11px 12px; border: 1px solid var(--gold-line); border-radius: 6px; background: color-mix(in srgb, var(--gold-soft) 55%, var(--surface)); }
-.prod-manual-lead { margin: 2px 0 9px; color: var(--ink-3); font-size: 12px; line-height: 1.55; }
-.prod-manual-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }
-@media (max-width: 720px) { .prod-manual-grid { grid-template-columns: 1fr; } }
 .prod-model-price.is-muted { color: var(--ink-3); }
 .prod-source-line { margin: 7px 0 0; color: var(--ink-3); font-size: 12px; line-height: 1.55; }
 .prod-source-line.is-warning { color: var(--gold); }

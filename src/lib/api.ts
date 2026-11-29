@@ -130,6 +130,10 @@ export function addAnnotation(input: {
   return invoke<Annotation>('add_annotation', input)
 }
 
+export function updateAnnotation(id: string, body: string, color: string): Promise<Annotation> {
+  return invoke<Annotation>('update_annotation', { id, body, color })
+}
+
 export function deleteAnnotation(id: string): Promise<void> {
   return invoke<void>('delete_annotation', { id })
 }

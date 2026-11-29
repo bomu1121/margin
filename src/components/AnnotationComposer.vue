@@ -1,30 +1,63 @@
 <script setup lang="ts">
+import { onBeforeUnmount, ref } from 'vue'
 import { X } from 'lucide-vue-next'
 
 defineProps<{
   quote: string
   color: string
   body: string
+  label?: string
+  deletable?: boolean
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   color: [value: string]
   body: [value: string]
   save: []
   cancel: []
+  delete: []
 }>()
 
 const colors = [
-  { value: 'gold', label: '金色' },
-  { value: 'blue', label: '蓝色' },
-  { value: 'rose', label: '红色' },
+  { value: 'gold', label: '赭石' },
+  { value: 'blue', label: '石青' },
+  { value: 'rose', label: '陶红' },
 ]
+
+const confirmingDelete = ref(false)
+let confirmTimer = 0
+
+function armDelete(): void {
+  confirmingDelete.value = true
+  window.clearTimeout(confirmTimer)
+  confirmTimer = window.setTimeout(() => {
+    confirmingDelete.value = false
+  }, 4000)
+}
+
+function confirmDelete(): void {
+  window.clearTimeout(confirmTimer)
+  confirmingDelete.value = false
+  emit('delete')
+}
+
+onBeforeUnmount(() => window.clearTimeout(confirmTimer))
 </script>
 
 <template>
   <div class="anno-composer">
     <header class="anno-composer-head">
-      <span class="anno-composer-label">标注</span>
+      <span class="anno-composer-label">{{ label || '标注' }}</span>
+      <button
+        v-if="deletable"
+        type="button"
+        class="anno-composer-del"
+        :class="{ 'is-confirm': confirmingDelete }"
+        :title="confirmingDelete ? '再点一次确认删除' : '删除这条标注'"
+        @click="confirmingDelete ? confirmDelete() : armDelete()"
+      >
+        {{ confirmingDelete ? '确认删除？' : '删除' }}
+      </button>
       <button type="button" class="anno-composer-close" title="取消标注（Esc）" aria-label="取消标注" @click="$emit('cancel')">
         <X :size="12" />
       </button>

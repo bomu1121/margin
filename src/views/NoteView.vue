@@ -47,6 +47,11 @@ const pendingQuote = ref('')
 const pendingBlockId = ref('')
 const pendingColor = ref('gold')
 const pendingBody = ref('')
+const editingAnnotationId = ref('')
+const editingQuote = ref('')
+const editingBody = ref('')
+const editingColor = ref('gold')
+const annotationIndexOpen = ref(false)
 const activeAnnotationId = ref('')
 const hoverAnnotationId = ref('')
 type RailTab = 'facts' | 'citations' | 'notes' | 'links' | 'info' | 'toc'
@@ -292,6 +297,35 @@ const validAnnotations = computed(() =>
   sortedAnnotations.value.filter((anno) => blockOrder.value[anno.blockId] !== undefined),
 )
 
+const noteCards = computed(() =>
+  validAnnotations.value
+    .map((annotation) => ({
+      annotation,
+      index: sortedAnnotations.value.findIndex((item) => item.id === annotation.id),
+    }))
+    .filter((item) => item.annotation.body.trim().length > 0),
+)
+
+const noteCount = computed(() => noteCards.value.length)
+
+const annotationGroups = computed(() => {
+  const sectionByBlock = new Map<string, string>()
+  parsed.value?.sections.forEach((section) => {
+    section.blocks.forEach((block) => sectionByBlock.set(block.id, section.heading || '开头'))
+  })
+  const groups = new Map<string, Array<{ annotation: Annotation; index: number }>>()
+  sortedAnnotations.value.forEach((annotation, index) => {
+    const heading =
+      blockOrder.value[annotation.blockId] === undefined
+        ? '锚点失效'
+        : sectionByBlock.get(annotation.blockId) || '开头'
+    const items = groups.get(heading) ?? []
+    items.push({ annotation, index })
+    groups.set(heading, items)
+  })
+  return [...groups.entries()].map(([heading, items]) => ({ heading, items }))
+})
+
 const verifiedFactCount = computed(() =>
   facts.value.filter((fact) => factHasEvidence(fact)).length,
 )
@@ -344,6 +378,13 @@ const glossaryGroups = computed(() => {
 
 function pad(value: number): string {
   return String(value).padStart(2, '0')
+}
+
+function annotationGroupBadge(heading: string): string {
+  if (heading === '开头') return '00'
+  if (heading === '锚点失效') return '!'
+  const token = heading.trim().split(/\s+/)[0] ?? ''
+  return /^[0-9一二三四五六七八九十百]+$/.test(token) ? token : '·'
 }
 
 function formatTime(ms: number): string {
@@ -1043,6 +1084,11 @@ async function load(id: string): Promise<void> {
   loading.value = true
   error.value = ''
   resetPending()
+  editingAnnotationId.value = ''
+  editingQuote.value = ''
+  editingBody.value = ''
+  editingColor.value = 'gold'
+  annotationIndexOpen.value = false
   stopTracePoll()
   traceTaskId.value = ''
   traceJob.value = null
@@ -1084,7 +1130,7 @@ async function load(id: string): Promise<void> {
 }
 
 watch(
-  [validAnnotations, pendingSegments],
+  [validAnnotations, pendingSegments, editingAnnotationId],
   () => {
     void nextTick(() => {
       paintHighlights()
@@ -1097,7 +1143,16 @@ watch(
 watch(
   railTab,
   () => {
+    if (railTab.value !== 'notes') annotationIndexOpen.value = false
     if (railTab.value === 'notes' && railBody.value) railBody.value.scrollTop = 0
+    void nextTick(layoutRailNotes)
+  },
+  { flush: 'post' },
+)
+
+watch(
+  annotationIndexOpen,
+  () => {
     void nextTick(layoutRailNotes)
   },
   { flush: 'post' },
@@ -1137,6 +1192,57 @@ function resetPending(): void {
   pendingBody.value = ''
   pendingColor.value = 'gold'
   paintHighlights()
+}
+
+function clearAnnotationEdit(): void {
+  editingAnnotationId.value = ''
+  editingQuote.value = ''
+  editingBody.value = ''
+  editingColor.value = 'gold'
+}
+
+function beginEditAnnotation(annotation: Annotation): void {
+  resetPending()
+  activeAnnotationId.value = annotation.id
+  editingAnnotationId.value = annotation.id
+  editingQuote.value = annotation.quote
+  editingBody.value = annotation.body
+  editingColor.value = annotation.color || 'gold'
+  annotationIndexOpen.value = false
+  railTab.value = 'notes'
+  revealRailForAnnotation()
+  const first = annotation.segments[0]
+  locateBlock(first?.blockId ?? annotation.blockId)
+  paintHighlights()
+  void nextTick(() => {
+    layoutRailNotes()
+    document.querySelector<HTMLInputElement>('.anno-input')?.focus({ preventScroll: true })
+  })
+}
+
+function cancelAnnotationEdit(): void {
+  clearAnnotationEdit()
+  paintHighlights()
+  void nextTick(layoutRailNotes)
+}
+
+async function saveAnnotationEdit(): Promise<void> {
+  if (!editingAnnotationId.value || !note.value) return
+  const id = editingAnnotationId.value
+  try {
+    await api.updateAnnotation(id, editingBody.value.trim(), editingColor.value)
+    await loadAnnotations(note.value.id)
+    await refreshNotes()
+    clearAnnotationEdit()
+  } catch (cause) {
+    error.value = api.errorText(cause)
+  }
+}
+
+async function deleteEditingAnnotation(): Promise<void> {
+  const id = editingAnnotationId.value
+  if (!id) return
+  await removeAnnotation(id)
 }
 
 function blockEl(blockId: string): HTMLElement | null {
@@ -1198,6 +1304,8 @@ function captureSelection(): void {
   const segments = segmentsFromRange(range)
   const quote = range.toString().replace(/\s+/g, ' ').trim()
   if (!segments.length || quote.length < 1) return
+  clearAnnotationEdit()
+  annotationIndexOpen.value = false
   pendingSegments.value = segments
   pendingQuote.value = quote
   pendingBlockId.value = segments[0].blockId
@@ -1304,6 +1412,11 @@ function paintHighlights(): void {
     for (const segment of segments) {
       wrapSegment(segment, 'anno-hl', anno.id, anno.color)
     }
+    if (anno.body.trim()) {
+      for (const mark of document.querySelectorAll<HTMLElement>(`.anno-hl[data-anno="${CSS.escape(anno.id)}"]`)) {
+        mark.classList.add('has-note')
+      }
+    }
   }
   const active = validAnnotations.value.find((anno) => anno.id === activeAnnotationId.value)
   if (active) {
@@ -1337,9 +1450,8 @@ function onDocClick(event: MouseEvent): void {
   const mark = (event.target as Element | null)?.closest<HTMLElement>('.anno-hl')
   if (mark?.dataset.anno) {
     if (pendingSegments.value.length) resetPending()
-    activeAnnotationId.value = mark.dataset.anno
-    railTab.value = 'notes'
-    paintHighlights()
+    const annotation = annotations.value.find((item) => item.id === mark.dataset.anno)
+    if (annotation) openAnnotation(annotation)
     return
   }
   if (pendingSegments.value.length) {
@@ -1359,9 +1471,7 @@ function onDocClick(event: MouseEvent): void {
     return segments.some((segment) => segment.blockId === block.dataset.block && segment.start <= offset && offset <= segment.end)
   })
   if (hit) {
-    activeAnnotationId.value = hit.id
-    railTab.value = 'notes'
-    paintHighlights()
+    openAnnotation(hit)
   }
 }
 
@@ -1389,6 +1499,8 @@ async function removeAnnotation(id: string): Promise<void> {
   if (!note.value) return
   try {
     await api.deleteAnnotation(id)
+    if (editingAnnotationId.value === id) clearAnnotationEdit()
+    if (activeAnnotationId.value === id) activeAnnotationId.value = ''
     await loadAnnotations(note.value.id)
     await refreshNotes()
   } catch (cause) {
@@ -1451,12 +1563,31 @@ function locateBlock(blockId: string): void {
   else window.setTimeout(() => flash(el), 180)
 }
 
+function revealRailForAnnotation(): void {
+  if (!railCollapsed.value) return
+  railCollapsed.value = false
+  persistRail()
+  window.dispatchEvent(new Event('yb-scroll-rescan'))
+}
+
 function selectAnnotation(anno: Annotation): void {
   activeAnnotationId.value = anno.id
+  annotationIndexOpen.value = false
   railTab.value = 'notes'
+  revealRailForAnnotation()
   const first = anno.segments[0]
   locateBlock(first?.blockId ?? anno.blockId)
   paintHighlights()
+}
+
+function openAnnotation(anno: Annotation): void {
+  if (anno.body.trim()) selectAnnotation(anno)
+  else beginEditAnnotation(anno)
+}
+
+function openAnnotationIndex(): void {
+  annotationIndexOpen.value = true
+  railTab.value = 'notes'
 }
 
 async function copyPath(): Promise<void> {
@@ -1476,27 +1607,30 @@ async function copyPath(): Promise<void> {
 let railLayoutFrame = 0
 
 function layoutRailNotes(): void {
-  if (railTab.value !== 'notes') return
+  if (railTab.value !== 'notes' || annotationIndexOpen.value) return
   const body = railBody.value
   const layer = railAnnoLayer.value
   if (!body || !layer) return
   const bodyTop = body.getBoundingClientRect().top
   const items: Array<{ top: number; el: HTMLElement; priority: number }> = []
   const composer = layer.querySelector<HTMLElement>('.anno-composer')
-  const firstPending = pendingSegments.value[0]
-  if (composer && firstPending) {
-    const top = segmentTop(firstPending)
+  const editing = editingAnnotationId.value
+    ? validAnnotations.value.find((anno) => anno.id === editingAnnotationId.value)
+    : null
+  const composerSegment = pendingSegments.value[0] ?? editing?.segments[0]
+  if (composer && composerSegment) {
+    const top = segmentTop(composerSegment)
     if (top !== null) items.push({ top: top - bodyTop, el: composer, priority: 0 })
   }
-  for (const anno of validAnnotations.value) {
-    const card = layer.querySelector<HTMLElement>(`[data-anno="${CSS.escape(anno.id)}"]`)
-    const first = anno.segments[0]
+  for (const item of noteCards.value) {
+    const card = layer.querySelector<HTMLElement>(`[data-anno="${CSS.escape(item.annotation.id)}"]`)
+    const first = item.annotation.segments[0]
     const top = first ? segmentTop(first) : null
     if (!card || top === null) continue
     items.push({ top: top - bodyTop, el: card, priority: 1 })
   }
   items.sort((left, right) => left.top - right.top || left.priority - right.priority)
-  let bottom = 0
+  let bottom = 58
   for (const item of items) {
     const top = Math.max(item.top, bottom)
     item.el.style.top = `${Math.round(top)}px`
@@ -1735,7 +1869,7 @@ onBeforeUnmount(() => {
           <button type="button" role="tab" :aria-selected="railTab === 'citations'" :class="{ 'is-active': railTab === 'citations' }" @click="railTab = 'citations'">
             出处<span>{{ noteCitations.length }}</span>
           </button>
-          <button type="button" role="tab" :aria-selected="railTab === 'notes'" :class="{ 'is-active': railTab === 'notes' }" @click="railTab = 'notes'">
+          <button type="button" role="tab" :aria-selected="railTab === 'notes'" :class="{ 'is-active': railTab === 'notes' }" @click="railTab = 'notes'; annotationIndexOpen = false">
             标注<span>{{ annotations.length }}</span>
           </button>
           <button type="button" role="tab" :aria-selected="railTab === 'links'" :class="{ 'is-active': railTab === 'links' }" @click="railTab = 'links'">
@@ -1980,39 +2114,101 @@ onBeforeUnmount(() => {
         </section>
 
         <section v-else-if="railTab === 'notes'" class="rail-panel rail-anno-panel" role="tabpanel" aria-label="标注">
-          <div ref="railAnnoLayer" class="rail-anno-layer">
-            <AnnotationComposer
-              v-if="pendingSegments.length"
-              :quote="pendingQuote"
-              :color="pendingColor"
-              :body="pendingBody"
-              @color="setPendingColor"
-              @body="pendingBody = $event"
-              @save="saveAnnotation"
-              @cancel="resetPending"
-            />
-
-            <div v-if="!annotations.length && !pendingSegments.length" class="empty rail-anno-empty">
-              选中正文里的一句话，标注会出现在这里。
+          <div v-if="annotationIndexOpen" class="anno-index">
+            <div class="anno-index-head">
+              <b>全部标注</b>
+              <span>{{ annotations.length }} 处划线 · {{ noteCount }} 条批注</span>
+              <button type="button" @click="annotationIndexOpen = false">返回</button>
             </div>
-
-            <AnnotationCard
-              v-for="(anno, index) in validAnnotations"
-              :key="anno.id"
-              class="anno-rail-card"
-              :annotation="anno"
-              :index="index"
-              :time="formatTime(anno.createdAt)"
-              :active="activeAnnotationId === anno.id"
-              :preview="hoverAnnotationId === anno.id"
-              @select="selectAnnotation(anno)"
-              @remove="removeAnnotation(anno.id)"
-              @preview="setHoveredAnnotation(anno.id)"
-              @unpreview="setHoveredAnnotation('')"
-            />
+            <div class="anno-index-body">
+              <div v-for="group in annotationGroups" :key="group.heading" class="anno-index-group">
+                <div class="anno-index-group-head">
+                  <span class="anno-index-group-n">{{ annotationGroupBadge(group.heading) }}</span>
+                  <span class="anno-index-group-title">{{ group.heading }}</span>
+                </div>
+                <button
+                  v-for="item in group.items"
+                  :key="item.annotation.id"
+                  type="button"
+                  class="anno-index-row"
+                  @click="openAnnotation(item.annotation)"
+                >
+                  <span class="anno-index-row-top">
+                    <span class="anno-index-n">{{ pad(item.index + 1) }}</span>
+                    <span class="anno-index-state" :class="{ 'has-note': item.annotation.body.trim() }">
+                      {{ item.annotation.body.trim() ? '有批注' : '仅划线' }}
+                    </span>
+                    <span class="anno-index-time">{{ formatTime(item.annotation.createdAt) }}</span>
+                  </span>
+                  <span class="anno-index-quote">{{ item.annotation.quote }}</span>
+                  <span v-if="item.annotation.body.trim()" class="anno-index-note">{{ item.annotation.body }}</span>
+                </button>
+              </div>
+              <p v-if="!annotations.length" class="anno-index-empty">这篇笔记还没有标注。</p>
+            </div>
           </div>
 
-          <div v-if="orphans.length || relocateError || relocateNotice" class="rail-orphans">
+          <template v-else>
+            <div v-if="annotations.length" class="anno-rail-summary">
+              <span><b>{{ annotations.length }} 处划线</b> · {{ noteCount }} 条批注</span>
+              <button type="button" @click="openAnnotationIndex">查看全部</button>
+            </div>
+
+            <div ref="railAnnoLayer" class="rail-anno-layer">
+              <AnnotationComposer
+                v-if="pendingSegments.length"
+                :quote="pendingQuote"
+                :color="pendingColor"
+                :body="pendingBody"
+                @color="setPendingColor"
+                @body="pendingBody = $event"
+                @save="saveAnnotation"
+                @cancel="resetPending"
+              />
+              <AnnotationComposer
+                v-else-if="editingAnnotationId"
+                label="编辑标注"
+                deletable
+                :quote="editingQuote"
+                :color="editingColor"
+                :body="editingBody"
+                @color="editingColor = $event"
+                @body="editingBody = $event"
+                @save="saveAnnotationEdit"
+                @cancel="cancelAnnotationEdit"
+                @delete="deleteEditingAnnotation"
+              />
+
+              <div v-if="!annotations.length && !pendingSegments.length" class="empty rail-anno-empty">
+                选中正文里的一句话；写下的批注会出现在这页页边。
+              </div>
+              <div
+                v-else-if="!noteCards.length && !pendingSegments.length && !editingAnnotationId"
+                class="rail-anno-blank"
+              >
+                <b>{{ annotations.length }} 处划线只留在正文</b>
+                <p>点正文里的任何一条划线可以写批注；写下批注后，才会出现在这页页边。</p>
+              </div>
+
+              <AnnotationCard
+                v-for="item in noteCards"
+                :key="item.annotation.id"
+                class="anno-rail-card"
+                :annotation="item.annotation"
+                :index="item.index"
+                :time="formatTime(item.annotation.createdAt)"
+                :active="activeAnnotationId === item.annotation.id"
+                :preview="hoverAnnotationId === item.annotation.id"
+                @select="selectAnnotation(item.annotation)"
+                @edit="beginEditAnnotation(item.annotation)"
+                @remove="removeAnnotation(item.annotation.id)"
+                @preview="setHoveredAnnotation(item.annotation.id)"
+                @unpreview="setHoveredAnnotation('')"
+              />
+            </div>
+          </template>
+
+          <div v-if="!annotationIndexOpen && (orphans.length || relocateError || relocateNotice)" class="rail-orphans">
             <div v-if="orphans.length" class="anno-orphan-head">
               <span>锚点失效 {{ orphans.length }} 条</span>
               <button type="button" :disabled="relocating" @click="relocateOrphans">{{ relocating ? '正在匹配' : '尝试重新定位' }}</button>

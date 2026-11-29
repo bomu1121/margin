@@ -180,7 +180,8 @@ const costNote = computed(() => {
   const breakdown = costBreakdown.value
   if (!breakdown) return ''
   if (!breakdown.fullyPriced) return breakdown.asrPriced ? 'AI 未计价' : 'ASR 未计价'
-  return 'AI + ASR 估算'
+  const ai = breakdown.aiCostSource === 'provider' ? 'AI 服务商实报' : 'AI 目录估算'
+  return `${ai} + ASR 估算`
 })
 
 function formatCost(value: number): string {
@@ -1064,7 +1065,7 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
               <div class="prod-cost-cell">
                 <span>AI 费用</span>
                 <b>{{ costBreakdown.aiPriced ? formatCost(costBreakdown.aiCost) : '未计价' }}</b>
-                <small>{{ formatTokens(tokens) }} tok</small>
+                <small>{{ formatTokens(tokens) }} tok · {{ costBreakdown.aiCostSource === 'provider' ? '服务商实报' : costBreakdown.aiCostSource === 'catalog' ? '目录价估算' : '未计价' }}</small>
               </div>
               <div class="prod-cost-cell">
                 <span>ASR 费用</span>

@@ -5,6 +5,7 @@ export interface NoteMeta {
   title: string
   up: string
   date: string
+  published: string
   domain: string
   tags: string[]
   people: string[]
@@ -722,6 +723,7 @@ export interface ProductionJobCost {
   asrPricePerMinute: number
   asrCost: number
   aiCost: number
+  aiCostSource: 'provider' | 'catalog' | 'none'
   totalCost: number
   currency: string
   asrPriceSource: 'job' | 'current' | 'none'
@@ -845,6 +847,9 @@ export interface ProductionSettings {
   asrBaseUrl: string
   asrModel: string
   hasAsrKey: boolean
+  asrFallbackBaseUrl: string
+  asrFallbackModel: string
+  hasAsrFallbackKey: boolean
   asrPricePerMinute: number
   searchProvider: string
   hasSearchKey: boolean
@@ -874,6 +879,9 @@ export interface ProductionSaveSettings {
   asrBaseUrl?: string
   asrModel?: string
   asrKey?: string
+  asrFallbackBaseUrl?: string
+  asrFallbackModel?: string
+  asrFallbackKey?: string
   asrPricePerMinute?: number
   searchProvider?: string
   searchKey?: string
@@ -1219,6 +1227,7 @@ export interface UsageSummary {
   percent: number
   jobs: number
   pricedJobs: number
+  actualJobs: number
   usageEvents: number
   recentEvents: Array<{
     id: string
