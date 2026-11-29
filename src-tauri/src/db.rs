@@ -19,6 +19,7 @@ pub struct NoteMeta {
     pub title: String,
     pub up: String,
     pub date: String,
+    pub published: String,
     pub domain: String,
     pub tags: Vec<String>,
     pub people: Vec<String>,
@@ -101,7 +102,7 @@ pub struct Store {
 pub(crate) const FTS_SCHEMA: &str = "contentless-detail-none-v1";
 
 const NOTE_SELECT: &str = "
-  SELECT n.id, n.path, n.rel_path, n.title, n.up, n.date, n.domain,
+  SELECT n.id, n.path, n.rel_path, n.title, n.up, n.date, n.published, n.domain,
          n.tags, n.people, n.events, n.periods, n.run_id, n.mtime, n.chars,
          (SELECT COUNT(*) FROM user.annotations a WHERE a.note_id = n.id) AS annotation_count,
          EXISTS(SELECT 1 FROM user.note_new new WHERE new.note_id = n.id) AS is_new
@@ -757,6 +758,41 @@ impl Store {
         Ok(updated)
     }
 
+    pub fn update_annotation(&self, id: &str, body: &str, color: &str) -> Result<Annotation, String> {
+        let guard = self.conn.lock().map_err(lock_err)?;
+        let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
+        let color = if color.trim().is_empty() { "gold" } else { color.trim() };
+        let updated = conn
+            .execute(
+                "UPDATE user.annotations SET body = ?2, color = ?3 WHERE id = ?1",
+                params![id, body, color],
+            )
+            .map_err(err)?;
+        if updated == 0 {
+            return Err("annotation not found".into());
+        }
+        conn.query_row(
+            "SELECT id, note_id, block_id, segments_json, quote, body, kind, color, created_at
+             FROM user.annotations WHERE id = ?1",
+            params![id],
+            |row| {
+                let segments_json: String = row.get(3)?;
+                Ok(Annotation {
+                    id: row.get(0)?,
+                    note_id: row.get(1)?,
+                    block_id: row.get(2)?,
+                    segments: serde_json::from_str(&segments_json).unwrap_or_default(),
+                    quote: row.get(4)?,
+                    body: row.get(5)?,
+                    kind: row.get(6)?,
+                    color: row.get(7)?,
+                    created_at: row.get(8)?,
+                })
+            },
+        )
+        .map_err(err)
+    }
+
     pub fn delete_annotation(&self, id: &str) -> Result<(), String> {
         let guard = self.conn.lock().map_err(lock_err)?;
         let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
@@ -843,6 +879,7 @@ pub(crate) fn open_index_database(index_path: &Path, user_path: &Path) -> Result
           title TEXT NOT NULL,
           up TEXT NOT NULL DEFAULT '',
           date TEXT NOT NULL DEFAULT '',
+          published TEXT NOT NULL DEFAULT '',
           domain TEXT NOT NULL DEFAULT '未分类',
           tags TEXT NOT NULL DEFAULT '[]',
           people TEXT NOT NULL DEFAULT '[]',
@@ -885,6 +922,7 @@ pub(crate) fn open_index_database(index_path: &Path, user_path: &Path) -> Result
         )
         .map_err(err)?;
     }
+    ensure_column(&conn, "notes", "published", "TEXT NOT NULL DEFAULT ''")?;
     conn.execute(
         "ATTACH DATABASE ?1 AS user",
         params![user_path.to_string_lossy()],
@@ -914,14 +952,15 @@ pub(crate) fn upsert_note(tx: &rusqlite::Transaction<'_>, note: &ParsedNote) -> 
     let periods = serde_json::to_string(&note.periods).unwrap_or_else(|_| "[]".into());
 
     tx.execute(
-        "INSERT INTO notes (id, path, rel_path, title, up, date, domain, tags, people, events, periods, body, run_id, mtime, chars, mtime_ns, size, content_hash)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+        "INSERT INTO notes (id, path, rel_path, title, up, date, published, domain, tags, people, events, periods, body, run_id, mtime, chars, mtime_ns, size, content_hash)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
          ON CONFLICT(id) DO UPDATE SET
            path = excluded.path,
            rel_path = excluded.rel_path,
            title = excluded.title,
            up = excluded.up,
            date = excluded.date,
+           published = excluded.published,
            domain = excluded.domain,
            tags = excluded.tags,
            people = excluded.people,
@@ -941,6 +980,7 @@ pub(crate) fn upsert_note(tx: &rusqlite::Transaction<'_>, note: &ParsedNote) -> 
             note.title,
             note.up,
             note.date,
+            note.published,
             note.domain,
             tags,
             people,
@@ -1009,6 +1049,7 @@ fn row_to_meta(row: &rusqlite::Row<'_>) -> rusqlite::Result<NoteMeta> {
         title: row.get("title")?,
         up: row.get("up")?,
         date: row.get("date")?,
+        published: row.get("published")?,
         domain: row.get("domain")?,
         tags: serde_json::from_str(&tags).unwrap_or_default(),
         people: serde_json::from_str(&people).unwrap_or_default(),
@@ -1305,6 +1346,34 @@ mod tests {
         let moved = store.list_annotations(&note.id).unwrap();
         assert_eq!(moved[0].segments[0].block_id, "new-block");
         assert_eq!(moved[0].segments[0].start, 6);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn updating_an_annotation_changes_body_and_color() {
+        let dir = std::env::temp_dir().join(format!("yebian-anno-update-{}", uuid::Uuid::new_v4().simple()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("note.md"),
+            "---\n标题: 标注更新\n创建日期: 2026-11-29\n---\n\n# 标注更新\n\n## 正文\n\n这句话需要写批注。\n",
+        )
+        .unwrap();
+        let store = Store::open(&dir.join("yebian.sqlite")).unwrap();
+        store.index_vault(&dir, false).unwrap();
+        let note = store.list_notes().unwrap().into_iter().find(|item| item.title == "标注更新").unwrap();
+        let annotation = store
+            .add_annotation(&note.id, "block", "这句话需要写批注。", "", "标记")
+            .unwrap();
+        assert!(annotation.body.is_empty());
+        let updated = store
+            .update_annotation(&annotation.id, "这是我的批注", "blue")
+            .unwrap();
+        assert_eq!(updated.body, "这是我的批注");
+        assert_eq!(updated.color, "blue");
+        let listed = store.list_annotations(&note.id).unwrap();
+        assert_eq!(listed[0].body, "这是我的批注");
+        assert_eq!(listed[0].color, "blue");
+        assert!(store.update_annotation("missing", "x", "gold").is_err());
         let _ = fs::remove_dir_all(dir);
     }
 

@@ -851,6 +851,7 @@ fn rebuild_job(
          CREATE TABLE notes (
            id TEXT PRIMARY KEY, path TEXT NOT NULL, rel_path TEXT NOT NULL,
            title TEXT NOT NULL, up TEXT NOT NULL DEFAULT '', date TEXT NOT NULL DEFAULT '',
+           published TEXT NOT NULL DEFAULT '',
            domain TEXT NOT NULL DEFAULT '未分类', tags TEXT NOT NULL DEFAULT '[]',
            people TEXT NOT NULL DEFAULT '[]', events TEXT NOT NULL DEFAULT '[]',
            periods TEXT NOT NULL DEFAULT '[]', body TEXT NOT NULL DEFAULT '',

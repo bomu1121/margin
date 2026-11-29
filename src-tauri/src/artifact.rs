@@ -626,6 +626,7 @@ mod tests {
             title: "演示".into(),
             up: "UP".into(),
             date: "2026-11-05".into(),
+            published: String::new(),
             domain: "未分类".into(),
             tags: vec![],
             people: vec![],

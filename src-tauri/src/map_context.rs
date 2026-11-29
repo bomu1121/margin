@@ -404,6 +404,7 @@ mod tests {
                 title: "刘秀的军事能力：昆阳冲锋".into(),
                 up: String::new(),
                 date: String::new(),
+                published: String::new(),
                 domain: String::new(),
                 tags: tags.into_iter().map(str::to_string).collect(),
                 events: vec!["昆阳之战".into()],

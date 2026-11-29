@@ -303,6 +303,16 @@ fn add_annotation(
 }
 
 #[tauri::command(async)]
+fn update_annotation(
+    state: State<'_, AppState>,
+    id: String,
+    body: String,
+    color: String,
+) -> Result<Annotation, String> {
+    state.store.update_annotation(&id, &body, &color)
+}
+
+#[tauri::command(async)]
 fn delete_annotation(state: State<'_, AppState>, id: String) -> Result<(), String> {
     state.store.delete_annotation(&id)
 }
@@ -334,7 +344,7 @@ fn vault_root(state: &State<'_, AppState>) -> Result<PathBuf, String> {
 #[tauri::command(async)]
 fn list_folders(state: State<'_, AppState>) -> Result<Vec<String>, String> {
     let root = vault_root(&state)?;
-    Ok(vault::walk_folders(&root))
+    Ok(vault::walk_note_folders(&root))
 }
 
 #[tauri::command(async)]
@@ -2249,6 +2259,7 @@ pub fn run() {
             search_notes,
             list_annotations,
             add_annotation,
+            update_annotation,
             delete_annotation,
             mark_note_seen,
             relocate_annotations,

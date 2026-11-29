@@ -28,6 +28,7 @@ pub struct ParsedNote {
     pub title: String,
     pub up: String,
     pub date: String,
+    pub published: String,
     pub domain: String,
     pub tags: Vec<String>,
     pub people: Vec<String>,
@@ -224,6 +225,7 @@ pub fn parse_file_at(path: &Path, root: &Path, mtime: i64) -> Option<ParsedNote>
         title: title.trim().to_string(),
         up: up.trim().to_string(),
         date: scalars.get("创建日期").cloned().unwrap_or_default().trim().to_string(),
+        published: scalars.get("发布日期").cloned().unwrap_or_default().trim().to_string(),
         domain,
         tags,
         people,
@@ -400,6 +402,20 @@ pub fn walk_folders(root: &Path) -> Vec<String> {
     }
     out.sort();
     out
+}
+
+/// Folders that can hold notes. `whiteboard/` is application data (card
+/// images), not a note folder, so the library tree and the classifier skip it.
+pub fn is_note_folder(folder: &str) -> bool {
+    !(folder.eq_ignore_ascii_case("whiteboard")
+        || folder.to_ascii_lowercase().starts_with("whiteboard/"))
+}
+
+pub fn walk_note_folders(root: &Path) -> Vec<String> {
+    walk_folders(root)
+        .into_iter()
+        .filter(|folder| is_note_folder(folder))
+        .collect()
 }
 
 /// Content fingerprint used to recognise a file that was moved outside the
@@ -888,6 +904,15 @@ mod tests {
         let path = root.join("note.md");
         std::fs::write(&path, format!("---\n{front}\n---\n\n正文")).unwrap();
         (root, path)
+    }
+
+    #[test]
+    fn whiteboard_assets_are_not_note_folders() {
+        assert!(is_note_folder("历史"));
+        assert!(is_note_folder("待整理"));
+        assert!(!is_note_folder("whiteboard"));
+        assert!(!is_note_folder("whiteboard/assets"));
+        assert!(!is_note_folder("Whiteboard/Assets"));
     }
 
     #[test]
