@@ -373,6 +373,14 @@ impl ProductionStore {
             asr_base_url: self.setting_or("production.asr.base_url", DEFAULT_ASR_BASE),
             asr_model,
             has_asr_key: !self.get_setting("production.asr.api_key").ok().flatten().unwrap_or_default().is_empty(),
+            asr_fallback_base_url: self.setting_or("production.asr.fallback.base_url", ""),
+            asr_fallback_model: self.setting_or("production.asr.fallback.model", "whisper-small"),
+            has_asr_fallback_key: !self
+                .get_setting("production.asr.fallback.api_key")
+                .ok()
+                .flatten()
+                .unwrap_or_default()
+                .is_empty(),
             asr_price_per_minute,
             search_provider: self.setting_or("production.search.provider", "deepseek"),
             has_search_key: !self.get_setting("production.search.api_key").ok().flatten().unwrap_or_default().is_empty(),
@@ -402,7 +410,7 @@ impl ProductionStore {
     }
 
     pub fn save_settings(&self, input: &SaveSettings) -> Result<(), String> {
-        let pairs: [(&str, Option<String>); 17] = [
+        let pairs: [(&str, Option<String>); 20] = [
             ("production.ai.provider", input.ai_provider.clone()),
             ("production.ai.protocol", input.ai_protocol.clone()),
             ("production.ai.base_url", input.ai_base_url.clone()),
@@ -410,6 +418,9 @@ impl ProductionStore {
             ("production.asr.engine", input.asr_engine.clone()),
             ("production.asr.base_url", input.asr_base_url.clone()),
             ("production.asr.model", input.asr_model.clone()),
+            ("production.asr.fallback.base_url", input.asr_fallback_base_url.clone()),
+            ("production.asr.fallback.model", input.asr_fallback_model.clone()),
+            ("production.asr.fallback.api_key", input.asr_fallback_key.clone().filter(|value| !value.trim().is_empty())),
             ("production.search.provider", input.search_provider.clone()),
             ("production.default_template", input.default_template.clone()),
             ("production.default_prompt", input.default_prompt.clone()),
@@ -488,6 +499,8 @@ impl ProductionStore {
             asr_engine: settings.asr_engine.clone(),
             asr_base_url: settings.asr_base_url.clone(),
             asr_model: settings.asr_model.clone(),
+            asr_fallback_base_url: settings.asr_fallback_base_url.clone(),
+            asr_fallback_model: settings.asr_fallback_model.clone(),
             asr_price_per_minute: settings.asr_price_per_minute,
             ffmpeg_path: settings.ffmpeg_path.clone(),
             search_provider: settings.search_provider.clone(),
@@ -1809,25 +1822,40 @@ impl ProductionStore {
             .unwrap_or(0);
         let jobs = self.list_jobs_since(month_start)?;
         let budget = self.setting_number("production.monthly_budget_cny", 0.0);
+        let exchange_rate = self
+            .setting_number("production.ai.exchange_rate", 7.2)
+            .max(0.01);
+        let asr_price_per_minute = self.settings().asr_price_per_minute;
         let mut spend = 0.0;
         let mut tokens = 0u64;
         let mut priced_jobs = 0usize;
+        let mut actual_jobs = 0usize;
         let mut count = 0usize;
         let mut by_model: HashMap<String, (f64, u64, usize)> = HashMap::new();
         for job in jobs {
             count += 1;
             let job_tokens = job.usage.prompt_tokens + job.usage.completion_tokens;
             tokens += job_tokens;
-            if job.usage.priced {
+            let actual = job.usage.actual_cost_cny(exchange_rate);
+            if job.usage.priced || actual.is_some() {
                 priced_jobs += 1;
             }
-            spend += job.usage.estimated_cost;
+            if actual.is_some() {
+                actual_jobs += 1;
+            }
+            let job_spend = match actual {
+                Some(ai_cost) => {
+                    ai_cost + job.usage.audio_seconds / 60.0 * asr_price_per_minute
+                }
+                None => job.usage.estimated_cost,
+            };
+            spend += job_spend;
             if job_tokens == 0 && job.usage.estimated_cost <= 0.0 && job.usage.provider_cost <= 0.0 {
                 continue;
             }
             let key = if job.model.is_empty() { "未知模型".to_string() } else { job.model.clone() };
             let entry = by_model.entry(key).or_insert((0.0, 0, 0));
-            entry.0 += job.usage.estimated_cost;
+            entry.0 += job_spend;
             entry.1 += job_tokens;
             entry.2 += 1;
         }
@@ -1916,6 +1944,7 @@ impl ProductionStore {
             "percent": if budget > 0.0 { ((spend / budget) * 100.0).min(999.0) } else { 0.0 },
             "jobs": count,
             "pricedJobs": priced_jobs,
+            "actualJobs": actual_jobs,
             "usageEvents": usage_events,
             "recentEvents": recent_events,
             "tokens": tokens,
@@ -3016,6 +3045,35 @@ mod tests {
         assert_eq!(summary.get("tokens").and_then(|value| value.as_u64()), Some(2800));
         assert!((summary.get("spendCny").and_then(|value| value.as_f64()).unwrap() - 2.2).abs() < 0.001);
         assert!((summary.get("percent").and_then(|value| value.as_f64()).unwrap() - 55.0).abs() < 0.001);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn usage_summary_prefers_provider_actual_cost() {
+        let (dir, store) = temp_db();
+        let template = templates::template("text-note").unwrap();
+        let job = store.create_job(&dir, request(), &template).unwrap();
+        store.start_job(&job.id).unwrap();
+        store.finish(
+            &job.id,
+            &JobResult { body: "# 测试".into(), ..JobResult::default() },
+            &Usage {
+                prompt_tokens: 600,
+                completion_tokens: 400,
+                estimated_cost: 1.00,
+                currency: "CNY".into(),
+                priced: true,
+                audio_seconds: 60.0,
+                provider_cost: 0.01,
+                provider_currency: "USD".into(),
+                ..Usage::default()
+            },
+            "ScribeFlow/测试.md",
+        ).unwrap();
+        let summary = store.usage_summary().unwrap();
+        assert_eq!(summary.get("actualJobs").and_then(|value| value.as_u64()), Some(1));
+        assert_eq!(summary.get("pricedJobs").and_then(|value| value.as_u64()), Some(1));
+        assert!((summary.get("spendCny").and_then(|value| value.as_f64()).unwrap() - 0.0803).abs() < 0.001);
         let _ = std::fs::remove_dir_all(dir);
     }
 

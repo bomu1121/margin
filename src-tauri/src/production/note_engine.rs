@@ -40,6 +40,15 @@ Guidelines:
 
 pub const DEFAULT_TASK: &str = "把素材写成一份可直接阅读的笔记，保存到 note.md。只使用素材里的信息，不编造数字、书名、链接。";
 
+/// Analogy, story and concrete example are part of the argument, not
+/// decoration. Keep this rule outside custom prompts so a brief that says
+/// "only conclusions and sections" cannot erase the author's persuasive moves.
+const MATERIAL_COVERAGE_PROMPT: &str = r#"## 素材覆盖
+作者用来建立问题意识、支撑判断或帮助说服的类比、故事、具体例子，都属于论证本身，必须保留其核心内容：写清例子/类比的对象、它要说明的判断，以及它与正文的关系。不要因为不是“判断句小节”就把它当作背景、寒暄、装饰或广告删掉；真正的广告、赞助和节目安排才可以省略。不要只摘抽象结论，也不要把作者的原话/关键概念只丢在导语之外。
+
+## 数字可读性
+正文里的年份统一写成阿拉伯数字（例如 1991年），不要写“一九九一年”；这样更适合快速阅读和检索。逐字引用、书名/篇名里的原始数字保持原文。"#;
+
 /// Research mode used by the whiteboard. The task message carries the user's
 /// question and the selected cards; this prompt sets the evidence posture.
 pub const WHITEBOARD_RESEARCH_PROMPT: &str = "You are a research assistant working from a user's whiteboard. The material is a set of cards the user selected: notes, links and image descriptions. Read material.md first. Fetch the links with fetch_url; use search_web when it is available to verify or expand. Write a Chinese research note to note.md: lead with the conclusion, then separate facts, inference and open questions. Every key fact needs its source URL. Never invent numbers, names, quotes or links. If the material does not support a claim, say it is unknown. The note should be useful for a later reader, not a transcript of your process.";
@@ -680,12 +689,15 @@ pub async fn run(
     let system = format!(
         "{base_prompt}
 
+{MATERIAL_COVERAGE_PROMPT}
+
 {CLAIMS_PROMPT}
 
 ## 输出格式
 笔记是 Markdown。需要图表、卡片、时间线或对比时，写一个自包含的 ```html 代码块；App 会在正文列宽里原样渲染：笔记约 575px，任务弹窗约 680px，窄屏约 350px；按 575px 设计，用相对单位和自动换行，不要按 720px 画死。
 可以用任意布局和强调色；中性色优先用 CSS 变量（--surface/--paper/--line/--ink/--ink-3），保证明暗主题都清楚。
 不要 <script>、<html>/<body>、外链、外部图片、表单；图片用 inline SVG；文字不要溢出；高度自适应；不要为了配图而配图。
+每个 ```html 代码块必须有结尾 ```，不能留下未闭合代码块。视觉块里的正文/说明字号不得小于 15px，标签不得小于 13px；两三行流程或列表优先用 Markdown 列表，不要做成小字卡片。
 示例只示意写法，布局按内容决定：
 ```html
 <div style='display:grid;gap:10px'>
@@ -877,14 +889,78 @@ pub async fn run(
             }
         }
     };
+    let note = normalize_year_numerals(&note);
+    if note.matches("```").count() % 2 != 0 {
+        return Err(failure(
+            "模型输出的 Markdown 代码块未闭合；已拒绝入库，请重试",
+            &task,
+            &turns,
+            &total,
+            &last_content,
+            started_at,
+            rounds,
+        ));
+    }
     let usage = total.to_usage();
     let run_json = build_run_json("done", None, &task, &turns, &total, &note, started_at, rounds);
     Ok(NoteEngineResult { note, turns, usage, workspace, rounds, run_json, note_source })
 }
 
+fn year_digit(ch: char) -> Option<char> {
+    Some(match ch {
+        '零' | '〇' | '○' => '0',
+        '一' => '1',
+        '二' => '2',
+        '三' => '3',
+        '四' => '4',
+        '五' => '5',
+        '六' => '6',
+        '七' => '7',
+        '八' => '8',
+        '九' => '9',
+        _ => return None,
+    })
+}
+
+/// Notes are prose, not a transcript. Years read much faster in Arabic
+/// numerals, but the machine-readable claims block must stay verbatim so its
+/// quotes can still be checked against the source.
+fn normalize_year_numerals(text: &str) -> String {
+    let marker = "<!-- yebian-claims";
+    let split = text.find(marker).unwrap_or(text.len());
+    let mut out = String::with_capacity(text.len());
+    let chars: Vec<char> = text[..split].chars().collect();
+    let mut i = 0usize;
+    while i < chars.len() {
+        if i + 4 < chars.len()
+            && chars[i + 4] == '年'
+            && chars[i..i + 4].iter().all(|ch| year_digit(*ch).is_some())
+        {
+            for ch in &chars[i..i + 4] {
+                out.push(year_digit(*ch).unwrap());
+            }
+            out.push('年');
+            i += 5;
+        } else {
+            out.push(chars[i]);
+            i += 1;
+        }
+    }
+    out.push_str(&text[split..]);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalizes_chinese_years_but_keeps_claims_verbatim() {
+        let input = "一九九一年，二〇二五年。\n<!-- yebian-claims\n[{\"quote\":\"一九九一年\"}]\n-->";
+        let output = normalize_year_numerals(input);
+        assert!(output.contains("1991年，2025年"));
+        assert!(output.contains("\"quote\":\"一九九一年\""));
+    }
 
     fn temp_workspace(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(

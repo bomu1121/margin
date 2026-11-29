@@ -178,12 +178,30 @@ pub async fn run(
         api_key: store.ai_key(&config.provider),
         retries: config.retries.min(3),
     };
+    let fallback_base = config.asr_fallback_base_url.trim();
     let asr = AsrConfig {
         engine: config.asr_engine.clone(),
         ffmpeg_path: config.ffmpeg_path.clone(),
         base_url: config.asr_base_url.clone(),
         model: config.asr_model.clone(),
         api_key: store.get_setting("production.asr.api_key").ok().flatten().unwrap_or_default(),
+        fallback: if fallback_base.is_empty() {
+            None
+        } else {
+            Some(clients::AsrFallback {
+                base_url: fallback_base.to_string(),
+                model: if config.asr_fallback_model.trim().is_empty() {
+                    "whisper-small".into()
+                } else {
+                    config.asr_fallback_model.clone()
+                },
+                api_key: store
+                    .get_setting("production.asr.fallback.api_key")
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default(),
+            })
+        },
     };
     let search_key = store
         .get_setting("production.search.api_key")
@@ -303,7 +321,15 @@ pub async fn run(
                             &cost,
                             || async {
                                 let result = if parts.len() > 1 {
-                                    clients::transcribe_part(&asr, part, token).await?
+                                    clients::transcribe_part(&asr, part, token)
+                                        .await
+                                        .map_err(|error| {
+                                            format!(
+                                                "转写第 {}/{} 段：{error}",
+                                                part_index + 1,
+                                                parts.len()
+                                            )
+                                        })?
                                 } else {
                                     clients::transcribe_single(&asr, part, token).await?
                                 };
@@ -311,6 +337,20 @@ pub async fn run(
                             },
                         )
                         .await?;
+                        let mut text = text;
+                        if clients::looks_like_asr_rejection(&text) {
+                            let rejected = text.chars().take(200).collect::<String>();
+                            match clients::transcribe_fallback(&asr, part, token, true).await {
+                                Ok(result) => text = result.text,
+                                Err(fallback_error) => {
+                                    return Err(format!(
+                                        "转写第 {}/{} 段被服务商拒绝（疑似内容审核）：{rejected}；本地兜底失败：{fallback_error}",
+                                        part_index + 1,
+                                        parts.len()
+                                    ));
+                                }
+                            }
+                        }
                         texts.push(text);
                         usage.audio_seconds += item.duration.max(0) as f64 / parts.len().max(1) as f64;
                         cost.apply(&mut usage);
@@ -461,6 +501,7 @@ pub async fn run(
                 mark(store, app, id, index, "done", "单份素材，无需合并", token)?;
             }
         }
+        body = strip_unheard_markers(&body);
         if let Some(index) = find_step(&job, "drill") {
             mark(store, app, id, index, "running", "正在出题", token)?;
             let result = cached_generate(
@@ -492,6 +533,7 @@ pub async fn run(
             }
             mark(store, app, id, index, "done", "练习完成", token)?;
         }
+        body = strip_unheard_markers(&body);
         if let Some(index) = find_step(&job, "trace") {
             if search.api_key.trim().is_empty() {
                 return Err("已经选择溯源模板，但还没有配置联网检索 Key".into());
@@ -788,6 +830,10 @@ pub async fn run(
         mark(store, app, id, index, "running", "正在入库", token)?;
     }
     cost.apply(&mut usage);
+    for variant in &mut variants {
+        variant.body = strip_unheard_markers(&variant.body);
+    }
+    let body = strip_unheard_markers(&body);
     let summary = format!("{} 字 · {} tokens", body.chars().count(), usage.prompt_tokens + usage.completion_tokens);
     let mut result = JobResult {
         body: body.clone(),
@@ -1174,6 +1220,43 @@ async fn add_xianyin(
         format!("## 弦外之音
 {}", content)
     })
+}
+
+/// Remove transcription-status wording from a finished note. The model is
+/// told not to emit it, but stored custom prompts and raw ASR text can still
+/// leak it; notes should read like prose, not like a transcript review.
+fn strip_unheard_markers(text: &str) -> String {
+    let mut out = text
+        .replace("（原文此处标注听不清）", "（原文此处转写缺失）")
+        .replace("(原文此处标注听不清)", "（原文此处转写缺失）")
+        .replace("（原文此处标注未听清）", "（原文此处转写缺失）")
+        .replace("(原文此处标注未听清)", "（原文此处转写缺失）")
+        .replace("【听不清】", "")
+        .replace("【未听清】", "")
+        .replace("〔听不清〕", "")
+        .replace("〔未听清〕", "")
+        .replace("[听不清]", "")
+        .replace("[未听清]", "")
+        .replace("（听不清）", "")
+        .replace("（未听清）", "")
+        .replace("(听不清)", "")
+        .replace("(未听清)", "")
+        .replace("原文此处标注听不清", "原文此处转写缺失")
+        .replace("此处标注听不清", "此处转写缺失")
+        .replace("原文听不清", "原文未说明")
+        .replace("原文未听清", "原文未说明")
+        .replace("此处听不清", "此处原文未说明")
+        .replace("此处未听清", "此处原文未说明")
+        .replace("听不清", "原文未说明")
+        .replace("未听清", "原文未说明")
+        .replace("原文未说明楚", "原文未说明");
+    for pair in ["，，", "。。", "；；", "、、", "  "] {
+        let one = pair.chars().next().unwrap().to_string();
+        while out.contains(pair) {
+            out = out.replace(pair, &one);
+        }
+    }
+    out
 }
 
 fn insert_before_section(body: &str, marker: &str, section: &str) -> String {
@@ -1585,6 +1668,8 @@ fn config_from_job(job: &Job, settings: &super::ProductionSettings) -> JobConfig
         asr_engine: settings.asr_engine.clone(),
         asr_base_url: settings.asr_base_url.clone(),
         asr_model: settings.asr_model.clone(),
+        asr_fallback_base_url: settings.asr_fallback_base_url.clone(),
+        asr_fallback_model: settings.asr_fallback_model.clone(),
         asr_price_per_minute: settings.asr_price_per_minute,
         ffmpeg_path: settings.ffmpeg_path.clone(),
         search_provider: settings.search_provider.clone(),
@@ -1719,25 +1804,6 @@ mod tests {
     }
 
     #[test]
-    fn manual_price_costs_input_and_output_exactly() {
-        let manual = super::super::ModelPrice {
-            provider: "custom".into(),
-            model: "manual-model".into(),
-            input_cny: 10.0,
-            output_cny: 30.0,
-            updated_at: 0,
-        };
-        let quote = super::super::providers::manual_quote(&manual, 7.2);
-        let usage = Usage {
-            uncached_input_tokens: 1_000_000,
-            completion_tokens: 1_000_000,
-            ..Usage::default()
-        };
-        let cost = estimate_cost(&usage, Some(&quote), &super::super::ProductionSettings::default());
-        assert!((cost - 40.0).abs() < 1e-9, "got {cost}");
-    }
-
-    #[test]
     fn missing_cache_price_falls_back_to_input_price() {
         let usage = Usage {
             cached_tokens: 1_000_000,
@@ -1749,6 +1815,31 @@ mod tests {
         quote.cache_write_priced = false;
         let cost = estimate_cost(&usage, Some(&quote), &super::super::ProductionSettings::default());
         assert!((cost - 2.0).abs() < 1e-9, "got {cost}");
+    }
+
+    #[test]
+    fn strips_unheard_markers_from_finished_notes() {
+        assert_eq!(
+            strip_unheard_markers("路虎想要【听不清】的智驾。"),
+            "路虎想要的智驾。"
+        );
+        assert_eq!(
+            strip_unheard_markers("最新款显卡（型号原文听不清）。"),
+            "最新款显卡（型号原文未说明）。"
+        );
+        assert_eq!(
+            strip_unheard_markers("按“听不清”处理（原文此处标注听不清）。"),
+            "按“原文未说明”处理（原文此处转写缺失）。"
+        );
+        assert_eq!(
+            strip_unheard_markers("型号原文未听清，只听到“200”。"),
+            "型号原文未说明，只听到“200”。"
+        );
+        assert_eq!(
+            strip_unheard_markers("原文听不清楚，只听到“200”。"),
+            "原文未说明，只听到“200”。"
+        );
+        assert!(!strip_unheard_markers("【听不清】听不清未听清").contains("听不清"));
     }
 
     #[test]

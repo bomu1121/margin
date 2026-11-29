@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
@@ -152,6 +152,7 @@ pub fn related_notes(root: &Path, job: &Job, fields: &[String], values: &HashMap
     if fields.is_empty() || values.is_empty() {
         return Vec::new();
     }
+    let current_title = job.title.trim();
     let mut matches: Vec<(usize, String)> = Vec::new();
     for path in vault::walk_notes(root) {
         let Some(note) = vault::parse_file_at(&path, root, vault::mtime_ms(&path)) else {
@@ -159,6 +160,7 @@ pub fn related_notes(root: &Path, job: &Job, fields: &[String], values: &HashMap
         };
         let staging_prefix = format!("{}/", crate::artifact::STAGING_FOLDER);
         if note.id == job.note_id
+            || (!current_title.is_empty() && note.title.trim() == current_title)
             || note.rel_path.starts_with("ScribeFlow/")
             || note.rel_path.starts_with(&staging_prefix)
         {
@@ -178,7 +180,12 @@ pub fn related_notes(root: &Path, job: &Job, fields: &[String], values: &HashMap
         }
     }
     matches.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    matches.into_iter().take(5).map(|(_, title)| title).collect()
+    let mut seen = HashSet::new();
+    matches
+        .into_iter()
+        .filter_map(|(_, title)| seen.insert(title.clone()).then_some(title))
+        .take(5)
+        .collect()
 }
 
 /// A resume may reach publish after the package was already written, or even
@@ -438,6 +445,24 @@ mod tests {
 
 {body}
 ")).unwrap();
+    }
+
+    #[test]
+    fn related_notes_dedupe_same_titles_and_skip_current_title() {
+        let root = std::env::temp_dir().join(format!("yebian-related-dedupe-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&root).unwrap();
+        write_note(&root, "old.md", "标题: 同名旧稿\n人物:\n  - 张三", "old");
+        write_note(&root, "copy.md", "标题: 同名旧稿\n人物:\n  - 张三", "copy");
+        write_note(&root, "other.md", "标题: 正常笔记\n人物:\n  - 张三", "other");
+        write_note(&root, "current.md", "标题: 续跑测试\n人物:\n  - 张三", "current");
+        let job = test_job(&root, "run-related-dedupe", "new-note");
+        let fields = vec!["人物".into()];
+        let values = HashMap::from([("人物".to_string(), vec!["张三".to_string()])]);
+        let related = related_notes(&root, &job, &fields, &values);
+        assert_eq!(related.iter().filter(|title| title.as_str() == "同名旧稿").count(), 1);
+        assert!(related.iter().any(|title| title == "正常笔记"));
+        assert!(!related.iter().any(|title| title == "续跑测试"));
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

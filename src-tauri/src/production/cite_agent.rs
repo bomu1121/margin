@@ -144,7 +144,10 @@ pub fn run_claims_block(
                 continue;
             }
             let hits = history.local_candidates(quote, 2).unwrap_or_default();
-            if let Some(hit) = hits.first() {
+            // A fuzzy overlap on a date, a number, or a stock phrase like
+            // “史料记载” is not provenance. Only a verbatim passage may become
+            // a candidate; everything else stays pending for a human.
+            if let Some(hit) = hits.into_iter().find(|hit| hit.exact) {
                 let input = NoteCitationInput {
                     note_id: note_id.to_string(),
                     note_quote: quote.to_string(),
@@ -1170,6 +1173,48 @@ mod tests {
         assert!(citation.snippet.contains("大疫"));
         assert!(citation.passage_id.is_empty());
         assert!(report.summary.contains("1 条本地候选"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn generic_phrase_overlap_does_not_attach_ancient_source() {
+        let dir = std::env::temp_dir().join(format!(
+            "yebian-cite-generic-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("history.sqlite");
+        let _facts = super::super::facts::FactStore::open(&path).unwrap();
+        let history = HistoryStore::open(&path).unwrap();
+        history
+            .import_local_work(
+                "资治通鉴",
+                "唐纪",
+                "玄武门之变",
+                "司马光",
+                "北宋",
+                "史料记载，玄武门之变前夕，秦王世民密奏建成元吉淫乱后宫，高祖大怒。建成元吉入朝，伏兵于玄武门。世民射建成，尉迟敬德杀元吉。东宫翊卫车骑将军冯立叹曰，岂有生受其恩而死逃其难乎。乃与副护军薛万彻率精兵二千驰趋玄武门。战良久，敬德持建成元吉首示之，宫府兵遂溃。高祖闻变，大惊，谓裴寂等曰，不图今日乃见此事。",
+            )
+            .unwrap();
+        let quote = "据史料记载，玄武门事件之后，美国军方在爱荷华州引爆了叠氮化铅。";
+        let body = format!("现代新闻：{quote}");
+        let claims = vec![ClaimSpec {
+            quote: quote.into(),
+            kind: "待查".into(),
+            ..Default::default()
+        }];
+        let block = serde_json::to_string(&claims).unwrap();
+        let body = format!("{body}\n<!-- yebian-claims\n{block}\n-->");
+        let report = run_claims_block(&history, "note-generic", &body, &CiteAgentOptions::default())
+            .unwrap()
+            .expect("claims report");
+        assert!(report.citations.is_empty(), "fuzzy shared phrases must not cite: {:?}", report.citations);
+        assert_eq!(report.status, "no_sources");
+        assert!(report.summary.contains("待查"));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

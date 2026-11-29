@@ -1760,6 +1760,14 @@ pub const MIMO_MAX_AUDIO_BYTES: usize = 7_000_000;
 /// MiMo 单次 8K 上下文 / 2K 输出，长音频会丢中间段；按 60 秒切分。
 pub const MIMO_PART_SECONDS: u32 = 60;
 
+/// A 200 response can still be a content-safety refusal. Treat it as an ASR
+/// failure instead of writing the refusal into the transcript.
+pub fn looks_like_asr_rejection(text: &str) -> bool {
+    let lower = text.trim().to_ascii_lowercase();
+    lower.contains("the request was rejected")
+        || lower.contains("considered high risk")
+}
+
 pub async fn transcribe(config: &AsrConfig, path: &Path, token: &CancellationToken) -> Result<AsrResult, String> {
     transcribe_single(config, path, token).await
 }
@@ -1768,13 +1776,67 @@ pub async fn transcribe(config: &AsrConfig, path: &Path, token: &CancellationTok
 /// `media::prepare_asr_parts` before this call so the pipeline can checkpoint
 /// each segment independently.
 pub async fn transcribe_single(config: &AsrConfig, path: &Path, token: &CancellationToken) -> Result<AsrResult, String> {
-    transcribe_single_inner(config, path, token, false).await
+    transcribe_with_fallback(config, path, token, false).await
 }
 
 /// Chunked ASR: a silent 60s part is allowed to return empty text; the
 /// pipeline's coverage gate judges the joined result.
 pub async fn transcribe_part(config: &AsrConfig, path: &Path, token: &CancellationToken) -> Result<AsrResult, String> {
-    transcribe_single_inner(config, path, token, true).await
+    transcribe_with_fallback(config, path, token, true).await
+}
+
+async fn transcribe_with_fallback(
+    config: &AsrConfig,
+    path: &Path,
+    token: &CancellationToken,
+    allow_empty: bool,
+) -> Result<AsrResult, String> {
+    match transcribe_single_inner(config, path, token, allow_empty).await {
+        Ok(result) => Ok(result),
+        Err(primary) if !token.is_cancelled() => {
+            let Some(fallback) = config.fallback.as_ref() else {
+                return Err(primary);
+            };
+            let fallback_config = AsrConfig {
+                engine: "openai-compatible".into(),
+                ffmpeg_path: config.ffmpeg_path.clone(),
+                base_url: fallback.base_url.clone(),
+                model: fallback.model.clone(),
+                api_key: fallback.api_key.clone(),
+                fallback: None,
+            };
+            match transcribe_single_inner(&fallback_config, path, token, allow_empty).await {
+                Ok(result) => {
+                    log::warn!("primary ASR failed, local fallback used: {primary}");
+                    Ok(result)
+                }
+                Err(fallback_error) => Err(format!(
+                    "{primary}；本地兜底转写失败：{fallback_error}"
+                )),
+            }
+        }
+        Err(error) => Err(error),
+    }
+}
+
+pub async fn transcribe_fallback(
+    config: &AsrConfig,
+    path: &Path,
+    token: &CancellationToken,
+    allow_empty: bool,
+) -> Result<AsrResult, String> {
+    let Some(fallback) = config.fallback.as_ref() else {
+        return Err("没有配置本地兜底转写".into());
+    };
+    let fallback_config = AsrConfig {
+        engine: "openai-compatible".into(),
+        ffmpeg_path: config.ffmpeg_path.clone(),
+        base_url: fallback.base_url.clone(),
+        model: fallback.model.clone(),
+        api_key: fallback.api_key.clone(),
+        fallback: None,
+    };
+    transcribe_single_inner(&fallback_config, path, token, allow_empty).await
 }
 
 async fn transcribe_single_inner(
@@ -1783,7 +1845,7 @@ async fn transcribe_single_inner(
     token: &CancellationToken,
     allow_empty: bool,
 ) -> Result<AsrResult, String> {
-    if config.api_key.trim().is_empty() {
+    if config.api_key.trim().is_empty() && config.engine == "mimo" {
         return Err("还没有配置语音识别 API Key".into());
     }
     if config.engine == "mimo" {
@@ -1819,11 +1881,13 @@ async fn transcribe_openai(
     body.extend_from_slice(&bytes);
     body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
     let endpoint = format!("{}/audio/transcriptions", config.base_url.trim_end_matches('/'));
-    let request = client()?
+    let mut request = client()?
         .post(&endpoint)
-        .header(AUTHORIZATION, format!("Bearer {}", config.api_key))
         .header(CONTENT_TYPE, format!("multipart/form-data; boundary={boundary}"))
         .body(body);
+    if !config.api_key.trim().is_empty() {
+        request = request.header(AUTHORIZATION, format!("Bearer {}", config.api_key));
+    }
     let response = tokio::select! {
         _ = token.cancelled() => return Err("已取消".into()),
         response = request.send() => response.map_err(|error| format!("语音识别请求失败：{error}"))?,
@@ -1843,6 +1907,12 @@ async fn transcribe_openai(
         .to_string();
     if content.is_empty() && !allow_empty {
         return Err("语音识别返回了空文本".into());
+    }
+    if looks_like_asr_rejection(&content) {
+        return Err(format!(
+            "语音识别被服务商拒绝（疑似内容审核）：{}",
+            content.chars().take(200).collect::<String>()
+        ));
     }
     Ok(AsrResult { text: content })
 }
@@ -1896,6 +1966,12 @@ async fn mimo_request(
         .to_string();
     if content.is_empty() && !allow_empty {
         return Err("语音识别返回了空文本".into());
+    }
+    if looks_like_asr_rejection(&content) {
+        return Err(format!(
+            "语音识别被服务商拒绝（疑似内容审核）：{}",
+            content.chars().take(200).collect::<String>()
+        ));
     }
     Ok(content)
 }
@@ -2093,12 +2169,20 @@ pub struct AiConfig {
 }
 
 #[derive(Debug, Clone)]
+pub struct AsrFallback {
+    pub base_url: String,
+    pub model: String,
+    pub api_key: String,
+}
+
+#[derive(Debug, Clone)]
 pub struct AsrConfig {
     pub engine: String,
     pub ffmpeg_path: String,
     pub base_url: String,
     pub model: String,
     pub api_key: String,
+    pub fallback: Option<AsrFallback>,
 }
 
 #[derive(Debug, Clone)]
@@ -2191,6 +2275,59 @@ mod tests {
         assert_eq!(base64_encode(b"fo"), "Zm8=");
         assert_eq!(base64_encode(b"foo"), "Zm9v");
         assert_eq!(base64_encode(b"hello world"), "aGVsbG8gd29ybGQ=");
+    }
+
+    #[tokio::test]
+    async fn local_fallback_is_used_when_primary_asr_fails() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 8192];
+            let _ = socket.read(&mut buf).await;
+            let body = "{\"text\":\"本地兜底\"}";
+            let response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
+        });
+
+        let dir = std::env::temp_dir().join(format!(
+            "yebian-asr-fallback-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let audio = dir.join("part.mp3");
+        std::fs::write(&audio, b"fake audio").unwrap();
+        let config = AsrConfig {
+            engine: "openai-compatible".into(),
+            ffmpeg_path: String::new(),
+            base_url: "http://127.0.0.1:1/v1".into(),
+            model: "broken".into(),
+            api_key: String::new(),
+            fallback: Some(AsrFallback {
+                base_url: format!("http://{addr}/v1"),
+                model: "whisper-small".into(),
+                api_key: String::new(),
+            }),
+        };
+        let token = CancellationToken::new();
+        let result = transcribe_single(&config, &audio, &token).await.unwrap();
+        assert_eq!(result.text, "本地兜底");
+        server.await.unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn rejects_asr_refusal_text() {
+        assert!(looks_like_asr_rejection(
+            "The request was rejected because it was considered high risk"
+        ));
+        assert!(!looks_like_asr_rejection("一九九一年四月，朱镕基同志卸任上海市委书记"));
     }
 
     #[test]

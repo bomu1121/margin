@@ -100,6 +100,9 @@ pub struct LocalPassageHit {
     pub url: String,
     pub original_text: String,
     pub score: usize,
+    /// True when the whole normalized quote appears verbatim in the passage.
+    /// Only exact hits are strong enough to cite without human review.
+    pub exact: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -526,6 +529,24 @@ fn fts_phrase(value: &str) -> Option<String> {
         return None;
     }
     Some(format!("\"{}\"", normalized.replace('"', "\"\"")))
+}
+
+fn is_number_or_date_char(ch: char) -> bool {
+    ch.is_ascii_digit()
+        || matches!(
+            ch,
+            '零' | '〇' | '○' | '一' | '二' | '三' | '四' | '五' | '六' | '七' | '八' | '九'
+                | '十' | '百' | '千' | '万' | '亿' | '年' | '月' | '日' | '号' | '时' | '時'
+                | '分' | '秒' | '点' | '點'
+        )
+}
+
+/// A shared date or number is not evidence that two passages are about the
+/// same event. Modern news and ancient chronicles often share strings like
+/// 十月二十五日 or 一万一千; reject grams made only of those characters so
+/// they cannot carry a local-history citation.
+fn is_number_or_date_gram(gram: &str) -> bool {
+    gram.chars().all(is_number_or_date_char)
 }
 
 fn unique_grams(chars: &[char], width: usize, cap: usize) -> Vec<String> {
@@ -1499,7 +1520,8 @@ impl HistoryStore {
             }
             let normalized_text = normalize(&text);
             let mut score = grams.iter().map(|gram| normalized_text.matches(gram).count() * gram.chars().count()).sum::<usize>();
-            if normalized_text.contains(&normalized) {
+            let exact = normalized_text.contains(&normalized);
+            if exact {
                 score += 1_000;
             }
             if score == 0 {
@@ -1515,6 +1537,7 @@ impl HistoryStore {
                 url,
                 original_text: text,
                 score,
+                exact,
             });
         }
         scored.sort_by(|left, right| right.score.cmp(&left.score));
@@ -1592,6 +1615,7 @@ impl HistoryStore {
                 .iter()
                 .filter(|gram| {
                     normalized_text.contains(*gram)
+                        && !is_number_or_date_gram(gram)
                         && gram.chars().filter(|ch| !name_chars.contains(ch)).count() >= 2
                 })
                 .count();
@@ -1614,6 +1638,7 @@ impl HistoryStore {
                 url,
                 original_text: text,
                 score,
+                exact,
             });
         }
         scored.sort_by(|left, right| right.score.cmp(&left.score));
@@ -2902,6 +2927,35 @@ mod tests {
             )
             .unwrap();
         assert!(names_only.is_empty(), "{names_only:?}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn date_only_overlap_does_not_attach_ancient_source() {
+        let dir = temp_dir("date-only-local-candidate");
+        let path = dir.join("history.sqlite");
+        let _facts = FactStore::open(&path).unwrap();
+        let history = HistoryStore::open(&path).unwrap();
+        history
+            .import_local_work(
+                "资治通鉴",
+                "唐纪",
+                "卷第一百九十三",
+                "司马光",
+                "北宋",
+                &format!(
+                    "唐制：凡天下朝集使，皆以十月二十五日至京师，十一月一日，户部引见讫。{}",
+                    "朝集使皆以职事考绩，户部引见讫，于尚书省与群官礼见。".repeat(12)
+                ),
+            )
+            .unwrap();
+        let hits = history
+            .local_candidates(
+                "十月二十五日，美国军方在位于爱荷华州的米尔顿弹药厂引爆了六十八桶叠氮化铅，整体重量近五吨",
+                3,
+            )
+            .unwrap();
+        assert!(hits.is_empty(), "{hits:?}");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

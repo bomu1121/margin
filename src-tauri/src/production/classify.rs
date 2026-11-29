@@ -25,14 +25,28 @@ pub struct ClassifyResult {
     pub completion_tokens: u64,
 }
 
+const REVIEW_FOLDER: &str = "更新待审";
+const WHITEBOARD_FOLDER: &str = "whiteboard";
+
+fn is_topic_folder(folder: &str) -> bool {
+    if folder.is_empty() || folder == STAGING_FOLDER || folder == REVIEW_FOLDER {
+        return false;
+    }
+    if folder == STUDIO_FOLDER || folder.starts_with(&format!("{STUDIO_FOLDER}/")) {
+        return false;
+    }
+    if folder.eq_ignore_ascii_case(WHITEBOARD_FOLDER)
+        || folder.to_ascii_lowercase().starts_with(&format!("{WHITEBOARD_FOLDER}/"))
+    {
+        return false;
+    }
+    true
+}
+
 pub fn candidates(root: &Path) -> Vec<String> {
-    vault::walk_folders(root)
+    vault::walk_note_folders(root)
         .into_iter()
-        .filter(|folder| !folder.is_empty())
-        .filter(|folder| folder != STAGING_FOLDER)
-        .filter(|folder| {
-            folder != STUDIO_FOLDER && !folder.starts_with(&format!("{STUDIO_FOLDER}/"))
-        })
+        .filter(|folder| is_topic_folder(folder))
         .collect()
 }
 
@@ -160,6 +174,17 @@ mod tests {
 
     fn candidates() -> Vec<String> {
         vec!["历史".into(), "时事".into(), "科技".into()]
+    }
+
+    #[test]
+    fn topic_candidates_skip_staging_review_and_whiteboard() {
+        assert!(is_topic_folder("历史"));
+        assert!(is_topic_folder("时事"));
+        assert!(!is_topic_folder("待整理"));
+        assert!(!is_topic_folder("更新待审"));
+        assert!(!is_topic_folder("ScribeFlow"));
+        assert!(!is_topic_folder("whiteboard"));
+        assert!(!is_topic_folder("whiteboard/assets"));
     }
 
     #[test]

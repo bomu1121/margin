@@ -199,6 +199,10 @@ pub struct JobConfig {
     pub asr_engine: String,
     pub asr_base_url: String,
     pub asr_model: String,
+    #[serde(default)]
+    pub asr_fallback_base_url: String,
+    #[serde(default)]
+    pub asr_fallback_model: String,
     pub asr_price_per_minute: f64,
     pub ffmpeg_path: String,
     pub search_provider: String,
@@ -278,6 +282,23 @@ pub struct Usage {
     pub provider_cost: f64,
     #[serde(default)]
     pub provider_currency: String,
+}
+
+impl Usage {
+    /// Provider-reported cost converted to CNY. OpenRouter returns USD; an
+    /// empty currency is treated as CNY because that is the app's ledger unit.
+    pub fn actual_cost_cny(&self, exchange_rate: f64) -> Option<f64> {
+        if self.provider_cost <= 0.0 {
+            return None;
+        }
+        if self.provider_currency.eq_ignore_ascii_case("CNY")
+            || self.provider_currency.trim().is_empty()
+        {
+            Some(self.provider_cost)
+        } else {
+            Some(self.provider_cost * exchange_rate)
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -420,6 +441,7 @@ pub struct JobCost {
     pub asr_price_per_minute: f64,
     pub asr_cost: f64,
     pub ai_cost: f64,
+    pub ai_cost_source: String,
     pub total_cost: f64,
     pub currency: String,
     pub asr_price_source: String,
@@ -458,7 +480,17 @@ fn job_cost(
     } else {
         (0.0, false, "none")
     };
-    cost_from_usage(&job.usage, price, stored_includes_asr, source)
+    let exchange_rate = config
+        .map(|item| item.exchange_rate)
+        .filter(|value| *value > 0.0)
+        .unwrap_or(7.2);
+    cost_from_usage(
+        &job.usage,
+        price,
+        stored_includes_asr,
+        source,
+        exchange_rate,
+    )
 }
 
 fn cost_from_usage(
@@ -466,26 +498,33 @@ fn cost_from_usage(
     asr_price_per_minute: f64,
     stored_includes_asr: bool,
     asr_price_source: &str,
+    exchange_rate: f64,
 ) -> JobCost {
     let asr_cost = usage.audio_seconds / 60.0 * asr_price_per_minute;
-    let ai_cost = if stored_includes_asr {
+    let stored_ai_cost = if stored_includes_asr {
         (usage.estimated_cost - asr_cost).max(0.0)
     } else {
         usage.estimated_cost
     };
+    let provider_ai_cost = usage.actual_cost_cny(exchange_rate);
+    let ai_cost = provider_ai_cost.unwrap_or(stored_ai_cost);
+    let ai_cost_source = if provider_ai_cost.is_some() {
+        "provider"
+    } else if usage.priced {
+        "catalog"
+    } else {
+        "none"
+    };
     let asr_applicable = usage.audio_seconds > 0.0;
     let asr_priced = !asr_applicable || asr_price_per_minute > 0.0;
-    let ai_priced = usage.priced;
+    let ai_priced = provider_ai_cost.is_some() || usage.priced;
     JobCost {
         audio_seconds: usage.audio_seconds,
         asr_price_per_minute,
         asr_cost,
         ai_cost,
-        total_cost: if stored_includes_asr {
-            usage.estimated_cost
-        } else {
-            ai_cost + asr_cost
-        },
+        ai_cost_source: ai_cost_source.into(),
+        total_cost: ai_cost + asr_cost,
         currency: if usage.currency.trim().is_empty() {
             "CNY".into()
         } else {
@@ -572,6 +611,9 @@ pub struct ProductionSettings {
     pub asr_base_url: String,
     pub asr_model: String,
     pub has_asr_key: bool,
+    pub asr_fallback_base_url: String,
+    pub asr_fallback_model: String,
+    pub has_asr_fallback_key: bool,
     pub asr_price_per_minute: f64,
     pub search_provider: String,
     pub has_search_key: bool,
@@ -603,6 +645,9 @@ pub struct SaveSettings {
     pub asr_base_url: Option<String>,
     pub asr_model: Option<String>,
     pub asr_key: Option<String>,
+    pub asr_fallback_base_url: Option<String>,
+    pub asr_fallback_model: Option<String>,
+    pub asr_fallback_key: Option<String>,
     pub asr_price_per_minute: Option<f64>,
     pub search_provider: Option<String>,
     pub search_key: Option<String>,
@@ -876,8 +921,9 @@ pub struct AutoHealth {
     pub today_start: i64,
 }
 
-/// Manual price wins over the catalog, including when the catalog is offline.
-/// Keeping this in one place makes the settings preview and the task cost agree.
+/// Price comes from the provider response when available, otherwise from the
+/// public catalog. There is no user-maintained override: a missing catalog
+/// price stays unpriced instead of asking the user to invent one.
 pub async fn resolve_price(
     store: &ProductionStore,
     cache_dir: &Path,
@@ -885,9 +931,6 @@ pub async fn resolve_price(
     model: &str,
 ) -> Option<PriceQuote> {
     let settings = store.settings();
-    if let Ok(Some(price)) = store.model_price(provider_id, model) {
-        return Some(providers::manual_quote(&price, settings.ai_exchange_rate));
-    }
     let preset = providers::preset_by_id(provider_id)?;
     if preset.catalog_id.is_empty() {
         return None;
@@ -2207,8 +2250,6 @@ impl ProductionService {
             .await
             .unwrap_or_else(|_| PriceCatalog::empty());
         let mut list = providers::fetch_models(&preset, base_url, &key, settings.ai_exchange_rate, &catalog, false).await?;
-        let overrides = self.store.list_model_prices(Some(provider_id)).unwrap_or_default();
-        providers::apply_manual_prices(&mut list.models, &overrides, settings.ai_exchange_rate);
         if catalog.is_empty() {
             let note = "价目目录暂时不可用：只记录 token，不显示金额";
             list.warning = if list.warning.is_empty() { note.into() } else { format!("{}；{note}", list.warning) };
@@ -2454,21 +2495,6 @@ impl ProductionServiceHandle {
 #[cfg(test)]
 mod tests {
     use super::classify_model_error;
-    use super::store::ProductionStore;
-
-    #[tokio::test]
-    async fn manual_price_wins_for_custom_provider_without_a_catalog() {
-        let dir = std::env::temp_dir().join(format!("yebian-manual-price-{}", uuid::Uuid::new_v4().simple()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let store = ProductionStore::open(&dir.join("yebian.sqlite")).unwrap();
-        assert!(super::resolve_price(&store, &dir, "custom", "my-model").await.is_none());
-        store.set_model_price("custom", "my-model", 10.0, 30.0).unwrap();
-        let quote = super::resolve_price(&store, &dir, "custom", "my-model").await.unwrap();
-        assert_eq!(quote.source, "manual");
-        assert_eq!(quote.input_cny, 10.0);
-        assert_eq!(quote.output_cny, 30.0);
-        let _ = std::fs::remove_dir_all(dir);
-    }
 
     #[test]
     fn classifies_model_connection_errors() {
@@ -2491,13 +2517,14 @@ mod tests {
             priced: true,
             ..Default::default()
         };
-        let unpriced = super::cost_from_usage(&usage, 0.0, false, "none");
+        let unpriced = super::cost_from_usage(&usage, 0.0, false, "none", 7.2);
         assert_eq!(unpriced.ai_cost, 0.50);
+        assert_eq!(unpriced.ai_cost_source, "catalog");
         assert_eq!(unpriced.asr_cost, 0.0);
         assert!(!unpriced.asr_priced);
         assert!(!unpriced.fully_priced);
 
-        let current = super::cost_from_usage(&usage, 1.0, false, "current");
+        let current = super::cost_from_usage(&usage, 1.0, false, "current", 7.2);
         assert!((current.asr_cost - 2.0).abs() < 1e-9);
         assert!((current.ai_cost - 0.50).abs() < 1e-9);
         assert!((current.total_cost - 2.50).abs() < 1e-9);
@@ -2511,10 +2538,25 @@ mod tests {
             1.0,
             true,
             "job",
+            7.2,
         );
         assert!((priced.asr_cost - 2.0).abs() < 1e-9);
         assert!((priced.ai_cost - 0.50).abs() < 1e-9);
         assert!((priced.total_cost - 2.50).abs() < 1e-9);
         assert!(priced.fully_priced);
+
+        let actual = super::cost_from_usage(
+            &super::Usage {
+                provider_cost: 0.01,
+                provider_currency: "USD".into(),
+                ..usage.clone()
+            },
+            1.0,
+            false,
+            "current",
+            7.2,
+        );
+        assert!((actual.ai_cost - 0.072).abs() < 1e-9);
+        assert_eq!(actual.ai_cost_source, "provider");
     }
 }
