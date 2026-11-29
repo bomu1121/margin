@@ -1,0 +1,27 @@
+{
+  "measuredAt": "2026-11-28T11:23:29.068Z",
+  "jobId": "run_1198e22b83b248a6b4f7ea027574dc0d",
+  "noteId": "yn-3006a441883a8e944691f5fe",
+  "status": "success",
+  "noteRelPath": "历史/【老吏视角】读原始材料，看真实历史 (2).md",
+  "durationSeconds": 240.454,
+  "audioSeconds": 1417.9999999999998,
+  "cost": 0.34976902364444445,
+  "transcript": {
+    "chars": 8600,
+    "lines": 24,
+    "rejectLines": 0,
+    "line1Chars": 378,
+    "line9Chars": 378
+  },
+  "note": {
+    "chars": 5464,
+    "hasUnheard": false,
+    "hasAd": false
+  },
+  "citations": 1,
+  "fallbackConfigured": {
+    "base": "http://127.0.0.1:8790/v1",
+    "model": "paraformer"
+  }
+}

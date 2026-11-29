@@ -1,0 +1,30 @@
+{
+  "measuredAt": "2026-11-28T11:58:59.342Z",
+  "jobId": "run_5e5099f5fa364f16919636341e856928",
+  "noteId": "yn-206c0c83849aa5fd702f3497",
+  "status": "success",
+  "noteRelPath": "历史/【老吏视角】读原始材料，看真实历史 (4).md",
+  "durationSeconds": 262.537,
+  "audioSeconds": 1417.9999999999998,
+  "cost": 0.3505730188444444,
+  "transcript": {
+    "chars": 8602,
+    "lines": 24,
+    "rejectLines": 0
+  },
+  "note": {
+    "chars": 6269,
+    "bodyChars": 5991,
+    "hits": {
+      "易建联": true,
+      "椅子": true,
+      "钢铁雄心": true,
+      "真空无菌": true,
+      "美元崩溃": true,
+      "铁路白货": true,
+      "答记者问": true
+    },
+    "hasUnheard": false
+  },
+  "citations": 0
+}

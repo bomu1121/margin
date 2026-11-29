@@ -5611,3 +5611,132 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **构建**：`npm run build` main **639.10 kB / gzip 215.84 kB**、CSS 268.53 kB、whiteboard 66.26 kB；NSIS **19,078,273 B / 18.19 MiB**（SHA256 `E55154DD…`），主程序 **27,501,568 B**（SHA256 `ADF6ECE1…`）。较 P254：installer +623,758 B / +3.38%，主程序 +2,514,432 B / +10.06%（rmcp 及 transport 依赖）。
 - **安装版验收**：静默安装到 `%LOCALAPPDATA%\页边笔记`（安装后 exe SHA256 `300D7393…`，27,501,568 B）；启动后 **41 篇笔记**、插件页（仅江山时序 v1.0.14）、历史笔记地图面板正常，地图 loopback **200 / 115,533 B**；安装版 MCP stub 测试 **425 ms** 通过，未保存配置。
 - **边界**：外部 agent 不能查询页边（无 server）；没有接 Playwright/Docling/Claude Desktop；HTTP transport 无集成测试；命令只读/权限模型不变；没有提交代码（用户未要求）。
+
+2026-11-28 — P258 收尾: 去掉手动报价，实报优先
+
+- **改法**：设置页删除 ASR 单价输入和 AI 手动价区域；`resolve_price` / `models()` 不再读取 `production_model_prices`；ASR 单价由 `known_asr_price_per_minute("mimo","mimo-v2.5-asr")` 自动带入 ¥0.5/小时。任务成本优先取服务商响应里的 `usage.cost`（非 CNY 按汇率折人民币），缺失才用 models.dev 目录价；「本月用量」同样按任务优先取实报，缺实报的任务和单次调用按目录价估算，ASR 另按官方单价补算。
+- **实测**：`cargo test --lib` **304 passed / 0 failed / 8 ignored**（新增本月用量实报优先单测：0.01 USD × 7.2 + 60s × ¥0.008333 = ¥0.0803）；`npm run build` main **639.76 kB / gzip 216.31 kB**、CSS 270.89 kB；NSIS **19,080,914 B / 18.20 MiB**，主程序 **27,545,600 B**，已静默安装并启动。
+- **安装版 CDP 复验**：AI 设置无“输入价/输出价”可编辑框，说明改为“价格优先用服务商返回值，缺失时按 models.dev 目录价折算；没有目录价就标未计价，不需要手动填写”；ASR 页无单价输入，只读显示“¥0.5 / 小时 · 约 ¥0.0083 / 分钟”，进入页面自动拉官方日账（本次 7 天 ¥5.73 / 725 次 / 688.1 分钟，日期 2026-11-22 → 2026-11-28）；任务用量显示“AI 目录估算 + ASR 估算”，AI 实报时切“服务商实报”。
+- **边界**：现有 213 个任务的 `usage_json` 里没有 `provider_cost`（当前 DeepSeek 不返回 `cost`），所以安装版只能看到目录估算；服务商实报分支只有单测覆盖，没有真实 OpenRouter 成稿账单。官方日账的金额和请求数会随日期窗口变化，文档里的 11-27 快照不是固定值。手动价的后端命令/表和同步表项仍未删除，只是不再参与计价；是否彻底清理留到下次。
+
+2026-11-28 — P259: 正文不再出现“听不清”转写标记
+
+- **根因**：`refine_system()` 让校对模型“如果某处听不清或无法判断，用【听不清】标出”；`STRUCTURED_VIDEO_NOTE` 又要求“遇到【听不清】或转写缺口原样保留”。两处叠加，标记从转写层一路进入成稿正文。当前自定义提示词「成稿 Agent」也复制了后一条规则。
+- **改法**：校对提示词改成“不要插入任何转写标记；无法确定的词用「…」代替”；成稿、速览、合并提示词都禁止把“听不清/未听清”写进正文，缺口只允许写进「不确定与未展开」或改写为“原文未说明”。`prompt_system()` 对已保存自定义提示词做一次旧规则替换，不改用户保存的原文。成稿最后调用 `strip_unheard_markers()`，覆盖 `【听不清】`、`[听不清]`、`（听不清）`、`原文听不清`、`原文此处标注听不清` 等变体；`tools/lab-note-template.mjs` 与 `tools/rerun-old-notes.mjs` 的提示词同步更新。
+- **实测**：`cargo test --lib` **306 passed / 0 failed / 8 ignored**（新增 `strips_unheard_markers_from_finished_notes`、`stored_prompt_legacy_unheard_rule_is_rewritten`）；NSIS **19,082,131 B / 18.20 MiB**，主程序 **27,553,792 B**，已静默安装并启动；安装版打开笔记正常。
+- **旧稿清理**：可见旧稿 **9 篇 / 11 处**按上下文逐处改写，仓库 `sample-vault` 另 **2 篇 / 4 处**清理；备份在 `%TEMP%\yebian-unheard-clean-active-2026-11-28T04-28-48-602Z` 与 `%TEMP%\yebian-unheard-clean-20261128-122718`。重启后索引复查：可见笔记 `like '%听不清%'` 为 **0**，安装版打开其中一篇确认不再出现该词。**边界**：隐藏 `.trash`、`.yebian/outbox`、`.yebian/runs` 里的历史产物仍有该词，不在可见库内，未动。
+
+2026-11-28 — P260: 可见视频归类 + 空目录清理
+
+- **归类**：45 篇可见笔记从 `待整理/`（23）+ `更新待审/`（22）按现有 `领域` 字段确定性移动：**时事 19 / 历史 13 / 科技 11 / 社会 2**。映射：历史→历史；时事/政治/国际关系/国际政治/军事/航天/财经/金融/经济/产业/法律→时事；科技/技术/人工智能/半导体/通信技术/科技政策→科技；社会保障/求职招聘→社会。note id、正文、tags、出处、标注都不改，只移动文件并 reindex。
+- **清理**：删除空的 `ScribeFlow/`、`游戏/`、`开发测试/`；保留 `待整理/`、`更新待审/` 两个队列和 `whiteboard/assets`（12 个图片/动图文件，其中 11 个被白板卡片引用，全部存在）。`classify.rs` 候选文件夹新增排除 `待整理/`、`更新待审/`、`ScribeFlow/`、`whiteboard/`；`walk_note_folders()` 同时让 `list_folders` 不再把 `whiteboard/` 当笔记文件夹显示，所以侧栏不再出现 `whiteboard`/`assets` 两个“空文件夹”。
+- **实测**：`cargo test --lib` **308 passed / 0 failed / 8 ignored**（新增 `topic_candidates_skip_staging_review_and_whiteboard`、`whiteboard_assets_are_not_note_folders`）；NSIS **19,082,563 B / 18.20 MiB**，主程序 **27,554,816 B**；已安装并启动。`list_folders` 返回 `历史/待整理/时事/更新待审/社会/科技`，UI 已无 `whiteboard`/`assets`；reindex `notes=45`，四个分类目录计数 19/13/11/2，`待整理`/`更新待审` 为空，抽取历史/时事/科技/社会各一篇打开正常。备份与 old→new 清单在 `%TEMP%\yebian-reclassify-2026-11-28T09-28-35-486Z`。
+- **边界**：按 `领域` 字段确定性归类，不重新调模型；`老吏视角` 领域标成“历史”仍归历史；`.trash`/`.yebian` 未动；分类后 `游戏`/`开发测试` 目录被删除，后续若有此类内容会先落 `待整理`。
+
+2026-11-28 — P261: ASR 拒答文本被当成转写
+
+- **现象**：`BV1RQ1xzaEif`《【老吏视角】读原始材料，看真实历史》转写稿内容缺失，笔记仍显示完成。
+- **证据**：任务 `run_feb4f94469eb4331a2c9d7ee53220de4`，音频 **1,418s**、切 **24 段**；`transcribe/transcript-01.md` 共 **7,965 字 / 24 行**，第 1、9 行都是 **60 字**的 `The request was rejected because it was considered high risk`；第 2 行从“问和讲话的记录”开始、第 10 行从“的党政干部”开始，都是半句。日志写“24 段有内容，共 7965 字（5.62 字/秒）”。
+- **根因**：MiMo 对这两个 60 秒分段返回 HTTP 200 的内容安全拒答文本；`mimo_request()` 只取 `choices[0].message.content`，不校验内容；`asr_coverage_issue()` 只看总字数/秒数和非空段数，拒绝文本是非空，5.62 字/秒也过门槛；`refine` 又把拒绝行删掉并把“问和”改成“文稿和”，掩盖了失败。
+- **影响**：扫描 `.yebian/runs` 有 **6 个成功任务**包含该文本（APEC ×2、六天故障、马斯克、姆巴佩、老吏）；当前 45 篇可见笔记只有老吏这篇受影响。
+- **复现**：重下同一视频音轨、按同样 60s/16k/48k MP3 切 24 段，直接请求 MiMo。第 1 段 **3/3 拒**；其 0–30s 2/2 正常、30–60s 2/2 拒、30–45s 2/2 拒、45–60s 2/2 正常。第 9 段 **4/13 拒**（9/13 正常），第 2/8/10/24 段各 3/3 正常。结论：第 1 段 30–45s 是稳定内容触发，第 9 段是偶发服务端判定；客户端把拒答当转写是代码 bug。复现音频在 `%TEMP%\yebian-asr-probe-2026-11-28T10-00-16-620Z`。
+- **修复**：`looks_like_asr_rejection()` 识别 `the request was rejected` / `considered high risk`；MiMo 和 OpenAI 兼容转写在返回前命中即报错；流水线对每段（含 checkpoint 缓存）再查一次并带 `第 N/24 段`。`cargo test --lib` **309 passed / 0 failed / 8 ignored**；NSIS **19,086,144 B / 18.20 MiB**，主程序 **27,556,352 B**；已安装。
+- **边界**：没有保存原始 HTTP body；这篇笔记没有重新转写，相同分段可能再次被拒；目前只识别这一种拒绝文本。详见 `docs/ASR_CONTENT_LOSS_P261.md`。
+
+2026-11-28 — P262: 本地 ASR 兜底
+
+- **决定**：不在用户服务器部署 ASR；服务器空间紧张，且模型/运行环境应由用户自行维护。页边只提供配置和失败切换。
+- **设置**：ASR 页新增 `本地接口地址 / 本地模型名 / 本地 Key（可空）`；接口地址为空即关闭。默认模型名 `whisper-small`。
+- **链路**：主 ASR（MiMo）错误或拒答时，`transcribe_with_fallback()` 把同一 60s/16k/48k MP3 分段发给用户自建的 OpenAI 兼容 `POST /v1/audio/transcriptions`；本地成功继续，主/本地都失败时任务报错并保留两边原因。缓存里的旧拒答文本也会补走本地兜底。本地 Key 为空时不发 `Authorization`。
+- **实测**：`cargo test --lib` **310 passed / 0 failed / 8 ignored**（新增 `local_fallback_is_used_when_primary_asr_fails`，用 mock HTTP 服务验证主失败→本地成功）；`npm run build` main **641.59 kB / gzip 216.81 kB**；NSIS **19,088,792 B / 18.20 MiB**，主程序 **27,578,880 B**；已安装并启动，安装版 ASR 页可见本地兜底三项，当前接口地址为空、模型名 `whisper-small`。
+- **边界**：本地兜底仍按 MiMo 官方单价估算 ASR 成本，账本不标本地 ¥0；页边不打包模型/服务；用户自行安装 faster-whisper 或 whisper.cpp，契约见 `docs/ASR_LOCAL_FALLBACK.md`。
+
+2026-11-28 — P263: 本地 FunASR 服务落地
+
+- **选型**：先翻出 2026-11-27 的 `INTEGRATION_RESEARCH.md`（当时推荐 sherpa-onnx / whisper.cpp，faster-whisper 次选）；本轮重新查最新版本后选 **FunASR 1.4.29**：自带 OpenAI 兼容 `funasr-server`，Paraformer-zh + FSMN-VAD + CT punc，中文口播优先，ModelScope 下载。
+- **安装**：`D:\Develop\yebian-asr`，Python 3.11.15 venv；`funasr==1.4.29`、`torch==2.15.0+cpu`、`torchaudio==2.11.1+cpu`；服务 `127.0.0.1:8790`，不开放公网；当前用户启动目录 `YebianASR.vbs` 隐藏自启。旧 `D:\Develop\local-media-asr` 未采用。
+- **实测**：60 秒 `part-008.mp3` **3.159s / 376 字**，RTF **0.0527**；MiMo 稳定拒绝的 15 秒 `chunk-a.mp3` **0.701s / 88 字**，RTF **0.0467**，原先缺失的段被转出；完整 1,418 秒视频 **89.566s / 8,582 字**，RTF **0.0632**。质量：60 秒段人名/数字/“压舱石”正确；15 秒段有“群星/寻心四”“货运/白货”等专名错误，交给校对；完整视频开头是 B 站广告口播（易建联）。
+- **接线**：页边本地兜底已填 `http://127.0.0.1:8790/v1` / `paraformer` / Key 空；主 ASR 成功时不调用，失败时才发同一音频分段。`cargo test --lib` **310 passed / 8 ignored**（本轮无代码改动）；安装包沿用 P262。
+- **端到端**：同一 `BV1RQ1xzaEif` 用页边真实任务跑 **3 次**，全部 success：耗时 **283.877 / 268.657 / 253.671s**，成本 **¥0.3692 / ¥0.3441 / ¥0.3440**，转写 **8,598 / 8,604 / 8,605 字 / 24 段 / 0 拒答行**，本地 fallback **2/1/1 次**，笔记正文 **5,554 / 5,205 / 4,493 字**，均无“听不清”；首轮 MiMo 第 1、9 段都由本地补，后两轮第 9 段 MiMo 成功、只补第 1 段。原始数据 `docs/validation-local-asr-runs.json`、`docs/validation-local-asr-2026-11-28.json`。3 次重复不等于长稳/并发/CER 验收。
+- **正式入库**：`run_1198e22b83b248a6b4f7ea027574dc0d` **240.454s / ¥0.3498**，转写 **8,600 字 / 24 段 / 0 拒答行**（第 1/9 段均 378 字），笔记 **3,794 字（索引口径）**、1 条出处、无广告/无“听不清”，路径 `历史/【老吏视角】读原始材料，看真实历史 (2).md`；原始数据 `docs/validation-local-asr-final.json`。3 篇验收测试稿移到 `%TEMP%\yebian-validation-notes-20261128-192513`，索引回到 46 篇（45 正式 + 1 正式重跑）。
+- **边界**：完整 1,418 秒视频、CUDA、faster-whisper 大模型对照未测；安装包不含模型，服务目录/启动项单独维护；服务器未部署。详见 `docs/ASR_LOCAL_RESEARCH_P263.md`、`docs/ASR_LOCAL_FALLBACK.md`。
+
+2026-11-28 — P264: 成稿保留作者引子
+
+- **现象**：`BV1RQ1xzaEif` 转写开头 381 字（易建联试训/椅子/钢铁雄心4/真空无菌/美元崩溃/铁路白货/答记者问）在 `transcribe`、`refine`、`note-engine/material.md` 都在，但 `agent_note/note.md` 全部没有；笔记从 1991 阜新直接开始。
+- **根因**：当前「成稿 Agent」提示词要求“只保留结论和论证小节、不要从背景开始”，模型把作者用类比建立问题意识的引子当成背景/寒暄删掉；不是转写/校对丢的。
+- **第一次修**：在 `note_engine.rs` 加系统级 `MATERIAL_COVERAGE_PROMPT`；单跑 `run_628793e57e4742b992f8f3d2e80aa89b` 仍未生效（笔记 5,130 字，关键词 0 命中）。
+- **最终修**：通过 `production_save_prompt` 把规则写进当前「成稿 Agent」提示词（保留版本历史）：允许 3–6 小节；作者用类比/故事/具体例子建立问题意识、支撑判断或帮助说服时，必须保留其对象、要说明的判断和与正文的关系，不能当背景/寒暄/装饰/广告删掉。后续又把系统规则和提示词从“开头引子”扩成通用规则，不再只限开头。
+- **重跑**：`run_5e5099f5fa364f16919636341e856928` **262.537s / ¥0.3506**，转写 **8,602 字 / 24 段 / 0 拒答行**，笔记正文 **5,991 字**；易建联、椅子、钢铁雄心、真空无菌、美元崩溃、铁路白货、答记者问全部命中，无“听不清”；路径 `历史/【老吏视角】读原始材料，看真实历史 (4).md`。失败尝试 `(2)/(3)` 移到 `%TEMP%\yebian-coverage-attempts-20261128-195929`。
+- **构建**：`cargo test --lib` **310 passed / 8 ignored**；NSIS **19,087,305 B / 18.20 MiB**，主程序 **27,578,880 B**；已安装。
+- **边界**：一次重跑验证，不是长期质量/CER；引子被概括保留，不是逐字复制；B 站 CDN 有一次下载失败，重试成功。
+
+2026-11-28 — P265: 删除旧稿 + 修相关笔记重复
+
+- **旧稿归档**：`历史/【老吏视角】读原始材料，看真实历史.md`（id `yn-1f5b...`）移入 `%APPDATA%\com.yebian.notes\problem-records\2026-11-28-asr-content-loss-laoli\`，保存 `old-note.md`、`issue.json`（视频、任务、症状、修复）和 `README.md`；vault 只保留修正稿 `(4)`。
+- **相关笔记问题**：最新稿「相关笔记」有 **3 条相同旧稿标题**。根因是 `related_notes()` 只按字段分数收集标题：旧稿、`(2)`、`(3)` 三个同题副本都匹配，既不按标题去重，也不排除与当前笔记同题的旧版本。
+- **修复**：`related_notes()` 跳过 `note.title == job.title`，并用 `HashSet` 按标题去重；最新稿里那段重复链接手工移除。新增 `related_notes_dedupe_same_titles_and_skip_current_title`。
+- **实测**：`cargo test --lib` **311 passed / 0 failed / 8 ignored**；NSIS **19,088,998 B / 18.20 MiB**，主程序 **27,579,904 B**；已安装。reindex 后旧 id `yn-1f5b...` 不在索引，修正稿 `yn-206c...` 正文无「相关笔记」残留；当前索引 46（45 正式分类含修正稿 + 1 新自动稿在待整理）。
+- **边界**：相关笔记仍是标题级匹配，不做正文相似度；同题但不同来源的笔记会被跳过。
+
+2026-11-28 — P266: 笔记库按 UP 主 + 视频时间
+
+- **数据**：`NoteMeta` / `ParsedNote` 新增 `published`，来源是 frontmatter `发布日期`（不是 `创建日期`）；索引 `notes` 表新增 `published TEXT NOT NULL DEFAULT ''`，旧库通过 `ensure_column` 迁移，重建索引后 47 篇里 46 篇有发布日期。
+- **UI**：标题栏新增 UP 主图标按钮（localStorage 持久化），当前模式在标题后显示 `UP 主`；撤掉整条分段控件，避免抢视线。UP 模式按 `作者` 分组，组头显示篇数；组顺序按组内最新视频倒序，组内「视频时间 新→旧 / 旧→新」可切换并持久化。UP 模式隐藏文件夹专用排序/折叠/新建按钮；搜索/新笔记仍走原有平铺结果。
+- **实测**：`发烧好了呢` 组按 11-28 / 11-23 / 11-20 / 11-04 新→旧；`王山水读通鉴` 12 篇按发布日期；无日期的 `Agent-Autoloop` 显示「视频日期未记录」并排末尾。组顺序修正过一次：取组内最大发布日期，避免切“旧→新”时把组顺序带反。
+- **构建**：`cargo test --lib` **311 passed / 8 ignored**；`npm run build` main **644.73 kB**、CSS **272.21 kB**；NSIS **19,088,385 B / 18.20 MiB**，主程序 **27,582,976 B**；已安装。
+- **边界**：按作者字符串精确分组，不做别名合并；无发布日期显示「视频日期未记录」；UP 模式未做虚拟列表，当前 47 篇可接受。
+
+2026-11-28 — P267: UP 模式点击笔记滚动跳位
+
+- **现象**：UP 列表里点任意笔记，侧栏滚动条会跳到别处；点击本身就发生在视口内，预期不应滚动。
+- **根因**：UP 和文件夹模式共用 `.tree-scroll`；`activeId` watcher 仍执行 `ensureRowVisible()`，用隐藏的文件夹树行计算 scrollTop，直接改到了共享滚动容器。
+- **修复**：watcher 依赖加入 `grouping`；UP 模式下清空 reveal 状态并直接返回，不执行 `expandAll/ensureRowVisible`；切回文件夹模式再定位当前笔记。文件夹模式逻辑不变。
+- **实测**：UP 模式 `scrollTop=700`，点击《刘秀的军事才能被夸大了？》后仍为 **700**，12 个 UP 分组；标题/激活态正常。
+- **构建**：`cargo test --lib` **311 passed / 8 ignored**；`npm run build` main **644.78 kB**、CSS **272.21 kB**；NSIS **19,091,603 B / 18.21 MiB**，主程序 **27,582,976 B**；已安装。
+- **边界**：UP 模式不会在路由/搜索切换时主动滚动到当前笔记；等 UP 列表做虚拟化时再补。
+
+2026-11-28 — P268: 正文年份统一阿拉伯数字
+
+- **扫描**：47 篇可见笔记里 **10 篇 / 71 处**正文年份是中文（“一九九一年”“二零二五年”“二〇二五年”等），frontmatter 日期本来就是阿拉伯数字。
+- **生成侧**：`note_engine::normalize_year_numerals()` 把正文连续四位中文数字 + `年` 转阿拉伯数字；在 `<!-- yebian-claims` 处截断，claims 注释块保持原文，避免破坏逐字引文。系统提示词加“正文年份用阿拉伯数字，逐字引用保持原文”。
+- **现有笔记**：10 篇一次性格式化，备份 `%TEMP%\yebian-year-normalize-2026-11-28T14-13-41-319Z`；复查正文中文年份 **0**，claims 内仍有 **21** 处原文。reindex 后笔记正文/搜索均为阿拉伯年份。
+- **测试/构建**：新增 `normalizes_chinese_years_but_keeps_claims_verbatim`；`cargo test --lib` **312 passed / 8 ignored**；NSIS **19,091,327 B / 18.21 MiB**，主程序 **27,584,512 B**；已安装。
+- **边界**：只处理“四位中文数字+年”，不转换金额、年龄、百分比；claims 引文不改。
+
+2026-11-28 — P269: 未闭合 HTML 块导致正文变小字
+
+- **现象**：`被清华AI Native的小天才们教育了` 正文只显示到“三层推进：”，后面出现大量小号等宽字。
+- **根因**：文件里的 ` ```html ` 没有结尾 ```，后面正文、claims、相关笔记全部被 Markdown 当成代码块。全库扫描共 **5 篇**奇数代码围栏。
+- **修复**：4 篇在外层 `</div>` 后补 ```；清华这篇直接把三行小字卡片替换为 Markdown 列表。生成侧增加保护：HTML 块必须有成对围栏、正文/说明≥15px、标签≥13px；奇数个 ``` 直接拒绝入库。
+- **实测**：全库未闭合围栏 **0**；清华正文显示完整，`hasSmall pre=false`，长度 2,328 字；`cargo test --lib` **312 passed / 8 ignored**；NSIS **19,086,191 B / 18.20 MiB**，主程序 **27,585,024 B**；已安装。备份 `%TEMP%\yebian-fence-fix-2026-11-28T14-37-40-510Z`。
+- **边界**：正常闭合但单块内仍有 12/13px 小标签的笔记未逐个重写；本次只修“未闭合导致整篇变代码”。
+
+2026-11-28 — P270: 现代新闻误挂古籍
+
+- **现象**：`太香甜了，美军在爱荷华州，引爆叠氮化铅。` 的两条现代新闻句出现在右栏出处里：“十月二十五日…引爆六十八桶叠氮化铅”挂《资治通鉴》，“烧毁约一千二百栋建筑…”挂《宋书》。
+- **根因**：`history.local_candidates` 的模糊评分把纯日期/数字四元组（`十月二十五日`、`一万一千`）和常用短语（`史料记载`、`玄武门`）当成有效重合；`cite_agent::run_claims_block` 对 `待查` 直接取第一条命中，没有置信度门槛。
+- **修复**：① 新增 `is_number_or_date_gram`，分数和接受条件都排除纯数字/日期四元组；② `LocalPassageHit` 增加 `exact`，由 `normalized_text.contains(&normalized)` 计算；`待查` 只接受 `exact` 命中，其余 `pending_check += 1`，不写候选。`史载/转述` 路径不变。
+- **清理**：目标笔记 2 条 + 另外 4 篇 5 条，共 **7 条** `provider=local-search` 的误挂出处删除；`local-search` 总数 **0**。
+- **实测**：通过安装版 IPC 对目标笔记重新 `production_cite_note`：`status=no_sources`、`citations=[]`、摘要「AI 成稿史源清单没有可引用条目（8 条待查未命中）」；右栏 DOM 显示 0 条出处，截图 `shots/p270/citation-fix.png`。
+- **测试/构建**：新增 `date_only_overlap_does_not_attach_ancient_source`、`generic_phrase_overlap_does_not_attach_ancient_source`；`cargo test --lib` **314 passed / 0 failed / 8 ignored**；`npm run build` main **644.77 kB**、CSS **272.21 kB**、whiteboard **66.26 kB**；NSIS **19,088,995 B / 18.20 MiB**，主程序 **27,586,048 B**（安装后 SHA256 `7F4CE0D3…`）；已安装。
+- **边界**：逐字命中会降低改写句召回；只约束 `待查 → local-search`，`史载/转述` 仍按 claims 的书名/原文写入；本地库只有 6 部书，现代新闻大多会待查；已入库旧候选不自动重算。
+
+2026-11-29 — P273: 标注 E「划线留正文，批注进页边」
+
+- **用户选择**：四套样式 demo 全部不满意，调研后选定 E：右栏只放真正写了正文的批注，纯划线留在正文。
+- **正文**：从 14%–18% 蓝色块改为暖色 1px 下划线；hover 5% 浅底；当前标注 2px。只有 body 非空的标注在句末显示小便签角。
+- **右栏**：`noteCards` 只包含 body 非空的标注；顶部 `4 处划线 · 0 条批注` + `查看全部`；纯划线不再生成卡片。空态显示「4 处划线只留在正文」。
+- **编辑**：点击无批注划线 → 右栏顶部打开「编辑标注」；有批注 → 定位选中。新增 `Store::update_annotation` / Tauri `update_annotation` / `api.updateAnnotation`。保存 body 后进入页边；清空 body 后退出页边，但保留标注。
+- **索引**：`view all` 按 H2 分组（lead 归「开头」），显示节号/是否批注/引文/批注摘要；点击回到正文。
+- **实测**：目标笔记真实 **4 条划线 / 0 条批注**，右栏卡片 **4→0**，正文 `background rgba(0,0,0,0)`、`underline 1px`；临时给第 3 条写入测试批注后，右栏 **1** 张页边卡、正文 **1** 个便签角，summary 变 `1 条批注`；清空后恢复 0，测试数据已清除。截图 `shots/p272/app-e-final.png`、`app-e-note-final.png`、`app-e-index-final.png`、`app-e-index-note.png`。
+- **测试/构建**：新增 `updating_an_annotation_changes_body_and_color`；`cargo test --lib` **315 passed / 0 failed / 8 ignored**；`npm run build` main **649.52 kB / gzip 218.85 kB**、CSS **275.20 kB**、whiteboard **66.25 kB**；NSIS **19,087,575 B / 18.20 MiB**，主程序 **27,607,040 B**；安装后 SHA256 `0376F4A67E5A30813410F0F7337E6CE1B85BB71EC78CD1FD0A582A1DDEB673FC`；已安装并启动验证。
+- **边界**：编辑在右栏顶部，不是正文浮层；页边卡按第一个 segment 绝对定位，同段多条未压测；索引按 H2 分组，长标题截断；旧标注需手动补批注；清空 body 不删除标注；窄屏仍隐藏右栏。
+
+2026-11-29 — P274: 标注 E 收口（删除划线 + 去定位金线）
+
+- **问题**：① 已有划线点开只有取消/保存，无法删除；② 定位正文时左侧 2px 金色竖线带 scaleY 动画，视觉上会抖。
+- **修复**：`AnnotationComposer` 增加 `deletable` / `delete`，编辑态显示「删除」→「确认删除？」；`deleteEditingAnnotation()` 调 `removeAnnotation`，删完退出编辑。删除 `.unit.is-flash::before`、`@keyframes locate-rule` 和 reduced-motion 分支，只保留无轮廓/无背景的 `.unit.is-flash .prose` reset。
+- **实测**：临时新增第 5 条划线 → 点开 → 点删除 → 文字变「确认删除？」→ 再点 → `list_annotations` 从 5 回到 4，原 4 条不变；点击划线后 `unit.is-flash::before` 为 `none`。截图 `shots/p272/app-e-delete.png`。
+- **构建**：`cargo test --lib` **315 passed / 8 ignored**；`npm run build` main **649.52 kB / gzip 218.85 kB**、CSS **275.20 kB**；NSIS **19,087,575 B / 18.20 MiB**，主程序 **27,607,040 B**；安装后 SHA256 `0376F4A67E5A30813410F0F7337E6CE1B85BB71EC78CD1FD0A582A1DDEB673FC`。
+- **边界**：删除为两步确认；删除后页边卡/索引立即更新；没有撤销。

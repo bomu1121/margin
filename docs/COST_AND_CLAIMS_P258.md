@@ -8,12 +8,15 @@
 
 `production_get` 返回的 `JobDetail` 新增 `cost`：
 
-- `aiCost`：AI 调用费用（按任务创建时的模型价）
-- `asrCost`：音频秒数 / 60 × 任务创建时的 ASR 单价
+- `aiCost`：AI 调用费用；优先取服务商响应里的实报 `cost`，没有时才用 models.dev 目录价
+- `aiCostSource`：`provider` / `catalog` / `none`
+- `asrCost`：音频秒数 / 60 × 自动带入的 ASR 单价
 - `totalCost`：两者合计
 - `asrPriced` / `aiPriced` / `fullyPriced`：分开标识哪一段没价
 
-任务详情「用量」新增三格：AI 费用、ASR 费用、已计价合计。ASR 单价为 0 时明确显示 **「ASR 未计价」**，不再把未知转写成本混进总额。
+任务详情「用量」新增三格：AI 费用、ASR 费用、已计价合计。AI 费用会标「服务商实报」或「目录价估算」；ASR 单价为 0 时明确显示 **「ASR 未计价」**，不再把未知转写成本混进总额。
+
+手动报价入口已经移除，后端也不再让手动价目覆盖服务商价或目录价：没有价就显示未计价，不再要求用户编一个数。设置页「本月用量」同样优先用服务商实报，缺失实报的任务和单次调用才按目录价估算；ASR 另按官方单价补算，并在文案里标清哪些是实报、哪些是估算。
 
 ### 单价来源与实测
 
@@ -96,9 +99,9 @@ GET https://api.xiaomimimo.com/v1/platform/usage/daily?start_date=...&end_date=.
 
 ## 3. 验证
 
-- `cargo test --lib`：**306 passed / 0 failed / 8 ignored**（成本拆分、官方日账解析单测）
-- `npm run build`：通过；main 642.29 kB / gzip 216.84 kB；CSS 271.29 kB
-- NSIS **19,084,961 B / 18.20 MiB**，主程序 **27,548,160 B**
+- `cargo test --lib`：**304 passed / 0 failed / 8 ignored**（成本拆分、官方日账解析、本月用量实报优先单测）
+- `npm run build`：通过；main 639.76 kB / gzip 216.31 kB；CSS 270.89 kB
+- NSIS **19,080,914 B / 18.20 MiB**，主程序 **27,545,600 B**
 - 截图 `shots/audit/p258-cost-ledger.png`、`shots/audit/p258-asr-settings-final.png`
 
 ## 4. 边界

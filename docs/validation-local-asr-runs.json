@@ -1,0 +1,43 @@
+{
+  "measuredAt": "2026-11-28T11:10:09.369Z",
+  "runs": [
+    {
+      "index": 2,
+      "jobId": "run_9ea5874aee2a4a30923f006520891773",
+      "status": "success",
+      "error": "",
+      "durationMs": 271660,
+      "audioSeconds": 1417.9999999999998,
+      "cost": 0.3440940988444444,
+      "transcriptChars": 8604,
+      "transcriptLines": 24,
+      "rejectLines": 0,
+      "line1Chars": 378,
+      "line9Chars": 380,
+      "localPosts": 1,
+      "noteRelPath": "验收-本地兜底-2026-11-28/【老吏视角】读原始材料，看真实历史 (2).md",
+      "noteChars": 5476,
+      "hasUnheard": false,
+      "citations": 0
+    },
+    {
+      "index": 3,
+      "jobId": "run_b40dbf65f82d4fbf902441ec27aad8cf",
+      "status": "success",
+      "error": "",
+      "durationMs": 256544,
+      "audioSeconds": 1417.9999999999998,
+      "cost": 0.3439581052444444,
+      "transcriptChars": 8605,
+      "transcriptLines": 24,
+      "rejectLines": 0,
+      "line1Chars": 378,
+      "line9Chars": 380,
+      "localPosts": 1,
+      "noteRelPath": "验收-本地兜底-2026-11-28/【老吏视角】读原始材料，看真实历史 (3).md",
+      "noteChars": 4772,
+      "hasUnheard": false,
+      "citations": 1
+    }
+  ]
+}

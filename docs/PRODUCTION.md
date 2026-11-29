@@ -327,7 +327,7 @@ Vue 制作台（页边笔记主窗口）
 | `production_logs` | 运行日志（每条截断 8000 字符） |
 | `production_prompts` | 自定义提示词 |
 | `production_prompt_versions` | 提示词版本快照 |
-| `production_model_prices` | 手动价目（provider + model） |
+| `production_model_prices` | 遗留手动价目表；P258 后不再参与计价 |
 | `production_checkpoints` | 单元级检查点（payload + usage） |
 | `production_subscriptions` | UP 订阅：mid、间隔、模板/提示词、过滤、基线/下次检查/错误 |
 | `production_seen_videos` | 已见视频：vault+mid+bvid 唯一，状态/任务/笔记、最近视频展示 |
@@ -424,13 +424,15 @@ npm run build
 - **模型接入只实测了 DeepSeek 的真实对话**：models.dev 目录、provider 切换、价格显示、无 Key 报错、DeepSeek 连接测试都真机走过；Anthropic/Gemini/OpenRouter 的 `/models`、chat、余额，以及 OpenRouter 的 `usage.cost` 没有有效 key 验收。
 - **断网缓存回退没有实测**：24h 缓存 + stale 回退代码存在，但没有拔网线/改 hosts 验证。
 - **任务详情 usage 的真实数据仍有限**：`run_be4f…` 的 7,708 / 5,789 / 3,904 和 ¥0.0333 是漏计校对/抽取前的下限；2026-11-07 后 mock 任务 2M/2M ¥80、3M/3M ¥120 验证了修正后的口径，其他 provider 没有真实账单核对。
-- **ASR 仍是手填每分钟单价**：P0-06 只移除 AI 模型单价；ASR 自动计价在 P2-09。
+- **ASR 自动计价只覆盖已知官方价**：`mimo-v2.5-asr` 自动带入 ¥0.5/小时；其他 ASR 模型没有公开目录价时标「未计价」，设置页不再要求手填。
 - **MiMo 已用真实 18 分钟视频跑通**：先按 10 分钟分段再转写；超长音频仍受单段 10MB 限制，分段后每段 48kbps MP3 约 3–4MB。
 - **速览版已恢复 SF 两步配方**，但原文排版从 Obsidian callout 改成了原生 `##` 小节；旧 SF 笔记里的 `> [!summary]` 目前仍不会自动渲染成盒子。
-- **ASR 单价仍是 0**：任务里的 audioSeconds 987 只记录时长，没有计入金额；估算金额目前只含 AI token。
+- **ASR 只有官方日账是实报**：单任务仍按音频秒数 × 官方单价估算；`/platform/usage/daily` 是账号级汇总，没有 request id，不能逐任务对账。
+- **ASR HTTP 200 拒答已拦截（P261）**：MiMo 对敏感分段可能返回 `The request was rejected because it was considered high risk`；P261 起客户端和流水线都会识别并让任务失败，带 `第 N/24 段`，不再写进转写。已受影响的旧笔记不会自动修复。
+- **本地 ASR 兜底是可选项（P262）**：设置里可填用户自建的 OpenAI 兼容 ASR 地址/模型/可选 Key；主 ASR 失败时只把该音频分段发给本地服务。页边不打包模型、不部署服务器；本地成本仍按 MiMo 单价估算，账本不区分。
 - **ffmpeg 解析**：这台机器曾出现一次 ffmpeg 退出但 stderr 为空；已改为按字节读取并 lossy 解码 stderr、错误里带 exit code。最终验收把「设置 → 制作 → ffmpeg 路径」显式设为 WinGet 的绝对路径。
-- **手动价目是用户填的估算值**：不是服务商账单，不随模型目录更新；只按 provider + model 精确匹配，不做日期后缀归一。
-- **手动价目没有真实服务商账单核验**：用 DeepSeek provider + 未收录模型 + 本地 mock 验证了 `手动 > 目录` 和 ¥80/¥120 的精确成本；自定义 provider 的 UI 保存/清除已走，但没有用它的真实 key 跑任务。
+- **手动报价入口已移除**：`production_model_prices` 表和命令仍留在库里，但 `resolve_price` / 模型列表 / 月度汇总都不再读取；没有价就标「未计价」，不再要求用户编一个数。
+- **服务商实报分支缺 live 账单**：成本优先取服务商响应的 `usage.cost`（OpenRouter 等），缺失才用 models.dev 目录价；现有 213 个任务都没有 `provider_cost`，这条分支目前只有单测覆盖。
 - **模型排序是前端排序**：只作用于已拉取的模型列表，先过滤再排序再截前 80；不是服务商推荐排序。
 - **复制模型 ID 依赖 Tauri clipboard 插件**：不再触发 WebView2 的剪贴板权限框；安装包因此增加约 0.12 MiB。
 - **token 统计已修正但旧任务不回填**：校对/合并/属性抽取的调用之前漏计；2026-11-07 后新任务计入，旧任务（包括 `run_be4f…`）的金额是下限。
@@ -438,6 +440,7 @@ npm run build
 - **阶梯价/峰谷价未实现**：按目录基础档估算；DeepSeek 峰谷价在 provider 说明里标注。
 - **练一练**依赖模型返回 JSON；解析器兼容数组和 `{items:[]}`，但只用 mock 文本验证过流程，没有用真实模型验证题目质量。
 - **「系列综述」仍合并**：其他视频模板多输入会拆成每个视频一个任务、一篇笔记；系列综述保留合并语义，分篇与综述的边界还需要产品确认。
+- **正文转写标记已禁用（P259）**：校对提示词不再输出“听不清”，成稿提示词禁止把该词写进正文；旧自定义提示词的旧规则在加载时改写，成稿最后再走 `strip_unheard_markers()`。可见旧稿 9 篇 / 11 处已按上下文逐处改写，仓库样例另 2 篇 / 4 处也清理；隐藏 `.trash` 与 `.yebian` 历史产物未动。
 - **提示词版本只覆盖自定义提示词**：内置提示词在代码里，不能在界面改也不能建版本；每次保存自定义提示词才生成版本，内容相同不重复生成。
 - **提示词 diff 是行级 LCS**：只能看当前草稿和某一个历史版本的差异，不能选两个历史版本互比，也不能按 hunk 合并；恢复是整段替换。
 - **同名自定义只做了提示**：自定义与内置同名时警告会覆盖内置；两个自定义同名时按数据库顺序取第一个，没有唯一性约束。
