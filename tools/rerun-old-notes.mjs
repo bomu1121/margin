@@ -1,18 +1,31 @@
-// Re-runs pending legacy notes from docs/rerun-queue.json using their original
-// Bilibili videos, the conclusion+sections brief and the content-aware tagger.
+// Re-runs pending legacy notes from a queue using their original Bilibili
+// videos, the conclusion+sections brief and the content-aware tagger.
 // usage: node tools/rerun-old-notes.mjs
 // App must be running with CDP on YEBian_RERUN_PORT (default 9223).
+// Optional env:
+//   YEBian_RERUN_QUEUE  queue path (default docs/rerun-queue.json)
+//   YEBian_RERUN_VAULT  vault root (default src-tauri/target/debug/sample-vault)
+//   YEBian_RERUN_FOLDER destination folder (default 更新待审)
+//   YEBian_RERUN_OUT    result JSON path (default docs/rerun-batch-latest.json)
+//   YEBian_RERUN_LIMIT  only take the first N pending notes
+//   YEBian_RERUN_CONFLICT  keep_both (default) or empty to reuse the stable note id
 
 import fs from 'node:fs'
 import path from 'node:path'
 import { connectCdp, invoke } from './lib/cdp.mjs'
 
 const port = Number(process.env.YEBian_RERUN_PORT || 9223)
-const queuePath = path.resolve('docs/rerun-queue.json')
+const queuePath = path.resolve(process.env.YEBian_RERUN_QUEUE || 'docs/rerun-queue.json')
+const vaultRoot = path.resolve(process.env.YEBian_RERUN_VAULT || 'src-tauri/target/debug/sample-vault')
+const outFolder = process.env.YEBian_RERUN_FOLDER || '更新待审'
+const outPath = path.resolve(process.env.YEBian_RERUN_OUT || 'docs/rerun-batch-latest.json')
+const conflictAction = process.env.YEBian_RERUN_CONFLICT ?? 'keep_both'
+const limit = Number(process.env.YEBian_RERUN_LIMIT || 0)
 const queue = JSON.parse(fs.readFileSync(queuePath, 'utf8'))
-const pending = Array.isArray(queue.pending) ? queue.pending : []
+const allPending = Array.isArray(queue.pending) ? queue.pending : []
+const pending = limit > 0 ? allPending.slice(0, limit) : allPending
 if (!pending.length) {
-  console.log('no pending notes in docs/rerun-queue.json')
+  console.log(`no pending notes in ${queuePath}`)
   process.exit(0)
 }
 
@@ -30,7 +43,7 @@ const BRIEF = `把素材写成一份可直接阅读的笔记。只保留结论�
    - 需要时在节末加一句限定/反例；没有就不写，不要机械凑三段。
    - 一节只放一个中心判断；不要把背景、原因、影响拆成多个标签。
 4. 小节顺序按论证链，不按视频时间顺序。上一节的结论是下一节的前提；第一节放最关键的机制或反常识点，不要从背景开始。
-5. 作者观点写成“作者认为/节目判断”，不要写成客观事实或机构认定；素材用“恐怕/目测/可能”等弱语气时保留弱语气，不要升级成“大概率/必然/已经”。逐字引用前核对主语和否定词，不要把“砍不动”写成“砍得动”，不要漏掉“不/没/未”。遇到【听不清】或转写缺口原样保留，不要补成具体名词；不要补全素材里没有出现的公司全名、机构全名。
+5. 作者观点写成“作者认为/节目判断”，不要写成客观事实或机构认定；素材用“恐怕/目测/可能”等弱语气时保留弱语气，不要升级成“大概率/必然/已经”。逐字引用前核对主语和否定词，不要把“砍不动”写成“砍得动”，不要漏掉“不/没/未”。遇到转写缺口不要补成具体名词，也不要把“听不清”“未听清”写进任何正文；缺口影响判断时，只在“不确定与未展开”里说明一次，无法确认就写“原文未说明”。不要补全素材里没有出现的公司全名、机构全名。
 6. 不写 YAML，不写“以下是笔记”；不补素材没有的事实、数字、引语、链接。
 7. 只有某一节确实需要对比、时间线或流程时，才写一个自包含 HTML 视觉块，并放在那一节里；不要为了配图而配图。
 8. 文末按系统要求追加 yebian-claims 清单；只列史载/转述，判断不列；claims 的 quote 必须逐字来自正文和素材，改写句不要放进 quote；找不到逐字句时宁可少列。
@@ -102,9 +115,9 @@ for (const target of pending) {
       drillCount: 6,
       mindDepth: 3,
       styles: [],
-      conflictAction: '',
+      conflictAction,
       destination: 'folder',
-      folder: '更新待审',
+      folder: outFolder,
       auto: false,
       subscriptionId: '',
       traceNoteId: '',
@@ -133,7 +146,7 @@ for (const target of pending) {
       continue
     }
     const notePath = final.noteRelPath
-    const abs = path.resolve('src-tauri/target/debug/sample-vault', notePath)
+    const abs = path.resolve(vaultRoot, notePath)
     const text = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : ''
     const front = frontMatter(text)
     const body = bodyText(text)
@@ -179,7 +192,7 @@ for (const target of pending) {
   }
 }
 
-const out = path.resolve('docs/rerun-batch-latest.json')
+const out = outPath
 fs.writeFileSync(out, JSON.stringify({ measuredAt: new Date().toISOString(), queue: queuePath, rows }, null, 2))
 console.log('\nwrote', out)
 console.log('auto remains paused; re-enable after review')
