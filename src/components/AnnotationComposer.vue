@@ -45,7 +45,7 @@ onBeforeUnmount(() => window.clearTimeout(confirmTimer))
 </script>
 
 <template>
-  <div class="anno-composer">
+  <div class="anno-composer" :class="`is-${color}`">
     <header class="anno-composer-head">
       <span class="anno-composer-label">{{ label || '标注' }}</span>
       <button

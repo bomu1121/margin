@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRoute, useRouter } from 'vue-router'
 
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
-import { ArrowUpRight, BookOpen, Check, ChevronRight, Copy, Crosshair, ExternalLink, LoaderCircle, PanelRightClose, PanelRightOpen, Sparkles } from 'lucide-vue-next'
+import { ArrowUpRight, BookOpen, Check, ChevronRight, Copy, Crosshair, ExternalLink, Info, Link2, List, LoaderCircle, MessageSquareText, PanelRightClose, PanelRightOpen, Quote, Sparkles } from 'lucide-vue-next'
 
 import AnnotationCard from '../components/AnnotationCard.vue'
 import AnnotationComposer from '../components/AnnotationComposer.vue'
@@ -55,7 +55,7 @@ const annotationIndexOpen = ref(false)
 const activeAnnotationId = ref('')
 const hoverAnnotationId = ref('')
 type RailTab = 'facts' | 'citations' | 'notes' | 'links' | 'info' | 'toc'
-const railTab = ref<RailTab>('citations')
+const railTab = ref<RailTab>('notes')
 const noteCitations = ref<NoteCitation[]>([])
 const citeRunning = ref(false)
 const citeError = ref('')
@@ -66,16 +66,19 @@ const viewportWidth = ref(window.innerWidth)
 const railBody = ref<HTMLElement | null>(null)
 const railAnnoLayer = ref<HTMLElement | null>(null)
 function railMaxWidth(): number {
-  return viewportWidth.value <= 1180 ? 330 : RAIL_MAX
+  if (viewportWidth.value <= 1180) return 300
+  if (viewportWidth.value <= 1500) return 320
+  return RAIL_MAX
 }
 function storedRailNumber(): number {
   const value = Number(window.localStorage.getItem('yebian.rail.width'))
-  const fallback = window.innerWidth <= 1180 ? 330 : 380
+  const fallback = window.innerWidth <= 1180 ? 300 : window.innerWidth <= 1500 ? 320 : 340
   return Number.isFinite(value) && value >= RAIL_MIN && value <= RAIL_MAX ? value : fallback
 }
 const railPreferredWidth = ref(storedRailNumber())
 const railWidth = computed(() => Math.min(railPreferredWidth.value, railMaxWidth()))
-const railCollapsed = ref(window.localStorage.getItem('yebian.rail.collapsed') === '1')
+const railCollapsed = ref(window.localStorage.getItem('yebian.rail.collapsed.v2') !== '0')
+const railAutoOpened = ref(false)
 const railResizing = ref(false)
 const railStyle = computed(() => ({ '--rail-width': `${railWidth.value}px` }))
 let railStartX = 0
@@ -307,6 +310,9 @@ const noteCards = computed(() =>
 )
 
 const noteCount = computed(() => noteCards.value.length)
+const marginCards = computed(() =>
+  noteCards.value.filter((item) => item.annotation.id !== editingAnnotationId.value),
+)
 
 const annotationGroups = computed(() => {
   const sectionByBlock = new Map<string, string>()
@@ -1027,7 +1033,7 @@ function locateFact(fact: Fact): void {
 
 function persistRail(): void {
   window.localStorage.setItem('yebian.rail.width', String(railPreferredWidth.value))
-  window.localStorage.setItem('yebian.rail.collapsed', railCollapsed.value ? '1' : '0')
+  window.localStorage.setItem('yebian.rail.collapsed.v2', railCollapsed.value ? '1' : '0')
 }
 
 function applyRailWidth(value: number): void {
@@ -1036,13 +1042,28 @@ function applyRailWidth(value: number): void {
 }
 
 function toggleRail(): void {
+  railAutoOpened.value = false
   railCollapsed.value = !railCollapsed.value
   persistRail()
   window.dispatchEvent(new Event('yb-scroll-rescan'))
 }
 
+function selectRailTab(tab: RailTab): void {
+  railAutoOpened.value = false
+  if (railCollapsed.value) {
+    railCollapsed.value = false
+    persistRail()
+  }
+  railTab.value = tab
+  if (tab !== 'notes') annotationIndexOpen.value = false
+  void nextTick(() => {
+    if (tab === 'notes') scheduleRailLayout()
+    if (tab === 'toc') updateTocActive()
+  })
+}
+
 function resetRailWidth(): void {
-  applyRailWidth(window.innerWidth <= 1180 ? 330 : 380)
+  applyRailWidth(window.innerWidth <= 1180 ? 300 : window.innerWidth <= 1500 ? 320 : 340)
   persistRail()
 }
 
@@ -1115,6 +1136,14 @@ async function load(id: string): Promise<void> {
     void restoreActiveTrace(id)
     if (annotations.value.length) railTab.value = 'notes'
     await nextTick()
+    // Notes without margin notes get the full reading width by default. The
+    // margin only opens itself when there is an actual annotation to show.
+    if (noteCards.value.length && railCollapsed.value) {
+      railCollapsed.value = false
+      railAutoOpened.value = true
+      // Do not persist an automatic open: a later visit to a note without
+      // margin notes should return to the full-width default.
+    }
     docScroll.value?.scrollTo({ top: 0 })
     const factFocus = String(route.query.fact ?? '')
     if (factFocus) await restoreFactFocus(factFocus)
@@ -1135,6 +1164,16 @@ watch(
     void nextTick(() => {
       paintHighlights()
       layoutRailNotes()
+      if (
+        railAutoOpened.value &&
+        !noteCards.value.length &&
+        !pendingSegments.value.length &&
+        !editingAnnotationId.value
+      ) {
+        railAutoOpened.value = false
+        railCollapsed.value = true
+        persistRail()
+      }
     })
   },
   { deep: true },
@@ -1314,6 +1353,7 @@ function captureSelection(): void {
   activeAnnotationId.value = ''
   selection.removeAllRanges()
   railTab.value = 'notes'
+  revealRailForAnnotation(true)
   paintHighlights()
   void nextTick(() => {
     layoutRailNotes()
@@ -1563,10 +1603,11 @@ function locateBlock(blockId: string): void {
   else window.setTimeout(() => flash(el), 180)
 }
 
-function revealRailForAnnotation(): void {
+function revealRailForAnnotation(auto = false): void {
+  railAutoOpened.value = auto
   if (!railCollapsed.value) return
   railCollapsed.value = false
-  persistRail()
+  if (!auto) persistRail()
   window.dispatchEvent(new Event('yb-scroll-rescan'))
 }
 
@@ -1622,7 +1663,7 @@ function layoutRailNotes(): void {
     const top = segmentTop(composerSegment)
     if (top !== null) items.push({ top: top - bodyTop, el: composer, priority: 0 })
   }
-  for (const item of noteCards.value) {
+  for (const item of marginCards.value) {
     const card = layer.querySelector<HTMLElement>(`[data-anno="${CSS.escape(item.annotation.id)}"]`)
     const first = item.annotation.segments[0]
     const top = first ? segmentTop(first) : null
@@ -1630,7 +1671,7 @@ function layoutRailNotes(): void {
     items.push({ top: top - bodyTop, el: card, priority: 1 })
   }
   items.sort((left, right) => left.top - right.top || left.priority - right.priority)
-  let bottom = 58
+  let bottom = 44
   for (const item of items) {
     const top = Math.max(item.top, bottom)
     item.el.style.top = `${Math.round(top)}px`
@@ -1854,32 +1895,30 @@ onBeforeUnmount(() => {
       @keydown.home.prevent="resetRailWidth"
     />
 
-    <aside class="rail">
-      <button type="button" class="rail-expand-edge" aria-label="展开右栏" title="展开右栏" @click="toggleRail">
-        <PanelRightOpen :size="15" />
-      </button>
+    <aside class="rail" :class="`rail--${railTab}`">
       <div class="rail-top">
         <div class="rail-title">
-          <b>本页</b>
+          <span class="rail-kicker">页边</span>
+          <span v-if="railTab === 'notes'" class="rail-meta">{{ annotations.length }} 标注</span>
           <button type="button" class="rail-collapse" aria-label="收起右栏" title="收起右栏" @click="toggleRail">
             <PanelRightClose :size="14" />
           </button>
         </div>
-        <div class="rail-tabs" role="tablist" aria-label="笔记侧栏">
-          <button type="button" role="tab" :aria-selected="railTab === 'citations'" :class="{ 'is-active': railTab === 'citations' }" @click="railTab = 'citations'">
-            出处<span>{{ noteCitations.length }}</span>
+        <div class="rail-tabs" role="tablist" aria-label="笔记页边">
+          <button type="button" role="tab" aria-label="标注" title="标注" :aria-selected="railTab === 'notes'" :class="{ 'is-active': railTab === 'notes' }" @click="selectRailTab('notes')">
+            <MessageSquareText :size="13" /><span>{{ annotations.length }}</span>
           </button>
-          <button type="button" role="tab" :aria-selected="railTab === 'notes'" :class="{ 'is-active': railTab === 'notes' }" @click="railTab = 'notes'; annotationIndexOpen = false">
-            标注<span>{{ annotations.length }}</span>
+          <button type="button" role="tab" aria-label="出处" title="出处" :aria-selected="railTab === 'citations'" :class="{ 'is-active': railTab === 'citations' }" @click="selectRailTab('citations')">
+            <Quote :size="13" /><span>{{ noteCitations.length }}</span>
           </button>
-          <button type="button" role="tab" :aria-selected="railTab === 'links'" :class="{ 'is-active': railTab === 'links' }" @click="railTab = 'links'">
-            关联
+          <button type="button" role="tab" aria-label="关联" title="关联" :aria-selected="railTab === 'links'" :class="{ 'is-active': railTab === 'links' }" @click="selectRailTab('links')">
+            <Link2 :size="13" />
           </button>
-          <button v-if="tocItems.length" type="button" role="tab" :aria-selected="railTab === 'toc'" :class="{ 'is-active': railTab === 'toc' }" @click="railTab = 'toc'; updateTocActive()">
-            目录<span>{{ tocItems.length }}</span>
+          <button v-if="tocItems.length" type="button" role="tab" aria-label="目录" title="目录" :aria-selected="railTab === 'toc'" :class="{ 'is-active': railTab === 'toc' }" @click="selectRailTab('toc')">
+            <List :size="13" /><span>{{ tocItems.length }}</span>
           </button>
-          <button type="button" role="tab" :aria-selected="railTab === 'info'" :class="{ 'is-active': railTab === 'info' }" @click="railTab = 'info'">
-            信息
+          <button type="button" role="tab" aria-label="信息" title="信息" :aria-selected="railTab === 'info'" :class="{ 'is-active': railTab === 'info' }" @click="selectRailTab('info')">
+            <Info :size="13" />
           </button>
         </div>
       </div>
@@ -2191,7 +2230,7 @@ onBeforeUnmount(() => {
               </div>
 
               <AnnotationCard
-                v-for="item in noteCards"
+                v-for="item in marginCards"
                 :key="item.annotation.id"
                 class="anno-rail-card"
                 :annotation="item.annotation"
@@ -2305,5 +2344,16 @@ onBeforeUnmount(() => {
         </section>
       </div>
     </aside>
+
+    <button
+      v-if="railCollapsed"
+      type="button"
+      class="rail-reopen"
+      aria-label="展开页边"
+      title="展开页边"
+      @click="toggleRail"
+    >
+      <PanelRightOpen :size="13" /><span>页边</span>
+    </button>
   </div>
 </template>

@@ -5766,3 +5766,12 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **修复**：TAT 在服务器执行 `wg set wg0 peer ikEv... remove`、`wg set wg0 peer icGU... allowed-ips 10.88.0.3/32`，并把 `wg0.conf` 中的旧 peer 公钥替换为新公钥；办公室把 `client2.conf` 的 Peer PublicKey 改为 `QFPR6...`，卸装/重装 `WireGuardTunnel$client2`。
 - **结果**：办公室 `wg show` 出现 `latest handshake: 16 seconds ago`，`curl http://10.88.0.1:8787/v1/health` → `{"ok":true}`；应用 `sync_health` 自动改写 `serverUrl` 为 `http://10.88.0.1:8787`，游标 12579→14972、笔记 55→77 篇（补回 22 篇日本相关）、lastError 空、lastSyncAt 更新到 2026-11-30。SSH 自启 `YebianSyncTunnel.vbs` 改名 `.disabled-2026-11-30`。
 - **边界**：只改部署与文档，没有重打安装包；旧 SSH 防火墙规则和服务器上的 `client2.conf` 副本暂未删除；私钥、token 未写入文档或 Git。
+
+2026-11-30 — P278: 透明页边重建
+
+- **问题**：左右两侧都是实色 rail，正文被夹在中间；收起右栏仍留 28px 窄条，正文拿不回宽度；标注卡在实色 rail 上仍像侧栏列表。
+- **调研**：Tufte CSS 的 sidenote/marginnote 用同纸、无卡片、贴正文行的页边；Google Docs 用正文高亮 + 右侧 margin thread，评论宽度随窗口调整。采用同纸/透明/行对齐和“操作按需出现”，不采用每条批注一张卡片。
+- **实现**：`railTab` 默认 notes；`localStorage` 改 `yebian.rail.collapsed.v2`，默认收起；加载后发现带正文批注才自动展开（不写回 localStorage），删除最后一条/取消新建后自动收回；收起 `grid-template-columns: 1fr`，`aside.rail` display:none，正文 max-width 1320；浮动「页边」胶囊绝对定位不占宽。页边 rail 背景/边框透明，tabs 改为 5 个 icon+计数；标注卡/输入卡无白底阴影，只保留批注色左线；出处无卡片行、01/02 编号、操作 hover 才出现；事实/目录/信息去实色底。
+- **实测**：1707 窗口收起正文 **1267px**，展开正文 **923px + 页边 344px**；批注卡 y=168、正文高亮 y=163.7，差 4.3px；默认无批注时 `rail display:none`，有批注自动 `note-layout` 展开；取消新建后回到 rail-collapsed。`npm run build` main **651.86 kB / gzip 219.39 kB**、CSS **280.92 kB**、whiteboard 66.25 kB。
+- **截图**：p278/default-collapsed-1920、margin-auto-1920、anno-1440、citations-final-1920、anno-dark-1920、final-900；临时批注已删除。
+- **边界**：没有独立视觉评审或用户实验；900 以下仍隐藏右栏；纯划线不占页边（P273）；自动展开不持久化；页边宽度按视口分档（<=1180 300 / <=1500 320 / 以上用户值）；未重打安装包。

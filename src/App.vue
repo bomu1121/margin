@@ -37,7 +37,9 @@ function storedNumber(key: string, fallback: number, min: number, max: number): 
   return Number.isFinite(value) && value >= min && value <= max ? value : fallback
 }
 function sidebarMaxWidth(): number {
-  return viewportWidth.value <= 1180 ? 280 : SIDEBAR_MAX
+  if (viewportWidth.value <= 1180) return 280
+  if (viewportWidth.value <= 1500) return 320
+  return SIDEBAR_MAX
 }
 const sidebarPreferredWidth = ref(storedNumber('yebian.shell.sidebar.width', window.innerWidth <= 1180 ? 200 : 240, SIDEBAR_MIN, SIDEBAR_MAX))
 const sidebarWidth = computed(() => Math.min(sidebarPreferredWidth.value, sidebarMaxWidth()))
