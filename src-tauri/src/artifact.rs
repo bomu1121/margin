@@ -486,7 +486,11 @@ fn file_from_front(front: &HashMap<String, String>) -> ArtifactFile {
 }
 
 fn is_artifact_note(rel: &str, front: &HashMap<String, String>) -> bool {
-    rel.starts_with(&format!("{STUDIO_FOLDER}/")) || front.contains_key("scribeflow_artifact")
+    rel.starts_with(&format!("{STUDIO_FOLDER}/"))
+        || front.contains_key("scribeflow_artifact")
+        // Older hand-written notes are not Studio output, but an explicit
+        // original URL is still enough to show the source card and in-app video.
+        || front.get("原始链接").is_some_and(|url| !url.trim().is_empty())
 }
 
 fn resolve_sidecar_note(root: &Path, sidecar: &Path, file: &ArtifactFile) -> Option<PathBuf> {
@@ -690,6 +694,52 @@ id: n2
         assert!(artifacts[0].derived);
         assert!(artifacts[0].note_exists);
         assert_eq!(artifacts[0].source.as_ref().unwrap().label, "B站");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn original_link_outside_studio_exposes_source() {
+        let root = std::env::temp_dir().join(format!("yebian-artifact-link-{}", Uuid::new_v4().simple()));
+        fs::create_dir_all(root.join("历史")).unwrap();
+        let note = root.join("历史").join("旧视频.md");
+        fs::write(
+            &note,
+            "---
+id: n3
+标题: 旧视频
+来源: B站
+作者: UP
+原始链接: https://www.bilibili.com/video/BV1D9ySzsEmk
+创建日期: 2026-11-05
+---
+
+正文
+",
+        )
+        .unwrap();
+        let meta = NoteMeta {
+            id: "n3".into(),
+            path: note.to_string_lossy().into(),
+            rel_path: "历史/旧视频.md".into(),
+            title: "旧视频".into(),
+            up: "UP".into(),
+            date: "2026-11-05".into(),
+            published: String::new(),
+            domain: "历史".into(),
+            tags: vec![],
+            people: vec![],
+            events: vec![],
+            periods: vec![],
+            run_id: String::new(),
+            mtime: 0,
+            chars: 2,
+            annotation_count: 0,
+            is_new: false,
+        };
+        let artifact = for_note(&root, &note, &meta).expect("front matter source should build an artifact");
+        let source = artifact.source.expect("source");
+        assert_eq!(source.kind, "B站");
+        assert_eq!(source.url, "https://www.bilibili.com/video/BV1D9ySzsEmk");
         let _ = fs::remove_dir_all(root);
     }
 }
