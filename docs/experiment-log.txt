@@ -5784,3 +5784,11 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **实测**：hover 靠近 doc 右缘时 `.yb-scrollbar` 为 `is-visible`、bar 8px、thumb `color(srgb 0.372549 0.419608 0.462745 / 0.28)`、宽 4px；700ms 后 class 移除。截图 `shots/p279/scrollbar-light-1920.png`。
 - **构建**：main 651.86 kB / gzip 219.39 kB、CSS 281.02 kB、whiteboard 66.25 kB。
 - **边界**：只调 overlay 和时序，没有增加“常显/自动/隐藏”设置；没有测量对比度数值或做用户实验；未重打安装包。
+
+2026-11-30 — P280: 目录高亮抖动修正
+
+- **可能来源一**：`.rail-toc button.is-active` 加了 `font-weight:500`，长标题在 320px 页边里可能因字重变化换行，导致目录项高度/后续项位置跳动。现在 active 只保留左侧金色线 + `color: var(--ink)`，不改字重。
+- **可能来源二**：点击目录后平滑滚动期间，`onDocScroll` 每帧重算 active，高亮会从旧条目一路跳到新条目；看起来像目录在抖。现在点击时锁定被点击项（`tocLocked`），`scrollend` 或 900ms 后恢复 scrollspy；滚动事件用 rAF 合并。
+- **文末**：长文档最后几节永远到不了视口顶部，原来会卡在倒数第二项；现在 `scrollTop + clientHeight >= scrollHeight - 2` 时直接高亮最后一节。
+- **实测**：6 项目录高度 `[50,50,31,50,31,50]` 在所有 active 状态下不变，所有项 `font-weight=400`；点第 6 项后 active=5、scrollTop=2525=max；长距离滚动（点第 1 项）在 1.1s 内 active 始终 0。`npm run build` main 652.27 kB / gzip 219.52 kB、CSS 281.00 kB。
+- **边界**：没有真实鼠标逐帧录屏；末尾小节仍无法滚到顶部，只能高亮最后一项；未重打安装包。

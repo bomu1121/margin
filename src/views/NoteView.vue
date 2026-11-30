@@ -1646,6 +1646,9 @@ async function copyPath(): Promise<void> {
 }
 
 let railLayoutFrame = 0
+let tocFrame = 0
+let tocUnlockTimer = 0
+let tocLocked = false
 
 function layoutRailNotes(): void {
   if (railTab.value !== 'notes' || annotationIndexOpen.value) return
@@ -1687,9 +1690,17 @@ function scheduleRailLayout(): void {
   })
 }
 
+function scheduleTocActive(): void {
+  if (tocFrame) return
+  tocFrame = requestAnimationFrame(() => {
+    tocFrame = 0
+    updateTocActive()
+  })
+}
+
 function onDocScroll(): void {
   scheduleRailLayout()
-  updateTocActive()
+  scheduleTocActive()
 }
 
 const tocItems = computed(() =>
@@ -1700,6 +1711,10 @@ const tocItems = computed(() =>
 const tocActive = ref(0)
 
 function updateTocActive(): void {
+  // While a TOC click is smooth-scrolling, keep the clicked item active.
+  // Recomputing on every frame makes the highlight run through all sections
+  // between the old and new position, which reads as a jittering directory.
+  if (tocLocked) return
   const scroller = docScroll.value
   if (!scroller || railTab.value !== 'toc') return
   const sections = scroller.querySelectorAll<HTMLElement>('.doc .sec')
@@ -1708,6 +1723,12 @@ function updateTocActive(): void {
   sections.forEach((element, index) => {
     if (element.getBoundingClientRect().top <= top) active = index
   })
+  // The final sections can never reach the top threshold on a long article;
+  // when the scroller is at the end, highlight the last rendered section
+  // instead of leaving the directory stuck several items above.
+  if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) {
+    active = Math.max(0, sections.length - 1)
+  }
   tocActive.value = active
 }
 
@@ -1717,11 +1738,25 @@ function scrollToSection(index: number): void {
   if (!scroller || !target) return
   const offset = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  tocLocked = true
+  tocActive.value = index
+  window.clearTimeout(tocUnlockTimer)
+  let unlocked = false
+  const unlock = () => {
+    if (unlocked) return
+    unlocked = true
+    tocLocked = false
+    window.clearTimeout(tocUnlockTimer)
+    updateTocActive()
+  }
   scroller.scrollTo({
     top: scroller.scrollTop + offset - 18,
     behavior: reduce ? 'auto' : 'smooth',
   })
-  tocActive.value = index
+  if (!reduce && 'onscrollend' in scroller) {
+    scroller.addEventListener('scrollend', unlock, { once: true })
+  }
+  tocUnlockTimer = window.setTimeout(unlock, reduce ? 0 : 900)
 }
 
 function onRailWheel(event: WheelEvent): void {
@@ -1759,6 +1794,8 @@ onBeforeUnmount(() => {
   citeOriginalObserver?.disconnect()
   window.clearTimeout(citeOriginalTimer)
   if (railLayoutFrame) cancelAnimationFrame(railLayoutFrame)
+  if (tocFrame) cancelAnimationFrame(tocFrame)
+  window.clearTimeout(tocUnlockTimer)
   window.clearTimeout(pathCopyTimer)
   window.clearTimeout(orphanDeleteTimer)
   stopTracePoll()
