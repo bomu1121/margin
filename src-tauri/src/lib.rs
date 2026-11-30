@@ -1,4 +1,5 @@
 mod artifact;
+mod audio;
 mod db;
 mod image_lookup;
 mod indexer;
@@ -310,6 +311,11 @@ fn update_annotation(
     color: String,
 ) -> Result<Annotation, String> {
     state.store.update_annotation(&id, &body, &color)
+}
+
+#[tauri::command(async)]
+fn set_app_audio_volume(volume: f32) -> Result<(), String> {
+    audio::set_app_volume(volume)
 }
 
 #[tauri::command(async)]
@@ -2261,6 +2267,7 @@ pub fn run() {
             add_annotation,
             update_annotation,
             delete_annotation,
+            set_app_audio_volume,
             mark_note_seen,
             relocate_annotations,
             list_folders,
