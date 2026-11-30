@@ -5792,3 +5792,13 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **文末**：长文档最后几节永远到不了视口顶部，原来会卡在倒数第二项；现在 `scrollTop + clientHeight >= scrollHeight - 2` 时直接高亮最后一节。
 - **实测**：6 项目录高度 `[50,50,31,50,31,50]` 在所有 active 状态下不变，所有项 `font-weight=400`；点第 6 项后 active=5、scrollTop=2525=max；长距离滚动（点第 1 项）在 1.1s 内 active 始终 0。`npm run build` main 652.27 kB / gzip 219.52 kB、CSS 281.00 kB。
 - **边界**：没有真实鼠标逐帧录屏；末尾小节仍无法滚到顶部，只能高亮最后一项；未重打安装包。
+
+2026-11-30 — P281: 收起页边时的标注流程
+
+- **问题**：P278 页边默认收起，但选中正文仍调用 `revealRailForAnnotation()` 自动展开页边；点已有批注也走页边。用户选择“收起”后一标注就被弹开，收起只对阅读有效。
+- **方案**：按 `railCollapsed` 分流。展开时保留页边 composer/卡片；收起时渲染 `.anno-floating`：选区旁的浮动 composer，或点已有批注后的浮动卡片（编辑/删除）。位置优先选区右侧，右侧空间不足时放选区下方、再不够放上方；760px 以下改底部 sheet。浮动层不改变 `railCollapsed`/localStorage。
+- **交互**：选中后自动聚焦 `.anno-floating .anno-input`；Enter 保存、Esc 取消；外部 pointerdown/Esc 关闭；滚动时用 `.anno-pending-mark` / `.anno-hl[data-anno]` 的 rect 重算位置；浮动卡片编辑时用 `beginEditAnnotation(anno, true)`；保存/删除后 `closeFloating()`，页边保持收起。
+- **偏好**：新增 `railUserCollapsed`，手动收起后跨笔记保持；未手动收起时，带正文批注的笔记仍自动展开页边；自动展开不持久化。
+- **实测**：收起态 composer 340×156、浮动卡片 340×173，`.rail` 始终 `display:none`，输入框 `activeElement.className=anno-input`；浮动保存“折叠态保存验收”后下划线 1→2、浮层关闭、页边仍收起；测试批注已删除。`npm run build` main **655.26 kB / gzip 220.39 kB**、CSS **282.10 kB**、whiteboard 66.25 kB。
+- **截图**：`shots/p280/floating-composer-1920.png`、`shots/p280/floating-card-1920.png`。
+- **边界**：没有真实鼠标/触控/手机软键盘逐项验收；浮层会遮住选区旁部分正文；没有独立视觉评审；未重打安装包。

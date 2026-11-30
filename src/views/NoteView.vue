@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRoute, useRouter } from 'vue-router'
 
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
-import { ArrowUpRight, BookOpen, Check, ChevronRight, Copy, Crosshair, ExternalLink, Info, Link2, List, LoaderCircle, MessageSquareText, PanelRightClose, PanelRightOpen, Quote, Sparkles } from 'lucide-vue-next'
+import { ArrowUpRight, BookOpen, Check, ChevronRight, Copy, Crosshair, ExternalLink, Info, Link2, List, LoaderCircle, MessageSquareText, PanelRightClose, PanelRightOpen, Quote, Sparkles, X } from 'lucide-vue-next'
 
 import AnnotationCard from '../components/AnnotationCard.vue'
 import AnnotationComposer from '../components/AnnotationComposer.vue'
@@ -77,8 +77,13 @@ function storedRailNumber(): number {
 }
 const railPreferredWidth = ref(storedRailNumber())
 const railWidth = computed(() => Math.min(railPreferredWidth.value, railMaxWidth()))
-const railCollapsed = ref(window.localStorage.getItem('yebian.rail.collapsed.v2') !== '0')
+const railCollapsed = ref(true)
+const railUserCollapsed = ref(window.localStorage.getItem('yebian.rail.collapsed.v2') === '1')
 const railAutoOpened = ref(false)
+const floatingAnno = ref(false)
+const floatingAnnoId = ref('')
+const floatingAnchor = ref<{ left: number; right: number; top: number; bottom: number } | null>(null)
+let floatingFrame = 0
 const railResizing = ref(false)
 const railStyle = computed(() => ({ '--rail-width': `${railWidth.value}px` }))
 let railStartX = 0
@@ -313,6 +318,35 @@ const noteCount = computed(() => noteCards.value.length)
 const marginCards = computed(() =>
   noteCards.value.filter((item) => item.annotation.id !== editingAnnotationId.value),
 )
+const floatingAnnotation = computed(() =>
+  annotations.value.find((anno) => anno.id === floatingAnnoId.value) ?? null,
+)
+const floatingIndex = computed(() =>
+  sortedAnnotations.value.findIndex((anno) => anno.id === floatingAnnoId.value),
+)
+const floatingStyle = computed<{ left: string; top: string; width: string } | undefined>(() => {
+  const anchor = floatingAnchor.value
+  if (!anchor) return undefined
+  const width = Math.min(340, window.innerWidth - 24)
+  const estimated = 320
+  const rightSpace = window.innerWidth - anchor.right - 12
+  let left: number
+  let top: number
+  if (rightSpace >= width + 14) {
+    // Enough page margin on the right: keep the selected line visible.
+    left = anchor.right + 14
+    top = Math.max(12, Math.min(anchor.top, window.innerHeight - estimated - 12))
+  } else {
+    // Narrow reading column: place the sheet below the selection, and above
+    // it if the bottom would run off screen. Never cover the selected text.
+    left = Math.max(12, Math.min(anchor.left, window.innerWidth - width - 12))
+    top = anchor.bottom + 10
+    if (top + estimated > window.innerHeight - 12) {
+      top = Math.max(12, anchor.top - estimated - 10)
+    }
+  }
+  return { left: `${Math.round(left)}px`, top: `${Math.round(top)}px`, width: `${Math.round(width)}px` }
+})
 
 const annotationGroups = computed(() => {
   const sectionByBlock = new Map<string, string>()
@@ -1044,12 +1078,14 @@ function applyRailWidth(value: number): void {
 function toggleRail(): void {
   railAutoOpened.value = false
   railCollapsed.value = !railCollapsed.value
+  railUserCollapsed.value = railCollapsed.value
   persistRail()
   window.dispatchEvent(new Event('yb-scroll-rescan'))
 }
 
 function selectRailTab(tab: RailTab): void {
   railAutoOpened.value = false
+  railUserCollapsed.value = false
   if (railCollapsed.value) {
     railCollapsed.value = false
     persistRail()
@@ -1138,7 +1174,7 @@ async function load(id: string): Promise<void> {
     await nextTick()
     // Notes without margin notes get the full reading width by default. The
     // margin only opens itself when there is an actual annotation to show.
-    if (noteCards.value.length && railCollapsed.value) {
+    if (noteCards.value.length && railCollapsed.value && !railUserCollapsed.value) {
       railCollapsed.value = false
       railAutoOpened.value = true
       // Do not persist an automatic open: a later visit to a note without
@@ -1172,7 +1208,6 @@ watch(
       ) {
         railAutoOpened.value = false
         railCollapsed.value = true
-        persistRail()
       }
     })
   },
@@ -1240,7 +1275,7 @@ function clearAnnotationEdit(): void {
   editingColor.value = 'gold'
 }
 
-function beginEditAnnotation(annotation: Annotation): void {
+function beginEditAnnotation(annotation: Annotation, floating = false): void {
   resetPending()
   activeAnnotationId.value = annotation.id
   editingAnnotationId.value = annotation.id
@@ -1248,14 +1283,21 @@ function beginEditAnnotation(annotation: Annotation): void {
   editingBody.value = annotation.body
   editingColor.value = annotation.color || 'gold'
   annotationIndexOpen.value = false
-  railTab.value = 'notes'
-  revealRailForAnnotation()
+  if (floating) {
+    floatingAnno.value = true
+    floatingAnnoId.value = annotation.id
+    const mark = document.querySelector(`.anno-hl[data-anno="${CSS.escape(annotation.id)}"]`)
+    paintFloatingAnchor(mark)
+  } else {
+    railTab.value = 'notes'
+    revealRailForAnnotation()
+  }
   const first = annotation.segments[0]
-  locateBlock(first?.blockId ?? annotation.blockId)
+  if (!floating) locateBlock(first?.blockId ?? annotation.blockId)
   paintHighlights()
   void nextTick(() => {
-    layoutRailNotes()
-    document.querySelector<HTMLInputElement>('.anno-input')?.focus({ preventScroll: true })
+    if (!floating) layoutRailNotes()
+    document.querySelector<HTMLInputElement>(floating ? '.anno-floating .anno-input' : '.anno-input')?.focus({ preventScroll: true })
   })
 }
 
@@ -1273,6 +1315,7 @@ async function saveAnnotationEdit(): Promise<void> {
     await loadAnnotations(note.value.id)
     await refreshNotes()
     clearAnnotationEdit()
+    if (floatingAnno.value) closeFloating()
   } catch (cause) {
     error.value = api.errorText(cause)
   }
@@ -1351,11 +1394,23 @@ function captureSelection(): void {
   pendingBody.value = ''
   pendingColor.value = 'gold'
   activeAnnotationId.value = ''
+  const anchor = range.getBoundingClientRect()
   selection.removeAllRanges()
-  railTab.value = 'notes'
-  revealRailForAnnotation(true)
+  if (railCollapsed.value) {
+    floatingAnno.value = true
+    floatingAnnoId.value = ''
+    floatingAnchor.value = { left: anchor.left, right: anchor.right, top: anchor.top, bottom: anchor.bottom }
+  } else {
+    railTab.value = 'notes'
+    revealRailForAnnotation(true)
+  }
   paintHighlights()
   void nextTick(() => {
+    if (floatingAnno.value) {
+      refreshFloatingAnchor()
+      document.querySelector<HTMLInputElement>('.anno-floating .anno-input')?.focus({ preventScroll: true })
+      return
+    }
     layoutRailNotes()
     document.querySelector<HTMLInputElement>('.anno-input')?.focus({ preventScroll: true })
     window.setTimeout(revealComposer, 80)
@@ -1530,6 +1585,7 @@ async function saveAnnotation(): Promise<void> {
     await loadAnnotations(note.value.id)
     await refreshNotes()
     resetPending()
+    if (floatingAnno.value) closeFloating()
   } catch (cause) {
     error.value = api.errorText(cause)
   }
@@ -1543,6 +1599,7 @@ async function removeAnnotation(id: string): Promise<void> {
     if (activeAnnotationId.value === id) activeAnnotationId.value = ''
     await loadAnnotations(note.value.id)
     await refreshNotes()
+    if (floatingAnno.value && floatingAnnoId.value === id) closeFloating()
   } catch (cause) {
     error.value = api.errorText(cause)
   }
@@ -1611,6 +1668,49 @@ function revealRailForAnnotation(auto = false): void {
   window.dispatchEvent(new Event('yb-scroll-rescan'))
 }
 
+function paintFloatingAnchor(el: Element | null): void {
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+  floatingAnchor.value = { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }
+}
+
+function refreshFloatingAnchor(): void {
+  if (!floatingAnno.value) return
+  const selector = floatingAnnoId.value
+    ? `.anno-hl[data-anno="${CSS.escape(floatingAnnoId.value)}"]`
+    : '.anno-pending-mark'
+  const mark = document.querySelector(selector)
+  if (mark) paintFloatingAnchor(mark)
+}
+
+function scheduleFloatingAnchor(): void {
+  if (!floatingAnno.value || floatingFrame) return
+  floatingFrame = requestAnimationFrame(() => {
+    floatingFrame = 0
+    refreshFloatingAnchor()
+  })
+}
+
+function closeFloating(): void {
+  floatingAnno.value = false
+  floatingAnnoId.value = ''
+  floatingAnchor.value = null
+  if (pendingSegments.value.length) resetPending()
+  if (editingAnnotationId.value) clearAnnotationEdit()
+  paintHighlights()
+}
+
+function onFloatingPointerDown(event: PointerEvent): void {
+  if (!floatingAnno.value) return
+  const target = event.target as Element | null
+  if (target?.closest('.anno-floating, .anno-hl')) return
+  closeFloating()
+}
+
+function onFloatingKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && floatingAnno.value) closeFloating()
+}
+
 function selectAnnotation(anno: Annotation): void {
   activeAnnotationId.value = anno.id
   annotationIndexOpen.value = false
@@ -1622,8 +1722,26 @@ function selectAnnotation(anno: Annotation): void {
 }
 
 function openAnnotation(anno: Annotation): void {
-  if (anno.body.trim()) selectAnnotation(anno)
-  else beginEditAnnotation(anno)
+  if (!railCollapsed.value) {
+    if (anno.body.trim()) selectAnnotation(anno)
+    else beginEditAnnotation(anno)
+    return
+  }
+  floatingAnno.value = true
+  floatingAnnoId.value = anno.id
+  activeAnnotationId.value = anno.id
+  const mark = document.querySelector(`.anno-hl[data-anno="${CSS.escape(anno.id)}"]`)
+  paintFloatingAnchor(mark)
+  if (anno.body.trim()) {
+    paintHighlights()
+  } else {
+    beginEditAnnotation(anno, true)
+  }
+}
+
+function saveFloatingAnnotation(): void {
+  if (editingAnnotationId.value) void saveAnnotationEdit()
+  else void saveAnnotation()
 }
 
 function openAnnotationIndex(): void {
@@ -1701,6 +1819,7 @@ function scheduleTocActive(): void {
 function onDocScroll(): void {
   scheduleRailLayout()
   scheduleTocActive()
+  scheduleFloatingAnchor()
 }
 
 const tocItems = computed(() =>
@@ -1771,7 +1890,10 @@ let railObserver: ResizeObserver | null = null
 function onViewportResize(): void {
   viewportWidth.value = window.innerWidth
   window.dispatchEvent(new Event('yb-scroll-rescan'))
-  void nextTick(layoutRailNotes)
+  void nextTick(() => {
+    layoutRailNotes()
+    refreshFloatingAnchor()
+  })
 }
 
 onMounted(() => {
@@ -1786,6 +1908,8 @@ onMounted(() => {
     layoutRailNotes()
   })
   window.addEventListener('resize', onViewportResize)
+  document.addEventListener('pointerdown', onFloatingPointerDown)
+  window.addEventListener('keydown', onFloatingKeydown)
 })
 
 onBeforeUnmount(() => {
@@ -1795,6 +1919,7 @@ onBeforeUnmount(() => {
   window.clearTimeout(citeOriginalTimer)
   if (railLayoutFrame) cancelAnimationFrame(railLayoutFrame)
   if (tocFrame) cancelAnimationFrame(tocFrame)
+  if (floatingFrame) cancelAnimationFrame(floatingFrame)
   window.clearTimeout(tocUnlockTimer)
   window.clearTimeout(pathCopyTimer)
   window.clearTimeout(orphanDeleteTimer)
@@ -2382,6 +2507,48 @@ onBeforeUnmount(() => {
       </div>
     </aside>
 
+    <div
+      v-if="floatingAnno"
+      class="anno-floating"
+      :style="floatingStyle"
+      @pointerdown.stop
+      @click.stop
+    >
+      <AnnotationComposer
+        v-if="pendingSegments.length || editingAnnotationId"
+        :quote="editingAnnotationId ? editingQuote : pendingQuote"
+        :color="editingAnnotationId ? editingColor : pendingColor"
+        :body="editingAnnotationId ? editingBody : pendingBody"
+        :label="editingAnnotationId ? '编辑标注' : '标注'"
+        :deletable="Boolean(editingAnnotationId)"
+        @color="editingAnnotationId ? editingColor = $event : setPendingColor($event)"
+        @body="editingAnnotationId ? editingBody = $event : pendingBody = $event"
+        @save="saveFloatingAnnotation"
+        @cancel="closeFloating"
+        @delete="deleteEditingAnnotation"
+      />
+      <template v-else-if="floatingAnnotation">
+        <div class="anno-floating-head">
+          <span>页边批注</span>
+          <button type="button" aria-label="关闭批注" title="关闭批注" @click="closeFloating">
+            <X :size="13" />
+          </button>
+        </div>
+        <AnnotationCard
+          :annotation="floatingAnnotation"
+          :index="floatingIndex"
+          :time="formatTime(floatingAnnotation.createdAt)"
+          :active="true"
+          :preview="false"
+          @select="() => {}"
+          @edit="beginEditAnnotation(floatingAnnotation, true)"
+          @remove="removeAnnotation(floatingAnnotation.id)"
+          @preview="() => {}"
+          @unpreview="() => {}"
+        />
+      </template>
+    </div>
+
     <button
       v-if="railCollapsed"
       type="button"
@@ -2390,7 +2557,7 @@ onBeforeUnmount(() => {
       title="展开页边"
       @click="toggleRail"
     >
-      <PanelRightOpen :size="13" /><span>页边</span>
+      <PanelRightOpen :size="13" /><span>页边</span><em v-if="annotations.length">{{ annotations.length }}</em>
     </button>
   </div>
 </template>

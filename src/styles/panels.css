@@ -1181,6 +1181,12 @@ button.curation-review,
   transition: opacity .14s ease, border-color .14s ease, color .14s ease;
 }
 .rail-reopen:hover { opacity: 1; border-color: var(--line-2); color: var(--ink); }
+.rail-reopen em {
+  color: var(--gold);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-style: normal;
+}
 .rail-reopen:focus-visible { outline: 2px solid var(--blue-line); outline-offset: 2px; }
 
 @media (max-width: 760px) {
@@ -1217,3 +1223,59 @@ button.curation-review,
   background: transparent;
 }
 .rail-orphans .anno.is-orphan { border-left-color: var(--gold); background: transparent; }
+
+/* Floating annotation sheet used when the page margin is collapsed. It is
+ * deliberately a small opaque-ish sheet: here it overlays text, unlike the
+ * transparent margin cards. */
+.anno-floating {
+  position: fixed;
+  z-index: 120;
+  max-height: min(70vh, 520px);
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
+  box-shadow: 0 18px 48px color-mix(in srgb, var(--ink) 16%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.anno-floating .anno-composer {
+  padding: 0 0 0 10px;
+  background: transparent;
+}
+.anno-floating-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+  color: var(--ink-3);
+  font-family: var(--sans);
+  font-size: 10.5px;
+  letter-spacing: .04em;
+}
+.anno-floating-head button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-3);
+}
+.anno-floating-head button:hover { background: var(--paper); color: var(--ink); }
+.anno-floating .anno-margin-note { padding-left: 10px; }
+
+@media (max-width: 760px) {
+  .anno-floating {
+    top: auto !important;
+    right: 12px;
+    bottom: 12px;
+    left: 12px !important;
+    width: auto !important;
+    max-height: 72vh;
+  }
+}
