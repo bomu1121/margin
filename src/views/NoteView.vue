@@ -1976,7 +1976,6 @@ onBeforeUnmount(() => {
         <div class="doc-main">
         <header class="note-title-row">
           <h1 class="note-title">{{ note?.title }}</h1>
-          <PluginCommandButton v-if="note" :note-id="note.id" :note-title="note.title" :note-meta="note" />
         </header>
 
         <div v-if="parsed.lead.length" class="lead-zone">
@@ -2000,6 +1999,9 @@ onBeforeUnmount(() => {
             >
               {{ sourceLinkLabel }} ↗
             </button>
+          </span>
+          <span class="byline-actions">
+            <PluginCommandButton v-if="note" :note-id="note.id" :note-title="note.title" :note-meta="note" />
           </span>
         </div>
         <div v-if="visibleTags.length" class="tags">
