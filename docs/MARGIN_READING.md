@@ -89,7 +89,7 @@ Google Docs 把批注放在右侧 margin thread：正文只保留高亮，讨论
 
 ## 4. 实测与截图
 
-- `npm run build` 通过：main **651.86 kB / gzip 219.39 kB**，CSS **280.92 kB**，whiteboard 66.25 kB。
+- `npm run build` 通过：main **651.86 kB / gzip 219.39 kB**，CSS **281.02 kB**，whiteboard 66.25 kB。
 - 本机窗口 1707：默认收起 1267px；有批注展开 923px + 344px；批注卡与高亮首行 y 差 **4.3px**（卡 168 / 高亮 163.7）。
 - 滑动/切换 tab 时沿用 `layoutRailNotes` 的逐行对齐，不新增第二套定位。
 - 截图：

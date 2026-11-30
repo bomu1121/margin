@@ -103,7 +103,7 @@ export function initOverlayScrollbars(): () => void {
     })
   }
 
-  function scheduleHide(delay = 900): void {
+  function scheduleHide(delay = 700): void {
     window.clearTimeout(hideTimer)
     hideTimer = window.setTimeout(() => {
       if (!dragging) hide()
@@ -254,7 +254,7 @@ export function initOverlayScrollbars(): () => void {
     window.clearTimeout(hoverTimer)
     // A bar shown by scrolling should not be cut to 180ms just because the
     // pointer moved away; programmatic scrolls never reach here at all.
-    scheduleHide(active && activeSource === 'scroll' ? 900 : 180)
+    scheduleHide(active && activeSource === 'scroll' ? 700 : 120)
   }
 
   function markUserScroll(): void {
@@ -278,7 +278,7 @@ export function initOverlayScrollbars(): () => void {
     activeSource = 'scroll'
     root.classList.add('is-visible')
     render()
-    scheduleHide(900)
+    scheduleHide(700)
   }
 
   function onThumbDown(event: PointerEvent): void {
