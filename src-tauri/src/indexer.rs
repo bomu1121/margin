@@ -1363,6 +1363,53 @@ mod tests {
     }
 
     #[test]
+    fn stale_fts_schema_rebuilds_and_backfills_published() {
+        let fx = Fixture::new("published-schema");
+        fs::write(
+            fx.root.join("video.md"),
+            "---
+标题: 视频
+创建日期: 2026-11-25
+发布日期: 2026-11-24
+---
+
+# 视频
+
+正文
+",
+        )
+        .expect("write note");
+        fx.rebuild();
+        assert_eq!(fx.store.list_notes().expect("list")[0].published, "2026-11-24");
+
+        // Simulate an index created before `published` was backfilled: the
+        // column exists, but every row is empty and the schema tag is old.
+        {
+            let conn = Connection::open(fx.store.index_path()).expect("open index");
+            conn.busy_timeout(Duration::from_secs(5)).expect("busy timeout");
+            conn.execute("UPDATE notes SET published = ''", []).expect("clear published");
+            conn.execute(
+                "UPDATE index_meta SET value = 'contentless-detail-none-v1' WHERE key = 'fts_schema'",
+                [],
+            )
+            .expect("downgrade schema");
+        }
+
+        fx.index.start(&fx.root);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Ok(notes) = fx.store.list_notes() {
+                if notes.first().map(|note| note.published.as_str()) == Some("2026-11-24") {
+                    break;
+                }
+            }
+            assert!(Instant::now() < deadline, "stale index did not rebuild");
+            thread::sleep(Duration::from_millis(50));
+        }
+        fx.index.shutdown();
+    }
+
+    #[test]
     fn delta_adds_updates_and_removes() {
         let fx = Fixture::new("delta");
         fx.rebuild();

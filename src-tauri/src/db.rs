@@ -97,9 +97,11 @@ pub struct Store {
     index_path: PathBuf,
 }
 
-/// Bump when the FTS layout changes. Existing index files are rebuilt from
-/// the vault on startup instead of being patched in place.
-pub(crate) const FTS_SCHEMA: &str = "contentless-detail-none-v1";
+/// Bump when the FTS layout or note columns change. Existing index files are
+/// rebuilt from the vault on startup instead of being patched in place; adding
+/// a column with `ensure_column` alone leaves old rows empty (e.g. `published`
+/// before v2).
+pub(crate) const FTS_SCHEMA: &str = "contentless-detail-none-v2-published";
 
 const NOTE_SELECT: &str = "
   SELECT n.id, n.path, n.rel_path, n.title, n.up, n.date, n.published, n.domain,

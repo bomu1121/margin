@@ -92,7 +92,7 @@ release 实测（10k 篇、真实样例正文 81MB；两轮以上）：
 1. **搜索不需要分页**：50k 五次查询 20–40ms，FTS 本身不是瓶颈。
 2. **列表暂不分页**：侧栏树需要全部笔记的层级/计数，首屏一次 0.92–0.94s 可接受；如果做到 100k，优先改成按文件夹懒加载或压缩 IPC，而不是给搜索结果加分页。
 3. **FTS 改为 contentless + detail=none**：contentful `detail=none` 只能到 647MB（−22%）；contentless 去掉 410MB 的 token 正文存储后，FTS 只剩 **34MB**，整个 50k 索引 259MiB。代价是不能做 phrase 查询（当前搜索只做 token AND/OR，没用到）。
-4. **迁移走正常重建**：`index_meta.fts_schema` 不匹配时，启动后台用 staging 重建；旧索引在 swap 前仍可读。4 篇样例的升级重建 <1s；50k 旧索引会付出一次 13–15s。
+4. **迁移走正常重建**：`index_meta.fts_schema` 不匹配时，启动后台用 staging 重建；旧索引在 swap 前仍可读。4 篇样例的升级重建 <1s；50k 旧索引会付出一次 13–15s。**新增 note 列时必须同步 bump `FTS_SCHEMA`**，否则 `ensure_column` 只会留下空列，增量索引不会回填；P275 的 `published` 就是这样漏掉的，已将 tag 升到 `contentless-detail-none-v2-published`。
 5. **进度必须覆盖写入阶段**：staging 每 500 条发 `writing` 状态，optimize/swap 发 `committing`，侧栏显示“正在写入索引… n / 50,000”。
 
 50k 单文件更新/还原也实测过：给 `note-0.md` 追加“紫电青霜”，2s 后搜索命中 1 条；覆盖回原文后搜索 0 条。

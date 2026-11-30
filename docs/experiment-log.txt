@@ -5740,3 +5740,13 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **实测**：临时新增第 5 条划线 → 点开 → 点删除 → 文字变「确认删除？」→ 再点 → `list_annotations` 从 5 回到 4，原 4 条不变；点击划线后 `unit.is-flash::before` 为 `none`。截图 `shots/p272/app-e-delete.png`。
 - **构建**：`cargo test --lib` **315 passed / 8 ignored**；`npm run build` main **649.52 kB / gzip 218.85 kB**、CSS **275.20 kB**；NSIS **19,087,575 B / 18.20 MiB**，主程序 **27,607,040 B**；安装后 SHA256 `0376F4A67E5A30813410F0F7337E6CE1B85BB71EC78CD1FD0A582A1DDEB673FC`。
 - **边界**：删除为两步确认；删除后页边卡/索引立即更新；没有撤销。
+
+
+2026-11-30 — P275: 旧索引升级后视频日期为空
+
+- **现象**：P266 拉取后，UP 模式所有笔记显示「视频日期未记录」；同几篇笔记 frontmatter 有 `发布日期: 2026-11-24` 等，家里显示正常。
+- **根因**：`open_index_database` 用 `ensure_column` 给旧 `notes` 表加 `published TEXT NOT NULL DEFAULT ''`，旧行保持空串；`FTS_SCHEMA` 仍是 v1，启动不重建。增量索引以内容哈希判断，正文没变就不会更新，所以日期永远补不上。
+- **修复**：`FTS_SCHEMA` 升为 `contentless-detail-none-v2-published`。`startup_job` 发现旧 tag 后走既有 staging 全量重建，从 frontmatter 重新解析 `发布日期`；旧索引 swap 前仍可读。
+- **实测**：本地 51 篇索引 `published<>''` 从 **0** 变为 **50**（剩 1 篇是文本笔记 `Agent-Autoloop...`，没有发布日期）；UP 列表恢复 `2026-11-29`、`2026-11-28`、`2026-11-27` 等分组排序；`index_meta.fts_schema = contentless-detail-none-v2-published`。
+- **测试**：新增 `stale_fts_schema_rebuilds_and_backfills_published`：先建索引 → 手动清空 `published` 并把 tag 改回 v1 → `IndexService.start` → 轮询到日期恢复。`cargo test --lib` **316 passed / 0 failed / 8 ignored**。
+- **边界**：旧索引升级会多一次后台全量重建（50k 库既有实测 13–15s）；发布日期只从 frontmatter 解析；本轮只改 Rust 索引迁移，未重打安装包。
