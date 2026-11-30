@@ -8,6 +8,30 @@ export interface MapTextContext {
   event: string
 }
 
+/**
+ * The Jiangshan atlas is an ancient-history map. A note tagged 领域/历史 can
+ * still be modern history (e.g. 1991), so only a modern-year veto is applied
+ * here; notes without any modern period keep the old, permissive behavior.
+ */
+export function canOpenHistoricalMap(note: { tags: string[]; periods: string[] }): boolean {
+  const historyLike =
+    note.tags.includes('领域/历史') ||
+    note.periods.some((period) => !/^\d{4}(?:-\d{2}){0,2}$/.test(period.trim()))
+  if (!historyLike) return false
+  return !note.periods.some(isModernPeriod)
+}
+
+function isModernPeriod(period: string): boolean {
+  const text = period.trim()
+  if (!text) return false
+  if (/民国|近代|现代史|当代|共和国/.test(text)) return true
+  if (text.includes('公元前')) return false
+  const year = text.match(/(?:公元)?\s*(\d{1,4})\s*年/)
+  if (year) return Number(year[1]) >= 1912
+  const bare = text.match(/(?:^|[^0-9])(19\d{2}|20\d{2}|21\d{2})(?:[^0-9]|$)/)
+  return Boolean(bare)
+}
+
 export interface MapPoint {
   id: string
   label: string

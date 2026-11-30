@@ -14,7 +14,7 @@ import RelationGraph from '../components/RelationGraph.vue'
 import * as api from '../lib/api'
 import { toSimplified } from '../lib/t2s'
 import { parseNote, type Block, type ParsedNote } from '../lib/markdown'
-import { extractMapPoints, type MapPoint } from '../lib/mapText'
+import { canOpenHistoricalMap, extractMapPoints, type MapPoint } from '../lib/mapText'
 import { mapLinks, openMapPoint, setMapLinks } from '../stores/mapLinks'
 import { planAnchorRelocations } from '../lib/annotationAnchor'
 import type { Annotation, AnnotationSegment, Fact, NoteCitation, NoteDetail, ProductionJob } from '../types'
@@ -118,11 +118,7 @@ function confirmOrphanDelete(id: string): void {
 const note = computed(() => detail.value?.meta)
 const historyNote = computed(() => {
   const meta = note.value
-  if (!meta) return false
-  return (
-    meta.tags.includes('领域/历史') ||
-    meta.periods.some((period) => !/^\d{4}(?:-\d{2}){0,2}$/.test(period.trim()))
-  )
+  return meta ? canOpenHistoricalMap(meta) : false
 })
 const artifact = computed(() => detail.value?.artifact ?? null)
 

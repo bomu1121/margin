@@ -5,7 +5,7 @@ import { ChevronDown, LoaderCircle, Map as MapIcon, Puzzle, X } from 'lucide-vue
 import AtlasPanel from './AtlasPanel.vue'
 import PluginPanelHost from './PluginPanelHost.vue'
 import { renderRichText } from '../lib/richText'
-import type { MapPoint } from '../lib/mapText'
+import { canOpenHistoricalMap, type MapPoint } from '../lib/mapText'
 import { registerMapOpen } from '../stores/mapLinks'
 import { enabledPluginCommands, loadPlugins, plugins, runPlugin } from '../stores/plugins'
 import type {
@@ -46,15 +46,11 @@ function openMapAt(point: MapPoint): void {
 
 let unregisterMapOpen: (() => void) | null = null
 
-function hasHistoricalPeriods(periods: string[]): boolean {
-  return periods.some((period) => !/^\d{4}(?:-\d{2}){0,2}$/.test(period.trim()))
-}
-
 function commandVisible(command: PluginCommand): boolean {
   if (command.when !== 'history') return true
   const meta = props.noteMeta
   if (!meta) return true
-  return meta.tags.includes('领域/历史') || hasHistoricalPeriods(meta.periods)
+  return canOpenHistoricalMap(meta)
 }
 
 const commands = computed(() => enabledPluginCommands().filter((item) => commandVisible(item.command)))

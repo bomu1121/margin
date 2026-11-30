@@ -5,6 +5,7 @@ import { Folder, FolderOpen, Pin, Users } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
 
 import MapPanelLauncher from './MapPanelLauncher.vue'
+import { canOpenHistoricalMap } from '../lib/mapText'
 import * as api from '../lib/api'
 import {
   SORT_HINT,
@@ -859,10 +860,7 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 function historyNote(note: NoteMeta): boolean {
-  return (
-    note.tags.includes('领域/历史') ||
-    note.periods.some((period) => !/^\d{4}(?:-\d{2}){0,2}$/.test(period.trim()))
-  )
+  return canOpenHistoricalMap(note)
 }
 
 function searchMatchLabel(note: NoteMeta): string {
