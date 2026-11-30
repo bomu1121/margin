@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRoute, useRouter } from 'vue-router'
 
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
-import { ArrowUpRight, BookOpen, Check, ChevronRight, Copy, Crosshair, ExternalLink, Info, Link2, List, LoaderCircle, MessageSquareText, PanelRightClose, PanelRightOpen, Quote, Sparkles, X } from 'lucide-vue-next'
+import { ArrowUpRight, BookOpen, Check, ChevronRight, Copy, Crosshair, ExternalLink, GripVertical, Info, Link2, List, LoaderCircle, MessageSquareText, PanelRightClose, PanelRightOpen, Play, Quote, RectangleHorizontal, RectangleVertical, Sparkles, X } from 'lucide-vue-next'
 
 import AnnotationCard from '../components/AnnotationCard.vue'
 import AnnotationComposer from '../components/AnnotationComposer.vue'
@@ -79,6 +79,17 @@ const railPreferredWidth = ref(storedRailNumber())
 const railWidth = computed(() => Math.min(railPreferredWidth.value, railMaxWidth()))
 const railCollapsed = ref(true)
 const railUserCollapsed = ref(window.localStorage.getItem('yebian.rail.collapsed.v2') === '1')
+const videoOpen = ref(false)
+const videoPortrait = ref(false)
+const VIDEO_RECT_KEY = 'yebian.video.rect.v1'
+const VIDEO_CHROME = 66
+interface VideoRect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+const videoRect = ref<VideoRect | null>(null)
 const railAutoOpened = ref(false)
 const floatingAnno = ref(false)
 const floatingAnnoId = ref('')
@@ -227,7 +238,52 @@ watch(
   () => mapLinks.enabled,
   () => void nextTick(applyMapTokens),
 )
-const sourceLinkLabel = computed(() => artifact.value?.source?.kind === 'bili' ? '原视频' : '原文')
+// Sources can come from an artifact sidecar (`kind: "bili"`) or from note
+// front matter (`来源: "B站"`); the URL is the reliable signal for both.
+const sourceIsBili = computed(() => {
+  const source = artifact.value?.source
+  if (!source) return false
+  return /bilibili\.com|b23\.tv/i.test(source.url) || /bili|B站/i.test(source.kind)
+})
+const sourceLinkLabel = computed(() => sourceIsBili.value ? '原视频' : '原文')
+const biliVideo = computed<{ bvid: string; page: number } | null>(() => {
+  const source = artifact.value?.source
+  if (!source || !sourceIsBili.value) return null
+  const bvid = source.url.match(/BV[0-9A-Za-z]{10}/)?.[0]
+  if (!bvid) return null
+  const page = Number(source.url.match(/[?&]p=(\d+)/)?.[1] ?? 1)
+  return { bvid, page: Number.isInteger(page) && page > 0 ? page : 1 }
+})
+const videoEmbedUrl = computed(() => {
+  const video = biliVideo.value
+  if (!video) return ''
+  // The desktop external player collapses to a control-less mobile frame when
+  // the window is narrow/tall. The mobile player keeps a real seek slider at
+  // those sizes; it autoplays, so the panel mounts it only after a click.
+  const params = new URLSearchParams({
+    bvid: video.bvid,
+    page: String(video.page),
+    // Bilibili's mobile player remembers `last_play_time_record` in
+    // localStorage; t=0 forces a fresh start instead of resuming.
+    t: '0',
+    autoplay: '1',
+    hideCoverInfo: '1',
+    isOutside: 'true',
+    high_quality: '1',
+    danmaku: '0',
+  })
+  return `https://www.bilibili.com/blackboard/html5mobileplayer.html?${params.toString()}`
+})
+const videoStyle = computed(() => {
+  const rect = videoRect.value
+  if (!rect) return undefined
+  return {
+    left: `${rect.x}px`,
+    top: `${rect.y}px`,
+    width: `${rect.w}px`,
+    height: `${rect.h}px`,
+  }
+})
 const authorTag = computed(() => (note.value?.tags ?? []).find((tag) => /^(?:UP主|作者)[/／]/.test(tag)) ?? '')
 const bylineAuthor = computed(() => authorTag.value.replace(/^(?:UP主|作者)[/／]\s*/, '').trim())
 const visibleTags = computed(() => (note.value?.tags ?? []).filter((tag) => tag !== authorTag.value))
@@ -458,9 +514,153 @@ async function openArtifact(): Promise<void> {
   void router.push('/studio')
 }
 
+function clampVideoRect(rect: VideoRect): VideoRect {
+  const viewW = window.innerWidth
+  const viewH = window.innerHeight
+  const maxW = Math.max(260, Math.min(760, viewW - 24))
+  const maxH = Math.max(200, Math.min(760, viewH - 74))
+  const w = Math.min(Math.max(rect.w, 260), maxW)
+  const h = Math.min(Math.max(rect.h, 200), maxH)
+  const x = Math.min(Math.max(rect.x, 12), Math.max(12, viewW - w - 12))
+  const y = Math.min(Math.max(rect.y, 62), Math.max(62, viewH - h - 12))
+  return { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) }
+}
+
+function defaultVideoRect(): VideoRect {
+  const w = Math.min(400, window.innerWidth - 24)
+  const h = Math.round(w * 9 / 16) + VIDEO_CHROME
+  // Start over the note list (bottom-left), not the reading/annotation side.
+  return clampVideoRect({
+    x: 18,
+    y: window.innerHeight - h - 18,
+    w,
+    h,
+  })
+}
+
+function readVideoRect(): VideoRect | null {
+  try {
+    const raw = window.localStorage.getItem(VIDEO_RECT_KEY)
+    if (!raw) return null
+    const saved = JSON.parse(raw) as Partial<VideoRect>
+    if (![saved.x, saved.y, saved.w, saved.h].every((value) => typeof value === 'number' && Number.isFinite(value))) {
+      return null
+    }
+    return clampVideoRect(saved as VideoRect)
+  } catch {
+    return null
+  }
+}
+
+function persistVideoRect(): void {
+  if (!videoRect.value) return
+  try {
+    window.localStorage.setItem(VIDEO_RECT_KEY, JSON.stringify(videoRect.value))
+  } catch {
+    // A locked-down webview can still use the geometry for this session.
+  }
+}
+
+function beginVideoPointer(
+  event: PointerEvent,
+  bodyClass: string,
+  onMove: (dx: number, dy: number) => void,
+): void {
+  if (
+    document.body.classList.contains('is-video-grabbing')
+    || document.body.classList.contains('is-video-resizing')
+  ) return
+  event.preventDefault()
+  const startX = event.clientX
+  const startY = event.clientY
+  const target = event.currentTarget as HTMLElement | null
+  try {
+    target?.setPointerCapture(event.pointerId)
+  } catch {
+    // Pointer capture is best-effort; window listeners still cover the gesture.
+  }
+  document.body.classList.add(bodyClass)
+  const move = (moveEvent: PointerEvent) => onMove(moveEvent.clientX - startX, moveEvent.clientY - startY)
+  const end = () => {
+    document.body.classList.remove(bodyClass)
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', end)
+    window.removeEventListener('pointercancel', end)
+    window.removeEventListener('blur', end)
+    persistVideoRect()
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', end)
+  window.addEventListener('pointercancel', end)
+  window.addEventListener('blur', end)
+}
+
+function startVideoDrag(event: PointerEvent): void {
+  if (!videoRect.value) return
+  if ((event.target as Element | null)?.closest('button')) return
+  const origin = { ...videoRect.value }
+  beginVideoPointer(event, 'is-video-grabbing', (dx, dy) => {
+    videoRect.value = clampVideoRect({ ...origin, x: origin.x + dx, y: origin.y + dy })
+  })
+}
+
+function startVideoResize(event: PointerEvent): void {
+  if (!videoRect.value) return
+  event.stopPropagation()
+  const origin = { ...videoRect.value }
+  videoPortrait.value = false
+  beginVideoPointer(event, 'is-video-resizing', (dx, dy) => {
+    videoRect.value = clampVideoRect({ ...origin, w: origin.w + dx, h: origin.h + dy })
+  })
+}
+
+function toggleVideoPortrait(): void {
+  if (!videoRect.value) return
+  videoPortrait.value = !videoPortrait.value
+  const height = videoPortrait.value
+    ? Math.min(560, window.innerHeight - 74)
+    : Math.round(videoRect.value.w * 9 / 16) + VIDEO_CHROME
+  videoRect.value = clampVideoRect({ ...videoRect.value, h: height })
+  persistVideoRect()
+}
+
+function resetVideoRect(): void {
+  videoRect.value = defaultVideoRect()
+  videoPortrait.value = false
+  persistVideoRect()
+}
+
+function onVideoHeadDoubleClick(event: MouseEvent): void {
+  if ((event.target as Element | null)?.closest('button')) return
+  resetVideoRect()
+}
+
 function openSourceVideo(): void {
   const url = artifact.value?.source?.url
+  if (!url) return
+  if (biliVideo.value) {
+    if (videoOpen.value) {
+      closeSourceVideo()
+      return
+    }
+    videoRect.value = videoRect.value
+      ? clampVideoRect(videoRect.value)
+      : (readVideoRect() ?? defaultVideoRect())
+    videoOpen.value = true
+    return
+  }
+  void api.openExternalUrl(url)
+}
+
+function openSourceVideoExternal(): void {
+  const url = artifact.value?.source?.url
   if (url) void api.openExternalUrl(url)
+}
+
+function closeSourceVideo(): void {
+  if (!videoOpen.value) return
+  videoOpen.value = false
+  videoPortrait.value = false
 }
 
 async function loadAnnotations(id: string): Promise<void> {
@@ -1153,6 +1353,8 @@ function nudgeRail(delta: number): void {
 
 async function load(id: string): Promise<void> {
   if (!id) return
+  videoOpen.value = false
+  videoPortrait.value = false
   loading.value = true
   error.value = ''
   resetPending()
@@ -1248,6 +1450,13 @@ watch(
     void nextTick(layoutRailNotes)
   },
   { flush: 'post' },
+)
+
+watch(
+  biliVideo,
+  (video) => {
+    if (!video && videoOpen.value) closeSourceVideo()
+  },
 )
 
 watch(
@@ -1728,7 +1937,12 @@ function onFloatingPointerDown(event: PointerEvent): void {
 }
 
 function onFloatingKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape' && floatingAnno.value) closeFloating()
+  if (event.key !== 'Escape') return
+  if (floatingAnno.value) {
+    closeFloating()
+    return
+  }
+  if (videoOpen.value) closeSourceVideo()
 }
 
 function selectAnnotation(anno: Annotation): void {
@@ -1919,6 +2133,7 @@ let railObserver: ResizeObserver | null = null
 
 function onViewportResize(): void {
   viewportWidth.value = window.innerWidth
+  if (videoRect.value) videoRect.value = clampVideoRect(videoRect.value)
   window.dispatchEvent(new Event('yb-scroll-rescan'))
   void nextTick(() => {
     layoutRailNotes()
@@ -1962,7 +2177,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="note-layout" :class="{ 'rail-collapsed': railCollapsed, 'is-resizing': railResizing }" :style="railStyle">
+  <div
+    class="note-layout"
+    :class="{ 'rail-collapsed': railCollapsed, 'is-resizing': railResizing }"
+    :style="railStyle"
+  >
     <div
       ref="docScroll"
       class="doc-scroll"
@@ -1986,35 +2205,42 @@ onBeforeUnmount(() => {
           />
         </div>
 
-        <div class="meta note-byline">
-          <span v-if="note?.chars" class="byline-count">{{ note.chars.toLocaleString('zh-CN') }} 字</span>
-          <span v-if="annotations.length">{{ annotations.length }} 条标注</span>
-          <span v-if="bylineAuthor" class="byline-author" :title="authorTag">{{ bylineAuthor }}</span>
-          <span v-if="artifact?.source?.url" class="byline-prov">
-            <button
-              type="button"
-              class="byline-link"
-              :title="[artifact.source.author, artifact.title].filter(Boolean).join(' · ')"
-              @click="openSourceVideo"
-            >
-              {{ sourceLinkLabel }} ↗
-            </button>
-          </span>
-          <span class="byline-actions">
-            <PluginCommandButton v-if="note" :note-id="note.id" :note-title="note.title" :note-meta="note" />
-          </span>
-        </div>
-        <div v-if="visibleTags.length" class="tags">
-          <router-link
-            v-for="tag in visibleTags"
-            :key="tag"
-            class="tag"
-            :class="tagClass(tag)"
-            :to="{ path: '/tags', query: { tag } }"
-            :title="tag"
-          >
-            {{ tagLabel(tag) }}
-          </router-link>
+        <div class="note-meta">
+          <div class="meta note-byline">
+            <span v-if="note?.chars" class="byline-count">{{ note.chars.toLocaleString('zh-CN') }} 字</span>
+            <span v-if="annotations.length">{{ annotations.length }} 条标注</span>
+            <span v-if="bylineAuthor" class="byline-author" :title="authorTag">{{ bylineAuthor }}</span>
+            <span v-if="artifact?.source?.url" class="byline-prov">
+              <button
+                type="button"
+                class="byline-link"
+                :class="{ 'is-inapp': biliVideo }"
+                :title="videoOpen ? '收起视频' : biliVideo ? '在应用内看原视频' : [artifact.source.author, artifact.title].filter(Boolean).join(' · ')"
+                @click="openSourceVideo"
+              >
+                <Play v-if="biliVideo" :size="10" aria-hidden="true" />
+                {{ videoOpen ? '收起视频' : sourceLinkLabel }}
+                <template v-if="!biliVideo"> ↗</template>
+              </button>
+            </span>
+          </div>
+          <div class="note-meta-foot">
+            <div v-if="visibleTags.length" class="tags">
+              <router-link
+                v-for="tag in visibleTags"
+                :key="tag"
+                class="tag"
+                :class="tagClass(tag)"
+                :to="{ path: '/tags', query: { tag } }"
+                :title="tag"
+              >
+                {{ tagLabel(tag) }}
+              </router-link>
+            </div>
+            <span class="byline-actions">
+              <PluginCommandButton v-if="note" :note-id="note.id" :note-title="note.title" :note-meta="note" />
+            </span>
+          </div>
         </div>
 
         <section v-if="parsed.summary.length" class="takes">
@@ -2074,6 +2300,61 @@ onBeforeUnmount(() => {
       <div v-else-if="loading" class="loading">正在打开…</div>
       <div v-else class="loading">{{ error || '没有这篇笔记' }}</div>
     </div>
+
+    <aside v-if="videoOpen && biliVideo" class="video-dock" :style="videoStyle" aria-label="原视频">
+      <header
+        class="video-dock-head"
+        title="拖动移动播放器；双击回到左下角"
+        @pointerdown="startVideoDrag"
+        @dblclick="onVideoHeadDoubleClick"
+      >
+        <span class="video-dock-title">
+          <GripVertical :size="12" class="video-drag-handle" aria-hidden="true" />
+          <span>原视频</span>
+        </span>
+        <div class="video-dock-actions">
+          <button
+            type="button"
+            class="is-mode"
+            :title="videoPortrait ? '横屏显示' : '竖屏显示'"
+            :aria-label="videoPortrait ? '横屏显示' : '竖屏显示'"
+            @click="toggleVideoPortrait"
+          >
+            <RectangleHorizontal v-if="videoPortrait" :size="12" />
+            <RectangleVertical v-else :size="12" />
+            {{ videoPortrait ? '横屏' : '竖屏' }}
+          </button>
+          <button type="button" title="关闭视频" aria-label="关闭视频" @click="closeSourceVideo">
+            <X :size="14" />
+          </button>
+        </div>
+      </header>
+      <div class="video-stage">
+        <iframe
+          :key="videoEmbedUrl"
+          :src="videoEmbedUrl"
+          title="B 站原视频（点画面显示进度条）"
+          allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+          allowfullscreen
+          referrerpolicy="no-referrer-when-downgrade"
+          sandbox="allow-scripts allow-same-origin allow-presentation allow-forms"
+        />
+      </div>
+      <footer class="video-dock-foot">
+        <span class="video-dock-source" :title="biliVideo.bvid">
+          B 站播放器<template v-if="biliVideo.page > 1"> · P{{ biliVideo.page }}</template>
+        </span>
+        <button type="button" @click="openSourceVideoExternal">在浏览器打开 ↗</button>
+      </footer>
+      <button
+        type="button"
+        class="video-resize-grip"
+        title="拖动调整大小"
+        aria-label="拖动调整大小"
+        tabindex="-1"
+        @pointerdown="startVideoResize"
+      />
+    </aside>
 
     <div
       class="rail-resizer"
@@ -2504,7 +2785,9 @@ onBeforeUnmount(() => {
             <p v-if="sourceTitle" class="rail-source-title" :title="sourceTitle">{{ sourceTitle }}</p>
             <div class="rail-actions">
               <button v-if="artifact.source?.url" type="button" class="rail-action is-primary" @click="openSourceVideo">
-                <ExternalLink :size="12" /> 打开{{ sourceLinkLabel }}
+                <Play v-if="biliVideo" :size="12" />
+                <ExternalLink v-else :size="12" />
+                {{ biliVideo ? '在应用内看原视频' : `打开${sourceLinkLabel}` }}
               </button>
               <button v-if="artifact.run" type="button" class="rail-action" @click="openArtifact">
                 <ArrowUpRight :size="12" /> 制作记录
