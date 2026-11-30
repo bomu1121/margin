@@ -1348,3 +1348,47 @@ button.curation-review,
     max-height: 72vh;
   }
 }
+
+/* Composer v2: one-line context, no title bar, actions in one compact row. */
+.anno-composer {
+  position: relative;
+  padding: 0 16px 0 10px;
+}
+.anno-floating .anno-composer { padding: 0 12px 0 10px; }
+.anno-composer-close {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+}
+.anno-composer-q {
+  display: block;
+  overflow: hidden;
+  margin: 0 0 7px;
+  padding: 0 16px 0 0;
+  border: 0;
+  color: var(--ink-3);
+  font-family: var(--serif);
+  font-size: 11px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.anno-composer .anno-input { height: 28px; margin-top: 0; }
+.anno-composer-foot { gap: 7px; margin-top: 7px; }
+.anno-composer-del {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 1px;
+  padding: 2px 2px;
+  color: var(--ink-3);
+  font-size: 10.5px;
+}
+.anno-composer-del:hover { color: var(--red); }
+.anno-composer-del.is-confirm { color: var(--red); }
+.anno-composer-actions { margin-left: auto; }
+.anno-composer .anno-color { width: 11px; height: 11px; }
+.anno-composer .anno-colors { gap: 6px; }

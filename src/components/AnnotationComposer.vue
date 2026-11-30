@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
-import { X } from 'lucide-vue-next'
+import { Trash2, X } from 'lucide-vue-next'
 
 defineProps<{
   quote: string
@@ -46,23 +46,10 @@ onBeforeUnmount(() => window.clearTimeout(confirmTimer))
 
 <template>
   <div class="anno-composer" :class="`is-${color}`">
-    <header class="anno-composer-head">
-      <span class="anno-composer-label">{{ label || '标注' }}</span>
-      <button
-        v-if="deletable"
-        type="button"
-        class="anno-composer-del"
-        :class="{ 'is-confirm': confirmingDelete }"
-        :title="confirmingDelete ? '再点一次确认删除' : '删除这条标注'"
-        @click="confirmingDelete ? confirmDelete() : armDelete()"
-      >
-        {{ confirmingDelete ? '确认删除？' : '删除' }}
-      </button>
-      <button type="button" class="anno-composer-close" title="取消标注（Esc）" aria-label="取消标注" @click="$emit('cancel')">
-        <X :size="12" />
-      </button>
-    </header>
-    <div class="anno-composer-q">“{{ quote }}”</div>
+    <button type="button" class="anno-composer-close" title="取消标注（Esc）" aria-label="取消标注" @click="$emit('cancel')">
+      <X :size="12" />
+    </button>
+    <p class="anno-composer-q" :title="quote">“{{ quote }}”</p>
     <input
       class="anno-input"
       :value="body"
@@ -74,7 +61,6 @@ onBeforeUnmount(() => window.clearTimeout(confirmTimer))
     />
     <div class="anno-composer-foot">
       <span class="anno-colors" role="group" aria-label="标注颜色">
-        <span class="anno-colors-label">颜色</span>
         <button
           v-for="item in colors"
           :key="item.value"
@@ -87,8 +73,18 @@ onBeforeUnmount(() => window.clearTimeout(confirmTimer))
           @click="$emit('color', item.value)"
         />
       </span>
+      <button
+        v-if="deletable"
+        type="button"
+        class="anno-composer-del"
+        :class="{ 'is-confirm': confirmingDelete }"
+        :title="confirmingDelete ? '再点一次确认删除' : '删除这条批注'"
+        @click="confirmingDelete ? confirmDelete() : armDelete()"
+      >
+        <Trash2 :size="11" />
+        {{ confirmingDelete ? '确认删除？' : '删除' }}
+      </button>
       <span class="anno-composer-actions">
-        <button type="button" class="anno-cancel" @click="$emit('cancel')">取消</button>
         <button type="button" class="save" title="保存标注（Enter）" @click="$emit('save')">保存</button>
       </span>
     </div>
