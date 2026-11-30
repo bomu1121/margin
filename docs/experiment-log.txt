@@ -5851,3 +5851,11 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **改法**：删除「编辑标注」标题；引用只留一行 `white-space:nowrap` + ellipsis，hover 看全文；去掉颜色标签，只留三个色点；删除移到左下角；去掉重复「取消」，X/Esc/点外部关闭；右下只留深色保存。输入框保持 28px 下划线。
 - **实测**：浮动卡 340px 宽、约 127px 高；引用一行；页脚色点/删除/保存；截图 `shots/p287/composer-compact-1920.png`。`npm run build` main 656.27 kB / gzip 220.66 kB、CSS 284.37 kB。
 - **边界**：只在 WebView2 截图；没有用户实验；引用截断后只能 hover 看全文；未重打安装包。
+
+2026-11-30 — P288: 滚动条盖住批注卡
+
+- **现象**：批注编辑卡右侧边缘有一条纵向滚动条压在卡片上。
+- **根因**：`.yb-scrollbar` 是 `position:fixed; z-index:300`，`.anno-floating` 是 120；滚动条层级更高。
+- **修复**：`.yb-scrollbar` 降到 **110**：高于普通页面内容，低于批注浮层 120、菜单 200、模态 400。
+- **实测**：`.yb-scrollbar` computed `z-index=110`；`npm run build` main 656.27 kB / gzip 220.66 kB、CSS 284.37 kB。
+- **边界**：只调层级，不改滚动条颜色/行为；没有对所有弹层做交叉截图；未重打安装包。

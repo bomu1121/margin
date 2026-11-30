@@ -326,7 +326,9 @@ body.is-resizing-panel .note-layout { transition: none; }
 
 .yb-scrollbar {
   position: fixed;
-  z-index: 300;
+  /* Below the annotation popover (120) and menus/modals (200/400), above
+     ordinary page content. Otherwise the bar paints across the comment box. */
+  z-index: 110;
   width: 8px;
   border-radius: 999px;
   opacity: 0;
