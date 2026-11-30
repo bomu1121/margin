@@ -5835,3 +5835,11 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **改法**：`.anno-hl` / `.anno-pending-mark` 从「1px 下划线 + 5% 淡底」改为常驻背景：gold 24%、blue 16%、rose 16%；去掉 text-decoration；加 `padding:.46em .06em; margin:-.46em -.06em; box-decoration-break:clone`，把 inline 背景纵向撑到行高，跨行时连续；hover 32%、active 36%，pending 保留 1px 虚线。
 - **实测**：gold mark computed `background: color(srgb .6039 .4039 0 / .24)`、`text-decoration-line:none`；局部截图显示跨行背景连成块，和选区一致；全页截图 `shots/p285/annotation-highlight-1920.png`，局部 `gold-mark-crop.png`。`npm run build` main 656.32 kB / gzip 220.67 kB、CSS 283.41 kB。
 - **边界**：只在 WebView2 截图；inline 纵向 padding 让点击热区比文字略大；未重打安装包。
+
+2026-11-30 — P286: 去掉标注剩余划线 + 取消选中
+
+- **划线移除**：高亮改色块后，`.anno-hl.is-active` 的 `box-shadow: inset 0 -1px` 和 `.anno-pending-mark` 的虚线都多余。移除；pending 改用 30% 背景（saved 24%）区分，不再画线。
+- **取消选中**：`closeFloating()` 清 `activeAnnotationId`；`onDocClick` 空白处清 active；点同一条 `.anno-hl` 在浮动卡/页边展开状态下 toggle 关闭；Esc/点外部/关闭按钮同样清 active。
+- **实测**：gold mark 第一次点击 bg 36%、floating composer 打开；第二次点击 bg 24%、floating=false；页边展开时同样 36→24。pending 计算 `text-decoration-line:none`、`background: color(srgb .6039 .4039 0 / .3)`。
+- **构建**：main **656.49 kB / gzip 220.72 kB**、CSS **283.58 kB**、whiteboard 66.25 kB。
+- **边界**：未做真实鼠标逐帧；只验 WebView2；未重打安装包。

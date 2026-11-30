@@ -1575,9 +1575,12 @@ function onDocClick(event: MouseEvent): void {
     return
   }
   // A click only opens an annotation when the event landed on its actual
-  // <mark>. The old caretPositionFromPoint fallback also treated clicks in
-  // the blank area after a paragraph as "inside" an annotation that happened
-  // to end there.
+  // <mark>. A click in blank paper also clears the active highlight, so the
+  // 36% active block does not stay stuck after closing the popover.
+  if (activeAnnotationId.value) {
+    activeAnnotationId.value = ''
+    paintHighlights()
+  }
 }
 
 async function saveAnnotation(): Promise<void> {
@@ -1710,12 +1713,14 @@ function scheduleFloatingAnchor(): void {
 }
 
 function closeFloating(): void {
+  const id = floatingAnnoId.value
   floatingAnno.value = false
   floatingAnnoId.value = ''
   floatingStage.value = ''
   floatingAnchor.value = null
   if (pendingSegments.value.length) resetPending()
   if (editingAnnotationId.value) clearAnnotationEdit()
+  if (!id || activeAnnotationId.value === id) activeAnnotationId.value = ''
   paintHighlights()
 }
 
@@ -1741,7 +1746,16 @@ function selectAnnotation(anno: Annotation): void {
 }
 
 function openAnnotation(anno: Annotation): void {
+  if (floatingAnno.value && floatingAnnoId.value === anno.id) {
+    closeFloating()
+    return
+  }
   if (!railCollapsed.value) {
+    if (activeAnnotationId.value === anno.id) {
+      activeAnnotationId.value = ''
+      paintHighlights()
+      return
+    }
     if (anno.body.trim()) selectAnnotation(anno)
     else beginEditAnnotation(anno)
     return
