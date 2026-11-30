@@ -1574,21 +1574,10 @@ function onDocClick(event: MouseEvent): void {
     resetPending()
     return
   }
-  const caret = (document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null }).caretPositionFromPoint?.(event.clientX, event.clientY)
-  if (!caret) return
-  const element = caret.offsetNode.nodeType === Node.TEXT_NODE ? caret.offsetNode.parentElement : caret.offsetNode as HTMLElement
-  const block = element?.closest<HTMLElement>('[data-block]')
-  if (!block) return
-  const offset = offsetInBlock(block, caret.offsetNode, caret.offset)
-  const hit = validAnnotations.value.find((anno) => {
-    const segments = anno.segments.length
-      ? anno.segments
-      : [{ blockId: anno.blockId, start: 0, end: block.textContent?.length ?? 0 }]
-    return segments.some((segment) => segment.blockId === block.dataset.block && segment.start <= offset && offset <= segment.end)
-  })
-  if (hit) {
-    openAnnotation(hit)
-  }
+  // A click only opens an annotation when the event landed on its actual
+  // <mark>. The old caretPositionFromPoint fallback also treated clicks in
+  // the blank area after a paragraph as "inside" an annotation that happened
+  // to end there.
 }
 
 async function saveAnnotation(): Promise<void> {
