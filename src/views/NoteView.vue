@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRoute, useRouter } from 'vue-router'
 
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
-import { ArrowUpRight, BookOpen, Check, ChevronRight, Copy, Crosshair, ExternalLink, GripVertical, Info, Link2, List, LoaderCircle, MessageSquareText, PanelRightClose, PanelRightOpen, Play, Quote, RectangleHorizontal, RectangleVertical, Sparkles, X } from 'lucide-vue-next'
+import { ArrowUpRight, BookOpen, Check, ChevronRight, Copy, Crosshair, ExternalLink, GripVertical, Info, Link2, List, LoaderCircle, MessageSquareText, PanelRightClose, PanelRightOpen, Play, Quote, RectangleHorizontal, RectangleVertical, Sparkles, Volume2, VolumeX, X } from 'lucide-vue-next'
 
 import AnnotationCard from '../components/AnnotationCard.vue'
 import AnnotationComposer from '../components/AnnotationComposer.vue'
@@ -83,6 +83,7 @@ const videoOpen = ref(false)
 const videoPortrait = ref(false)
 const VIDEO_RECT_KEY = 'yebian.video.rect.v1'
 const VIDEO_CHROME = 66
+const VIDEO_VOLUME_KEY = 'yebian.video.appVolume.v1'
 interface VideoRect {
   x: number
   y: number
@@ -90,6 +91,16 @@ interface VideoRect {
   h: number
 }
 const videoRect = ref<VideoRect | null>(null)
+const storedVideoVolumeRaw = window.localStorage.getItem(VIDEO_VOLUME_KEY)
+const storedVideoVolume = storedVideoVolumeRaw === null ? null : Number(storedVideoVolumeRaw)
+const videoAppVolume = ref(
+  storedVideoVolume !== null && Number.isFinite(storedVideoVolume)
+    ? Math.min(100, Math.max(0, storedVideoVolume))
+    : 100,
+)
+const videoLastAudible = ref(videoAppVolume.value > 0 ? videoAppVolume.value : 100)
+const videoMuted = computed(() => videoAppVolume.value <= 0)
+let videoVolumeTimer = 0
 const railAutoOpened = ref(false)
 const floatingAnno = ref(false)
 const floatingAnnoId = ref('')
@@ -259,12 +270,10 @@ const videoEmbedUrl = computed(() => {
   if (!video) return ''
   // The desktop external player collapses to a control-less mobile frame when
   // the window is narrow/tall. The mobile player keeps a real seek slider at
-  // those sizes; it autoplays, so the panel mounts it only after a click.
+  // those sizes; app volume is controlled by the dock below.
   const params = new URLSearchParams({
     bvid: video.bvid,
     page: String(video.page),
-    // Bilibili's mobile player remembers `last_play_time_record` in
-    // localStorage; t=0 forces a fresh start instead of resuming.
     t: '0',
     autoplay: '1',
     hideCoverInfo: '1',
@@ -538,6 +547,48 @@ function defaultVideoRect(): VideoRect {
   })
 }
 
+function pushVideoAppVolume(): void {
+  void api.setAppAudioVolume(videoAppVolume.value / 100).catch(() => {
+    // The WebView2 audio session may not exist until playback starts; the
+    // player load callback retries.
+  })
+}
+
+function scheduleVideoAppVolume(): void {
+  window.clearTimeout(videoVolumeTimer)
+  videoVolumeTimer = window.setTimeout(pushVideoAppVolume, 80)
+}
+
+function onVideoAppVolumeInput(event: Event): void {
+  const value = Number((event.target as HTMLInputElement).value)
+  if (!Number.isFinite(value)) return
+  videoAppVolume.value = Math.min(100, Math.max(0, Math.round(value)))
+  if (videoAppVolume.value > 0) videoLastAudible.value = videoAppVolume.value
+  window.localStorage.setItem(VIDEO_VOLUME_KEY, String(videoAppVolume.value))
+  scheduleVideoAppVolume()
+}
+
+function toggleVideoAppMute(): void {
+  if (videoAppVolume.value > 0) {
+    videoLastAudible.value = videoAppVolume.value
+    videoAppVolume.value = 0
+  } else {
+    videoAppVolume.value = videoLastAudible.value > 0 ? videoLastAudible.value : 100
+  }
+  window.localStorage.setItem(VIDEO_VOLUME_KEY, String(videoAppVolume.value))
+  pushVideoAppVolume()
+}
+
+function onVideoFrameLoad(): void {
+  // The audio session is created slightly after the iframe load event; Bilibili
+  // may also create it only when playback starts.
+  window.setTimeout(pushVideoAppVolume, 250)
+  window.setTimeout(pushVideoAppVolume, 900)
+  window.setTimeout(pushVideoAppVolume, 2200)
+  window.setTimeout(pushVideoAppVolume, 4500)
+  window.setTimeout(pushVideoAppVolume, 7000)
+}
+
 function readVideoRect(): VideoRect | null {
   try {
     const raw = window.localStorage.getItem(VIDEO_RECT_KEY)
@@ -647,6 +698,7 @@ function openSourceVideo(): void {
       ? clampVideoRect(videoRect.value)
       : (readVideoRect() ?? defaultVideoRect())
     videoOpen.value = true
+    onVideoFrameLoad()
     return
   }
   void api.openExternalUrl(url)
@@ -2168,6 +2220,7 @@ onBeforeUnmount(() => {
   window.clearTimeout(tocUnlockTimer)
   window.clearTimeout(pathCopyTimer)
   window.clearTimeout(orphanDeleteTimer)
+  window.clearTimeout(videoVolumeTimer)
   stopTracePoll()
   window.removeEventListener('resize', onViewportResize)
   window.removeEventListener('pointermove', onRailMove)
@@ -2338,12 +2391,30 @@ onBeforeUnmount(() => {
           allowfullscreen
           referrerpolicy="no-referrer-when-downgrade"
           sandbox="allow-scripts allow-same-origin allow-presentation allow-forms"
+          @load="onVideoFrameLoad"
         />
       </div>
       <footer class="video-dock-foot">
         <span class="video-dock-source" :title="biliVideo.bvid">
           B 站播放器<template v-if="biliVideo.page > 1"> · P{{ biliVideo.page }}</template>
         </span>
+        <div class="video-app-volume" title="应用音量">
+          <button type="button" :aria-label="videoMuted ? '取消静音' : '静音'" :title="videoMuted ? '取消静音' : '静音'" @click="toggleVideoAppMute">
+            <VolumeX v-if="videoMuted" :size="13" />
+            <Volume2 v-else :size="13" />
+          </button>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            step="1"
+            :value="videoAppVolume"
+            :style="{ '--volume': `${videoAppVolume}%` }"
+            aria-label="应用音量"
+            @input="onVideoAppVolumeInput"
+          />
+          <span>{{ videoAppVolume }}</span>
+        </div>
         <button type="button" @click="openSourceVideoExternal">在浏览器打开 ↗</button>
       </footer>
       <button
