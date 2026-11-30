@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { UnlistenFn } from '@tauri-apps/api/event'
-import { PanelLeftClose, PanelLeftOpen, StickyNote } from 'lucide-vue-next'
+import { CloudOff, PanelLeftClose, PanelLeftOpen, StickyNote } from 'lucide-vue-next'
 import { useRoute, useRouter } from 'vue-router'
 
 import NoteList from './components/NoteList.vue'
@@ -18,7 +18,7 @@ import {
   refreshNotes,
 } from './stores/library'
 import { loadStudio } from './stores/studio'
-import { initProductionUpdates, loadProduction } from './stores/production'
+import { initProductionUpdates, loadProduction, productionUi } from './stores/production'
 
 const route = useRoute()
 const router = useRouter()
@@ -55,6 +55,8 @@ let unlistenVault: UnlistenFn | undefined
 let unlistenIndex: UnlistenFn | undefined
 let unlistenOpenNote: UnlistenFn | undefined
 let focusBeforeResize: HTMLElement | null = null
+let syncStatusTimer: number | undefined
+const syncFailure = ref('')
 
 const currentId = computed(() =>
   route.name === 'note' ? String(route.params.id ?? '') : '',
@@ -207,6 +209,24 @@ async function openWhiteboard(): Promise<void> {
   }
 }
 
+async function refreshSyncFailure(): Promise<void> {
+  try {
+    const state = await api.syncStatus()
+    const message = state.configured ? state.lastError : ''
+    // "同步已在进行中" is a transient overlap with a manual run, not a
+    // failure the user needs to act on.
+    syncFailure.value = message.includes('同步已在进行中') ? '' : message
+  } catch {
+    syncFailure.value = ''
+  }
+}
+
+async function openSyncSettings(): Promise<void> {
+  await loadProduction()
+  productionUi.view = 'settings'
+  await router.push('/studio')
+}
+
 async function drainPending(): Promise<void> {
   try {
     const report = await api.drainOutbox()
@@ -225,6 +245,8 @@ onMounted(async () => {
   disposeScrollbars = initOverlayScrollbars()
   initProductionUpdates()
   void loadProduction()
+  void refreshSyncFailure()
+  syncStatusTimer = window.setInterval(() => void refreshSyncFailure(), 15_000)
   await loadLibrary()
   await drainPending()
   if (isStudio.value) await loadStudio()
@@ -276,6 +298,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('resize', onResize)
   window.clearTimeout(resizeTimer)
+  if (syncStatusTimer) window.clearInterval(syncStatusTimer)
 })
 </script>
 
@@ -306,7 +329,16 @@ onBeforeUnmount(() => {
         <router-link to="/plugins" :class="{ 'is-active': isPlugins }">插件</router-link>
       </nav>
 
-      <span class="top-count">笔记库 {{ library.notes.length }} 篇</span>
+      <button
+        v-if="syncFailure"
+        type="button"
+        class="top-sync-error"
+        :title="syncFailure"
+        @click="openSyncSettings"
+      >
+        <CloudOff :size="12" />同步失败
+      </button>
+      <span v-else class="top-count">笔记库 {{ library.notes.length }} 篇</span>
       <div class="top-tools">
         <button type="button" class="top-btn top-btn-whiteboard" title="打开白板（Ctrl+Alt+B）" @click="openWhiteboard">
           <StickyNote :size="12" />白板
