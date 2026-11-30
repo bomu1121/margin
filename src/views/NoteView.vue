@@ -82,7 +82,8 @@ const railUserCollapsed = ref(window.localStorage.getItem('yebian.rail.collapsed
 const railAutoOpened = ref(false)
 const floatingAnno = ref(false)
 const floatingAnnoId = ref('')
-const floatingAnchor = ref<{ left: number; right: number; top: number; bottom: number } | null>(null)
+const floatingStage = ref<'toolbar' | 'composer' | 'view' | ''>('')
+const floatingAnchor = ref<{ left: number; right: number; top: number; bottom: number; width: number } | null>(null)
 let floatingFrame = 0
 const railResizing = ref(false)
 const railStyle = computed(() => ({ '--rail-width': `${railWidth.value}px` }))
@@ -327,6 +328,24 @@ const floatingIndex = computed(() =>
 const floatingStyle = computed<{ left: string; top: string; width: string } | undefined>(() => {
   const anchor = floatingAnchor.value
   if (!anchor) return undefined
+  if (floatingStage.value === 'toolbar') {
+    const width = 224
+    const docRight = docScroll.value?.getBoundingClientRect().right ?? window.innerWidth - 12
+    // Prefer the free reading margin to the right of the selected line; this
+    // keeps both the selection and the paragraph underneath uncovered.
+    if (anchor.right + 10 + width <= docRight - 8) {
+      return {
+        left: `${Math.round(anchor.right + 10)}px`,
+        top: `${Math.round(anchor.top - 7)}px`,
+        width: `${width}px`,
+      }
+    }
+    const left = Math.max(12, Math.min(anchor.left + anchor.width / 2 - width / 2, window.innerWidth - width - 12))
+    const above = anchor.top - 46
+    // Keep clear of the app bar and the article title on the first lines.
+    const top = anchor.top >= 220 && above >= 12 ? above : anchor.bottom + 8
+    return { left: `${Math.round(left)}px`, top: `${Math.round(top)}px`, width: `${width}px` }
+  }
   const width = Math.min(340, window.innerWidth - 24)
   const estimated = 320
   const rightSpace = window.innerWidth - anchor.right - 12
@@ -1198,6 +1217,9 @@ watch(
   [validAnnotations, pendingSegments, editingAnnotationId],
   () => {
     void nextTick(() => {
+      // While the selection toolbar is open, the native selection must stay
+      // intact. Repainting pending marks here would replace its text nodes.
+      if (floatingStage.value === 'toolbar') return
       paintHighlights()
       layoutRailNotes()
       if (
@@ -1286,6 +1308,7 @@ function beginEditAnnotation(annotation: Annotation, floating = false): void {
   if (floating) {
     floatingAnno.value = true
     floatingAnnoId.value = annotation.id
+    floatingStage.value = 'composer'
     const mark = document.querySelector(`.anno-hl[data-anno="${CSS.escape(annotation.id)}"]`)
     paintFloatingAnchor(mark)
   } else {
@@ -1361,19 +1384,6 @@ function segmentsFromRange(range: Range): AnnotationSegment[] {
   return out
 }
 
-function revealComposer(): void {
-  const body = railBody.value
-  const composer = railAnnoLayer.value?.querySelector<HTMLElement>('.anno-composer')
-  const scroller = docScroll.value
-  if (!body || !composer || !scroller) return
-  const bodyRect = body.getBoundingClientRect()
-  const rect = composer.getBoundingClientRect()
-  const below = rect.bottom + 16 - bodyRect.bottom
-  const above = bodyRect.top + 8 - rect.top
-  if (below > 0) scroller.scrollBy({ top: below, behavior: 'smooth' })
-  else if (above > 0) scroller.scrollBy({ top: -above, behavior: 'smooth' })
-}
-
 function captureSelection(): void {
   const selection = window.getSelection()
   if (!selection || selection.isCollapsed || !selection.rangeCount) return
@@ -1395,25 +1405,36 @@ function captureSelection(): void {
   pendingColor.value = 'gold'
   activeAnnotationId.value = ''
   const anchor = range.getBoundingClientRect()
-  selection.removeAllRanges()
-  if (railCollapsed.value) {
-    floatingAnno.value = true
-    floatingAnnoId.value = ''
-    floatingAnchor.value = { left: anchor.left, right: anchor.right, top: anchor.top, bottom: anchor.bottom }
-  } else {
-    railTab.value = 'notes'
-    revealRailForAnnotation(true)
-  }
+  // Keep the browser selection and show the small action bar first. The
+  // selection is only consumed when the user chooses a color or 批注.
+  floatingAnno.value = true
+  floatingAnnoId.value = ''
+  floatingStage.value = 'toolbar'
+  floatingAnchor.value = { left: anchor.left, right: anchor.right, top: anchor.top, bottom: anchor.bottom, width: anchor.width }
+  void nextTick(refreshFloatingAnchor)
+}
+
+function commitPendingSelection(): void {
+  window.getSelection()?.removeAllRanges()
   paintHighlights()
+  void nextTick(refreshFloatingAnchor)
+}
+
+function quickHighlight(color: string): void {
+  pendingColor.value = color
+  commitPendingSelection()
+  floatingAnno.value = false
+  floatingAnnoId.value = ''
+  floatingStage.value = ''
+  floatingAnchor.value = null
+  void saveAnnotation()
+}
+
+function openFloatingComposer(): void {
+  commitPendingSelection()
+  floatingStage.value = 'composer'
   void nextTick(() => {
-    if (floatingAnno.value) {
-      refreshFloatingAnchor()
-      document.querySelector<HTMLInputElement>('.anno-floating .anno-input')?.focus({ preventScroll: true })
-      return
-    }
-    layoutRailNotes()
-    document.querySelector<HTMLInputElement>('.anno-input')?.focus({ preventScroll: true })
-    window.setTimeout(revealComposer, 80)
+    document.querySelector<HTMLInputElement>('.anno-floating .anno-input')?.focus({ preventScroll: true })
   })
 }
 
@@ -1671,11 +1692,19 @@ function revealRailForAnnotation(auto = false): void {
 function paintFloatingAnchor(el: Element | null): void {
   if (!el) return
   const rect = el.getBoundingClientRect()
-  floatingAnchor.value = { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }
+  floatingAnchor.value = { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width }
 }
 
 function refreshFloatingAnchor(): void {
   if (!floatingAnno.value) return
+  if (floatingStage.value === 'toolbar') {
+    const selection = window.getSelection()
+    if (selection && !selection.isCollapsed && selection.rangeCount) {
+      const rect = selection.getRangeAt(0).getBoundingClientRect()
+      floatingAnchor.value = { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width }
+      return
+    }
+  }
   const selector = floatingAnnoId.value
     ? `.anno-hl[data-anno="${CSS.escape(floatingAnnoId.value)}"]`
     : '.anno-pending-mark'
@@ -1694,6 +1723,7 @@ function scheduleFloatingAnchor(): void {
 function closeFloating(): void {
   floatingAnno.value = false
   floatingAnnoId.value = ''
+  floatingStage.value = ''
   floatingAnchor.value = null
   if (pendingSegments.value.length) resetPending()
   if (editingAnnotationId.value) clearAnnotationEdit()
@@ -1729,6 +1759,7 @@ function openAnnotation(anno: Annotation): void {
   }
   floatingAnno.value = true
   floatingAnnoId.value = anno.id
+  floatingStage.value = anno.body.trim() ? 'view' : 'composer'
   activeAnnotationId.value = anno.id
   const mark = document.querySelector(`.anno-hl[data-anno="${CSS.escape(anno.id)}"]`)
   paintFloatingAnchor(mark)
@@ -2357,7 +2388,7 @@ onBeforeUnmount(() => {
 
             <div ref="railAnnoLayer" class="rail-anno-layer">
               <AnnotationComposer
-                v-if="pendingSegments.length"
+                v-if="pendingSegments.length && !floatingAnno"
                 :quote="pendingQuote"
                 :color="pendingColor"
                 :body="pendingBody"
@@ -2367,7 +2398,7 @@ onBeforeUnmount(() => {
                 @cancel="resetPending"
               />
               <AnnotationComposer
-                v-else-if="editingAnnotationId"
+                v-else-if="editingAnnotationId && !floatingAnno"
                 label="编辑标注"
                 deletable
                 :quote="editingQuote"
@@ -2509,13 +2540,39 @@ onBeforeUnmount(() => {
 
     <div
       v-if="floatingAnno"
+      :key="`${floatingStage}:${floatingAnnoId}:${pendingBlockId}`"
       class="anno-floating"
+      :class="{ 'is-toolbar': floatingStage === 'toolbar' }"
       :style="floatingStyle"
       @pointerdown.stop
       @click.stop
     >
+      <div
+        v-if="floatingStage === 'toolbar'"
+        class="anno-selection-toolbar"
+        @mousedown.prevent
+      >
+        <span class="anno-selection-label">高亮</span>
+        <button
+          v-for="item in [{ value: 'gold', label: '赭石' }, { value: 'blue', label: '石青' }, { value: 'rose', label: '陶红' }]"
+          :key="item.value"
+          type="button"
+          class="anno-color anno-toolbar-color"
+          :class="`is-${item.value}`"
+          :aria-label="`高亮：${item.label}`"
+          :title="`高亮：${item.label}`"
+          @click="quickHighlight(item.value)"
+        />
+        <span class="anno-selection-divider" aria-hidden="true"></span>
+        <button type="button" class="anno-selection-note" title="写批注" @click="openFloatingComposer">
+          <MessageSquareText :size="12" />批注
+        </button>
+        <button type="button" class="anno-selection-close" aria-label="取消标注" title="取消（Esc）" @click="closeFloating">
+          <X :size="12" />
+        </button>
+      </div>
       <AnnotationComposer
-        v-if="pendingSegments.length || editingAnnotationId"
+        v-else-if="pendingSegments.length || editingAnnotationId"
         :quote="editingAnnotationId ? editingQuote : pendingQuote"
         :color="editingAnnotationId ? editingColor : pendingColor"
         :body="editingAnnotationId ? editingBody : pendingBody"

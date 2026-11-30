@@ -5802,3 +5802,12 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **实测**：收起态 composer 340×156、浮动卡片 340×173，`.rail` 始终 `display:none`，输入框 `activeElement.className=anno-input`；浮动保存“折叠态保存验收”后下划线 1→2、浮层关闭、页边仍收起；测试批注已删除。`npm run build` main **655.26 kB / gzip 220.39 kB**、CSS **282.10 kB**、whiteboard 66.25 kB。
 - **截图**：`shots/p280/floating-composer-1920.png`、`shots/p280/floating-card-1920.png`。
 - **边界**：没有真实鼠标/触控/手机软键盘逐项验收；浮层会遮住选区旁部分正文；没有独立视觉评审；未重打安装包。
+
+2026-11-30 — P282: 标注两步交互
+
+- **问题**：P281 一选中就 `paintHighlights()` + 打开 composer，浏览器选区被替换掉；完整输入框在用户决定“高亮还是批注”之前就弹出，焦点被抢，阅读被打断。
+- **改法**：`captureSelection()` 只记录 pending 和选区 rect，`floatingStage='toolbar'`；保留原生选区。highlight watcher 在 toolbar 阶段直接 return，避免 `paintHighlights()` 替换文本节点。工具条：3 个色点（快速纯高亮）+「批注」+「×」。点色点 `quickHighlight` 直接保存 body 为空；点批注 `openFloatingComposer()` 才 commit 选区、切到 composer、聚焦。工具条优先选区右侧，放不下放下方；点外部/Esc 关闭。
+- **连续性**：工具条和 composer 共用 `.anno-floating`，stage 切换有 160ms pop；页边开合都走选区浮层，不弹右栏。
+- **实测**：选中文字后 `selection` 保留、`.anno-selection-toolbar` 出现、pending=0；工具条 224×40，选区 right=707 / 工具条 x=717；点蓝色后工具条消失、新增 `body="" color=blue`、页边仍 display:none；点批注后 composer 出现、`activeElement.className=anno-input`、pending=1；测试标注已删。`npm run build` main **656.76 kB / gzip 220.78 kB**、CSS **283.43 kB**。
+- **截图**：`shots/p282/selection-toolbar-1920.png`、`shots/p282/toolbar-to-composer-1920.png`。
+- **边界**：无真实鼠标逐帧/用户实验；工具条可能盖住同一行后续文字；键盘选择（Shift+方向键）不触发 mouseup，没有工具条；未重打安装包。

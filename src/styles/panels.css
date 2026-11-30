@@ -1269,8 +1269,71 @@ button.curation-review,
 .anno-floating-head button:hover { background: var(--paper); color: var(--ink); }
 .anno-floating .anno-margin-note { padding-left: 10px; }
 
+
+/* Two-step selection: a small action bar first, composer only after 批注. */
+.anno-floating.is-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 9px;
+  border-color: var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--ink) 18%, transparent);
+  overflow: visible;
+}
+.anno-selection-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  white-space: nowrap;
+}
+.anno-selection-label {
+  margin: 0 1px 0 2px;
+  color: var(--ink-2);
+  font-family: var(--sans);
+  font-size: 10.5px;
+}
+.anno-toolbar-color { width: 14px; height: 14px; }
+.anno-selection-divider {
+  width: 1px;
+  height: 15px;
+  margin: 0 1px;
+  background: var(--line-2);
+  opacity: .55;
+}
+.anno-selection-note,
+.anno-selection-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-2);
+  font-family: var(--sans);
+  font-size: 11px;
+}
+.anno-selection-note:hover { background: var(--paper); color: var(--ink); }
+.anno-selection-close { width: 24px; padding: 0; color: var(--ink-3); }
+.anno-selection-close:hover { background: var(--paper); color: var(--ink); }
+.anno-floating { animation: anno-pop .16s cubic-bezier(.22, 1, .36, 1); transform-origin: center top; }
+@keyframes anno-pop {
+  from { opacity: 0; transform: translateY(3px) scale(.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .anno-floating { animation: none; }
+}
+
 @media (max-width: 760px) {
-  .anno-floating {
+  .anno-floating:not(.is-toolbar) {
     top: auto !important;
     right: 12px;
     bottom: 12px;
