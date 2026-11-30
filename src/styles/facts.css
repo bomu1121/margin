@@ -537,7 +537,7 @@
 .rail-cite-add textarea:focus { outline: none; border-color: var(--blue-line); box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 16%, transparent); }
 .rail-cite-edit textarea::selection,
 .rail-cite-add input::selection,
-.rail-cite-add textarea::selection { background: color-mix(in srgb, var(--blue) 20%, transparent); color: var(--ink); }
+.rail-cite-add textarea::selection { background: color-mix(in srgb, var(--gold) 24%, transparent); color: var(--ink); }
 .rail-cite-edit-actions { display: flex; gap: 8px; margin-top: 6px; }
 .rail-cite-edit-actions button { border: 0; background: none; color: var(--ink-3); font-family: var(--sans); font-size: 11px; padding: 0; cursor: pointer; }
 .rail-cite-edit-actions .rail-cite-save { padding: 3px 9px; border-radius: 3px; background: var(--blue); color: var(--paper); }
