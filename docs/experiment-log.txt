@@ -5874,3 +5874,55 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **改法**：`PluginCommandButton` 从 `note-title-row` 移到 `note-byline` 末尾；标题行只剩 H1；byline 内的主命令按钮改为 24px 高、透明底、ink-3 文字，hover 才出边框/底色。
 - **实测**：刘秀笔记按钮坐标 x=501（byline 文字后），标题行 children 仅 H1；现代史笔记仍无地图按钮。截图 `shots/p290/map-byline-1920.png`。`npm run build` main 656.19 kB / gzip 220.58 kB、CSS 284.93 kB。
 - **边界**：窄屏 byline 会换行；只调位置/视觉，不改插件打开逻辑；未重打安装包。
+
+2026-11-30 — P291: 笔记元信息带重排
+
+- **问题**：P290 后 byline（字数/作者/原视频）、标签、地图动作仍是两行零散文本；地图按钮紧跟作者，读起来像多出来的字。
+- **改法**：把 byline + 标签 + 动作包进 `.note-meta`，顶部 1px 细线 + 9px padding；第一行只留 12px 字数/作者/原视频；第二行标签与动作同排，领域标签去掉蓝底 pill，改为 5px 蓝点 + 文本；动作前 12px 加 1px 竖线，按钮改为 24px 高、11px、`--line-2` 描边；动作槽为空时 0×0 且不渲染分隔线。
+- **实测**：1707 窗口 `.note-meta` 1165×72、border-top 1px、byline y=287、标签 y=314、标签宽 198px、动作 x=702、按钮 79×24；`scrollWidth=clientWidth` 无横向溢出；现代史笔记动作槽 0×0、分隔线 none；点击地图按钮打开 1180×800 面板。截图 `shots/p283/meta-band-final-1920.png`、`meta-band-final-1440.png`、`meta-band-final-900.png`、`meta-band-dark-1440.png`、`meta-band-no-map-1440.png`。`npm run build` main 656.27 kB / gzip 220.61 kB、CSS 285.56 kB。
+- **边界**：只在 WebView2 截图，没有做用户实验；细线横跨整个正文列；没有重打安装包。
+2026-11-30 — P292: 应用内看原视频
+
+- **需求**：B 站视频笔记希望在本应用里看，配合笔记一起读。
+- **方案**：用 B 站外链播放器 `player.bilibili.com/player.html?bvid=...&page=...&autoplay=0`，不下载/不代理媒体流；byline「原视频」打开正文右侧一列，关闭恢复页边；≤1100px 固定右下浮层；竖屏可切 58vh；切笔记停播。
+- **来源**：`sourceIsBili` 同时看 kind 与 URL；`artifact::is_artifact_note()` 接受非空 `原始链接`，旧手写视频笔记也能显示原视频（Studio `scan` 不变）。新增测试 `original_link_outside_studio_exposes_source`。
+- **安全**：iframe sandbox 只给 `allow-scripts allow-same-origin allow-presentation allow-forms`，不允许 top navigation/popup。
+- **实测**：独立 iframe 720×405 返回 200；不带 autoplay 播放到 00:06/03:13；`autoplay=0` 停 00:00。1707 窗口 dock 466×338、stage 464×261、正文列 787px；竖屏 dock 466×637、stage 465×560；1440 视频列 432px；900 固定浮层 420px。dock 内临时 `autoplay=1`（保留 sandbox）画面推进到 00:04/03:08；页边 flex→none→flex，tab 保持「出处」；刘秀旧笔记 byline 由无入口变为指向 BV1D9ySzsEmk；播放中选中正文工具条正常；切换笔记 dock 消失。`cargo test --lib` 317 passed / 0 failed / 8 ignored；`npm run build` main 659.57 kB / gzip 221.63 kB、CSS 287.97 kB。
+- **边界**：没有完成最终播放器里的真实鼠标点击播放验证（CDP 合成点击不穿跨域 iframe；autoplay=1 证明可播，用户需手点确认）；必须联网；B 站广告/登录/高清限制仍在；不下载不缓存、不记进度；竖屏不自动识别；窄屏浮层盖住右下正文；未重打安装包。
+
+2026-11-30 — P293: 原视频改成可拖动/缩放的浮动窗
+
+- **反馈**：P292 的右侧一列会强制正文变窄，并暂时隐藏页边，阅读和标注都受限。
+- **方案**：播放器改成 `position: fixed` 浮动窗，默认左下角 400×296，不参与 grid；标题栏拖动、右下角手柄缩放、双击标题栏复位；`yebian.video.rect.v1` 记住位置/尺寸，窗口变化时夹回可见范围；竖屏预设保留。
+- **实测**：1660 窗口正文 1220px，开关播放器不变；页边打开时正文 876px，开关也不变；页边与视频可同时使用。拖动 (18,886)→(238,626) 并持久化；拖出边界夹到 (1248,892)；缩放 400×296→500×376 后关闭再开复用；900×900 夹到 (388,512)，right/bottom=888；竖屏 500×352→500×560；选正文出工具条，第一次 Esc 关工具条、第二次关播放器；iframe 仍为 200、autoplay=0 停 00:00，autoplay=1 推进到 00:04/03:08。`npm run build` main 661.74 kB / gzip 222.35 kB、CSS 287.93 kB；`cargo test --lib` 317 passed / 8 ignored。
+- **边界**：浮动窗会盖住下面正文/页边，不自动避让；位置全局记住不按笔记区分；260×200–760×760；真实鼠标点击播放未验收；必须联网；未重打安装包。
+
+2026-11-30 — P294: 浮动播放器顶栏/底栏收敛
+
+- **问题**：260px 窄窗下顶栏挤着「原视频 + 竖屏 + 外链 + 关闭」，底栏 `BV1D9...` 像调试信息。
+- **改法**：顶栏 36px，左侧拖动柄 +「原视频」，右侧只留竖屏/关闭；外链移到 28px 底栏，左侧「B 站播放器 · P?」（BV 号放 title），右侧「在浏览器打开 ↗」；底栏加 2.5% 墨色底和细分隔线；`VIDEO_CHROME` 71→66，400px 默认高 291。
+- **实测**：260×527 窄窗 header 36px、footer 28px；顶栏 2 个按钮、底栏 2 段文本，无横向溢出；截图 `shots/p294/player-frame-crop-final.png`。`npm run build` main 661.76 kB / gzip 222.37 kB、CSS 288.18 kB。
+- **边界**：只改顶/底栏视觉与外链入口位置，不改播放/拖动/缩放行为；未重打安装包。
+
+2026-11-30 — P295: 窄窗播放器进度条修复
+
+- **现象**：260 宽浮动窗里视频能播，但拖不了进度。
+- **根因**：B 站桌面外链播放器在窄/竖 iframe 自动切移动框架：256×523 下 `.bpx-player-control-wrap` 为 `display:none`、progress area 0×0；596×356 下 progress 572×16 且可拖。不是 WebView2/iframe 不支持 seek。
+- **修复**：改用 `https://www.bilibili.com/blackboard/html5mobileplayer.html?bvid=...&page=...&autoplay=1&hideCoverInfo=1&isOutside=true`；移动版在 256×523 有 44px 控制条、72px slider，596×352 有 412px slider。移动版忽略 `autoplay=0`，所以面板先显示「播放原视频」封面，点击后才挂 iframe；封面提示「播放后点画面显示进度条」。
+- **实测**：600 宽拖进度 0→144.7s（75%）；256 宽分段拖动 42.7→153.1s；应用内 iframe src 为 mobile URL，视频正常播放。sandbox 保持 `allow-scripts allow-same-origin allow-presentation allow-forms`。截图 `shots/p294/player-gate-crop.png`。`npm run build` main 662.16 kB / gzip 222.53 kB、CSS 288.81 kB。
+- **边界**：260 宽 slider 只有约 72px；控制条会自动隐藏，需先点画面；移动播放器默认自动播放已由封面门控；不记播放进度；未重打安装包。
+
+2026-11-30 — P296: 原视频打开即播
+
+- **反馈**：用户不想为了防出声多一次点击；点「原视频」就是准备看。
+- **改动**：去掉 P295 的「播放原视频」封面门控和提示 pill；点 byline 直接挂 mobile player（`autoplay=1`）并播放。控制条打开时在底部可见；闲置自动隐藏后点一下画面再拖进度。
+- **实测**：343×669 浮动窗，iframe 立即加载 mobile URL，视频从 00:00 播放，控制条 44px、进度条可见，无 gate/hint 遮挡；截图 `shots/p296/autoplay-clean.png`。`npm run build` main 661.85 kB / gzip 222.44 kB、CSS 288.20 kB。
+- **边界**：会一打开就出声；控制条隐藏后需点画面；不记播放进度；未重打安装包。
+
+2026-11-30 — P297: 原视频不再续播
+
+- **现象**：重新打开原视频会接着上次位置。
+- **根因**：B 站移动播放器把 `last_play_time_record` 写入 `www.bilibili.com` 的 localStorage（例如 8.92s）；父页面跨域无法删除。
+- **修复**：iframe URL 固定加 `t=0`；B 站仍会写记录，但每次加载从 0 开始。浮动窗位置/尺寸记忆是另一套 `yebian.video.rect.v1`，保留。
+- **实测**：重开 1.2s 后 `currentTime=1.21s`，不是上次 8.9s；memory 记录仍存在但被 t=0 覆盖。`npm run build` main 661.85 kB / gzip 222.45 kB、CSS 288.20 kB。
+- **边界**：不能阻止 B 站写 localStorage；窗口位置/尺寸记忆仍在，双击标题栏可复位；未重打安装包。
