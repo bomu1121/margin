@@ -486,41 +486,44 @@ body:has(.graph-overlay) .yb-scrollbar {
  * small page-corner mark. */
 .anno-hl,
 .anno-pending-mark {
+  --anno-accent: var(--gold);
   --anno-ink: color-mix(in srgb, var(--gold) 58%, transparent);
-  --anno-wash: color-mix(in srgb, var(--gold) 5%, transparent);
+  --anno-wash: color-mix(in srgb, var(--gold) 24%, transparent);
   color: inherit;
   cursor: pointer;
-  border-radius: 0;
+  border-radius: 2px;
+  padding: .46em .06em;
+  margin: -.46em -.06em;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
-  text-decoration: underline 1px var(--anno-ink);
-  text-underline-offset: 3px;
-  text-decoration-skip-ink: auto;
-  background: transparent;
-  transition: background-color .14s ease, text-decoration-color .14s ease;
+  text-decoration: none;
+  background: var(--anno-wash);
+  transition: background-color .14s ease, box-shadow .14s ease;
 }
 .anno-hl.is-gold,
 .anno-pending-mark.is-gold {
+  --anno-accent: var(--gold);
   --anno-ink: color-mix(in srgb, var(--gold) 55%, transparent);
-  --anno-wash: color-mix(in srgb, var(--gold) 5%, transparent);
+  --anno-wash: color-mix(in srgb, var(--gold) 24%, transparent);
 }
 .anno-hl.is-blue,
 .anno-pending-mark.is-blue {
+  --anno-accent: color-mix(in srgb, var(--ink-2) 72%, var(--blue) 28%);
   --anno-ink: color-mix(in srgb, var(--ink-2) 62%, var(--blue) 22%);
-  --anno-wash: color-mix(in srgb, var(--ink-2) 5%, transparent);
+  --anno-wash: color-mix(in srgb, var(--blue) 16%, transparent);
 }
 .anno-hl.is-rose,
 .anno-pending-mark.is-rose {
+  --anno-accent: var(--red);
   --anno-ink: color-mix(in srgb, var(--red) 52%, transparent);
-  --anno-wash: color-mix(in srgb, var(--red) 5%, transparent);
+  --anno-wash: color-mix(in srgb, var(--red) 16%, transparent);
 }
 .anno-hl.is-hover {
-  background: var(--anno-wash);
-  text-decoration-color: var(--anno-ink);
+  background: color-mix(in srgb, var(--anno-accent) 32%, transparent);
 }
 .anno-hl.is-active {
-  background: var(--anno-wash);
-  text-decoration: underline 2px var(--anno-ink);
+  background: color-mix(in srgb, var(--anno-accent) 36%, transparent);
+  box-shadow: inset 0 -1px 0 var(--anno-ink);
 }
 .anno-hl.has-note::after {
   content: "";
@@ -535,7 +538,8 @@ body:has(.graph-overlay) .yb-scrollbar {
   vertical-align: -.08em;
 }
 .anno-pending-mark {
-  text-decoration: underline 1.5px dashed var(--anno-ink);
+  text-decoration: underline 1px dashed var(--anno-ink);
+  text-underline-offset: 3px;
 }
 
 /* Locating a paragraph: scroll only; no animated margin rule. */
