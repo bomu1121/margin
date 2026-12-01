@@ -294,6 +294,25 @@
 .chat-spin { flex: none; color: var(--gold); animation: chat-spin .8s linear infinite; }
 @keyframes chat-spin { to { transform: rotate(360deg); } }
 
+.chat-rag-block,
+.chat-rag-note {
+  flex: none;
+  margin: 0 12px 6px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  font: 400 10.5px/1.55 var(--sans);
+}
+.chat-rag-block {
+  border: 1px solid color-mix(in srgb, var(--gold) 34%, var(--line));
+  background: color-mix(in srgb, var(--gold) 7%, transparent);
+  color: var(--ink-2);
+}
+.chat-rag-block b { display: block; margin-bottom: 2px; color: var(--gold); font-weight: 500; }
+.chat-rag-note {
+  border: 1px dashed var(--line-2);
+  color: var(--ink-3);
+}
+
 .chat-error {
   flex: none;
   margin: 0 12px 6px;

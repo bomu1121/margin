@@ -64,12 +64,15 @@ const requestId = ref('')
 const showHistory = ref(false)
 const historyFilter = ref<'note' | 'all'>('note')
 const booting = ref(false)
+const ragStatus = ref<{ enabled: boolean; ready: boolean; message: string } | null>(null)
 const bodyEl = ref<HTMLElement | null>(null)
 const inputEl = ref<HTMLTextAreaElement | null>(null)
 let unlisten: UnlistenFn | null = null
 let revealTimer = 0
 
 const empty = computed(() => !messages.value.length && !sending.value)
+const ragBlocked = computed(() => Boolean(ragStatus.value?.enabled && !ragStatus.value.ready))
+const ragDisabled = computed(() => Boolean(ragStatus.value && !ragStatus.value.enabled))
 const scopeLabel = computed(() => (scope.value === 'note' ? '本篇' : '全库'))
 const visibleThreads = computed(() => {
   if (historyFilter.value === 'all') return threads.value
@@ -100,6 +103,39 @@ async function loadThreads(): Promise<void> {
   }
 }
 
+async function loadRagStatus(): Promise<void> {
+  try {
+    const settings = await api.productionSettings()
+    if (!settings.ragEnabled) {
+      ragStatus.value = {
+        enabled: false,
+        ready: true,
+        message: 'RAG 混合检索已关闭，当前仅使用 BM25。',
+      }
+      return
+    }
+    const missing: string[] = []
+    if (!settings.ragBaseUrl.trim()) missing.push('Base URL')
+    if (!settings.hasRagKey) missing.push('API Key')
+    if (!settings.ragEmbeddingModel.trim()) missing.push('Embedding 模型')
+    if (!settings.ragRerankModel.trim()) missing.push('Rerank 模型')
+    ragStatus.value = {
+      enabled: true,
+      ready: missing.length === 0,
+      message:
+        missing.length === 0
+          ? ''
+          : `RAG 混合检索未配置完整：缺少${missing.join('、')}。当前不会回答，也不会降级到 BM25；请到「设置 → 模型与检索 → RAG 检索」补全。`,
+    }
+  } catch (cause) {
+    ragStatus.value = {
+      enabled: true,
+      ready: false,
+      message: `无法读取 RAG 配置：${api.errorText(cause)}`,
+    }
+  }
+}
+
 async function loadThread(id: string): Promise<void> {
   window.clearInterval(revealTimer)
   revealTimer = 0
@@ -120,6 +156,7 @@ async function bootstrap(): Promise<void> {
   booting.value = true
   error.value = ''
   try {
+    await loadRagStatus()
     await loadThreads()
     const forNote = threads.value.filter((item) => item.noteId === props.noteId)
     const candidate = forNote[0]
@@ -233,6 +270,10 @@ function finishReveals(): void {
 async function send(): Promise<void> {
   const text = question.value.trim()
   if (!text || sending.value) return
+  if (ragBlocked.value) {
+    error.value = ragStatus.value?.message || 'RAG 混合检索未配置完整'
+    return
+  }
   finishReveals()
   sending.value = true
   stopping.value = false
@@ -491,6 +532,14 @@ watch(
       </div>
     </div>
 
+    <div v-if="ragBlocked" class="chat-rag-block">
+      <b>RAG 没有配置完整</b>
+      <span>{{ ragStatus?.message }}</span>
+    </div>
+    <div v-else-if="ragDisabled" class="chat-rag-note">
+      {{ ragStatus?.message }}
+    </div>
+
     <div v-if="error" class="chat-error">{{ error }}</div>
 
     <footer class="chat-composer">
@@ -500,13 +549,13 @@ watch(
           v-model="question"
           rows="1"
           class="chat-input"
-          placeholder="问笔记库里的任何事…"
+          :placeholder="ragBlocked ? '请先配置 RAG 检索后再提问…' : '问笔记库里的任何事…'"
           aria-label="问笔记"
-          :disabled="sending"
+          :disabled="sending || ragBlocked"
           @input="onInput"
           @keydown="onKeydown"
         />
-        <button v-if="!sending" type="button" class="chat-send" :disabled="!question.trim()" title="发送（Enter）" aria-label="发送" @click="send">
+        <button v-if="!sending" type="button" class="chat-send" :disabled="!question.trim() || ragBlocked" title="发送（Enter）" aria-label="发送" @click="send">
           <Send :size="15" />
         </button>
         <button v-else type="button" class="chat-stop" title="停止生成" aria-label="停止生成" @click="stop">
@@ -515,7 +564,7 @@ watch(
       </div>
       <div class="chat-composer-hint">
         <span>Enter 发送 · Shift+Enter 换行</span>
-        <span>{{ scopeLabel }} · 仅基于笔记</span>
+        <span>{{ scopeLabel }} · {{ ragBlocked ? 'RAG 未配置' : ragDisabled ? 'BM25 · RAG 已关闭' : 'RAG 混合检索' }}</span>
       </div>
     </footer>
   </div>

@@ -982,7 +982,7 @@ onUnmounted(() => {
       </section>
 
       <section v-if="active === 'rag'" class="prod-settings-panel is-active">
-        <div class="prod-panel-head"><h2>RAG 检索 API</h2><p>问笔记的 dense + rerank 通道。DeepSeek 没有 embedding 接口，所以单独走一个 OpenAI-compatible embeddings + Cohere-style rerank 的 API；不配置或调用失败时自动回退 BM25。</p></div>
+        <div class="prod-panel-head"><h2>RAG 检索 API</h2><p>问笔记的 dense + rerank 通道。DeepSeek 没有 embedding 接口，所以单独走一个 OpenAI-compatible embeddings + Cohere-style rerank 的 API；开启后必须配置完整；缺少 Key 或调用失败时问笔记会停止并提示，不会静默回退 BM25。</p></div>
         <div class="prod-check-row" style="margin-bottom: 10px">
           <label><input v-model="form.ragEnabled" type="checkbox" /> 启用混合检索（BM25 + 向量 + 重排）</label>
         </div>
@@ -992,7 +992,7 @@ onUnmounted(() => {
           <label class="prod-field"><span>Embedding 模型</span><input v-model="form.ragEmbeddingModel" class="prod-input" placeholder="BAAI/bge-m3" /></label>
           <label class="prod-field"><span>Rerank 模型</span><input v-model="form.ragRerankModel" class="prod-input" placeholder="BAAI/bge-reranker-v2-m3" /></label>
         </div>
-        <p class="prod-wizard-hint">推荐 SiliconFlow：<code>https://api.siliconflow.cn/v1</code> + <code>BAAI/bge-m3</code> + <code>BAAI/bge-reranker-v2-m3</code>；这两个基础模型有免费额度，Pro 版按量计费。启用后会把笔记 chunk 文本和查询发给该 API 做 embedding/rerank；向量缓存只存本机，Key 不参与同步。不启用、没有 Key、限流或网络失败时仍按本地 BM25 回答，并在「检索过程」里标出降级原因。不要把 DeepSeek 的 Key 填在这里，DeepSeek 不提供 embeddings。</p>
+        <p class="prod-wizard-hint">推荐 SiliconFlow：<code>https://api.siliconflow.cn/v1</code> + <code>BAAI/bge-m3</code> + <code>BAAI/bge-reranker-v2-m3</code>；这两个基础模型有免费额度，Pro 版按量计费。启用后会把笔记 chunk 文本和查询发给该 API 做 embedding/rerank；向量缓存只存本机，Key 不参与同步。未启用时才使用本地 BM25，并在聊天里明确标注；启用后没有 Key、限流或网络失败会直接停止回答，不降级。不要把 DeepSeek 的 Key 填在这里，DeepSeek 不提供 embeddings。</p>
         <div class="prod-inline-actions"><button type="button" class="prod-btn is-primary" :disabled="saving" @click="save">保存设置</button></div>
       </section>
 
