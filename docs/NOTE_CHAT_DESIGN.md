@@ -116,7 +116,7 @@ UI 几何（P302）：1660 窗口 rail **440px**、正文 **780px**、chat **439
 ### 4.3 构建
 
 - `cargo test --lib`：**324 passed / 0 failed / 8 ignored**（含 rag_api HTTP contract、向量/cosine 测试）。
-- `npm run build`：main **683.25 kB / gzip 229.58 kB**、CSS **299.32 kB**。
+- `npm run build`：main **685.13 kB / gzip 230.23 kB**、CSS **301.24 kB**（含合并后的应用音量功能）。
 - 检索原始数据：`docs/chat-eval.json`（含 retrieval 配置，不含 Key）。
 
 ## 5. 诚实清单
