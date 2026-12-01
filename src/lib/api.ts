@@ -118,6 +118,10 @@ export function listAnnotations(noteId: string): Promise<Annotation[]> {
   return invoke<Annotation[]>('list_annotations', { noteId })
 }
 
+export function setAppAudioVolume(volume: number): Promise<void> {
+  return invoke<void>('set_app_audio_volume', { volume })
+}
+
 export function addAnnotation(input: {
   noteId: string
   blockId: string

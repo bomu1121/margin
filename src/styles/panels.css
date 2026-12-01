@@ -1554,9 +1554,89 @@ button.curation-review,
   font-size: 10.5px;
 }
 .video-dock-source {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.video-app-volume {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 5px;
+  height: 20px;
+  color: var(--ink-3);
+}
+.video-app-volume input[type="range"] {
+  --volume: 100%;
+  width: 56px;
+  height: 14px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.video-app-volume input[type="range"]::-webkit-slider-runnable-track {
+  width: 100%;
+  height: 2px;
+  border-radius: 999px;
+  background:
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--ink-3) 72%, transparent) 0,
+      color-mix(in srgb, var(--ink-3) 72%, transparent) var(--volume),
+      color-mix(in srgb, var(--line-2) 82%, transparent) var(--volume),
+      color-mix(in srgb, var(--line-2) 82%, transparent) 100%
+    );
+}
+.video-app-volume input[type="range"]::-webkit-slider-thumb {
+  width: 9px;
+  height: 9px;
+  margin-top: -3.5px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--ink-3);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink-3) 55%, transparent);
+  -webkit-appearance: none;
+  appearance: none;
+  transition: background-color .12s ease, box-shadow .12s ease;
+}
+.video-app-volume input[type="range"]:hover::-webkit-slider-thumb,
+.video-app-volume input[type="range"]:focus-visible::-webkit-slider-thumb {
+  background: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink-2);
+}
+.video-app-volume input[type="range"]:focus-visible {
+  outline: 2px solid var(--blue-line);
+  outline-offset: 3px;
+  border-radius: 999px;
+}
+.video-app-volume span {
+  min-width: 20px;
+  color: color-mix(in srgb, var(--ink-3) 82%, transparent);
+  font-family: var(--mono);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.02em;
+  text-align: right;
+}
+.video-app-volume button {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 3px;
+  color: var(--ink-3);
+}
+.video-app-volume button:hover {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  color: var(--ink);
 }
 .video-dock-foot button {
   flex: none;
@@ -1567,6 +1647,8 @@ button.curation-review,
   font: inherit;
 }
 .video-dock-foot button:hover { color: var(--blue); }
+.video-dock-foot .video-app-volume button { color: var(--ink-3); }
+.video-dock-foot .video-app-volume button:hover { color: var(--ink); }
 
 .video-resize-grip {
   position: absolute;
