@@ -26,6 +26,8 @@ pub const VAULT_PLACEHOLDER: &str = "__VAULT__";
 
 pub const SYNCED_TABLES: &[TableSpec] = &[
     TableSpec { table: "annotations", pk: &["id"], kind: TableKind::Plain },
+    TableSpec { table: "chat_threads", pk: &["id"], kind: TableKind::Plain },
+    TableSpec { table: "chat_messages", pk: &["id"], kind: TableKind::Plain },
     TableSpec { table: "settings", pk: &["key"], kind: TableKind::Settings },
     TableSpec { table: "facts", pk: &["id"], kind: TableKind::Plain },
     TableSpec { table: "note_new", pk: &["note_id"], kind: TableKind::Plain },

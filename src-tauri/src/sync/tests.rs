@@ -41,6 +41,32 @@ impl Device {
         rows
     }
 
+    fn chat_threads(&self) -> Vec<(String, String, String)> {
+        let conn = Connection::open(&self.db).unwrap();
+        let mut statement = conn
+            .prepare("SELECT id, title, note_id FROM chat_threads ORDER BY id")
+            .unwrap();
+        let rows = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        rows
+    }
+
+    fn chat_messages(&self) -> Vec<(String, String, String)> {
+        let conn = Connection::open(&self.db).unwrap();
+        let mut statement = conn
+            .prepare("SELECT id, thread_id, content FROM chat_messages ORDER BY id")
+            .unwrap();
+        let rows = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        rows
+    }
+
     fn facts(&self) -> Vec<(String, String)> {
         let conn = Connection::open(&self.db).unwrap();
         let mut statement = conn.prepare("SELECT id, text FROM facts ORDER BY id").unwrap();
@@ -101,6 +127,23 @@ fn init_db(path: &Path) {
           kind TEXT NOT NULL DEFAULT '标记',
           created_at INTEGER NOT NULL
         );
+        CREATE TABLE chat_threads (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL DEFAULT '',
+          note_id TEXT NOT NULL DEFAULT '',
+          scope TEXT NOT NULL DEFAULT 'library',
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE chat_messages (
+          id TEXT PRIMARY KEY,
+          thread_id TEXT NOT NULL,
+          role TEXT NOT NULL,
+          content TEXT NOT NULL,
+          citations TEXT NOT NULL DEFAULT '[]',
+          trace TEXT NOT NULL DEFAULT '[]',
+          created_at INTEGER NOT NULL
+        );
         CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE facts (
           id TEXT PRIMARY KEY,
@@ -145,6 +188,32 @@ fn add_annotation(db: &Path, id: &str, body: &str) {
         rusqlite::params![id, body],
     )
     .unwrap();
+}
+
+fn add_chat_thread(db: &Path, id: &str, title: &str, updated_at: i64) {
+    let conn = Connection::open(db).unwrap();
+    conn.execute(
+        "INSERT INTO chat_threads(id, title, note_id, scope, created_at, updated_at)
+         VALUES (?1, ?2, 'note-1', 'library', ?3, ?3)",
+        rusqlite::params![id, title, updated_at],
+    )
+    .unwrap();
+}
+
+fn add_chat_message(db: &Path, id: &str, thread_id: &str, content: &str, created_at: i64) {
+    let conn = Connection::open(db).unwrap();
+    conn.execute(
+        "INSERT INTO chat_messages(id, thread_id, role, content, citations, trace, created_at)
+         VALUES (?1, ?2, 'user', ?3, '[]', '[]', ?4)",
+        rusqlite::params![id, thread_id, content, created_at],
+    )
+    .unwrap();
+}
+
+fn delete_chat_thread(db: &Path, id: &str) {
+    let conn = Connection::open(db).unwrap();
+    conn.execute("DELETE FROM chat_messages WHERE thread_id = ?1", [id]).unwrap();
+    conn.execute("DELETE FROM chat_threads WHERE id = ?1", [id]).unwrap();
 }
 
 fn update_annotation(db: &Path, id: &str, body: &str) {
@@ -254,6 +323,39 @@ fn records_converge_after_offline_edits_on_both_sides() {
     a.sync(&transport);
     b.sync(&transport);
     assert_eq!(a.annotations(), b.annotations());
+}
+
+#[test]
+fn chat_threads_and_messages_converge_and_delete() {
+    let root = temp_root("chat");
+    let a = Device::new(&root, "a");
+    let b = Device::new(&root, "b");
+    let transport = MemoryTransport::new();
+
+    add_chat_thread(&a.db, "t1", "你好", 10);
+    add_chat_message(&a.db, "m1", "t1", "第一篇问", 11);
+    add_chat_message(&a.db, "m2", "t1", "第一篇答", 12);
+    a.sync(&transport);
+    b.sync(&transport);
+    assert_eq!(a.chat_threads(), b.chat_threads());
+    assert_eq!(a.chat_messages(), b.chat_messages());
+
+    // A message appended on the other device is additive, not a conflict.
+    add_chat_message(&b.db, "m3", "t1", "第二篇问", 13);
+    b.sync(&transport);
+    a.sync(&transport);
+    assert_eq!(a.chat_threads(), b.chat_threads());
+    assert_eq!(a.chat_messages(), b.chat_messages());
+
+    // Deleting the thread must delete its messages on both devices; shadow
+    // tombstones keep the next pull from resurrecting them.
+    delete_chat_thread(&a.db, "t1");
+    a.sync(&transport);
+    b.sync(&transport);
+    assert!(a.chat_threads().is_empty(), "local thread should be gone");
+    assert!(a.chat_messages().is_empty(), "local messages should be gone");
+    assert!(b.chat_threads().is_empty(), "remote thread should be gone");
+    assert!(b.chat_messages().is_empty(), "remote messages should be gone");
 }
 
 #[test]
