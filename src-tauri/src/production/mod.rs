@@ -619,6 +619,16 @@ pub struct ProductionSettings {
     pub has_search_key: bool,
     pub has_ctext_key: bool,
     pub search_max_results: u32,
+    #[serde(default)]
+    pub rag_enabled: bool,
+    #[serde(default)]
+    pub rag_base_url: String,
+    #[serde(default)]
+    pub rag_embedding_model: String,
+    #[serde(default)]
+    pub rag_rerank_model: String,
+    #[serde(default)]
+    pub has_rag_key: bool,
     pub bili_logged_in: bool,
     pub bili_name: String,
     pub bili_mid: i64,
@@ -653,6 +663,11 @@ pub struct SaveSettings {
     pub search_key: Option<String>,
     pub ctext_key: Option<String>,
     pub search_max_results: Option<u32>,
+    pub rag_enabled: Option<bool>,
+    pub rag_base_url: Option<String>,
+    pub rag_embedding_model: Option<String>,
+    pub rag_rerank_model: Option<String>,
+    pub rag_key: Option<String>,
     pub default_template: Option<String>,
     pub retries: Option<u32>,
     pub notify: Option<bool>,
@@ -1012,6 +1027,46 @@ impl ProductionService {
 
     pub fn settings(&self) -> ProductionSettings {
         self.store.settings()
+    }
+
+    /// AI config for interactive features (note chat). Unlike the production
+    /// pipeline this does not create a job, cost ledger or checkpoint; callers
+    /// get the user's current provider/model and are responsible for their own
+    /// small usage accounting.
+    pub fn chat_ai_config(&self) -> Result<clients::AiConfig, String> {
+        let settings = self.store.settings();
+        let key = self.store.ai_key(&settings.ai_provider);
+        if key.trim().is_empty()
+            && settings.ai_provider != "ollama"
+            && settings.ai_provider != "lmstudio"
+        {
+            return Err("还没有配置 AI API Key".into());
+        }
+        if settings.ai_protocol != "openai" {
+            return Err(format!(
+                "问笔记需要 OpenAI 兼容协议（DeepSeek 属于这一类），当前协议是 {}；请在设置里切回 DeepSeek/OpenAI 兼容模型",
+                settings.ai_protocol
+            ));
+        }
+        Ok(clients::AiConfig {
+            provider: settings.ai_provider.clone(),
+            protocol: settings.ai_protocol,
+            base_url: settings.ai_base_url,
+            model: settings.ai_model,
+            api_key: if key.is_empty() { "local".into() } else { key },
+            retries: settings.retries,
+        })
+    }
+
+    /// API key for the optional note-chat hybrid retrieval channel. It is
+    /// separate from the chat model key: embeddings/rerank providers (for
+    /// example SiliconFlow) do not share DeepSeek's credentials.
+    pub fn rag_api_key(&self) -> String {
+        self.store
+            .get_setting("production.rag.api_key")
+            .ok()
+            .flatten()
+            .unwrap_or_default()
     }
 
     pub(crate) fn store(&self) -> &ProductionStore {

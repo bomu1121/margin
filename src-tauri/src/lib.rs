@@ -7,6 +7,8 @@ mod map_context;
 mod mcp;
 mod outbox;
 mod plugin_site;
+mod rag_api;
+mod research_chat;
 mod plugins;
 mod production;
 mod ops;
@@ -39,11 +41,90 @@ struct AppState {
     whiteboard: Arc<whiteboard::WhiteboardStore>,
     plugins: Arc<plugins::PluginManager>,
     sites: Option<Arc<plugin_site::SiteServer>>,
+    chat: Arc<research_chat::ResearchChatService>,
     vault: Mutex<Option<String>>,
     watcher: Mutex<Option<RecommendedWatcher>>,
     /// Keep the tray handle alive for the process lifetime; dropping the last
     /// TrayIcon removes the icon from the notification area.
     tray: Mutex<Option<tauri::tray::TrayIcon>>,
+}
+
+#[tauri::command(async)]
+fn chat_threads(
+    state: State<'_, AppState>,
+    limit: Option<usize>,
+) -> Result<Vec<research_chat::ChatThread>, String> {
+    state.chat.list_threads(limit.unwrap_or(30))
+}
+
+#[tauri::command(async)]
+fn chat_thread_get(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Option<research_chat::ChatThreadDetail>, String> {
+    state.chat.get_thread(&id)
+}
+
+#[tauri::command(async)]
+fn chat_thread_new(
+    state: State<'_, AppState>,
+    note_id: Option<String>,
+    scope: Option<String>,
+) -> Result<research_chat::ChatThread, String> {
+    state.chat.create_thread(
+        note_id.as_deref().unwrap_or_default(),
+        scope.as_deref().unwrap_or("library"),
+    )
+}
+
+#[tauri::command(async)]
+fn chat_thread_delete(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.chat.delete_thread(&id)
+}
+
+#[tauri::command(async)]
+async fn chat_ask(
+    state: State<'_, AppState>,
+    request_id: String,
+    thread_id: String,
+    question: String,
+    scope: Option<String>,
+    note_id: Option<String>,
+) -> Result<research_chat::ChatAskResult, String> {
+    state
+        .chat
+        .ask(
+            request_id,
+            thread_id,
+            question,
+            scope.unwrap_or_else(|| "library".into()),
+            note_id.unwrap_or_default(),
+        )
+        .await
+}
+
+#[tauri::command]
+fn chat_cancel(state: State<'_, AppState>, request_id: String) {
+    state.chat.cancel(&request_id);
+}
+
+#[tauri::command(async)]
+async fn chat_search(
+    state: State<'_, AppState>,
+    query: String,
+    note_id: Option<String>,
+    scope: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<research_chat::ChatCitation>, String> {
+    state
+        .chat
+        .search(
+            &query,
+            note_id.as_deref().unwrap_or_default(),
+            scope.as_deref().unwrap_or("library"),
+            limit.unwrap_or(8),
+        )
+        .await
 }
 
 #[tauri::command]
@@ -2166,6 +2247,15 @@ pub fn run() {
                     .with_site_source(site_source),
             );
             let sites = plugin_site::SiteServer::start(data_dir.join("plugins")).ok();
+            let chat = Arc::new(
+                research_chat::ResearchChatService::open(
+                    &db_path,
+                    store.clone(),
+                    production.clone(),
+                    app.handle().clone(),
+                )
+                .map_err(std::io::Error::other)?,
+            );
             let sync_engine = Arc::new(
                 sync::SyncEngine::open(&db_path).map_err(std::io::Error::other)?,
             );
@@ -2177,6 +2267,7 @@ pub fn run() {
                 whiteboard,
                 plugins,
                 sites,
+                chat,
                 vault: Mutex::new(vault_path.clone()),
                 watcher: Mutex::new(None),
                 tray: Mutex::new(None),
@@ -2235,6 +2326,13 @@ pub fn run() {
 
         .invoke_handler(tauri::generate_handler![
             get_vault,
+            chat_threads,
+            chat_thread_get,
+            chat_thread_new,
+            chat_thread_delete,
+            chat_ask,
+            chat_cancel,
+            chat_search,
             plugins_list,
             plugins_set_enabled,
             plugins_save_settings,

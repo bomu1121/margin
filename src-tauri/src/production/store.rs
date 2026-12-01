@@ -391,6 +391,16 @@ impl ProductionStore {
                 .unwrap_or_default()
                 .is_empty(),
             search_max_results: self.setting_number("production.search.max_results", 5.0).max(1.0) as u32,
+            rag_enabled: self.setting_bool("production.rag.enabled", true),
+            rag_base_url: self.setting_or("production.rag.base_url", "https://api.siliconflow.cn/v1"),
+            rag_embedding_model: self.setting_or("production.rag.embedding_model", "BAAI/bge-m3"),
+            rag_rerank_model: self.setting_or("production.rag.rerank_model", "BAAI/bge-reranker-v2-m3"),
+            has_rag_key: !self
+                .get_setting("production.rag.api_key")
+                .ok()
+                .flatten()
+                .unwrap_or_default()
+                .is_empty(),
             bili_logged_in: !cookies.is_empty(),
             bili_name: account.as_ref().map(|item| item.name.clone()).unwrap_or_default(),
             bili_mid: account.as_ref().map(|item| item.mid).unwrap_or(0),
@@ -410,7 +420,7 @@ impl ProductionStore {
     }
 
     pub fn save_settings(&self, input: &SaveSettings) -> Result<(), String> {
-        let pairs: [(&str, Option<String>); 20] = [
+        let pairs: [(&str, Option<String>); 23] = [
             ("production.ai.provider", input.ai_provider.clone()),
             ("production.ai.protocol", input.ai_protocol.clone()),
             ("production.ai.base_url", input.ai_base_url.clone()),
@@ -431,6 +441,9 @@ impl ProductionStore {
             ("production.ai.exchange_rate", input.ai_exchange_rate.map(|value| value.to_string())),
             ("production.monthly_budget_cny", input.monthly_budget_cny.map(|value| value.to_string())),
             ("production.asr.price_per_minute", input.asr_price_per_minute.map(|value| value.to_string())),
+            ("production.rag.base_url", input.rag_base_url.clone()),
+            ("production.rag.embedding_model", input.rag_embedding_model.clone()),
+            ("production.rag.rerank_model", input.rag_rerank_model.clone()),
         ];
         for (key, value) in pairs {
             if let Some(value) = value {
@@ -452,6 +465,12 @@ impl ProductionStore {
         }
         if let Some(value) = input.sound {
             self.set_setting("production.sound", if value { "1" } else { "0" })?;
+        }
+        if let Some(value) = input.rag_enabled {
+            self.set_setting("production.rag.enabled", if value { "1" } else { "0" })?;
+        }
+        if let Some(key) = input.rag_key.as_ref().filter(|value| !value.trim().is_empty()) {
+            self.set_setting("production.rag.api_key", key.trim())?;
         }
         if let Some(fields) = &input.default_fields {
             self.set_setting("production.default_fields", &serde_json::to_string(fields).map_err(|e| e.to_string())?)?;
