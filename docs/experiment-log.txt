@@ -5988,3 +5988,9 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **设置**：制作台「模型与检索 → RAG 检索」新增启用开关、Base URL、API Key、Embedding 模型、Rerank 模型；默认 `https://api.siliconflow.cn/v1` + `BAAI/bge-m3` + `BAAI/bge-reranker-v2-m3`。Key 存本机 SQLite，不参与同步。
 - **实测（真实 SiliconFlow）**：`BAAI/bge-m3` + `BAAI/bge-reranker-v2-m3`；1267 个 chunk，batch 64；首问嵌入 **15.7s**；缓存后单次 `chat_search` **1.06–1.26s**；无覆盖问题 **0.57s 返回空**。40 条检索集 **hit@1 100%（40/40）、hit@5 100%、MRR 1.00、拒答 4/4**；BM25 版仍是 95%/0.95/4/4。完整问答「刘秀在昆阳之战」**6.4s / 3 段引用 / grounded**，trace 显示 `BM25 + dense（1267 段向量） + rerank`。dense-only 门禁 **0.48**（正例 min 0.4871、负例 max 0.4667）。mock 仍用于契约测试：22 请求 / 529ms；死端口 2.4s 回退。`cargo test --lib` **324 passed / 0 failed / 8 ignored**；`npm run build` main 685.13 kB / gzip 230.23 kB、CSS 301.24 kB（合并远端应用音量功能后）。
 - **边界**：40 条偏标题关键词，不是通用 IR；100% 不能外推。dense 门禁 0.48 是 bge-m3 的 44 条校准值，换 Jina/Qwen 必须重标。没有 Jina/其他 provider 对比，没有限流/价格压力测试；embedding/rerank token 未进 ChatUsage/费用账本。API 启用后 chunk 文本/查询会发给服务商；Key 存本机、不参与同步。仍未实现 CRAG/Self-RAG、语义引用校验和答案级评测；未重打安装包。
+
+2026-12-01 — P306: 聊天对话跨设备同步
+
+- **改法**：把 `chat_threads` / `chat_messages` 加入 `SYNCED_TABLES`。线程按 id 整行 LWW；消息按 id 追加；删除走墓碑。`chat_chunk_embeddings` 和 API Key 仍不同步。
+- **实测**：单测 `chat_threads_and_messages_converge_and_delete`：A 建线程 + 2 消息 → B 收敛；B 追加第 3 条 → A 收敛；A 删线程 → B 线程和消息都被删，未复活。`cargo test --lib` **325 passed / 0 failed / 8 ignored**。本机 shadow 已有 3 个线程 / 9 条消息，`sync_conflicts` 0、`last_error` 空；同步服务器已接受（本机侧验证，另一台尚未 pull）。
+- **边界**：现有本地对话会在下次同步时一起上传到同步服务器；API Key 和向量缓存仍需每台设备单独准备；没有导出/分享/重命名/删除撤销；同步表全量 diff，会话很大时 payload 会变重。

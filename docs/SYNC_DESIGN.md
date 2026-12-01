@@ -45,6 +45,7 @@
 | 类别 | 表 | 同步 | 说明 |
 | --- | --- | --- | --- |
 | 标注/设置 | `annotations`, `settings` | 是 | 设置里的密钥、本机路径要过滤（§6） |
+| 问笔记对话 | `chat_threads`, `chat_messages` | 是 | 线程按 id LWW；消息按 id 追加；删除是墓碑；API Key / 向量缓存不同步 |
 | 事实 | `facts`, `note_fact_mentions`, `fact_sources`, `fact_evidence`, `fact_checks`, `fact_relations`, `fact_merges`, `fact_splits`, `fact_conflict_resolutions`, `fact_reviews`, `fact_meta` | 是 | 合成事实/合并/拆分是用户资产 |
 | 史料 | `history_events`, `sources`, `source_passages`, `citations`, `history_meta`, `history_search_candidates` | 是 | 候选也是用户劳动成果 |
 | 制作 | `production_jobs`, `production_prompts`, `production_prompt_versions`, `production_model_prices`, `production_subscriptions`, `production_seen_videos`, `production_usage_events` | 是 | 任务历史/提示词/订阅/月度账本跟着走 |
@@ -172,6 +173,7 @@ cargo build --release
 | --- | --- | --- |
 | `settings` | 每个 key 独立 LWW | 无 |
 | `annotations` | 按 `id` LWW；删除是墓碑 | 无 |
+| `chat_threads` / `chat_messages` | 线程按 `id` 整行 LWW；消息按 `id` 追加；删除是墓碑；不同设备对同一笔记新建的线程会并存 | 无 |
 | `facts` 等事实表 | 按 `id` 整行 LWW；合并/拆分是带 `undone_at` 的操作行，重复应用幂等 | 无 |
 | 同 `normalized` 事实并发创建 | 由服务端 `seq` + HLC 决出保留行；另一行进 `sync_conflicts`，不静默丢 | 无 |
 | 史料/引用/候选 | 按 `id` LWW；删除墓碑 | 无 |
