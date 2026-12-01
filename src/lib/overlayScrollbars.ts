@@ -18,6 +18,7 @@ const SCROLL_SELECTOR = [
   '.prod-dialog',
   '.fact-merge-history-list',
   '.source-cite-facts',
+  '.chat-scroll',
   '.search-results',
   '.graph-modal',
   '.prod-log',

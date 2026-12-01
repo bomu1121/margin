@@ -1031,3 +1031,33 @@ export function mapContext(noteId: string, cachedOnly = false): Promise<MapConte
 export function mapContextSave(noteId: string, context: MapContextInput): Promise<MapContext> {
   return invoke<MapContext>('map_context_save', { noteId, context })
 }
+
+export function chatThreads(limit = 30): Promise<import('../types').ChatThread[]> {
+  return invoke('chat_threads', { limit })
+}
+
+export function chatThreadGet(id: string): Promise<import('../types').ChatThreadDetail | null> {
+  return invoke('chat_thread_get', { id })
+}
+
+export function chatThreadNew(noteId: string, scope: string): Promise<import('../types').ChatThread> {
+  return invoke('chat_thread_new', { noteId, scope })
+}
+
+export function chatThreadDelete(id: string): Promise<void> {
+  return invoke('chat_thread_delete', { id })
+}
+
+export function chatAsk(input: {
+  requestId: string
+  threadId: string
+  question: string
+  scope: string
+  noteId: string
+}): Promise<import('../types').ChatAskResult> {
+  return invoke('chat_ask', input)
+}
+
+export function chatCancel(requestId: string): Promise<void> {
+  return invoke('chat_cancel', { requestId })
+}

@@ -3,21 +3,24 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRoute, useRouter } from 'vue-router'
 
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
-import { ArrowUpRight, BookOpen, Check, ChevronRight, Copy, Crosshair, ExternalLink, GripVertical, Info, Link2, List, LoaderCircle, MessageSquareText, PanelRightClose, PanelRightOpen, Play, Quote, RectangleHorizontal, RectangleVertical, Sparkles, X } from 'lucide-vue-next'
+import { ArrowUpRight, BookOpen, Check, ChevronRight, Copy, Crosshair, ExternalLink, GripVertical, Info, Link2, List, LoaderCircle, MessageCircle, MessageSquareText, PanelRightClose, PanelRightOpen, Play, Quote, RectangleHorizontal, RectangleVertical, Sparkles, X } from 'lucide-vue-next'
 
 import AnnotationCard from '../components/AnnotationCard.vue'
 import AnnotationComposer from '../components/AnnotationComposer.vue'
 import MapPanelLauncher from '../components/MapPanelLauncher.vue'
 import NoteBlock from '../components/NoteBlock.vue'
+import NoteChatPanel from '../components/NoteChatPanel.vue'
 import PluginCommandButton from '../components/PluginCommandButton.vue'
 import RelationGraph from '../components/RelationGraph.vue'
 import * as api from '../lib/api'
 import { toSimplified } from '../lib/t2s'
 import { parseNote, type Block, type ParsedNote } from '../lib/markdown'
+import { buildHtmlNoteDoc, isHtmlNote, postHtmlNoteTheme } from '../lib/htmlNote'
+import { onThemeChange } from '../lib/theme'
 import { canOpenHistoricalMap, extractMapPoints, type MapPoint } from '../lib/mapText'
 import { mapLinks, openMapPoint, setMapLinks } from '../stores/mapLinks'
 import { planAnchorRelocations } from '../lib/annotationAnchor'
-import type { Annotation, AnnotationSegment, Fact, NoteCitation, NoteDetail, ProductionJob } from '../types'
+import type { Annotation, AnnotationSegment, ChatCitation, Fact, NoteCitation, NoteDetail, ProductionJob } from '../types'
 import { factHasEvidence, factRailState, factSourceSummary, factStatusClass, factStatusKey } from '../lib/facts'
 import { library, refreshNotes } from '../stores/library'
 import { loadProduction, production, productionUi } from '../stores/production'
@@ -47,6 +50,11 @@ const pendingQuote = ref('')
 const pendingBlockId = ref('')
 const pendingColor = ref('gold')
 const pendingBody = ref('')
+const pendingSavedId = ref('')
+const pendingForceSave = ref(false)
+const annotationSaveState = ref<'idle' | 'saving' | 'saved' | 'error'>('idle')
+let annotationSaveTimer = 0
+let annotationSaveQueue: Promise<boolean> = Promise.resolve(true)
 const editingAnnotationId = ref('')
 const editingQuote = ref('')
 const editingBody = ref('')
@@ -54,25 +62,25 @@ const editingColor = ref('gold')
 const annotationIndexOpen = ref(false)
 const activeAnnotationId = ref('')
 const hoverAnnotationId = ref('')
-type RailTab = 'facts' | 'citations' | 'notes' | 'links' | 'info' | 'toc'
+type RailTab = 'facts' | 'citations' | 'notes' | 'links' | 'info' | 'toc' | 'chat'
 const railTab = ref<RailTab>('notes')
 const noteCitations = ref<NoteCitation[]>([])
 const citeRunning = ref(false)
 const citeError = ref('')
 const factFilter = ref<'all' | 'attention'>('all')
-const RAIL_MIN = 300
+const RAIL_MIN = 360
 const RAIL_MAX = 560
 const viewportWidth = ref(window.innerWidth)
 const railBody = ref<HTMLElement | null>(null)
 const railAnnoLayer = ref<HTMLElement | null>(null)
 function railMaxWidth(): number {
-  if (viewportWidth.value <= 1180) return 300
-  if (viewportWidth.value <= 1500) return 320
+  if (viewportWidth.value <= 1180) return 380
+  if (viewportWidth.value <= 1500) return 440
   return RAIL_MAX
 }
 function storedRailNumber(): number {
-  const value = Number(window.localStorage.getItem('yebian.rail.width'))
-  const fallback = window.innerWidth <= 1180 ? 300 : window.innerWidth <= 1500 ? 320 : 340
+  const value = Number(window.localStorage.getItem('yebian.rail.width.v3'))
+  const fallback = window.innerWidth <= 1180 ? 380 : window.innerWidth <= 1500 ? 420 : 440
   return Number.isFinite(value) && value >= RAIL_MIN && value <= RAIL_MAX ? value : fallback
 }
 const railPreferredWidth = ref(storedRailNumber())
@@ -127,6 +135,15 @@ function confirmOrphanDelete(id: string): void {
 }
 
 const note = computed(() => detail.value?.meta)
+const htmlNote = computed(() => isHtmlNote(note.value))
+const htmlNoteDoc = computed(() => (htmlNote.value && detail.value ? buildHtmlNoteDoc(detail.value.body) : ''))
+const htmlFrame = ref<HTMLIFrameElement | null>(null)
+let stopHtmlTheme: (() => void) | undefined
+
+function syncHtmlNoteTheme(): void {
+  postHtmlNoteTheme(htmlFrame.value)
+}
+
 const historyNote = computed(() => {
   const meta = note.value
   return meta ? canOpenHistoricalMap(meta) : false
@@ -633,6 +650,38 @@ function resetVideoRect(): void {
 function onVideoHeadDoubleClick(event: MouseEvent): void {
   if ((event.target as Element | null)?.closest('button')) return
   resetVideoRect()
+}
+
+function openChatTab(): void {
+  selectRailTab('chat')
+}
+
+function openChatCitation(citation: ChatCitation): void {
+  const quote = citation.quote.replace(/\s+/g, '').slice(0, 80)
+  if (citation.noteId === note.value?.id) {
+    void router.replace({ path: route.path, query: { ...route.query, cite: quote } })
+    void nextTick(() => scrollToQuote(quote))
+    return
+  }
+  void router.push({ path: `/note/${citation.noteId}`, query: { cite: quote } })
+}
+
+function scrollToQuote(value: string): void {
+  const needle = value.replace(/\s+/g, '')
+  if (!needle) return
+  const blocks = [...document.querySelectorAll<HTMLElement>('.doc [data-block]')]
+  for (const length of [needle.length, 40, 20, 12]) {
+    if (length < 4) continue
+    const probe = needle.slice(0, length)
+    const hit = blocks.find((block) => (block.textContent ?? '').replace(/\s+/g, '').includes(probe))
+    if (!hit) continue
+    hit.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    hit.classList.remove('cite-flash')
+    void hit.offsetWidth
+    hit.classList.add('cite-flash')
+    window.setTimeout(() => hit.classList.remove('cite-flash'), 2000)
+    return
+  }
 }
 
 function openSourceVideo(): void {
@@ -1281,7 +1330,7 @@ function locateFact(fact: Fact): void {
 }
 
 function persistRail(): void {
-  window.localStorage.setItem('yebian.rail.width', String(railPreferredWidth.value))
+  window.localStorage.setItem('yebian.rail.width.v3', String(railPreferredWidth.value))
   window.localStorage.setItem('yebian.rail.collapsed.v2', railCollapsed.value ? '1' : '0')
 }
 
@@ -1314,7 +1363,7 @@ function selectRailTab(tab: RailTab): void {
 }
 
 function resetRailWidth(): void {
-  applyRailWidth(window.innerWidth <= 1180 ? 300 : window.innerWidth <= 1500 ? 320 : 340)
+  applyRailWidth(window.innerWidth <= 1180 ? 380 : window.innerWidth <= 1500 ? 420 : 440)
   persistRail()
 }
 
@@ -1353,15 +1402,15 @@ function nudgeRail(delta: number): void {
 
 async function load(id: string): Promise<void> {
   if (!id) return
+  if (pendingSegments.value.length || editingAnnotationId.value) {
+    await finishAnnotationComposer()
+  }
   videoOpen.value = false
   videoPortrait.value = false
   loading.value = true
   error.value = ''
   resetPending()
-  editingAnnotationId.value = ''
-  editingQuote.value = ''
-  editingBody.value = ''
-  editingColor.value = 'gold'
+  clearAnnotationEdit()
   annotationIndexOpen.value = false
   stopTracePoll()
   traceTaskId.value = ''
@@ -1387,7 +1436,7 @@ async function load(id: string): Promise<void> {
     factLocateError.value = ''
     await Promise.all([loadAnnotations(id), loadFacts(id), loadCitations(id)])
     void restoreActiveTrace(id)
-    if (annotations.value.length) railTab.value = 'notes'
+    if (annotations.value.length && railTab.value !== 'chat') railTab.value = 'notes'
     await nextTick()
     // Notes without margin notes get the full reading width by default. The
     // margin only opens itself when there is an actual annotation to show.
@@ -1398,6 +1447,8 @@ async function load(id: string): Promise<void> {
       // margin notes should return to the full-width default.
     }
     docScroll.value?.scrollTo({ top: 0 })
+    const cite = typeof route.query.cite === 'string' ? route.query.cite : ''
+    if (cite) await nextTick(() => scrollToQuote(cite))
     const factFocus = String(route.query.fact ?? '')
     if (factFocus) await restoreFactFocus(factFocus)
     if (!readyReported) {
@@ -1460,6 +1511,15 @@ watch(
 )
 
 watch(
+  () => route.query.cite,
+  (value) => {
+    if (typeof value === 'string' && value) {
+      void nextTick(() => scrollToQuote(value))
+    }
+  },
+)
+
+watch(
   () => route.params.id,
   (id) => {
     if (id) {
@@ -1483,9 +1543,171 @@ function setPendingColor(value: string): void {
   if (pendingColor.value === value) return
   pendingColor.value = value
   if (pendingSegments.value.length) paintHighlights()
+  scheduleAnnotationSave()
+}
+
+function setPendingBody(value: string): void {
+  pendingBody.value = value
+  scheduleAnnotationSave()
+}
+
+function setEditingBody(value: string): void {
+  editingBody.value = value
+  scheduleAnnotationSave()
+}
+
+function setEditingColor(value: string): void {
+  editingColor.value = value
+  scheduleAnnotationSave()
+}
+
+function hasAnnotationChanges(): boolean {
+  if (editingAnnotationId.value) return true
+  if (!pendingSegments.value.length) return false
+  return Boolean(pendingForceSave.value || pendingSavedId.value || pendingBody.value.trim() || pendingColor.value !== 'gold')
+}
+
+function scheduleAnnotationSave(): void {
+  window.clearTimeout(annotationSaveTimer)
+  annotationSaveTimer = 0
+  if (!pendingSegments.value.length && !editingAnnotationId.value) return
+  annotationSaveState.value = 'idle'
+  if (!hasAnnotationChanges()) return
+  annotationSaveTimer = window.setTimeout(() => {
+    annotationSaveTimer = 0
+    void flushAnnotationSave()
+  }, 550)
+}
+
+function flushAnnotationSave(): Promise<boolean> {
+  window.clearTimeout(annotationSaveTimer)
+  annotationSaveTimer = 0
+  annotationSaveQueue = annotationSaveQueue.then(
+    () => runAnnotationSave(),
+    () => runAnnotationSave(),
+  )
+  return annotationSaveQueue
+}
+
+async function runAnnotationSave(): Promise<boolean> {
+  if (editingAnnotationId.value) {
+    const id = editingAnnotationId.value
+    if (!note.value) return false
+    const body = editingBody.value.trim()
+    const color = editingColor.value
+    annotationSaveState.value = 'saving'
+    try {
+      const updated = await api.updateAnnotation(id, body, color)
+      const index = annotations.value.findIndex((item) => item.id === id)
+      if (index >= 0) annotations.value[index] = updated
+      const clean = editingBody.value.trim() === body && editingColor.value === color
+      annotationSaveState.value = clean ? 'saved' : 'idle'
+      if (!clean) scheduleAnnotationSave()
+      return true
+    } catch (cause) {
+      annotationSaveState.value = 'error'
+      error.value = api.errorText(cause)
+      return false
+    }
+  }
+  if (!pendingSegments.value.length) return true
+  if (!pendingSavedId.value && !pendingForceSave.value && !pendingBody.value.trim() && pendingColor.value === 'gold') return true
+  if (!note.value) return false
+  const body = pendingBody.value.trim()
+  const color = pendingColor.value
+  const segments = pendingSegments.value
+  annotationSaveState.value = 'saving'
+  try {
+    if (pendingSavedId.value) {
+      await api.updateAnnotation(pendingSavedId.value, body, color)
+    } else {
+      const created = await api.addAnnotation({
+        noteId: note.value.id,
+        blockId: pendingBlockId.value,
+        quote: pendingQuote.value,
+        body,
+        kind: '',
+        segments,
+        color,
+      })
+      pendingSavedId.value = created.id
+      await refreshNotes()
+    }
+    const clean = pendingBody.value.trim() === body && pendingColor.value === color
+    annotationSaveState.value = clean ? 'saved' : 'idle'
+    if (!clean) scheduleAnnotationSave()
+    return true
+  } catch (cause) {
+    annotationSaveState.value = 'error'
+    error.value = api.errorText(cause)
+    return false
+  }
+}
+
+let finishingAnnotation = false
+
+async function finishAnnotationComposer(): Promise<void> {
+  if (finishingAnnotation) return
+  finishingAnnotation = true
+  try {
+    if (editingAnnotationId.value) {
+      const ok = await flushAnnotationSave()
+      if (!ok) return
+      clearAnnotationEdit()
+      if (floatingAnno.value) closeFloatingNow()
+      paintHighlights()
+      void nextTick(layoutRailNotes)
+      return
+    }
+    if (pendingSegments.value.length) {
+      if (hasAnnotationChanges()) {
+        const ok = await flushAnnotationSave()
+        if (!ok) return
+      }
+      const noteId = note.value?.id
+      resetPending()
+      if (noteId) await loadAnnotations(noteId)
+      await refreshNotes()
+      if (floatingAnno.value) closeFloatingNow()
+      void nextTick(layoutRailNotes)
+      return
+    }
+    closeFloatingNow()
+  } finally {
+    finishingAnnotation = false
+  }
+}
+
+async function deletePendingAnnotation(): Promise<void> {
+  const id = pendingSavedId.value
+  if (!id || !note.value) return
+  window.clearTimeout(annotationSaveTimer)
+  annotationSaveTimer = 0
+  await annotationSaveQueue
+  try {
+    await api.deleteAnnotation(id)
+    pendingSavedId.value = ''
+    resetPending()
+    await loadAnnotations(note.value.id)
+    await refreshNotes()
+    if (floatingAnno.value) closeFloatingNow()
+    void nextTick(layoutRailNotes)
+  } catch (cause) {
+    error.value = api.errorText(cause)
+  }
+}
+
+function deleteComposerAnnotation(): void {
+  if (editingAnnotationId.value) void deleteEditingAnnotation()
+  else void deletePendingAnnotation()
 }
 
 function resetPending(): void {
+  window.clearTimeout(annotationSaveTimer)
+  annotationSaveTimer = 0
+  annotationSaveState.value = 'idle'
+  pendingSavedId.value = ''
+  pendingForceSave.value = false
   window.getSelection()?.removeAllRanges()
   pendingSegments.value = []
   pendingQuote.value = ''
@@ -1496,6 +1718,9 @@ function resetPending(): void {
 }
 
 function clearAnnotationEdit(): void {
+  window.clearTimeout(annotationSaveTimer)
+  annotationSaveTimer = 0
+  annotationSaveState.value = 'idle'
   editingAnnotationId.value = ''
   editingQuote.value = ''
   editingBody.value = ''
@@ -1527,26 +1752,6 @@ function beginEditAnnotation(annotation: Annotation, floating = false): void {
     if (!floating) layoutRailNotes()
     document.querySelector<HTMLInputElement>(floating ? '.anno-floating .anno-input' : '.anno-input')?.focus({ preventScroll: true })
   })
-}
-
-function cancelAnnotationEdit(): void {
-  clearAnnotationEdit()
-  paintHighlights()
-  void nextTick(layoutRailNotes)
-}
-
-async function saveAnnotationEdit(): Promise<void> {
-  if (!editingAnnotationId.value || !note.value) return
-  const id = editingAnnotationId.value
-  try {
-    await api.updateAnnotation(id, editingBody.value.trim(), editingColor.value)
-    await loadAnnotations(note.value.id)
-    await refreshNotes()
-    clearAnnotationEdit()
-    if (floatingAnno.value) closeFloating()
-  } catch (cause) {
-    error.value = api.errorText(cause)
-  }
 }
 
 async function deleteEditingAnnotation(): Promise<void> {
@@ -1626,13 +1831,23 @@ function commitPendingSelection(): void {
 }
 
 function quickHighlight(color: string): void {
+  pendingForceSave.value = true
   pendingColor.value = color
   commitPendingSelection()
   floatingAnno.value = false
   floatingAnnoId.value = ''
   floatingStage.value = ''
   floatingAnchor.value = null
-  void saveAnnotation()
+  void saveQuickHighlight()
+}
+
+async function saveQuickHighlight(): Promise<void> {
+  const ok = await flushAnnotationSave()
+  if (!ok) return
+  const noteId = note.value?.id
+  resetPending()
+  if (noteId) await loadAnnotations(noteId)
+  await refreshNotes()
 }
 
 function openFloatingComposer(): void {
@@ -1788,27 +2003,6 @@ function onDocClick(event: MouseEvent): void {
   }
 }
 
-async function saveAnnotation(): Promise<void> {
-  if (!pendingSegments.value.length || !note.value) return
-  try {
-    await api.addAnnotation({
-      noteId: note.value.id,
-      blockId: pendingBlockId.value,
-      quote: pendingQuote.value,
-      body: pendingBody.value.trim(),
-      kind: '',
-      segments: pendingSegments.value,
-      color: pendingColor.value,
-    })
-    await loadAnnotations(note.value.id)
-    await refreshNotes()
-    resetPending()
-    if (floatingAnno.value) closeFloating()
-  } catch (cause) {
-    error.value = api.errorText(cause)
-  }
-}
-
 async function removeAnnotation(id: string): Promise<void> {
   if (!note.value) return
   try {
@@ -1917,16 +2111,22 @@ function scheduleFloatingAnchor(): void {
   })
 }
 
-function closeFloating(): void {
+function closeFloatingNow(): void {
   const id = floatingAnnoId.value
   floatingAnno.value = false
   floatingAnnoId.value = ''
   floatingStage.value = ''
   floatingAnchor.value = null
-  if (pendingSegments.value.length) resetPending()
-  if (editingAnnotationId.value) clearAnnotationEdit()
   if (!id || activeAnnotationId.value === id) activeAnnotationId.value = ''
   paintHighlights()
+}
+
+function closeFloating(): void {
+  if (pendingSegments.value.length || editingAnnotationId.value) {
+    void finishAnnotationComposer()
+    return
+  }
+  closeFloatingNow()
 }
 
 function onFloatingPointerDown(event: PointerEvent): void {
@@ -1981,11 +2181,6 @@ function openAnnotation(anno: Annotation): void {
   } else {
     beginEditAnnotation(anno, true)
   }
-}
-
-function saveFloatingAnnotation(): void {
-  if (editingAnnotationId.value) void saveAnnotationEdit()
-  else void saveAnnotation()
 }
 
 function openAnnotationIndex(): void {
@@ -2147,6 +2342,9 @@ onMounted(() => {
     railObserver = new ResizeObserver(() => scheduleRailLayout())
     railObserver.observe(body)
   }
+  stopHtmlTheme = onThemeChange(() => {
+    if (htmlNote.value) syncHtmlNoteTheme()
+  })
   void document.fonts?.ready.then(() => {
     if (!docScroll.value) return
     paintHighlights()
@@ -2158,6 +2356,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  stopHtmlTheme?.()
   clearMapTokens()
   railObserver?.disconnect()
   citeOriginalObserver?.disconnect()
@@ -2166,6 +2365,7 @@ onBeforeUnmount(() => {
   if (tocFrame) cancelAnimationFrame(tocFrame)
   if (floatingFrame) cancelAnimationFrame(floatingFrame)
   window.clearTimeout(tocUnlockTimer)
+  window.clearTimeout(annotationSaveTimer)
   window.clearTimeout(pathCopyTimer)
   window.clearTimeout(orphanDeleteTimer)
   stopTracePoll()
@@ -2179,7 +2379,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="note-layout"
-    :class="{ 'rail-collapsed': railCollapsed, 'is-resizing': railResizing }"
+    :class="{ 'rail-collapsed': railCollapsed, 'is-resizing': railResizing, 'html-note-mode': htmlNote }"
     :style="railStyle"
   >
     <div
@@ -2191,7 +2391,20 @@ onBeforeUnmount(() => {
       @mouseleave="setHoveredAnnotation('')"
       @scroll.passive="onDocScroll"
     >
-      <article v-if="detail && parsed" class="doc">
+      <div v-if="htmlNote && detail" class="html-note-view">
+        <iframe
+          ref="htmlFrame"
+          :key="detail.meta.id"
+          class="html-note-frame"
+          :srcdoc="htmlNoteDoc"
+          :title="note?.title || 'HTML 笔记'"
+          sandbox="allow-scripts"
+          referrerpolicy="no-referrer"
+          @load="syncHtmlNoteTheme"
+        />
+      </div>
+
+      <article v-else-if="detail && parsed" class="doc">
         <div class="doc-main">
         <header class="note-title-row">
           <h1 class="note-title">{{ note?.title }}</h1>
@@ -2238,6 +2451,15 @@ onBeforeUnmount(() => {
               </router-link>
             </div>
             <span class="byline-actions">
+              <button
+                type="button"
+                class="note-chat-trigger"
+                :class="{ 'is-active': railTab === 'chat' && !railCollapsed }"
+                title="问笔记库"
+                @click="openChatTab"
+              >
+                <MessageCircle :size="11" /> 问笔记
+              </button>
               <PluginCommandButton v-if="note" :note-id="note.id" :note-title="note.title" :note-meta="note" />
             </span>
           </div>
@@ -2373,13 +2595,16 @@ onBeforeUnmount(() => {
     <aside class="rail" :class="`rail--${railTab}`">
       <div class="rail-top">
         <div class="rail-title">
-          <span class="rail-kicker">页边</span>
+          <span class="rail-kicker">{{ railTab === 'chat' ? '问笔记' : '页边' }}</span>
           <span v-if="railTab === 'notes'" class="rail-meta">{{ annotations.length }} 标注</span>
           <button type="button" class="rail-collapse" aria-label="收起右栏" title="收起右栏" @click="toggleRail">
             <PanelRightClose :size="14" />
           </button>
         </div>
         <div class="rail-tabs" role="tablist" aria-label="笔记页边">
+          <button type="button" role="tab" aria-label="问笔记" title="问笔记" :aria-selected="railTab === 'chat'" :class="{ 'is-active': railTab === 'chat' }" @click="selectRailTab('chat')">
+            <MessageCircle :size="13" /><span class="rail-tab-text">问</span>
+          </button>
           <button type="button" role="tab" aria-label="标注" title="标注" :aria-selected="railTab === 'notes'" :class="{ 'is-active': railTab === 'notes' }" @click="selectRailTab('notes')">
             <MessageSquareText :size="13" /><span>{{ annotations.length }}</span>
           </button>
@@ -2401,9 +2626,18 @@ onBeforeUnmount(() => {
       <div
         ref="railBody"
         class="rail-body"
-        :class="{ 'is-anno-margin': railTab === 'notes' }"
+        :class="{ 'is-anno-margin': railTab === 'notes', 'is-chat': railTab === 'chat' }"
         @wheel="onRailWheel"
       >
+        <NoteChatPanel
+          v-if="railTab === 'chat' && note"
+          :open="railTab === 'chat'"
+          :note-id="note.id"
+          :note-title="note.title"
+          :preserve-thread="Boolean(route.query.cite)"
+          @open-citation="openChatCitation"
+        />
+
         <section v-if="railTab === 'citations'" class="rail-panel" role="tabpanel" aria-label="出处">
           <div v-if="noteCitations.length" class="rail-cite-toolbar">
             <span>{{ noteCitations.length }} 条出处<template v-if="pendingCitationCount"> · {{ pendingCitationCount }} 条待补原文</template></span>
@@ -2674,10 +2908,12 @@ onBeforeUnmount(() => {
                 :quote="pendingQuote"
                 :color="pendingColor"
                 :body="pendingBody"
+                :status="annotationSaveState"
+                :deletable="Boolean(pendingSavedId)"
                 @color="setPendingColor"
-                @body="pendingBody = $event"
-                @save="saveAnnotation"
-                @cancel="resetPending"
+                @body="setPendingBody"
+                @cancel="finishAnnotationComposer"
+                @delete="deleteComposerAnnotation"
               />
               <AnnotationComposer
                 v-else-if="editingAnnotationId && !floatingAnno"
@@ -2686,10 +2922,10 @@ onBeforeUnmount(() => {
                 :quote="editingQuote"
                 :color="editingColor"
                 :body="editingBody"
-                @color="editingColor = $event"
-                @body="editingBody = $event"
-                @save="saveAnnotationEdit"
-                @cancel="cancelAnnotationEdit"
+                :status="annotationSaveState"
+                @color="setEditingColor"
+                @body="setEditingBody"
+                @cancel="finishAnnotationComposer"
                 @delete="deleteEditingAnnotation"
               />
 
@@ -2772,7 +3008,7 @@ onBeforeUnmount(() => {
           </nav>
         </section>
 
-        <section v-else class="rail-panel" role="tabpanel" aria-label="信息">
+        <section v-else-if="railTab !== 'chat'" class="rail-panel" role="tabpanel" aria-label="信息">
           <section v-if="artifact" class="rail-info-block">
             <div class="rail-info-head"><b>来源</b></div>
             <p class="rail-source-meta">
@@ -2861,12 +3097,12 @@ onBeforeUnmount(() => {
         :color="editingAnnotationId ? editingColor : pendingColor"
         :body="editingAnnotationId ? editingBody : pendingBody"
         :label="editingAnnotationId ? '编辑标注' : '标注'"
-        :deletable="Boolean(editingAnnotationId)"
-        @color="editingAnnotationId ? editingColor = $event : setPendingColor($event)"
-        @body="editingAnnotationId ? editingBody = $event : pendingBody = $event"
-        @save="saveFloatingAnnotation"
-        @cancel="closeFloating"
-        @delete="deleteEditingAnnotation"
+        :deletable="Boolean(editingAnnotationId) || Boolean(pendingSavedId)"
+        :status="annotationSaveState"
+        @color="editingAnnotationId ? setEditingColor($event) : setPendingColor($event)"
+        @body="editingAnnotationId ? setEditingBody($event) : setPendingBody($event)"
+        @cancel="finishAnnotationComposer"
+        @delete="deleteComposerAnnotation"
       />
       <template v-else-if="floatingAnnotation">
         <div class="anno-floating-head">

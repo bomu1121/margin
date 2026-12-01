@@ -855,6 +855,11 @@ export interface ProductionSettings {
   hasSearchKey: boolean
   hasCtextKey: boolean
   searchMaxResults: number
+  ragEnabled: boolean
+  ragBaseUrl: string
+  ragEmbeddingModel: string
+  ragRerankModel: string
+  hasRagKey: boolean
   biliLoggedIn: boolean
   biliName: string
   biliMid: number
@@ -887,6 +892,11 @@ export interface ProductionSaveSettings {
   searchKey?: string
   ctextKey?: string
   searchMaxResults?: number
+  ragEnabled?: boolean
+  ragBaseUrl?: string
+  ragEmbeddingModel?: string
+  ragRerankModel?: string
+  ragKey?: string
   defaultTemplate?: string
   retries?: number
   notify?: boolean
@@ -1373,4 +1383,64 @@ export interface MapContextInput {
   source?: 'ai' | 'manual'
   confidence?: number
   reason?: string
+}
+
+export type ChatScope = 'library' | 'note'
+
+export interface ChatThread {
+  id: string
+  title: string
+  noteId: string
+  noteTitle: string
+  scope: ChatScope
+  createdAt: number
+  updatedAt: number
+  messageCount: number
+}
+
+export interface ChatCitation {
+  id: string
+  noteId: string
+  noteTitle: string
+  date: string
+  section: string
+  quote: string
+  kind: string
+  tags: string[]
+}
+
+export interface ChatStep {
+  stage: string
+  label: string
+  detail: string
+}
+
+export interface ChatUsage {
+  promptTokens: number
+  completionTokens: number
+}
+
+export interface ChatMessageRecord {
+  id: string
+  threadId: string
+  role: 'user' | 'assistant' | string
+  content: string
+  citations: ChatCitation[]
+  trace: ChatStep[]
+  createdAt: number
+}
+
+export interface ChatThreadDetail {
+  thread: ChatThread
+  messages: ChatMessageRecord[]
+}
+
+export interface ChatAskResult {
+  thread: ChatThread
+  answer: string
+  citations: ChatCitation[]
+  trace: ChatStep[]
+  usage: ChatUsage
+  grounded: boolean
+  warning: string
 }

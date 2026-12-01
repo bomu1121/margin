@@ -94,6 +94,11 @@ const form = reactive({
   searchKey: '',
   ctextKey: '',
   searchMaxResults: 5,
+  ragEnabled: true,
+  ragBaseUrl: 'https://api.siliconflow.cn/v1',
+  ragEmbeddingModel: 'BAAI/bge-m3',
+  ragRerankModel: 'BAAI/bge-reranker-v2-m3',
+  ragKey: '',
   defaultTemplate: 'video-note',
   retries: 2,
   notify: true,
@@ -112,6 +117,7 @@ const groups = [
   { key: 'ai', label: 'AI 模型', section: '模型与检索' },
   { key: 'asr', label: '语音识别', section: '模型与检索' },
   { key: 'search', label: '联网检索', section: '模型与检索' },
+  { key: 'rag', label: 'RAG 检索', section: '模型与检索' },
   { key: 'make', label: '制作', section: '制作与自动化' },
   { key: 'auto', label: '自动检查', section: '制作与自动化' },
   { key: 'prompts', label: '提示词', section: '制作与自动化' },
@@ -194,6 +200,10 @@ function fill(): void {
   form.asrFallbackModel = settings.asrFallbackModel || 'whisper-small'
   form.searchProvider = settings.searchProvider
   form.searchMaxResults = settings.searchMaxResults
+  form.ragEnabled = settings.ragEnabled
+  form.ragBaseUrl = settings.ragBaseUrl || 'https://api.siliconflow.cn/v1'
+  form.ragEmbeddingModel = settings.ragEmbeddingModel || 'BAAI/bge-m3'
+  form.ragRerankModel = settings.ragRerankModel || 'BAAI/bge-reranker-v2-m3'
   form.defaultTemplate = settings.defaultTemplate
   form.retries = settings.retries
   form.notify = settings.notify
@@ -223,6 +233,10 @@ async function save(): Promise<void> {
     searchProvider: form.searchProvider,
     searchMaxResults: form.searchMaxResults,
     ctextKey: form.ctextKey,
+    ragEnabled: form.ragEnabled,
+    ragBaseUrl: form.ragBaseUrl,
+    ragEmbeddingModel: form.ragEmbeddingModel,
+    ragRerankModel: form.ragRerankModel,
     defaultTemplate: form.defaultTemplate,
     retries: form.retries,
     notify: form.notify,
@@ -235,6 +249,7 @@ async function save(): Promise<void> {
   if (form.asrFallbackKey.trim()) input.asrFallbackKey = form.asrFallbackKey.trim()
   if (form.searchKey.trim()) input.searchKey = form.searchKey.trim()
   if (form.ctextKey.trim()) input.ctextKey = form.ctextKey.trim()
+  if (form.ragKey.trim()) input.ragKey = form.ragKey.trim()
   try {
     production.settings = await api.productionSaveSettings(input)
     form.aiKey = ''
@@ -242,6 +257,7 @@ async function save(): Promise<void> {
     form.asrFallbackKey = ''
     form.searchKey = ''
     form.ctextKey = ''
+    form.ragKey = ''
     notice.value = '设置已保存'
     void loadUsageSummary()
     window.setTimeout(() => { notice.value = '' }, 2200)
@@ -962,6 +978,21 @@ onUnmounted(() => {
           <label class="prod-field is-wide"><span>ctext API Key（可选）</span><input v-model="form.ctextKey" type="password" class="prod-input" :placeholder="production.settings?.hasCtextKey ? '已保存，留空不修改' : 'ctext 订阅 API Key；没有则 ctext 只保留候选链接'" /></label>
         </div>
         <p class="prod-wizard-hint">DeepSeek Search 使用官方 <code>/v1/tools/search</code>，与 DeepSeek 模型共用一个平台 Key；检索 Key 留空时会复用模型 Key。智谱/Tavily 仍需单独填检索 Key。<br />史料检索会优先查 Wikisource / Internet Archive；ctext 只走官方 JSON API（需要订阅 Key），不抓网页。</p>
+        <div class="prod-inline-actions"><button type="button" class="prod-btn is-primary" :disabled="saving" @click="save">保存设置</button></div>
+      </section>
+
+      <section v-if="active === 'rag'" class="prod-settings-panel is-active">
+        <div class="prod-panel-head"><h2>RAG 检索 API</h2><p>问笔记的 dense + rerank 通道。DeepSeek 没有 embedding 接口，所以单独走一个 OpenAI-compatible embeddings + Cohere-style rerank 的 API；不配置或调用失败时自动回退 BM25。</p></div>
+        <div class="prod-check-row" style="margin-bottom: 10px">
+          <label><input v-model="form.ragEnabled" type="checkbox" /> 启用混合检索（BM25 + 向量 + 重排）</label>
+        </div>
+        <div class="prod-form-grid">
+          <label class="prod-field is-wide"><span>Base URL</span><input v-model="form.ragBaseUrl" class="prod-input" placeholder="https://api.siliconflow.cn/v1" /></label>
+          <label class="prod-field is-wide"><span>API Key <em v-if="production.settings?.hasRagKey" class="prod-field-state">已保存</em></span><input v-model="form.ragKey" type="password" class="prod-input" autocomplete="off" :placeholder="production.settings?.hasRagKey ? '已保存，留空不修改' : '粘贴 embedding / rerank 服务的 API Key'" /></label>
+          <label class="prod-field"><span>Embedding 模型</span><input v-model="form.ragEmbeddingModel" class="prod-input" placeholder="BAAI/bge-m3" /></label>
+          <label class="prod-field"><span>Rerank 模型</span><input v-model="form.ragRerankModel" class="prod-input" placeholder="BAAI/bge-reranker-v2-m3" /></label>
+        </div>
+        <p class="prod-wizard-hint">推荐 SiliconFlow：<code>https://api.siliconflow.cn/v1</code> + <code>BAAI/bge-m3</code> + <code>BAAI/bge-reranker-v2-m3</code>；这两个基础模型有免费额度，Pro 版按量计费。启用后会把笔记 chunk 文本和查询发给该 API 做 embedding/rerank；向量缓存只存本机，Key 不参与同步。不启用、没有 Key、限流或网络失败时仍按本地 BM25 回答，并在「检索过程」里标出降级原因。不要把 DeepSeek 的 Key 填在这里，DeepSeek 不提供 embeddings。</p>
         <div class="prod-inline-actions"><button type="button" class="prod-btn is-primary" :disabled="saving" @click="save">保存设置</button></div>
       </section>
 

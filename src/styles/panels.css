@@ -531,9 +531,7 @@ body:has(.graph-overlay) .yb-scrollbar {
   --anno-ink: color-mix(in srgb, var(--red) 52%, transparent);
   --anno-wash: color-mix(in srgb, var(--red) 16%, transparent);
 }
-.anno-hl.is-hover {
-  background: color-mix(in srgb, var(--anno-accent) 32%, transparent);
-}
+/* Hover keeps the saved wash; only a click deepens the segment. */
 .anno-hl.is-active {
   background: color-mix(in srgb, var(--anno-accent) 36%, transparent);
 }
@@ -829,10 +827,13 @@ body:has(.graph-overlay) .yb-scrollbar {
 .anno-input::placeholder { color: var(--ink-3); }
 .anno-composer-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 9px; color: var(--ink-3); font-size: 11px; }
 .anno-composer-actions { display: flex; align-items: center; gap: 5px; margin-left: auto; }
+.anno-save-state { color: var(--ink-3); font-size: 10.5px; white-space: nowrap; }
+.anno-save-state.is-idle { opacity: .78; }
+.anno-save-state.is-saving { color: var(--ink-2); }
+.anno-save-state.is-saved { color: var(--ink-3); }
+.anno-save-state.is-error { color: var(--red); }
 .anno-cancel { height: 27px; padding: 0 7px; border: 0; border-radius: 4px; background: transparent; color: var(--ink-3); font: 400 11.5px/1 var(--sans); }
 .anno-cancel:hover { background: var(--paper); color: var(--ink); }
-.anno-composer-foot .save { height: 27px; padding: 0 11px; border: 1px solid var(--ink); border-radius: 4px; background: var(--ink); color: var(--paper); font: 500 11.5px/1 var(--sans); }
-.anno-composer-foot .save:hover { background: var(--blue); border-color: var(--blue); }
 
 /* The right rail doubles as the reading margin: cards follow the selected line. */
 .rail-body.is-anno-margin { position: relative; overflow: hidden; padding: 0; }
@@ -1077,6 +1078,7 @@ button.curation-review,
 .rail-tabs button.is-active { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
 .rail-tabs button.is-active svg { color: var(--gold); }
 .rail-tabs button.is-active span { color: var(--gold); opacity: 1; }
+.rail-tabs button .rail-tab-text { font-family: var(--sans); font-size: 9.5px; }
 .rail-body { padding: 6px 18px 30px; background: transparent; }
 .rail-body.is-anno-margin { padding: 0; }
 
@@ -1603,3 +1605,43 @@ body.is-video-resizing * { cursor: nwse-resize !important; }
   gap: 4px;
 }
 .doc .note-byline .byline-link svg { flex: none; }
+
+.doc .note-meta-foot .byline-actions { gap: 4px; }
+.doc .note-meta-foot .note-chat-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-2);
+  font: 400 11px/1 var(--sans);
+  cursor: pointer;
+}
+.doc .note-meta-foot .note-chat-trigger svg { flex: none; color: var(--gold); }
+.doc .note-meta-foot .note-chat-trigger:hover,
+.doc .note-meta-foot .note-chat-trigger.is-active {
+  border-color: var(--blue-line);
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+
+.doc [data-block].cite-flash { animation: yb-cite-flash 2s ease; }
+@keyframes yb-cite-flash {
+  0%, 100% { box-shadow: none; }
+  12%, 72% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--gold) 58%, transparent); }
+}
+
+
+
+/* P302: one right sidebar for every note-side surface. Width, shell,
+ * collapse and resizing are shared; chat is simply a tab. */
+.rail {
+  background: color-mix(in srgb, var(--surface) 92%, var(--paper));
+  border-left: 1px solid var(--line);
+}
+.rail-top { padding: 12px 14px 0; }
+.rail-body { padding: 10px 14px 22px; }
+.rail-body.is-anno-margin { padding: 0; }

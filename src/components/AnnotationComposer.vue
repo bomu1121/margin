@@ -1,22 +1,29 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { Trash2, X } from 'lucide-vue-next'
 
-defineProps<{
+const props = defineProps<{
   quote: string
   color: string
   body: string
   label?: string
   deletable?: boolean
+  status?: 'idle' | 'saving' | 'saved' | 'error'
 }>()
 
 const emit = defineEmits<{
   color: [value: string]
   body: [value: string]
-  save: []
   cancel: []
   delete: []
 }>()
+
+const saveLabel = computed(() => {
+  if (props.status === 'saving') return '保存中…'
+  if (props.status === 'saved') return '已保存'
+  if (props.status === 'error') return '未保存'
+  return '自动保存'
+})
 
 const colors = [
   { value: 'gold', label: '赭石' },
@@ -46,7 +53,7 @@ onBeforeUnmount(() => window.clearTimeout(confirmTimer))
 
 <template>
   <div class="anno-composer" :class="`is-${color}`">
-    <button type="button" class="anno-composer-close" title="取消标注（Esc）" aria-label="取消标注" @click="$emit('cancel')">
+    <button type="button" class="anno-composer-close" title="关闭（自动保存）" aria-label="关闭标注" @click="$emit('cancel')">
       <X :size="12" />
     </button>
     <p class="anno-composer-q" :title="quote">“{{ quote }}”</p>
@@ -56,7 +63,7 @@ onBeforeUnmount(() => window.clearTimeout(confirmTimer))
       placeholder="写一句为什么，可留空"
       aria-label="标注内容"
       @input="$emit('body', ($event.target as HTMLInputElement).value)"
-      @keydown.enter.prevent="$emit('save')"
+      @keydown.enter.prevent="$emit('cancel')"
       @keydown.esc.prevent="$emit('cancel')"
     />
     <div class="anno-composer-foot">
@@ -85,7 +92,7 @@ onBeforeUnmount(() => window.clearTimeout(confirmTimer))
         {{ confirmingDelete ? '确认删除？' : '删除' }}
       </button>
       <span class="anno-composer-actions">
-        <button type="button" class="save" title="保存标注（Enter）" @click="$emit('save')">保存</button>
+        <span class="anno-save-state" :class="`is-${status || 'idle'}`">{{ saveLabel }}</span>
       </span>
     </div>
   </div>

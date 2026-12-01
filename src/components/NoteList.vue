@@ -1312,9 +1312,9 @@ watch(
             <span class="tree-text">
               <span class="tree-title" :title="note.title">{{ note.title }}</span>
               <span class="tree-meta">
-                <span class="up-date">{{ formatVideoDate(note) }}</span>
                 <span v-if="isNew(note)" class="tree-new" role="img" title="尚未查看" aria-label="尚未查看"></span>
                 <span v-if="note.annotationCount" class="tree-anno">{{ note.annotationCount }}</span>
+                <span class="up-date">{{ formatVideoDate(note) }}</span>
               </span>
             </span>
           </div>
