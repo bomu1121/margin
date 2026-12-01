@@ -5926,3 +5926,65 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **修复**：iframe URL 固定加 `t=0`；B 站仍会写记录，但每次加载从 0 开始。浮动窗位置/尺寸记忆是另一套 `yebian.video.rect.v1`，保留。
 - **实测**：重开 1.2s 后 `currentTime=1.21s`，不是上次 8.9s；memory 记录仍存在但被 t=0 覆盖。`npm run build` main 661.85 kB / gzip 222.45 kB、CSS 288.20 kB。
 - **边界**：不能阻止 B 站写 localStorage；窗口位置/尺寸记忆仍在，双击标题栏可复位；未重打安装包。
+
+2026-12-01 — P298: 批注自动保存
+
+- **需求**：批注卡不要「保存」按钮。
+- **改法**：输入正文/改颜色后 550ms 防抖保存；状态显示「自动保存 / 保存中… / 已保存 / 未保存」；X、Esc、点浮层外、Enter 都先 flush 再关闭；完全未改动关闭直接取消；新批注首次自动保存后才显示删除；新建、编辑、页边 composer、浮动 composer 共用；切换笔记 `load()` 前 flush。顺带修纯金色高亮因空 body 被跳过（pendingForceSave）。
+- **实测**：输入后 900ms 状态「已保存」、后端 1 条；输入后立即关闭仍保存；未改动关闭不新增；编辑保存、页边 composer、快速高亮均验证；切换笔记时 flush 成功；测试批注全部删除。`npm run build` main 663.54 kB / gzip 223.05 kB、CSS 288.20 kB。截图 `shots/p298/composer-autosave-idle.png`、`composer-autosave-saved.png`。
+- **边界**：应用在 550ms 内崩溃可能丢最后输入；保存失败只显示未保存、不无限重试；无版本冲突/撤销；未重打安装包。
+
+2026-12-01 — P299: 高亮 hover 不再加深
+
+- **反馈**：点击标注段会加深，hover 再加深没有必要；同一光标位置只可能有一个标注，hover 指示价值低。
+- **改法**：移除 `.anno-hl.is-hover` 的 `background` 规则；hover 保持常驻 wash（gold 24% / blue 16% / rose 16%），只有点击到 active 36%。`is-hover` 仍保留给页边卡片联动。
+- **实测**：同一 gold mark base=hover 背景 `0.24`，active `0.36`；测试标注已删除。`npm run build` main 663.54 kB / gzip 223.05 kB、CSS 288.11 kB。
+- **边界**：只去掉正文 hover 加深；页边卡片 hover 色线仍保留；未重打安装包。
+
+2026-12-01 — P300: UP 列表右侧元信息重排
+
+- **问题**：UP 视图行里日期在「新点/批注数」之前，有标记的行日期被推左，右侧参差。
+- **第一版**：固定三列 8/24/66 + 4px gap；日期对齐了，但空列像表格，太机械。
+- **最终**：日期做右侧锚点，固定 66px 右对齐；蓝点/批注数紧贴日期左侧，无标记行不保留空列；批注数改无边框轻量胶囊。标题因此能使用更多宽度。
+- **实测**：所有行 date x=359/w=66/right=425，meta 宽 66（无标记）或 78（有标记），组头计数右缘 425；截图 `shots/p300/sidebar-up-cluster.png`、`up-row-cluster-crop.png`。`npm run build` main 663.54 kB / gzip 223.05 kB、CSS 288.47 kB。
+- **边界**：只改 UP 视图；文件夹视图不变；窄侧栏日期仍占 66px；未重打安装包。
+
+2026-12-01 — P301: 问笔记（本地笔记库 grounded chat）
+
+- **目标**：侧边聊天框，问题必须落到已有笔记；调研 agentic RAG、混合检索、引用校验和聊天 UX。
+- **链路**：planner 生成 2–4 查询 → 笔记切块（跳过 frontmatter/code/HTML 注释）→ BM25 + 标签/人物/事件加成 + 多 query RRF + 当前笔记加成 → 无证据直接拒答 → agent 工具循环（search_notes/read_note/related_notes/list_annotations，≤5 轮）→ `[S#]` 校验，未知引用标 `[?]`，只返回真正使用来源。
+- **UI**：右侧 440px（≤1100 fixed drawer），全库/本篇、inline citation、来源/轨迹折叠、历史、新对话、停止、引用跳笔记 block 闪高亮；最终答案逐字 reveal，不是网络 token streaming。
+- **实测**：40 条检索用例 hit@1 95%、hit@5 95%、MRR 0.95；4/4 无覆盖拒答；两条 raw miss 由 planner 修正（4.7s/6.3s）。真实问答 7.5s/12.8s、10/17 段引用；无证据 1.85s/0 引用；停止 1.2s。`cargo test --lib` 320 passed / 8 ignored；`npm run build` main 675.78 kB / gzip 227.12 kB、CSS 299.31 kB。原始数据 `docs/chat-eval.json`，复跑 `node --no-warnings tools/eval-chat-retrieval.mjs`。
+- **边界**：无 embedding/dense/reranker；planner 失败回退原问题；引用只验 ID 存在，不验语义支持；40 条集偏标题关键词；历史只本机、不同步；不是真 token streaming；未重打安装包。
+
+2026-12-01 — P302: 问笔记并入统一页边
+
+- **需求**：聊天与正常右栏共用一套逻辑；点引用不要自动收起；以聊天 440 width/style 统一其他右侧区域。
+- **改法**：chat 成为 rail tab（问/标注/出处/关联/目录/信息）；宽度/拖拽/收起复用 rail。默认宽度 440（>1500）、420（1180–1500）、380（≤1180），存储 `yebian.rail.width.v3`；RAIL_MIN 360、MAX 560。所有 tab 共用 surface 面板。聊天内部删除重复 header，保留 scope/thread/历史/新对话 toolbar；tab 加「问」字。`openChatCitation` 不再关闭 rail/chat；`load()` 只在非 chat tab 时切回 notes。
+- **实测**：1660 窗口 rail 440 / doc 780 / chat 439；1000 窗口 rail 380 / doc 420；citation 点击后 tab 仍「问笔记」、rail `flex`、cite-flash 出现；其它 tab 同壳。截图 `shots/p302/chat-empty-1660.png`、`chat-empty-1000.png`、`citations-unified-1660.png`、`annotations-unified-1660.png`。`npm run build` main 675.86 kB / gzip 227.21 kB、CSS 298.46 kB。
+- **边界**：≤760 页边整体隐藏，聊天不可见；旧宽度 key 不迁移；未重打安装包。
+
+2026-12-01 — P303: 聊天对话按笔记归属
+
+- **问题**：全局 active thread 会让旧对话跟着切笔记，单篇笔记的问题难保留。
+- **改法**：`chat_threads.note_id` 作为归属笔记；提问只更新 scope/title，不再覆盖 note_id（空归属首次提问才认领）。打开笔记默认加载该笔记最近对话；历史面板加「本篇/全部」过滤，行显示归属笔记标题。引用跳转通过 `preserve-thread=Boolean(route.query.cite)` 保留当前对话；普通导航回原笔记时恢复它自己的对话。
+- **实测**：老吏对话 2 条 → 普通切刘秀加载刘秀自己的 2 条 → 回老吏恢复 2 条；切无对话的川普笔记空态 0 条。`npm run build` main 676.19 kB / gzip 227.27 kB、CSS 298.87 kB。
+- **边界**：历史只本机不同步；在「全部」历史里选择别的笔记对话不会自动切笔记；≤760 页边隐藏；未重打安装包。
+
+2026-12-01 — P304: HTML 笔记整页渲染
+
+- **需求**：特殊笔记不再套 Markdown 阅读壳，整篇 HTML（含 inline `<script>`）在应用里渲染出来；可以放弃标注、目录和聊天检索。
+- **识别**：frontmatter tag `格式/HTML`（兼容 `html-note` / `html笔记`）；`isHtmlNote()` 检测，`NoteView` 走 `.html-note-view` 分支，不再渲染 `.doc`。
+- **渲染**：`buildHtmlNoteDoc()` 注入主题变量、基础字号/间距、CSP 和主题 bridge；fragment 套外壳，完整文档只注入 theme/CSP/bridge。iframe `sandbox="allow-scripts"`（无 `allow-same-origin`），CSP 禁网络/表单/外链资源；脚本可交互但拿不到 Tauri IPC/宿主 DOM。
+- **布局**：`.html-note-mode` 单列，隐藏 rail/rail-resizer/reopen；iframe 铺满 `.doc-scroll`，内部滚动。`postHtmlNoteTheme()` 在主题切换时用 `postMessage` 更新 CSS 变量，不重载。
+- **检索**：`research_chat::build_corpus()` 跳过 `格式/HTML` 笔记，避免把 HTML/CSS 当证据。
+- **实测**：`问笔记的 Agentic RAG 架构.md` 转成 HTML 笔记；dev app `html-note-mode=true`、rail/reopen `display:none`、iframe 1660×1148、sandbox `allow-scripts`；iframe 内脚本点选「界面」后 inspector 从「检索」切到「界面」；`scrollWidth=1645` 无横向溢出；`chat_search('chat_threads.note_id')` 和 HTML 标题均 0 命中；主题 `--paper` 经 postMessage 更新成功。`npm run build` main 680.02 kB / gzip 228.70 kB、CSS 299.32 kB；`cargo test --lib` 321 passed / 8 ignored。
+- **边界**：无外部网络/图片/字体/CDN；完整文档自带 CSP 可能与注入 CSP 叠加；侧栏标题搜索仍收录；无 HTML 编辑器/自动高度/引用跳转/标注；只适合可信本地笔记；未重打安装包。
+
+2026-12-01 — P305: 问笔记接入 API dense + rerank
+
+- **背景**：DeepSeek 不提供 `/embeddings`；用户确认用 API、不部署本地模型。P1 从本地 ONNX 改为可配置的 OpenAI-compatible embeddings + Cohere-style rerank。
+- **后端**：新增 `rag_api.rs`（`/embeddings` 批量、`/rerank`、Bearer、错误截断、取消令牌）；`chat_chunk_embeddings(model, hash, note_id, dim, vector)` 缓存；`retrieve_candidates` 做 BM25 top 50 + dense top 50 → RRF k=60 → top 30；`rerank_candidates` 30→8；无 Key/失败自动回退 BM25。`chat_search` 改为 async；`ask` trace 增加 `embed`/`rerank` 步。
+- **设置**：制作台「模型与检索 → RAG 检索」新增启用开关、Base URL、API Key、Embedding 模型、Rerank 模型；默认 `https://api.siliconflow.cn/v1` + `BAAI/bge-m3` + `BAAI/bge-reranker-v2-m3`。Key 存本机 SQLite，不参与同步。
+- **实测（真实 SiliconFlow）**：`BAAI/bge-m3` + `BAAI/bge-reranker-v2-m3`；1267 个 chunk，batch 64；首问嵌入 **15.7s**；缓存后单次 `chat_search` **1.06–1.26s**；无覆盖问题 **0.57s 返回空**。40 条检索集 **hit@1 100%（40/40）、hit@5 100%、MRR 1.00、拒答 4/4**；BM25 版仍是 95%/0.95/4/4。完整问答「刘秀在昆阳之战」**6.4s / 3 段引用 / grounded**，trace 显示 `BM25 + dense（1267 段向量） + rerank`。dense-only 门禁 **0.48**（正例 min 0.4871、负例 max 0.4667）。mock 仍用于契约测试：22 请求 / 529ms；死端口 2.4s 回退。`cargo test --lib` **324 passed / 0 failed / 8 ignored**；`npm run build` main 683.25 kB / gzip 229.58 kB、CSS 299.32 kB。
+- **边界**：40 条偏标题关键词，不是通用 IR；100% 不能外推。dense 门禁 0.48 是 bge-m3 的 44 条校准值，换 Jina/Qwen 必须重标。没有 Jina/其他 provider 对比，没有限流/价格压力测试；embedding/rerank token 未进 ChatUsage/费用账本。API 启用后 chunk 文本/查询会发给服务商；Key 存本机、不参与同步。仍未实现 CRAG/Self-RAG、语义引用校验和答案级评测；未重打安装包。
