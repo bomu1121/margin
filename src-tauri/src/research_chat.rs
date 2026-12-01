@@ -315,22 +315,37 @@ impl ResearchChatService {
         }
     }
 
-    fn retrieval_api(&self) -> Option<RetrievalApiConfig> {
+    fn retrieval_api(&self) -> Result<Option<RetrievalApiConfig>, String> {
         let settings = self.production.settings();
         if !settings.rag_enabled {
-            return None;
+            return Ok(None);
         }
-        let config = RetrievalApiConfig {
+        let mut missing = Vec::new();
+        if settings.rag_base_url.trim().is_empty() {
+            missing.push("Base URL");
+        }
+        if self.production.rag_api_key().trim().is_empty() {
+            missing.push("API Key");
+        }
+        if settings.rag_embedding_model.trim().is_empty() {
+            missing.push("Embedding 模型");
+        }
+        if settings.rag_rerank_model.trim().is_empty() {
+            missing.push("Rerank 模型");
+        }
+        if !missing.is_empty() {
+            return Err(format!(
+                "RAG 混合检索未配置完整：缺少{}。请到「设置 → 模型与检索 → RAG 检索」补全；\
+                 本次回答已停止，没有降级到 BM25。",
+                missing.join("、")
+            ));
+        }
+        Ok(Some(RetrievalApiConfig {
             base_url: settings.rag_base_url,
             api_key: self.production.rag_api_key(),
             embedding_model: settings.rag_embedding_model,
             rerank_model: settings.rag_rerank_model,
-        };
-        if config.ready() {
-            Some(config)
-        } else {
-            None
-        }
+        }))
     }
 
     fn load_cached_embeddings(&self, model: &str) -> Result<HashMap<String, Vec<f32>>, String> {
@@ -493,8 +508,8 @@ impl ResearchChatService {
         let corpus = self.build_corpus(note_id, note_scope)?;
         let plan = fallback_plan(query);
         let limit = limit.clamp(1, MAX_EVIDENCE);
-        let selected = if let Some(config) = self.retrieval_api() {
-            match self
+        let selected = if let Some(config) = self.retrieval_api()? {
+            let (indices, _) = self
                 .retrieve_hybrid(
                     &config,
                     &corpus,
@@ -505,10 +520,10 @@ impl ResearchChatService {
                     &CancellationToken::new(),
                 )
                 .await
-            {
-                Ok((indices, _)) => indices,
-                Err(_) => retrieve_candidates(&corpus, &plan, query, note_id, note_scope, None, None),
-            }
+                .map_err(|error| {
+                    format!("RAG 混合检索失败：{error}；本次回答已停止，没有降级到 BM25")
+                })?;
+            indices
         } else {
             retrieve_candidates(&corpus, &plan, query, note_id, note_scope, None, None)
         };
@@ -528,6 +543,9 @@ impl ResearchChatService {
             return Err("问题不能为空".into());
         }
         let ai = self.production.chat_ai_config()?;
+        // Fail before persisting the user turn: a half-configured RAG must not
+        // look like a normal conversation or silently fall back to BM25.
+        let _ = self.retrieval_api()?;
         let scope = normalize_scope(&scope, &note_id);
         let thread = if thread_id.trim().is_empty() {
             self.create_thread(&note_id, scope)?
@@ -673,17 +691,17 @@ impl ResearchChatService {
                 "笔记库里还没有可检索的内容",
             );
         }
-        let mut retrieval_mode = "BM25".to_string();
-        let initial = if let Some(config) = self.retrieval_api() {
+        let mut retrieval_mode = "BM25（RAG 已关闭）".to_string();
+        let initial = if let Some(config) = self.retrieval_api()? {
             self.step(
                 request_id,
                 thread_id,
                 &mut trace,
                 "embed",
                 "准备向量索引",
-                "首次建立后复用缓存；失败会自动回退 BM25",
+                "首次建立后复用缓存；调用失败会停止回答，不会降级 BM25",
             );
-            match self
+            let (indices, mode) = self
                 .retrieve_hybrid(
                     &config,
                     &corpus,
@@ -694,16 +712,11 @@ impl ResearchChatService {
                     token,
                 )
                 .await
-            {
-                Ok((indices, mode)) => {
-                    retrieval_mode = mode;
-                    citations_from_indices(&corpus, indices, MAX_EVIDENCE, scope == "note")
-                }
-                Err(error) => {
-                    retrieval_mode = format!("BM25（向量接口失败：{error}）");
-                    retrieve(&corpus, &plan, question, note_id, scope == "note")
-                }
-            }
+                .map_err(|error| {
+                    format!("RAG 混合检索失败：{error}；本次回答已停止，没有降级到 BM25")
+                })?;
+            retrieval_mode = mode;
+            citations_from_indices(&corpus, indices, MAX_EVIDENCE, scope == "note")
         } else {
             retrieve(&corpus, &plan, question, note_id, scope == "note")
         };
@@ -785,12 +798,16 @@ impl ResearchChatService {
         )));
         let tools = agent_tools();
         let mut answer = String::new();
+        let mut answer_finish_reason = String::new();
         let mut finished = false;
+        let mut rounds = 0usize;
+        let mut tool_calls = 0usize;
         for _ in 0..MAX_ROUNDS {
+            rounds += 1;
             if token.is_cancelled() {
                 return Err("已取消".into());
             }
-            let response = clients::chat_tools(
+            let response = match clients::chat_tools(
                 ai,
                 &messages,
                 &tools,
@@ -798,7 +815,18 @@ impl ResearchChatService {
                 Some(1600),
                 token,
             )
-            .await?;
+            .await
+            {
+                Ok(response) => response,
+                Err(error) if error.contains("空内容") => {
+                    log::warn!(
+                        "chat round returned empty content: thread={thread_id} round={rounds} \
+                         tool_calls={tool_calls}"
+                    );
+                    break;
+                }
+                Err(error) => return Err(error),
+            };
             usage.prompt_tokens += response.prompt_tokens;
             usage.completion_tokens += response.completion_tokens;
             if usage.prompt_tokens > MAX_PROMPT_TOKENS {
@@ -809,9 +837,11 @@ impl ResearchChatService {
             }
             if response.tool_calls.is_empty() {
                 answer = response.content;
+                answer_finish_reason = response.finish_reason;
                 finished = true;
                 break;
             }
+            tool_calls += response.tool_calls.len();
             messages.push(ChatMessage::assistant(
                 if response.content.trim().is_empty() {
                     None
@@ -839,15 +869,77 @@ impl ResearchChatService {
             }
         }
         if !finished || answer.trim().is_empty() {
-            return Err("模型没有给出可用回答，请重试".into());
+            // A broad question can make the model keep searching until the
+            // tool-round budget is exhausted. Make one final no-tools call so
+            // the evidence already gathered is still synthesized into an
+            // answer instead of failing the whole chat.
+            if token.is_cancelled() {
+                return Err("已取消".into());
+            }
+            messages.push(ChatMessage::user(
+                "检索已经结束。现在只基于上面的证据直接回答，不要再调用任何工具；\
+                 每个事实判断必须带对应的 [S#] 引用。",
+            ));
+            match clients::chat_tools_no_call(
+                ai,
+                &messages,
+                &tools,
+                Some(0.2),
+                Some(8000),
+                token,
+            )
+            .await
+            {
+                Ok(response) => {
+                    usage.prompt_tokens += response.prompt_tokens;
+                    usage.completion_tokens += response.completion_tokens;
+                    answer = response.content;
+                    answer_finish_reason = response.finish_reason.clone();
+                    finished = !answer.trim().is_empty();
+                    if response.finish_reason == "length" {
+                        log::warn!(
+                            "chat final answer hit max tokens: thread={thread_id} chars={} completion_tokens={} reasoning_tokens={}",
+                            answer.chars().count(),
+                            response.completion_tokens,
+                            response.reasoning_tokens
+                        );
+                    }
+                }
+                Err(error) if error.contains("空内容") => {}
+                Err(error) => return Err(error),
+            }
+        }
+        if !finished || answer.trim().is_empty() {
+            log::warn!(
+                "chat answer failed: thread={thread_id} rounds={rounds} finished={finished} \
+                 answer_chars={} tool_calls={tool_calls} prompt_tokens={} completion_tokens={}",
+                answer.chars().count(),
+                usage.prompt_tokens,
+                usage.completion_tokens
+            );
+            let reason = if !finished {
+                format!("模型连续调用工具，{MAX_ROUNDS} 轮内没有收束")
+            } else {
+                "模型返回了空回答".to_string()
+            };
+            return Err(format!("{reason}，请重试"));
         }
 
         let (cleaned, used, invalid) = validate_citations(&answer, &evidence);
         let mut warning = String::new();
+        if answer_finish_reason == "length" {
+            warning = "回答达到模型输出上限，可能未完整；请重试或缩短问题".into();
+        }
         if invalid > 0 {
-            warning = format!("有 {invalid} 个引用没有找到对应笔记，已标记为 [?]");
+            let extra = format!("有 {invalid} 个引用没有找到对应笔记，已标记为 [?]");
+            warning = if warning.is_empty() { extra } else { format!("{warning}；{extra}") };
         } else if used.is_empty() {
-            warning = "这次回答没有引用笔记证据；请把问题问得更具体，或换一个范围".into();
+            let extra = "这次回答没有引用笔记证据；请把问题问得更具体，或换一个范围";
+            warning = if warning.is_empty() {
+                extra.into()
+            } else {
+                format!("{warning}；{extra}")
+            };
         }
         self.step(
             request_id,

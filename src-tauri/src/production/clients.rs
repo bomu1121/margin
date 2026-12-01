@@ -1367,7 +1367,48 @@ pub async fn chat_tools(
             config.protocol
         ));
     }
-    chat_tools_openai(config, messages, tools, temperature, max_tokens, token).await
+    chat_tools_openai(
+        config,
+        messages,
+        tools,
+        temperature,
+        max_tokens,
+        Some("auto"),
+        token,
+    )
+    .await
+}
+
+/// Final synthesis turn: keep the tool definitions in the request (the model
+/// is trained to use this schema) but forbid another tool call. Without the
+/// definitions, DeepSeek can emit its raw DSML tool markup as plain content.
+pub async fn chat_tools_no_call(
+    config: &AiConfig,
+    messages: &[ChatMessage],
+    tools: &[ToolSpec],
+    temperature: Option<f32>,
+    max_tokens: Option<u32>,
+    token: &CancellationToken,
+) -> Result<ToolChatResult, String> {
+    if config.api_key.trim().is_empty() {
+        return Err("还没有配置 AI API Key".into());
+    }
+    if config.protocol != "openai" {
+        return Err(format!(
+            "笔记引擎需要 OpenAI 兼容协议（DeepSeek 属于这一类），当前协议是 {}；请在设置里切回 DeepSeek/OpenAI 兼容模型",
+            config.protocol
+        ));
+    }
+    chat_tools_openai(
+        config,
+        messages,
+        tools,
+        temperature,
+        max_tokens,
+        Some("none"),
+        token,
+    )
+    .await
 }
 
 fn openai_messages(messages: &[ChatMessage]) -> Vec<Value> {
@@ -1392,6 +1433,7 @@ fn tool_chat_body(
     tools: &[ToolSpec],
     temperature: Option<f32>,
     max_tokens: Option<u32>,
+    tool_choice: Option<&str>,
 ) -> Value {
     let tool_values: Vec<Value> = tools
         .iter()
@@ -1409,9 +1451,13 @@ fn tool_chat_body(
     let mut body = json!({
         "model": config.model,
         "messages": openai_messages(messages),
-        "tools": tool_values,
-        "tool_choice": "auto",
     });
+    if !tools.is_empty() {
+        body["tools"] = json!(tool_values);
+        if let Some(choice) = tool_choice {
+            body["tool_choice"] = json!(choice);
+        }
+    }
     if let Some(value) = temperature {
         body["temperature"] = json!(value);
     }
@@ -1427,11 +1473,12 @@ async fn chat_tools_openai(
     tools: &[ToolSpec],
     temperature: Option<f32>,
     max_tokens: Option<u32>,
+    tool_choice: Option<&str>,
     token: &CancellationToken,
 ) -> Result<ToolChatResult, String> {
     let base = config.base_url.trim_end_matches('/');
     let endpoint = format!("{base}/chat/completions");
-    let body = tool_chat_body(config, messages, tools, temperature, max_tokens);
+    let body = tool_chat_body(config, messages, tools, temperature, max_tokens, tool_choice);
     let request = client()?
         .post(&endpoint)
         .header(AUTHORIZATION, format!("Bearer {}", config.api_key))
@@ -2430,7 +2477,14 @@ mod tests {
             description: "read".into(),
             parameters: json!({"type": "object"}),
         }];
-        let body = tool_chat_body(&config, &messages, &tools, None, Some(384_000));
+        let body = tool_chat_body(
+            &config,
+            &messages,
+            &tools,
+            None,
+            Some(384_000),
+            Some("auto"),
+        );
         assert_eq!(body["tool_choice"], "auto");
         assert_eq!(body["tools"][0]["type"], "function");
         assert_eq!(body["tools"][0]["function"]["name"], "read_file");
