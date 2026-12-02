@@ -125,6 +125,10 @@
 .slab-module.is-change .module-edge { stroke: color-mix(in srgb, var(--accent) 58%, #fff); }
 .slab-module.is-ref .face.top, .slab-module.is-ref .face.front, .slab-module.is-ref .face.side { stroke-dasharray: 2 2; opacity: .75; }
 .slab-module.is-hot { filter: drop-shadow(0 0 7px color-mix(in srgb, var(--accent) 55%, transparent)); }
+.slab-module.is-empty .face.front,
+.slab-module.is-empty .face.side,
+.slab-module.is-empty .module-edge { display: none; }
+.slab-module.is-empty .face.top { fill: none; stroke: color-mix(in srgb, var(--ink) 18%, transparent); stroke-dasharray: 2 3; stroke-width: .8; }
 
 .loop-shadow { fill: #000; opacity: .22; }
 .loop-base { fill: color-mix(in srgb, var(--surface) 84%, var(--rail)); stroke: var(--line-2); stroke-width: .9; }

@@ -49,6 +49,11 @@ const MODE_TAGLINE: Record<Mode, string> = {
   tech: '有画面先看 · 文本源只做术语',
 }
 
+const SLOT_COUNTS: Record<LayerKey, number> = LAYERS.reduce((counts, layer) => {
+  counts[layer.key] = Math.max(...Object.values(MODES).map((mode) => mode.parts[layer.key].length))
+  return counts
+}, {} as Record<LayerKey, number>)
+
 const modeOptions: Array<{ key: Mode; icon: Component }> = [
   { key: 'zcode', icon: Boxes },
   { key: 'ai', icon: PenLine },
@@ -78,6 +83,27 @@ const PART_NAME: Record<PartStatus, string> = { keep: '继承', add: '新增', c
 const partMark = (status: PartStatus): string => PART_MARK[status]
 const partName = (status: PartStatus): string => PART_NAME[status]
 const partClass = (status: PartStatus): string => `is-${status}`
+
+interface ModuleView {
+  index: number
+  empty: boolean
+  status?: PartStatus
+  label?: string
+}
+
+const moduleClass = (module: ModuleView): string => (module.empty || !module.status ? 'is-empty' : partClass(module.status))
+const moduleTitle = (module: ModuleView): string =>
+  module.empty || !module.status || !module.label ? '' : `${partMark(module.status)} ${partName(module.status)} · ${module.label}`
+
+function enterModule(layer: LayerKey, module: ModuleView): void {
+  if (module.empty) return
+  hoveredPart.value = { layer, index: module.index }
+}
+
+function leaveModule(module: ModuleView): void {
+  if (module.empty) return
+  hoveredPart.value = null
+}
 
 function countParts(key: Mode) {
   const parts = LAYERS.flatMap((layer) => MODES[key].parts[layer.key])
@@ -129,17 +155,28 @@ const slabs = computed(() => LAYERS.map((layer, index) => {
   const faces = boxFaces(0, 0, z, TOWER.w, TOWER.d, TOWER.t, view.value)
   const lift = selectedLayer.value === layer.key ? 12 : hoveredLayer.value === layer.key ? 6 : isChanged(layer.key) ? 3 : 0
   const parts: LayerPart[] = active.value.parts[layer.key]
+  const slotCount = SLOT_COUNTS[layer.key]
   const moduleGap = 5
   const moduleSpan = TOWER.w - 58
-  const moduleW = (moduleSpan - moduleGap * (parts.length - 1)) / parts.length
+  const moduleW = (moduleSpan - moduleGap * (slotCount - 1)) / slotCount
   const moduleY = -TOWER.d / 2 - 14
   const moduleZ = z + 1
-  const modules = parts.map((part, partIndex) => {
+  const modules = Array.from({ length: slotCount }, (_, partIndex) => {
     const cx = -moduleSpan / 2 + moduleW / 2 + partIndex * (moduleW + moduleGap)
     const moduleFaces = boxFaces(cx, moduleY, moduleZ, moduleW, 20, 14, view.value)
+    const part = parts[partIndex]
+    if (!part) {
+      return {
+        index: partIndex,
+        empty: true,
+        faces: moduleFaces,
+        edge: [moduleFaces.front[2], moduleFaces.front[3]],
+      }
+    }
     return {
       ...part,
       index: partIndex,
+      empty: false,
       faces: moduleFaces,
       edge: [moduleFaces.front[2], moduleFaces.front[3]],
     }
@@ -264,6 +301,7 @@ function setMode(next: Mode) {
   mode.value = next
   selectedLayer.value = MODES[next].signature
   hoveredLayer.value = null
+  hoveredPart.value = null
 }
 
 function selectLayer(next: LayerKey) {
@@ -509,15 +547,15 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
               <g
                 v-for="module in slab.modules"
                 :key="module.index"
-                :class="['slab-module', partClass(module.status), { 'is-hot': isPartHot(slab.key, module.index) }]"
-                @mouseenter="hoveredPart = { layer: slab.key, index: module.index }"
-                @mouseleave="hoveredPart = null"
+                :class="['slab-module', moduleClass(module), { 'is-hot': !module.empty && isPartHot(slab.key, module.index) }]"
+                @mouseenter="enterModule(slab.key, module)"
+                @mouseleave="leaveModule(module)"
               >
                 <polygon class="face side" :points="pointsAttr(module.faces.side)" />
                 <polygon class="face front" :points="pointsAttr(module.faces.front)" />
                 <polygon class="face top" :points="pointsAttr(module.faces.top)" />
                 <line class="module-edge" :x1="module.edge[0].x" :y1="module.edge[0].y" :x2="module.edge[1].x" :y2="module.edge[1].y" />
-                <title>{{ partMark(module.status) }} {{ partName(module.status) }} · {{ module.label }}</title>
+                <title v-if="!module.empty">{{ moduleTitle(module) }}</title>
               </g>
             </g>
           </g>
