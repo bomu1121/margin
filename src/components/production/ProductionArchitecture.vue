@@ -45,8 +45,8 @@ const MODE_THEME: Record<Mode, { accent: string; soft: string; line: string }> =
 
 const MODE_TAGLINE: Record<Mode, string> = {
   zcode: '短提示 · 全工具 · 多回合',
-  ai: '校对稿直入 · 无画面准备',
-  tech: '先看画面 · 再走同一个 Agent',
+  ai: '素材直入 · 不做画面预处理',
+  tech: '有画面先看 · 再走同一个 Agent',
 }
 
 const modeOptions: Array<{ key: Mode; icon: Component }> = [
@@ -235,7 +235,7 @@ const token = computed(() => loopPoint(tokenAngle.value, view.value, LOOP.r, LOO
 const tokenTrail = computed(() => loopPoint(tokenAngle.value - 18, view.value, LOOP.r, LOOP.z + 2))
 
 const gate = computed(() => project({ x: -TOWER.w / 2, y: -TOWER.d / 2, z: layerZ(3) + 8 }, view.value))
-const gateLabel = computed(() => ({ zcode: '任务 + workspace', ai: 'material.md', tech: '校对稿 + OCR' }[mode.value]))
+const gateLabel = computed(() => ({ zcode: '任务 + workspace', ai: 'material.md', tech: '转写 + OCR + 术语' }[mode.value]))
 const gateTitle = computed(() => (mode.value === 'zcode' ? '任务入口' : 'agent_note 入口'))
 const feedExitY = computed(() => ({ zcode: 244, ai: 250, tech: 232 }[mode.value]))
 
@@ -332,7 +332,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
   <div class="engine-page" :class="`is-${mode}`" :style="themeVars">
     <header class="engine-hero">
       <div class="engine-hero-copy">
-        <div class="prod-eyebrow">制作 / 引擎</div>
+        <div class="prod-eyebrow">引擎 / 框架</div>
         <h1>一套底座，三种 Agent</h1>
         <p class="engine-lead">
           ZCode 是参照原型。<b>AI 成稿</b>和<b>技术笔记</b>共用同一座六层积木塔、同一个 Agent 循环；
@@ -371,7 +371,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
         </span>
         <span class="mode-count">
           <b>{{ MODES[item.key].count }}</b>
-          <small v-if="item.key === 'zcode'">不是模板</small>
+          <small v-if="item.key === 'zcode'">仅参照</small>
           <span v-else class="mode-delta">
             <i class="is-add">+{{ countParts(item.key).add }}</i>
             <i class="is-remove">−{{ countParts(item.key).remove }}</i>
@@ -383,24 +383,22 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
 
     <div class="feed-mobile" :class="`is-${mode}`">
       <template v-if="mode === 'tech'">
-        <div class="feed-head"><div><span>进入 Agent 前</span><b>画面准备链</b></div><span class="feed-badge">不占回合</span></div>
+        <div class="feed-head"><div><span>进入 Agent 前</span><b>画面准备链</b></div><span class="feed-badge">文本源仅走术语</span></div>
         <div class="feed-steps is-grid">
-          <div class="feed-step"><span class="feed-dot">1</span><span class="feed-copy"><b>转写</b><small>声音 → 可校对文字</small></span></div>
-          <div class="feed-step is-key"><span class="feed-dot">2</span><span class="feed-copy"><b>画面识别</b><small>PySceneDetect + RapidOCR</small></span></div>
-          <div class="feed-step"><span class="feed-dot">3</span><span class="feed-copy"><b>术语校正</b><small>词表纠正，保留待确认</small></span></div>
-          <div class="feed-step"><span class="feed-dot">4</span><span class="feed-copy"><b>校对</b><small>整理成校对稿</small></span></div>
+          <div class="feed-step"><span class="feed-dot">1</span><span class="feed-copy"><b>转写（视频源）</b><small>声音 → 可识别文字</small></span></div>
+          <div class="feed-step is-key"><span class="feed-dot">2</span><span class="feed-copy"><b>画面识别（视频源）</b><small>PySceneDetect + RapidOCR</small></span></div>
+          <div class="feed-step is-key"><span class="feed-dot">3</span><span class="feed-copy"><b>术语校正（所有来源）</b><small>词表纠正，保留待确认</small></span></div>
         </div>
       </template>
       <template v-else-if="mode === 'ai'">
-        <div class="feed-head"><div><span>进料</span><b>校对稿直入</b></div><span class="feed-badge is-neutral">无画面准备</span></div>
+        <div class="feed-head"><div><span>进料</span><b>素材直入</b></div><span class="feed-badge is-neutral">不做画面预处理</span></div>
         <div class="feed-steps">
           <div class="feed-step"><span class="feed-dot">1</span><span class="feed-copy"><b>转写 / 文稿</b><small>声音或已有文字变成可读素材</small></span></div>
-          <div class="feed-step is-key"><span class="feed-dot">2</span><span class="feed-copy"><b>AI 校对</b><small>整理成校对稿；不做画面识别，也不单独跑术语校正</small></span></div>
-          <div class="feed-step"><span class="feed-dot">3</span><span class="feed-copy"><b>material.md</b><small>校对稿直接进 workspace；模型自己决定读什么、写什么</small></span></div>
+          <div class="feed-step is-key"><span class="feed-dot">2</span><span class="feed-copy"><b>material.md</b><small>素材和任务直接进 workspace；模型自己决定读什么、写什么</small></span></div>
         </div>
       </template>
       <template v-else>
-        <div class="feed-head"><div><span>参照原型</span><b>只看子代理</b></div><span class="feed-badge is-neutral">不是模板</span></div>
+        <div class="feed-head"><div><span>参照原型</span><b>只看子代理</b></div><span class="feed-badge is-neutral">仅参照</span></div>
         <div class="feed-ref">
           <div class="ref-card is-ghost"><b class="is-struck">主会话 110KB 提示</b><small class="is-struck">聊天层 / AGENTS / skills 注入</small></div>
           <div class="ref-card"><b>general-purpose 子代理</b><small>短提示 + tools:["*"] + 多回合 + 文件产出</small></div>
@@ -568,24 +566,22 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
         <Transition name="feed-swap" mode="out-in">
           <div class="feed-panel" :class="`is-${mode}`" :key="mode">
             <template v-if="mode === 'tech'">
-              <div class="feed-head"><div><span>进入 Agent 前</span><b>画面准备链</b></div><span class="feed-badge">不占回合</span></div>
+              <div class="feed-head"><div><span>进入 Agent 前</span><b>画面准备链</b></div><span class="feed-badge">文本源仅走术语</span></div>
               <div class="feed-steps is-grid">
-                <div class="feed-step"><span class="feed-dot">1</span><span class="feed-copy"><b>转写</b><small>声音 → 可校对文字</small></span></div>
-                <div class="feed-step is-key"><span class="feed-dot">2</span><span class="feed-copy"><b>画面识别</b><small>PySceneDetect + RapidOCR</small></span></div>
-                <div class="feed-step"><span class="feed-dot">3</span><span class="feed-copy"><b>术语校正</b><small>词表纠正，保留待确认</small></span></div>
-                <div class="feed-step"><span class="feed-dot">4</span><span class="feed-copy"><b>校对</b><small>整理成校对稿</small></span></div>
+                <div class="feed-step"><span class="feed-dot">1</span><span class="feed-copy"><b>转写（视频源）</b><small>声音 → 可识别文字</small></span></div>
+                <div class="feed-step is-key"><span class="feed-dot">2</span><span class="feed-copy"><b>画面识别（视频源）</b><small>PySceneDetect + RapidOCR</small></span></div>
+                <div class="feed-step is-key"><span class="feed-dot">3</span><span class="feed-copy"><b>术语校正（所有来源）</b><small>词表纠正，保留待确认</small></span></div>
               </div>
             </template>
             <template v-else-if="mode === 'ai'">
-              <div class="feed-head"><div><span>进料</span><b>校对稿直入</b></div><span class="feed-badge is-neutral">无画面准备</span></div>
+              <div class="feed-head"><div><span>进料</span><b>素材直入</b></div><span class="feed-badge is-neutral">不做画面预处理</span></div>
               <div class="feed-steps">
                 <div class="feed-step"><span class="feed-dot">1</span><span class="feed-copy"><b>转写 / 文稿</b><small>声音或已有文字变成可读素材</small></span></div>
-                <div class="feed-step is-key"><span class="feed-dot">2</span><span class="feed-copy"><b>AI 校对</b><small>整理成校对稿；不做画面识别，也不单独跑术语校正</small></span></div>
-                <div class="feed-step"><span class="feed-dot">3</span><span class="feed-copy"><b>material.md</b><small>校对稿直接进 workspace；模型自己决定读什么、写什么</small></span></div>
+                <div class="feed-step is-key"><span class="feed-dot">2</span><span class="feed-copy"><b>material.md</b><small>素材和任务直接进 workspace；模型自己决定读什么、写什么</small></span></div>
               </div>
             </template>
             <template v-else>
-              <div class="feed-head"><div><span>参照原型</span><b>只看子代理</b></div><span class="feed-badge is-neutral">不是模板</span></div>
+              <div class="feed-head"><div><span>参照原型</span><b>只看子代理</b></div><span class="feed-badge is-neutral">仅参照</span></div>
               <div class="feed-ref">
                 <div class="ref-card is-ghost"><b class="is-struck">主会话 110KB 提示</b><small class="is-struck">聊天层 / AGENTS / skills 注入</small></div>
                 <div class="ref-card"><b>general-purpose 子代理</b><small>短提示 + tools:["*"] + 多回合 + 文件产出</small></div>
@@ -595,7 +591,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
           </div>
         </Transition>
 
-        <aside class="engine-rail" :class="`is-${mode}`" aria-label="当前模板的层内差异">
+        <aside class="engine-rail" :class="`is-${mode}`" aria-label="当前模式的层内差异">
           <div class="engine-rail-head">
             <div class="rail-eyebrow">{{ mode === 'zcode' ? 'ZCode / 对照账本' : `${active.role} / 差异剖面` }}</div>
             <div class="rail-title-row">
@@ -681,7 +677,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
     </div>
 
     <div class="layer-mobile">
-      <div class="layer-mobile-head"><span>六层 / 当前模板</span><b>{{ active.label }}</b></div>
+      <div class="layer-mobile-head"><span>六层 / 当前模式</span><b>{{ active.label }}</b></div>
       <button
         v-for="slab in slabs"
         :key="slab.key"

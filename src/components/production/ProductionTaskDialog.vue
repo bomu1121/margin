@@ -843,7 +843,7 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
               <p v-if="job.auto && job.nextRetryAt">已自动安排重试：第 {{ job.retryCount }} 次失败，预计 {{ formatDate(job.nextRetryAt) }}。</p>
               <p v-else-if="job.auto && job.retryCount">已自动重试 {{ job.retryCount }} 次；依赖恢复后会自动继续。</p>
               <p v-if="resumeInfo">{{ resumeInfo.canResume ? `已保存 ${resumeInfo.checkpointCount} 个中间结果，继续会复用已完成的调用。` : resumeInfo.reason }}</p>
-              <p v-if="resumeInfo?.configChanged">任务创建后模型/接口/默认提示词变过；继续使用创建时配置，重跑全部使用当前配置。</p>
+              <p v-if="resumeInfo?.configChanged">任务创建后模型/接口/默认写作配方变过；继续使用创建时配置，重跑全部使用当前配置。</p>
               <p v-if="resumeInfo?.published">笔记已经入库；继续只会补完成状态，不会重复发布。</p>
               <p v-if="!job.auto && !resumeInfo">可以从右上角重试，或查看下面已完成的阶段产物。</p>
             </div>

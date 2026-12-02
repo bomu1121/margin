@@ -1,13 +1,11 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { computed, onMounted } from 'vue'
 import {
-  LayoutDashboard,
   ListVideo,
+  Play,
   Plus,
   Rss,
   Settings2,
-  Shapes,
-  Sparkles,
   Workflow,
 } from 'lucide-vue-next'
 
@@ -20,8 +18,15 @@ import {
 } from '../../stores/production'
 import type { ProductionJob } from '../../types'
 
+const ENGINE_VIEWS = ['architecture', 'templates', 'prompts', 'capabilities'] as const
+const isEngineView = computed(() => (ENGINE_VIEWS as readonly string[]).includes(productionUi.view))
+
 function setView(view: typeof productionUi.view): void {
   productionUi.view = view
+}
+
+function openEngine(): void {
+  if (!isEngineView.value) productionUi.view = 'architecture'
 }
 
 function openWizard(source = ''): void {
@@ -62,29 +67,28 @@ onMounted(() => {
 
     <nav class="prod-nav" aria-label="制作导航">
       <button type="button" :class="{ 'is-active': productionUi.view === 'home' }" @click="setView('home')">
-        <LayoutDashboard :size="15" />
-        工作台
+        <Play :size="15" />
+        开始
       </button>
       <button type="button" :class="{ 'is-active': productionUi.view === 'tasks' }" @click="setView('tasks')">
         <ListVideo :size="15" />
         任务
         <span v-if="activeJobs.length" class="prod-nav-count" :title="`${activeJobs.length} 个进行中`">{{ activeJobs.length }}</span>
       </button>
-      <button type="button" :class="{ 'is-active': productionUi.view === 'architecture' }" @click="setView('architecture')">
+      <button
+        type="button"
+        class="prod-nav-engine"
+        :class="{ 'is-active': isEngineView }"
+        aria-label="引擎：框架、模式、配方、能力"
+        @click="openEngine"
+      >
         <Workflow :size="15" />
         引擎
+        <span class="prod-nav-hint">{{ isEngineView ? '核心' : '框架 · 模式 · 配方' }}</span>
       </button>
       <button type="button" :class="{ 'is-active': productionUi.view === 'subscriptions' }" @click="setView('subscriptions')">
         <Rss :size="15" />
-        订阅
-      </button>
-      <button type="button" :class="{ 'is-active': productionUi.view === 'templates' }" @click="setView('templates')">
-        <Shapes :size="15" />
-        模板
-      </button>
-      <button type="button" :class="{ 'is-active': productionUi.view === 'prompts' }" @click="setView('prompts')">
-        <Sparkles :size="15" />
-        提示词
+        自动化
       </button>
       <button type="button" :class="{ 'is-active': productionUi.view === 'settings' }" @click="setView('settings')">
         <Settings2 :size="15" />

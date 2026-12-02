@@ -5,6 +5,7 @@ import { disable as disableAutostart, enable as enableAutostart } from '@tauri-a
 import { CheckCircle2, Copy, KeyRound, LoaderCircle, LogOut, RefreshCw, Trash2 } from 'lucide-vue-next'
 
 import * as api from '../../lib/api'
+import { engineTemplates, isEngineTemplate, legacyTemplates, promptNames } from '../../lib/productionEngine'
 import {
   production,
   productionUi,
@@ -17,7 +18,7 @@ import type { AsrUsageSummary, AutoSettings, BalanceResult, GlossaryTerm, ModelO
 
 const emit = defineEmits<{ login: [] }>()
 
-const active = ref('ai')
+const active = ref(productionUi.settingsTab || 'ai')
 const saving = ref(false)
 const notice = ref('')
 const error = ref('')
@@ -99,12 +100,12 @@ const form = reactive({
   ragEmbeddingModel: 'BAAI/bge-m3',
   ragRerankModel: 'BAAI/bge-reranker-v2-m3',
   ragKey: '',
-  defaultTemplate: 'video-note',
+  defaultTemplate: 'ai-note',
   retries: 2,
   notify: true,
   sound: true,
   ffmpegPath: '',
-  defaultPrompt: '成文版',
+  defaultPrompt: '速览版',
   glossary: [] as GlossaryTerm[],
 })
 
@@ -138,17 +139,17 @@ const asrPriceLabel = computed(() => (
 ))
 
 const groups = [
-  { key: 'ai', label: 'AI 模型', section: '模型与检索' },
-  { key: 'asr', label: '语音识别', section: '模型与检索' },
-  { key: 'search', label: '联网检索', section: '模型与检索' },
-  { key: 'rag', label: 'RAG 检索', section: '模型与检索' },
-  { key: 'make', label: '制作', section: '制作与自动化' },
-  { key: 'auto', label: '自动检查', section: '制作与自动化' },
-  { key: 'prompts', label: '提示词', section: '制作与自动化' },
-  { key: 'notify', label: '通知', section: '制作与自动化' },
-  { key: 'bili', label: 'B站账号', section: '账号与数据' },
-  { key: 'sync', label: '云同步', section: '账号与数据' },
-  { key: 'data', label: '数据与存储', section: '账号与数据' },
+  { key: 'ai', label: 'AI 模型', section: '引擎能力' },
+  { key: 'asr', label: '语音识别', section: '引擎能力' },
+  { key: 'search', label: '联网检索', section: '引擎能力' },
+  { key: 'rag', label: 'RAG 检索', section: '引擎能力' },
+  { key: 'glossary', label: '术语校正', section: '引擎能力' },
+  { key: 'make', label: '默认任务', section: '引擎默认' },
+  { key: 'auto', label: '自动检查', section: '自动化' },
+  { key: 'notify', label: '通知', section: '自动化' },
+  { key: 'bili', label: 'B站账号', section: '账号与存储' },
+  { key: 'sync', label: '云同步', section: '账号与存储' },
+  { key: 'data', label: '数据与存储', section: '账号与存储' },
 ]
 const groupedGroups = computed(() => {
   const sections: { label: string; groups: typeof groups }[] = []
@@ -165,10 +166,10 @@ const templates = computed(() => {
     const current = production.templates.find((item) => item.id === form.defaultTemplate)
     if (current) list.unshift(current)
   }
-  return list
+  return [...engineTemplates(list), ...legacyTemplates(list)]
 })
 const promptOptions = computed(() => {
-  const names = visiblePrompts.value.map((item) => item.name)
+  const names = promptNames(visiblePrompts.value)
   if (form.defaultPrompt && !names.includes(form.defaultPrompt)) names.unshift(form.defaultPrompt)
   return names
 })
@@ -735,6 +736,9 @@ onMounted(async () => {
   syncHealthTimer = window.setInterval(() => {
     if (active.value === 'sync' && document.visibilityState === 'visible') void loadSyncHealth()
   }, 30_000)
+  watch(() => productionUi.settingsTab, (value) => {
+    if (value) active.value = value
+  })
   watch(active, (value) => {
     if (value === 'sync') void loadSyncHealth()
     if (value === 'asr' && production.settings?.hasAsrKey && !asrUsage.value && !asrUsageLoading.value) {
@@ -753,9 +757,9 @@ onUnmounted(() => {
 <template>
   <header class="prod-page-head">
     <div>
-      <div class="prod-eyebrow">制作 / 设置</div>
-      <h1>设置</h1>
-      <p>模型、检索、自动检查与本地数据；保存后立即生效。</p>
+      <div class="prod-eyebrow">引擎 / 设置</div>
+      <h1>引擎与工作区</h1>
+      <p>引擎能力、默认任务、自动化和本地数据；保存后立即生效。引擎框架和运行方式在「引擎 → 框架」。</p>
     </div>
   </header>
   <div class="prod-settings-layout">
@@ -947,6 +951,7 @@ onUnmounted(() => {
           <label class="prod-field"><span>模型</span><input v-model="form.asrModel" class="prod-input" /></label>
           <label class="prod-field is-wide"><span>接口地址</span><input v-model="form.asrBaseUrl" class="prod-input" /></label>
           <label class="prod-field is-wide"><span>API Key</span><input v-model="form.asrKey" type="password" class="prod-input" :placeholder="production.settings?.hasAsrKey ? '已保存，留空不修改' : 'API Key'" /></label>
+          <label class="prod-field is-wide"><span>ffmpeg 路径</span><input v-model="form.ffmpegPath" class="prod-input" placeholder="留空使用 PATH 里的 ffmpeg" /></label>
           <div class="prod-section-line" style="grid-column: 1 / -1">
             <span class="prod-section-title">本地兜底（可选）</span>
             <span class="prod-section-hint">主 ASR 拒答/失败时，改用你本机运行的 OpenAI 兼容转写服务</span>
@@ -1001,7 +1006,7 @@ onUnmounted(() => {
       </section>
 
       <section v-if="active === 'search'" class="prod-settings-panel is-active">
-        <div class="prod-panel-head"><h2>联网检索</h2><p>仅「速览与溯源」等研究型模板需要。</p></div>
+        <div class="prod-panel-head"><h2>联网检索</h2><p>仅「速览与溯源」等研究型任务需要。</p></div>
         <div class="prod-form-grid">
           <label class="prod-field"><span>检索渠道</span><select v-model="form.searchProvider" class="prod-select"><option value="deepseek">DeepSeek Search</option><option value="zhipu">智谱 BigModel</option><option value="tavily">Tavily</option></select></label>
           <label class="prod-field"><span>每次最多结果</span><input v-model.number="form.searchMaxResults" type="number" min="1" max="10" class="prod-input" /></label>
@@ -1028,37 +1033,37 @@ onUnmounted(() => {
       </section>
 
       <section v-if="active === 'make'" class="prod-settings-panel is-active">
-        <div class="prod-panel-head"><h2>制作</h2><p>保守默认值；长任务失败可重试。</p></div>
+        <div class="prod-panel-head"><h2>默认任务</h2><p>新任务默认走哪个引擎模式、用哪条写作配方；长任务失败可重试。</p></div>
         <div class="prod-form-grid">
-          <label class="prod-field"><span>默认模板</span><select v-model="form.defaultTemplate" class="prod-select"><option v-for="template in templates" :key="template.id" :value="template.id">{{ template.name }}{{ visibleTemplates.some((item) => item.id === template.id) ? '' : '（已隐藏）' }}</option></select></label>
+          <label class="prod-field"><span>默认模式</span><select v-model="form.defaultTemplate" class="prod-select"><option v-for="template in templates" :key="template.id" :value="template.id">{{ template.name }}{{ isEngineTemplate(template.id) ? '' : '（旧式流水线）' }}{{ visibleTemplates.some((item) => item.id === template.id) ? '' : '（已隐藏）' }}</option></select></label>
           <label class="prod-field"><span>失败重试</span><select v-model.number="form.retries" class="prod-select"><option :value="0">不重试</option><option :value="1">1 次</option><option :value="2">2 次</option><option :value="3">3 次</option></select></label>
-          <label class="prod-field"><span>默认提示词</span><select v-model="form.defaultPrompt" class="prod-select"><option v-for="name in promptOptions" :key="name" :value="name">{{ name }}{{ visiblePrompts.some((item) => item.name === name) ? '' : '（已隐藏）' }}</option></select></label>
-          <label class="prod-field"><span>ffmpeg 路径</span><input v-model="form.ffmpegPath" class="prod-input" placeholder="留空使用 PATH 里的 ffmpeg" /></label>
+          <label class="prod-field is-wide"><span>默认写作配方</span><select v-model="form.defaultPrompt" class="prod-select"><option v-for="name in promptOptions" :key="name" :value="name">{{ name }}{{ visiblePrompts.some((item) => item.name === name) ? '' : '（已隐藏）' }}</option></select></label>
         </div>
-        <div class="prod-check-row"><label><input v-model="form.notify" type="checkbox" /> 运行结束发系统通知</label><label><input v-model="form.sound" type="checkbox" /> 播放提示音</label></div>
+        <p class="prod-wizard-hint" style="margin-top: 8px">AI 成稿会把它作为默认写作 brief，快捷制作、手动向导和自动订阅都跟随。引擎模式下配方只进入 user 消息，不替换 system；旧式流水线仍按旧机制把它当 system prompt。<button type="button" class="prod-inline-link" @click="productionUi.view = 'prompts'">管理写作配方 →</button></p>
+        <div class="prod-inline-actions"><button type="button" class="prod-btn is-primary" :disabled="saving" @click="save">保存设置</button></div>
+      </section>
 
-        <div class="prod-option-section">
-          <div class="prod-section-line">
-            <div>
-              <h4>操作稿术语表</h4>
-              <p class="prod-wizard-hint">转写别名只在「规范名 / 别名 / 上下文」命中时替换；勾选「歧义」后，必须命中上下文词才会替换，否则只进待确认。</p>
-            </div>
-            <button type="button" class="prod-btn is-small" @click="addGlossaryTerm">新增术语</button>
+      <section v-if="active === 'glossary'" class="prod-settings-panel is-active">
+        <div class="prod-panel-head"><h2>术语校正</h2><p>技术笔记等带「术语校正」阶段的任务会用它纠正转写；只做确定性词表替换，不调用 LLM。</p></div>
+        <div class="prod-section-line">
+          <div>
+            <p class="prod-wizard-hint">别名只在「规范名 / 别名 / 上下文」命中时替换，勾选「歧义」后必须命中上下文词，否则只进待确认。</p>
           </div>
-          <div v-if="form.glossary.length" class="glossary-table">
-            <div class="glossary-row is-head">
-              <span>规范名</span><span>识别别名（逗号分隔）</span><span>上下文词（逗号分隔）</span><span>歧义</span><span></span>
-            </div>
-            <div v-for="(term, index) in form.glossary" :key="index" class="glossary-row">
-              <input v-model="term.canonical" class="prod-input" placeholder="Claude" />
-              <input :value="term.aliases.join('，')" class="prod-input" placeholder="Cloud" @input="onGlossaryListInput(term, 'aliases', $event)" />
-              <input :value="term.context.join('，')" class="prod-input" placeholder="Code，订阅" @input="onGlossaryListInput(term, 'context', $event)" />
-              <label class="glossary-ambiguous"><input v-model="term.ambiguous" type="checkbox" /> 歧义</label>
-              <button type="button" class="prod-icon-btn" aria-label="删除术语" @click="removeGlossaryTerm(index)"><Trash2 :size="13" /></button>
-            </div>
-          </div>
-          <p v-else class="prod-wizard-hint">还没有术语；保存后只对之后创建的操作稿任务生效。</p>
+          <button type="button" class="prod-btn is-small" @click="addGlossaryTerm">新增术语</button>
         </div>
+        <div v-if="form.glossary.length" class="glossary-table">
+          <div class="glossary-row is-head">
+            <span>规范名</span><span>识别别名（逗号分隔）</span><span>上下文词（逗号分隔）</span><span>歧义</span><span></span>
+          </div>
+          <div v-for="(term, index) in form.glossary" :key="index" class="glossary-row">
+            <input v-model="term.canonical" class="prod-input" placeholder="Claude" />
+            <input :value="term.aliases.join('，')" class="prod-input" placeholder="Cloud" @input="onGlossaryListInput(term, 'aliases', $event)" />
+            <input :value="term.context.join('，')" class="prod-input" placeholder="Code，订阅" @input="onGlossaryListInput(term, 'context', $event)" />
+            <label class="glossary-ambiguous"><input v-model="term.ambiguous" type="checkbox" /> 歧义</label>
+            <button type="button" class="prod-icon-btn" aria-label="删除术语" @click="removeGlossaryTerm(index)"><Trash2 :size="13" /></button>
+          </div>
+        </div>
+        <p v-else class="prod-wizard-hint">还没有术语；保存后只对之后包含术语校正阶段的任务生效。</p>
         <div class="prod-inline-actions"><button type="button" class="prod-btn is-primary" :disabled="saving" @click="save">保存设置</button></div>
       </section>
 
@@ -1117,14 +1122,6 @@ onUnmounted(() => {
           <button type="button" class="prod-btn" @click="emit('login')"><KeyRound :size="13" />扫码登录 / 重新登录</button>
           <button v-if="production.account" type="button" class="prod-btn" @click="logout"><LogOut :size="13" />退出登录</button>
         </div>
-      </section>
-
-      <section v-if="active === 'prompts'" class="prod-settings-panel is-active">
-        <div class="prod-panel-head"><h2>提示词</h2><p>内置风格不可删除；自定义提示词可以新建、编辑和停用。</p></div>
-        <div class="prod-inline-actions">
-          <button type="button" class="prod-btn" @click="productionUi.view = 'prompts'"><RefreshCw :size="13" />打开提示词库</button>
-        </div>
-        <p class="prod-wizard-hint" style="margin-top: 9px">当前显示 {{ visiblePrompts.length }} 个提示词；内置 {{ visiblePrompts.filter((item) => item.builtin).length }} 个。</p>
       </section>
 
       <section v-if="active === 'sync'" class="prod-settings-panel is-active">

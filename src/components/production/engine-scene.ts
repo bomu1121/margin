@@ -60,7 +60,7 @@ export const LOOP = { cx: -246, cy: -340, r: 118, z: 150, tube: 9 }
 
 export const LAYERS: LayerDef[] = [
   { key: 'runtime', name: '运行时', hint: '跑在哪里' },
-  { key: 'prompt', name: '指令', hint: '系统提示 + 任务' },
+  { key: 'prompt', name: '配方', hint: 'system 固定 · 配方在 user' },
   { key: 'loop', name: '循环', hint: '模型 → 工具 → 观察' },
   { key: 'context', name: '上下文', hint: '消息 / 证据 / 工作区' },
   { key: 'tools', name: '工具', hint: '能做什么' },
@@ -71,7 +71,7 @@ export const MODES: Record<Mode, ModeDef> = {
   zcode: {
     label: 'ZCode Agent',
     role: '参照原型',
-    summary: '只对照这次写笔记实际跑的 general-purpose 子代理：短提示、全部工具、多回合、文件产出。它不是我们的模板。',
+    summary: '只对照这次写笔记实际跑的 general-purpose 子代理：短提示、全部工具、多回合、文件产出。它不是产品里的模式。',
     count: '6 层参照',
     signature: 'prompt',
     changed: [],
@@ -114,8 +114,8 @@ export const MODES: Record<Mode, ModeDef> = {
   },
   ai: {
     label: 'AI 成稿',
-    role: '模板 A',
-    summary: '把写作交给同一个 Agent。校对稿直接进循环，不再为每个模板写一套新的执行器。',
+    role: '通用成稿',
+    summary: '把写作交给同一个 Agent。素材和确定性证据直接进循环，不再为每个模式写一套新的执行器。',
     count: '改动 4 层',
     signature: 'context',
     changed: ['runtime', 'context', 'tools', 'output'],
@@ -134,8 +134,8 @@ export const MODES: Record<Mode, ModeDef> = {
         { label: '单进程本地引擎', status: 'keep' },
       ],
       prompt: [
-        { label: '短系统提示', status: 'keep' },
-        { label: '任务直接进入', status: 'keep' },
+        { label: 'system 不替换', status: 'keep' },
+        { label: '模式 brief + 配方进入 user', status: 'keep' },
         { label: '无 AGENTS / skills 注入', status: 'keep' },
       ],
       loop: [
@@ -166,16 +166,16 @@ export const MODES: Record<Mode, ModeDef> = {
   },
   tech: {
     label: '技术笔记',
-    role: '模板 B',
-    summary: '先把画面变成证据，再交给同一个 Agent 成稿。画面工具固定在链路里，不交给模型。',
+    role: '技术成稿',
+    summary: '有画面时先把画面变成证据，再交给同一个 Agent 成稿；文本源跳过画面，只做术语校正。画面工具固定在链路里，不交给模型。',
     count: '改动 3 层',
     signature: 'context',
     changed: ['prompt', 'context', 'output'],
     layers: {
       runtime: 'Rust 进程内 · 同一引擎',
-      prompt: 'TECHNICAL_NOTE 技术写作',
+      prompt: '技术写作 brief（user 消息）',
       loop: '同一循环；画面工具不在循环里',
-      context: '转写 + 画面 OCR 证据 + 术语 / 校对',
+      context: '转写 + 画面 OCR 证据 + 术语校正',
       tools: '同一 6 个文件工具（画面工具在外）',
       output: 'note.md + 技术校验 + 类型: 技术笔记',
     },
@@ -186,8 +186,8 @@ export const MODES: Record<Mode, ModeDef> = {
         { label: '同一引擎', status: 'keep' },
       ],
       prompt: [
-        { label: 'TECHNICAL_NOTE 写作契约', status: 'add' },
-        { label: '短系统提示', status: 'keep' },
+        { label: '技术写作 brief', status: 'add' },
+        { label: 'system 不替换', status: 'keep' },
         { label: '任务直接进入', status: 'keep' },
       ],
       loop: [
@@ -197,10 +197,9 @@ export const MODES: Record<Mode, ModeDef> = {
         { label: '无 finish', status: 'keep' },
       ],
       context: [
-        { label: '转写稿', status: 'add', phase: 'pre' },
-        { label: '画面 OCR 证据', status: 'add', phase: 'pre' },
+        { label: '转写稿（视频）', status: 'add', phase: 'pre' },
+        { label: '画面 OCR 证据（视频）', status: 'add', phase: 'pre' },
         { label: '术语校正', status: 'add', phase: 'pre' },
-        { label: '校对稿', status: 'add', phase: 'pre' },
         { label: 'workspace 沙箱', status: 'keep' },
       ],
       tools: [

@@ -13,6 +13,7 @@ import {
   LoaderCircle,
   Plus,
   Rss,
+  ScanText,
   Settings2,
   Sparkles,
   Star,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-vue-next'
 
 import BiliLoginDialog from '../components/production/BiliLoginDialog.vue'
+import EngineAbilities from '../components/production/EngineAbilities.vue'
 import ProductionArchitecture from '../components/production/ProductionArchitecture.vue'
 import ProductionSettings from '../components/production/ProductionSettings.vue'
 import ProductionSubscriptions from '../components/production/ProductionSubscriptions.vue'
@@ -27,6 +29,7 @@ import ProductionTaskDialog from '../components/production/ProductionTaskDialog.
 import ProductionWizard from '../components/production/ProductionWizard.vue'
 import TemplateCard from '../components/production/TemplateCard.vue'
 import * as api from '../lib/api'
+import { ENGINE_PRESETS, engineTemplates, legacyTemplates, promptByName } from '../lib/productionEngine'
 import {
   buildQuickBiliRequest,
   extractBiliLink,
@@ -96,7 +99,7 @@ const sourceCards = [
   { kind: 'bili', icon: Link2, title: 'B站链接', desc: '粘贴 BV / av / b23 链接，自动解析标题、UP 主和音频。', meta: '公开视频 · 无需登录' },
   { kind: 'favorites', icon: Star, title: 'B站收藏', desc: '登录后从收藏夹、稍后再看或历史里勾选素材。', meta: '需要登录' },
   { kind: 'file', icon: FileAudio, title: '本地音视频', desc: '拖入 mp4 / m4a / mp3，ffmpeg 只在本机提取音频。', meta: '需要 ffmpeg' },
-  { kind: 'text', icon: ClipboardPaste, title: '粘贴文稿', desc: '已有转写稿、文章或会议记录，直接进入校对和加工。', meta: '最快 · 不消耗转写' },
+  { kind: 'text', icon: ClipboardPaste, title: '粘贴文稿', desc: '已有转写稿、文章或会议记录，直接交给引擎。', meta: '最快 · 不消耗转写' },
 ]
 
 const templateIcons: Record<string, unknown> = {
@@ -112,15 +115,27 @@ const templateIcons: Record<string, unknown> = {
   'multi-branch': LayoutGrid,
 }
 
-const homeTemplates = computed(() => {
-  const list = visibleTemplates.value.slice(0, 6)
-  // The AI 成稿 chain is the production default; keep it first instead of
-  // burying it between the older note templates.
-  return [...list].sort((left, right) => Number(right.id === 'ai-note') - Number(left.id === 'ai-note'))
+const engineModeCards = computed(() => ENGINE_PRESETS.map((preset) => ({
+  preset,
+  template: production.templates.find((item) => item.id === preset.id),
+})).filter((item): item is { preset: (typeof ENGINE_PRESETS)[number]; template: ProductionTemplate } => Boolean(item.template)))
+
+const engineModeTemplates = computed(() => engineTemplates(visibleTemplates.value))
+const legacyModeTemplates = computed(() => legacyTemplates(visibleTemplates.value))
+const defaultModeName = computed(() => {
+  const id = production.settings?.defaultTemplate
+  return (id ? templateById(production.templates, id)?.name : '') || 'AI 成稿'
 })
+
+const ENGINE_VIEWS = ['architecture', 'templates', 'prompts', 'capabilities'] as const
+const isEngineView = computed(() => (ENGINE_VIEWS as readonly string[]).includes(productionUi.view))
+
+function openEngine(): void {
+  productionUi.view = 'architecture'
+}
 const quickPromptName = computed(() => production.settings?.defaultPrompt?.trim() || '成稿 Agent')
 const quickPromptSystem = computed(() => (
-  production.prompts.find((prompt) => prompt.name === quickPromptName.value)?.system?.trim() ?? ''
+  promptByName(production.prompts, quickPromptName.value)?.system?.trim() ?? ''
 ))
 const quickReady = computed(() => Boolean(
   quickPreview.value
@@ -147,7 +162,7 @@ const taskFilterCounts = computed(() => ({
   auto: production.jobs.filter((job) => job.options.auto).length,
 }))
 const taskEmptyText = computed(() => ({
-  all: '还没有制作任务。从上面的来源或模板开始。',
+  all: '还没有制作任务。从上面的素材或模式开始。',
   running: '现在没有等待或进行中的任务。',
   success: '还没有已完成的制作。',
   failed: '没有失败、取消或中断的任务。',
@@ -174,7 +189,7 @@ const promptGroups = computed(() => {
   const builtin = visiblePrompts.value.filter((item) => item.builtin)
   const custom = visiblePrompts.value.filter((item) => !item.builtin)
   return [
-    { key: 'builtin', label: '内置风格', items: builtin },
+    { key: 'builtin', label: '内置配方', items: builtin },
     { key: 'custom', label: '自定义', items: custom },
   ].filter((group) => group.items.length > 0)
 })
@@ -213,6 +228,11 @@ function notifyFinished(job: ProductionJob): void {
   if (Notification.permission === 'granted') {
     new Notification(job.templateId === 'note-trace' ? '溯源完成' : '制作完成', { body: job.templateId === 'note-trace' ? `${job.title} 已更新事实库` : `${job.title} 已保存到笔记库` })
   }
+}
+
+function openSettingsTab(tab: string): void {
+  productionUi.settingsTab = tab
+  productionUi.view = 'settings'
 }
 
 function openWizard(source = '', template = '', initialUrl = ''): void {
@@ -428,7 +448,7 @@ async function restorePromptVersion(): Promise<void> {
     await refreshPrompts()
     await loadPromptVersions()
     promptTab.value = 'edit'
-    notify(`提示词「${restored.name}」已恢复`)
+    notify(`配方「${restored.name}」已恢复`)
   } catch (cause) {
     promptVersionError.value = api.errorText(cause)
   }
@@ -483,7 +503,7 @@ async function savePrompt(): Promise<void> {
     await refreshPrompts()
     production.settings = await api.productionSettings()
     promptOpen.value = false
-    notify(`提示词「${saved.name}」已保存`)
+    notify(`配方「${saved.name}」已保存`)
   } catch (cause) {
     promptError.value = api.errorText(cause)
   } finally {
@@ -493,11 +513,11 @@ async function savePrompt(): Promise<void> {
 
 async function removePrompt(prompt: ProductionPrompt): Promise<void> {
   if (prompt.builtin) return
-  if (!window.confirm(`删除提示词「${prompt.name}」？`)) return
+  if (!window.confirm(`删除配方「${prompt.name}」？`)) return
   try {
     await api.productionDeletePrompt(prompt.id)
     await refreshPrompts()
-    notify('提示词已删除')
+    notify('配方已删除')
   } catch (cause) {
     notify(api.errorText(cause))
   }
@@ -506,7 +526,7 @@ async function removePrompt(prompt: ProductionPrompt): Promise<void> {
 async function setDefaultPrompt(prompt: ProductionPrompt): Promise<void> {
   try {
     production.settings = await api.productionSaveSettings({ defaultPrompt: prompt.name })
-    notify(`默认提示词已切到「${prompt.name}」`)
+    notify(`默认写作配方已切到「${prompt.name}」`)
   } catch (cause) {
     notify(api.errorText(cause))
   }
@@ -565,17 +585,24 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="prod-layout" :class="{ 'is-settings': productionUi.view === 'settings', 'is-architecture': productionUi.view === 'architecture' }">
+  <div class="prod-layout" :class="{ 'is-settings': productionUi.view === 'settings', 'is-architecture': productionUi.view === 'architecture', 'is-engine': isEngineView }">
     <div class="prod-main">
       <div class="prod-main-inner">
+        <nav v-if="isEngineView" class="prod-engine-tabs" aria-label="引擎分区">
+          <button type="button" :class="{ 'is-active': productionUi.view === 'architecture' }" @click="productionUi.view = 'architecture'">框架</button>
+          <button type="button" :class="{ 'is-active': productionUi.view === 'templates' }" @click="productionUi.view = 'templates'">模式</button>
+          <button type="button" :class="{ 'is-active': productionUi.view === 'prompts' }" @click="productionUi.view = 'prompts'">配方</button>
+          <button type="button" :class="{ 'is-active': productionUi.view === 'capabilities' }" @click="productionUi.view = 'capabilities'">能力</button>
+          <span class="prod-engine-tabs-note">Rust 进程内 · 100 回合 · 6 工具</span>
+        </nav>
       <div v-if="notice" class="prod-banner" style="margin-bottom: 12px"><span class="prod-banner-tag">提示</span>{{ notice }}</div>
 
       <template v-if="productionUi.view === 'home'">
         <div class="prod-page-head">
           <div>
             <div class="prod-eyebrow">制作台 / 本地引擎</div>
-            <h1>把素材变成笔记</h1>
-            <p>选一个来源，用内置模板生成笔记；结果直接进当前的笔记库。</p>
+            <h1>把素材交给引擎</h1>
+            <p>引擎在本机读素材、调工具、写整篇笔记；你只需要选模式和进料口。</p>
           </div>
           <div class="prod-page-actions">
             <button type="button" class="prod-btn" @click="openWizard('favorites')"><Star :size="14" />从 B 站收藏开始</button>
@@ -590,7 +617,7 @@ onMounted(async () => {
               <div class="prod-quick-kicker">
                 <span>快捷制作</span>
                 <span v-if="quickSource === 'clipboard'" class="prod-quick-chip">来自剪贴板</span>
-                <span class="prod-quick-chip is-muted">默认 AI 成稿</span>
+                <span class="prod-quick-chip is-muted">AI 成稿引擎</span>
               </div>
               <p class="prod-quick-question">
                 <template v-if="quickResolving">正在解析这个 B 站链接…</template>
@@ -602,7 +629,7 @@ onMounted(async () => {
                 <template v-if="quickPreview">
                   {{ quickPreview.author }} · {{ quickPreview.pages.length > 1 ? `${quickPreview.pages.length} 个分P` : '公开视频' }} · 使用「{{ quickPromptName }}」
                 </template>
-                <template v-else>不用选模板和参数；成稿直接进「待整理」，之后还能整理归档。</template>
+                <template v-else>不用选参数；引擎直接成稿进「待整理」，之后还能整理归档。</template>
               </p>
             </div>
             <span v-if="quickPreview" class="prod-quick-thumb">
@@ -650,9 +677,51 @@ onMounted(async () => {
         </section>
 
         <div class="prod-section-head">
-          <div><h2>从什么开始</h2></div>
+          <div>
+            <h2>引擎模式</h2>
+            <span class="prod-section-note">引擎自己决定怎么读、怎么写；模式只换配方、上下文和产物。</span>
+          </div>
+          <div class="prod-section-actions">
+            <button type="button" class="prod-link" @click="openEngine">看引擎怎么跑 →</button>
+            <button type="button" class="prod-link" @click="productionUi.view = 'templates'">全部模式 →</button>
+          </div>
         </div>
-        <div class="prod-source-grid">
+        <div class="prod-engine-mode-grid">
+          <button
+            v-for="item in engineModeCards"
+            :key="item.preset.id"
+            type="button"
+            class="prod-engine-mode"
+            :class="`is-${item.preset.accent}`"
+            @click="openWizard(templateSource(item.template), item.preset.id)"
+          >
+            <span class="prod-engine-mode-top">
+              <span class="prod-engine-mode-icon">
+                <component :is="item.preset.id === 'ai-note' ? Sparkles : ScanText" :size="15" />
+              </span>
+              <b>{{ item.template.name }}</b>
+              <span class="prod-mode-chip">{{ item.preset.role }}</span>
+              <span v-if="item.preset.id === production.settings?.defaultTemplate" class="prod-mode-chip is-default">默认</span>
+            </span>
+            <span class="prod-engine-mode-desc">{{ item.preset.description }}</span>
+            <span class="prod-engine-mode-rows">
+              <span class="prod-engine-mode-row"><b>写作</b><span>{{ item.preset.instruction }}</span></span>
+              <span class="prod-engine-mode-row"><b>上下文</b><span>{{ item.preset.context }}</span></span>
+              <span class="prod-engine-mode-row"><b>工具</b><span>{{ item.preset.tools }}</span></span>
+              <span class="prod-engine-mode-row"><b>产物</b><span>{{ item.preset.output }}</span></span>
+            </span>
+            <span class="prod-engine-mode-go">用这个模式开始 →</span>
+          </button>
+          <div v-if="!engineModeCards.length" class="prod-empty">正在读取引擎模式…</div>
+        </div>
+
+        <div class="prod-section-head">
+          <div>
+            <h2>素材</h2>
+            <span class="prod-section-note">同一个引擎，换进料口。</span>
+          </div>
+        </div>
+        <div class="prod-source-grid is-compact">
           <button v-for="source in sourceCards" :key="source.kind" type="button" class="prod-source-card" @click="openWizard(source.kind)">
             <span class="prod-source-icon"><component :is="source.icon" :size="15" /></span>
             <span class="prod-source-title">{{ source.title }}</span>
@@ -661,25 +730,22 @@ onMounted(async () => {
           </button>
         </div>
 
-        <div class="prod-section-head">
-          <div><h2>内置模板</h2></div>
-          <div class="prod-section-actions">
-            <button type="button" class="prod-link" @click="productionUi.view = 'architecture'">两条链路怎么工作 →</button>
-            <button type="button" class="prod-link" @click="productionUi.view = 'templates'">查看全部 {{ visibleTemplates.length }} 个 →</button>
+        <details v-if="legacyModeTemplates.length" class="prod-legacy">
+          <summary>
+            <span>旧式流水线</span>
+            <em>{{ legacyModeTemplates.length }} 个 · 单次生成，不走 Agent 循环</em>
+          </summary>
+          <p class="prod-legacy-note">这些是硬编码阶段的单次 LLM 生成；仍可用，但不会读取工具结果或自行改写段落。新制作优先用上面的引擎模式。</p>
+          <div class="prod-template-grid">
+            <TemplateCard
+              v-for="template in legacyModeTemplates"
+              :key="template.id"
+              :template="template"
+              :icon="iconFor(template.id)"
+              @select="openWizard(templateSource(template), template.id)"
+            />
           </div>
-        </div>
-        <div class="prod-template-grid">
-          <TemplateCard
-            v-for="template in homeTemplates"
-            :key="template.id"
-            :template="template"
-            :icon="iconFor(template.id)"
-            :class="{ 'is-primary': template.id === 'ai-note' }"
-            :badge="template.id === 'ai-note' ? '默认链路' : ''"
-            :prompt="template.id === 'ai-note' ? (production.settings?.defaultPrompt || '') : ''"
-            @select="openWizard(templateSource(template), template.id)"
-          />
-        </div>
+        </details>
 
         <div class="prod-section-head">
           <div><h2>最近制作</h2></div>
@@ -698,22 +764,22 @@ onMounted(async () => {
             </span>
             <span class="prod-task-tokens">{{ formatTokens(job.usage.promptTokens + job.usage.completionTokens) }}</span>
           </button>
-          <div v-if="!production.jobs.length" class="prod-empty">还没有制作任务。从上面的来源或模板开始。</div>
+          <div v-if="!production.jobs.length" class="prod-empty">还没有制作任务。从上面的素材或模式开始。</div>
         </div>
       </template>
 
       <template v-else-if="productionUi.view === 'tasks'">
         <div class="prod-page-head">
-          <div><div class="prod-eyebrow">制作 / 任务</div><h1>任务</h1></div>
+          <div><div class="prod-eyebrow">引擎 / 任务</div><h1>任务</h1></div>
         </div>
         <div class="prod-filterbar">
           <button v-for="filter in taskFilters" :key="filter.id" type="button" :class="{ 'is-active': taskFilter === filter.id }" @click="taskFilter = filter.id">{{ filter.label }} <span class="prod-filter-count">{{ taskFilterCounts[filter.id] }}</span></button>
         </div>
-        <div class="prod-table-head"><span>任务</span><span>模板</span><span>来源</span><span>状态</span><span>用量</span><span>更新</span></div>
+        <div class="prod-table-head"><span>任务</span><span>模式</span><span>来源</span><span>状态</span><span>用量</span><span>更新</span></div>
         <div class="prod-list">
           <button v-for="job in filteredJobs" :key="job.id" type="button" class="prod-table-row" @click="openTask(job)">
             <span class="prod-task-cell"><span class="prod-task-title" :title="job.title">{{ job.title }}<span v-if="job.options.auto" class="prod-auto-badge">自动</span></span><span v-if="job.status === 'running' || job.error" class="prod-task-sub"><span v-if="job.status === 'running'">进行到「{{ job.currentStep || '准备' }}」</span><span v-else class="prod-task-error" :title="job.error">{{ displayError(job.error) }}</span></span></span>
-            <span class="prod-task-sub">{{ templateName(job.templateId) }}</span>
+            <span class="prod-task-sub" :title="jobChainLabel(job)">{{ templateName(job.templateId) }}</span>
             <span class="prod-task-sub" :title="sourceSummary(job.source)">{{ sourceSummary(job.source) }}</span>
             <span class="prod-task-status" :class="statusClass(job.status)"><i class="prod-dot" :class="statusClass(job.status) === 'is-success' ? 'is-green' : statusClass(job.status) === 'is-error' ? 'is-red' : statusClass(job.status) === 'is-gold' ? 'is-gold' : 'is-blue'" />{{ jobStatusLabel(job) }}</span>
             <span class="prod-task-tokens">{{ formatTokens(job.usage.promptTokens + job.usage.completionTokens) }}</span>
@@ -725,14 +791,42 @@ onMounted(async () => {
 
       <template v-else-if="productionUi.view === 'templates'">
         <div class="prod-page-head">
-          <div><div class="prod-eyebrow">制作 / 模板库</div><h1>模板库</h1></div>
+          <div>
+            <div class="prod-eyebrow">引擎 / 模式</div>
+            <h1>模式</h1>
+            <p>模式是引擎的预设：换配方、上下文和产物，不换运行时和循环。旧式流水线留在下方兼容。</p>
+          </div>
+          <div class="prod-page-actions"><button type="button" class="prod-btn" @click="openWizard()"><Plus :size="14" />新建制作</button></div>
+        </div>
+
+        <div class="prod-section-head">
+          <div><h2>引擎模式</h2><span class="prod-section-note">{{ engineModeTemplates.length }} 个 · 走 Agent 循环</span></div>
+          <button type="button" class="prod-link" @click="openEngine">看六层框架 →</button>
         </div>
         <div class="prod-template-grid">
           <TemplateCard
-            v-for="template in visibleTemplates"
+            v-for="template in engineModeTemplates"
             :key="template.id"
             :template="template"
             :icon="iconFor(template.id)"
+            :class="{ 'is-primary': template.id === production.settings?.defaultTemplate }"
+            :badge="template.id === production.settings?.defaultTemplate ? '默认' : '引擎'"
+            @select="openWizard(templateSource(template), template.id)"
+          />
+        </div>
+
+        <div class="prod-section-head">
+          <div><h2>旧式流水线</h2><span class="prod-section-note">{{ legacyModeTemplates.length }} 个 · 单次生成，不走 Agent 循环</span></div>
+        </div>
+        <p class="prod-legacy-note">这些旧式流水线按固定阶段调用一次或几次模型；没有工具调用、观察和自行改写。保留是为了兼容旧订阅和旧任务。</p>
+        <div class="prod-template-grid">
+          <TemplateCard
+            v-for="template in legacyModeTemplates"
+            :key="template.id"
+            :template="template"
+            :icon="iconFor(template.id)"
+            :class="{ 'is-primary': template.id === production.settings?.defaultTemplate }"
+            :badge="template.id === production.settings?.defaultTemplate ? '默认' : undefined"
             @select="openWizard(templateSource(template), template.id)"
           />
         </div>
@@ -740,14 +834,14 @@ onMounted(async () => {
 
       <template v-else-if="productionUi.view === 'prompts'">
         <div class="prod-page-head">
-          <div><div class="prod-eyebrow">制作 / 提示词</div><h1>提示词</h1><p>内置风格开箱可用；自定义提示词可以新建、编辑和停用。</p></div>
-          <div class="prod-page-actions"><button type="button" class="prod-btn" @click="openPrompt()"><Plus :size="14" />新建提示词</button></div>
+          <div><div class="prod-eyebrow">引擎 / 配方</div><h1>写作配方</h1><p>配方是本次写作要求的正文，只进入 user 消息，不替换 ZCode Agent 的 system。内置配方开箱可用；自定义配方可以新建、编辑和停用。</p></div>
+          <div class="prod-page-actions"><button type="button" class="prod-btn" @click="openPrompt()"><Plus :size="14" />新建配方</button></div>
         </div>
         <div v-for="group in promptGroups" :key="group.key" class="prod-prompt-group">
           <div class="prod-prompt-group-head"><h2>{{ group.label }}</h2><span>{{ group.items.length }} 个</span></div>
           <div v-for="prompt in group.items" :key="prompt.id" class="prod-prompt-row" :class="{ 'is-default': production.settings?.defaultPrompt === prompt.name }">
             <span class="prod-prompt-name">{{ prompt.name }}</span>
-            <span class="prod-prompt-desc">{{ prompt.description || '自定义提示词' }}</span>
+            <span class="prod-prompt-desc">{{ prompt.description || '自定义配方' }}</span>
             <span style="display: flex; gap: 5px; justify-self: end">
               <button type="button" class="prod-btn is-small" :disabled="production.settings?.defaultPrompt === prompt.name" @click="setDefaultPrompt(prompt)">{{ production.settings?.defaultPrompt === prompt.name ? '默认' : '设为默认' }}</button>
               <button v-if="!prompt.builtin" type="button" class="prod-icon-btn" aria-label="编辑" @click="openPrompt(prompt)"><Settings2 :size="13" /></button>
@@ -757,24 +851,32 @@ onMounted(async () => {
         </div>
         <div v-if="!visiblePrompts.some((prompt) => !prompt.builtin)" class="prod-prompt-group">
           <div class="prod-prompt-group-head"><h2>自定义</h2><span>0 个</span></div>
-          <div class="prod-empty">还没有自定义提示词。新建一个，或从内置风格复制后修改。</div>
+          <div class="prod-empty">还没有自定义配方。新建一个，或从内置配方复制后修改。</div>
         </div>
       </template>
 
       <ProductionArchitecture v-else-if="productionUi.view === 'architecture'" />
+      <EngineAbilities v-else-if="productionUi.view === 'capabilities'" />
       <ProductionSubscriptions v-else-if="productionUi.view === 'subscriptions'" @login="openLogin" @changed="onStarted" />
       <ProductionSettings v-else-if="productionUi.view === 'settings'" @login="openLogin" />
     </div>
 
     </div>
-    <aside v-if="productionUi.view !== 'settings' && productionUi.view !== 'architecture'" class="prod-rail">
+    <aside v-if="productionUi.view !== 'settings' && !isEngineView" class="prod-rail">
       <div class="prod-rail-head"><span>制作引擎</span><span class="prod-engine-pill">本地</span></div>
       <div class="prod-engine-card">
         <div class="prod-engine-top"><Cpu :size="14" /><strong>Rust 任务引擎</strong><i class="prod-dot" :class="production.settings?.hasAiKey ? 'is-green' : 'is-gold'" /></div>
         <p>{{ activeJobs.length ? `${activeJobs.length} 个进行中` : '空闲' }} · 不常驻 HTTP 服务、不占端口</p>
       </div>
       <div class="prod-rail-section">
-        <div class="prod-rail-label"><span>模型</span><button type="button" class="prod-link" @click="productionUi.view = 'settings'">设置</button></div>
+        <div class="prod-rail-label"><span>默认任务</span><button type="button" class="prod-link" @click="openSettingsTab('make')">设置</button></div>
+        <dl class="prod-kv">
+          <div><dt>模式</dt><dd>{{ defaultModeName }}</dd></div>
+          <div><dt>配方</dt><dd>{{ production.settings?.defaultPrompt || '速览版' }}</dd></div>
+        </dl>
+      </div>
+      <div class="prod-rail-section">
+        <div class="prod-rail-label"><span>引擎能力</span><button type="button" class="prod-link" @click="openSettingsTab('ai')">设置</button></div>
         <dl class="prod-kv">
           <div><dt>AI</dt><dd>{{ production.settings?.aiModel || '未配置' }}</dd></div>
           <div><dt>ASR</dt><dd>{{ production.settings?.asrModel || '未配置' }}</dd></div>
@@ -782,8 +884,8 @@ onMounted(async () => {
         </dl>
       </div>
       <div class="prod-rail-section">
-        <div class="prod-rail-label"><span>入库位置</span><button type="button" class="prod-link" @click="productionUi.view = 'settings'">设置</button></div>
-        <div class="prod-note">手动制作可指定目录；自动任务先入「待整理」。</div>
+        <div class="prod-rail-label"><span>入库</span></div>
+        <div class="prod-note">手动任务可指定目录；自动任务先入「待整理」。</div>
       </div>
       <div class="prod-rail-section">
         <div class="prod-rail-label"><span>累计用量</span></div>
@@ -811,7 +913,7 @@ onMounted(async () => {
     <div v-if="promptOpen" class="prod-overlay" @click.self="promptOpen = false">
       <div class="prod-dialog" role="dialog" aria-modal="true" aria-labelledby="prodPromptTitle">
         <header class="prod-dialog-head">
-          <div><div class="prod-eyebrow">制作 / 提示词</div><h2 id="prodPromptTitle">{{ promptDraft.id ? '编辑提示词' : '新建提示词' }}</h2></div>
+          <div><div class="prod-eyebrow">引擎 / 配方</div><h2 id="prodPromptTitle">{{ promptDraft.id ? '编辑配方' : '新建配方' }}</h2></div>
           <button type="button" class="prod-icon-btn" aria-label="关闭" @click="promptOpen = false"><X :size="15" /></button>
         </header>
         <div v-if="promptDraft.id" class="prod-prompt-tabs">
@@ -819,14 +921,15 @@ onMounted(async () => {
           <button type="button" :class="{ 'is-active': promptTab === 'versions' }" @click="promptTab = 'versions'; if (!promptVersions.length) void loadPromptVersions()">版本 <span>{{ promptVersions.length }}</span></button>
         </div>
         <div class="prod-dialog-body">
-          <p v-if="promptShadowsBuiltin" class="prod-warning-line" style="margin: 0 0 10px">这个自定义提示词与内置「{{ promptDraft.name }}」同名，会覆盖内置版本；删除自定义后会回落到内置。</p>
+          <p v-if="promptShadowsBuiltin" class="prod-warning-line" style="margin: 0 0 10px">这个自定义配方与内置「{{ promptDraft.name }}」同名，会覆盖内置版本；删除自定义后会回落到内置。</p>
           <p v-if="promptRestoreNotice" class="prod-notice-line" style="margin: 0 0 10px">{{ promptRestoreNotice }}</p>
           <template v-if="promptTab === 'edit'">
             <div class="prod-options-grid">
-              <label class="prod-field"><span>名称</span><input v-model="promptDraft.name" class="prod-input" placeholder="例如：我的行业观察" /></label>
-              <label class="prod-field"><span>描述</span><input v-model="promptDraft.description" class="prod-input" placeholder="一句话说明风格" /></label>
-              <label class="prod-field is-wide"><span>System prompt</span><textarea v-model="promptDraft.system" class="prod-textarea" placeholder="你是一名…" /></label>
+              <label class="prod-field is-wide"><span>名称</span><input v-model="promptDraft.name" class="prod-input" placeholder="例如：我的行业观察" /></label>
+              <label class="prod-field is-wide"><span>描述</span><input v-model="promptDraft.description" class="prod-input" placeholder="一句话说明这条配方" /></label>
+              <label class="prod-field is-wide"><span>配方正文（进入 user 消息）</span><textarea v-model="promptDraft.system" class="prod-textarea" placeholder="例如：结论先行；只保留可验证的数字；技术名词保留英文。不要写“你是一名…”这类角色设定。" /></label>
             </div>
+            <p class="prod-wizard-hint" style="margin: 6px 0 10px">system 始终是 ZCode Agent 基座 + 输出契约；配方只作为本次任务的写作要求追加到 user 消息。</p>
             <p v-if="promptError" class="prod-wizard-hint" style="color: var(--red)">{{ promptError }}</p>
           </template>
           <template v-else>
@@ -852,7 +955,7 @@ onMounted(async () => {
               </div>
             </div>
             <div v-if="promptRestoreVersion" class="prod-delete-confirm" style="margin-top: 10px">
-              <div><b>恢复 v{{ promptRestoreVersion }}？</b><span>当前提示词会被替换；恢复动作会保存成一个新版本，不会删除旧版本。</span></div>
+              <div><b>恢复 v{{ promptRestoreVersion }}？</b><span>当前配方会被替换；恢复动作会保存成一个新版本，不会删除旧版本。</span></div>
               <button type="button" class="prod-btn is-small is-danger" @click="restorePromptVersion">确认恢复</button>
               <button type="button" class="prod-btn is-small" @click="promptRestoreVersion = 0">取消</button>
             </div>

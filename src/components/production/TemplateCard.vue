@@ -25,7 +25,7 @@ function pipelineLabel(item: string): string {
 </script>
 
 <template>
-  <button type="button" class="prod-template" :aria-label="`${template.name}，使用此模板`" @click="emit('select')">
+  <button type="button" class="prod-template" :aria-label="`${template.name}，使用此模式`" @click="emit('select')">
     <span class="prod-template-top">
       <span class="prod-template-icon"><component :is="icon" :size="16" /></span>
       <span class="prod-template-name">{{ template.name }}</span>
@@ -35,7 +35,7 @@ function pipelineLabel(item: string): string {
     <span class="prod-template-desc">{{ template.description }}</span>
     <span class="prod-template-meta">
       <span v-if="prompt" class="prod-template-row">
-        <span class="prod-template-label">提示词</span>
+        <span class="prod-template-label">配方</span>
         <span class="prod-template-value">{{ prompt }}</span>
       </span>
       <span class="prod-template-row">

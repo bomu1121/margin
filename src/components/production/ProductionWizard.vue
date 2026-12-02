@@ -15,6 +15,7 @@ import {
 import * as api from '../../lib/api'
 import ProductionConflictDialog from './ProductionConflictDialog.vue'
 import { mediaUrl, templateById } from '../../lib/production'
+import { engineTemplates, legacyTemplates, pipelineFor, preferredTemplateId, promptByName, promptNames } from '../../lib/productionEngine'
 import {
   loadProduction,
   production,
@@ -60,7 +61,7 @@ async function loadVaultFolders(): Promise<void> {
 }
 const dialogRef = ref<HTMLElement | null>(null)
 let lastFocus: HTMLElement | null = null
-const templateId = ref('video-note')
+const templateId = ref('ai-note')
 const biliUrl = ref('')
 const preview = ref<BiliVideoPreview | null>(null)
 const selectedPages = ref<number[]>([])
@@ -79,7 +80,8 @@ const filePath = ref('')
 const text = ref('')
 const title = ref('')
 const titleAuto = ref(false)
-const prompt = ref('成文版')
+const prompt = ref('速览版')
+const enginePrompt = ref('速览版')
 const split = ref(true)
 const exportMarkdown = ref(false)
 const chapter = ref('medium')
@@ -104,7 +106,13 @@ const pendingConflictIndexes = ref<number[]>([])
 let parseTimer: number | undefined
 let parseSeq = 0
 
-const promptChoices = computed(() => visiblePrompts.value.map((item) => item.name))
+const promptChoices = computed(() => {
+  const names = promptNames(visiblePrompts.value)
+  const preferred = production.settings?.defaultPrompt?.trim()
+  if (preferred && !names.includes(preferred)) names.unshift(preferred)
+  return names
+})
+const enginePromptEntry = computed(() => promptByName(production.prompts, enginePrompt.value))
 const selectedTemplate = computed(() => templateById(production.templates, templateId.value))
 const supportsOperation = computed(() => ['video-note', 'text-note'].includes(templateId.value))
 const supportsScreen = computed(() => templateId.value === 'video-note' && sourceKind.value !== 'text')
@@ -120,10 +128,14 @@ const splitByVideo = computed(() => sourceKind.value === 'favorites' && selected
 const batchTooLarge = computed(() => splitByVideo.value && selectedVideos.value.length > 10)
 const allFavSelected = computed(() => favVideos.value.length > 0 && favVideos.value.every((video) => selectedFavIds.value.includes(video.bvid)))
 const allPagesSelected = computed(() => Boolean(preview.value && preview.value.pages.length > 0 && selectedPages.value.length === preview.value.pages.length))
+
 const availableTemplates = computed(() => {
   const kind = sourceKind.value === 'favorites' ? 'favorites' : sourceKind.value
   return visibleTemplates.value.filter((template) => template.sources.includes(kind))
 })
+const engineAvailable = computed(() => engineTemplates(availableTemplates.value))
+const legacyAvailable = computed(() => legacyTemplates(availableTemplates.value))
+const legacySelected = computed(() => legacyAvailable.value.some((item) => item.id === templateId.value))
 const sourceLabel = computed(() => ({ text: '粘贴文稿', file: '本地音视频', bili: 'B站链接', favorites: 'B站收藏' })[sourceKind.value] ?? sourceKind.value)
 const sourceReady = computed(() => {
   if (sourceKind.value === 'bili') {
@@ -135,7 +147,7 @@ const sourceReady = computed(() => {
   return false
 })
 const stepHint = computed(() => {
-  if (step.value === 2) return '模板只决定步骤，不会生成画布。'
+  if (step.value === 2) return '模式只换配方、上下文和产物；运行时和循环不变。'
   if (step.value === 3) return '这些参数会写进本次任务。'
   if (step.value === 4) return '开始后可以取消；失败会保留步骤日志。'
   if (sourceKind.value === 'bili') {
@@ -163,9 +175,7 @@ function reset(): void {
   step.value = 1
   sourceKind.value = props.initialSource || 'bili'
   const preferredTemplate = props.initialTemplate || production.settings?.defaultTemplate || ''
-  templateId.value = availableTemplates.value.some((item) => item.id === preferredTemplate)
-    ? preferredTemplate
-    : (availableTemplates.value[0]?.id ?? 'video-note')
+  templateId.value = preferredTemplateId(availableTemplates.value, preferredTemplate)
   biliUrl.value = props.initialUrl?.trim() ?? ''
   preview.value = null
   selectedPages.value = []
@@ -186,9 +196,11 @@ function reset(): void {
   window.clearTimeout(parseTimer)
   parseSeq += 1
   const preferredPrompt = production.settings?.defaultPrompt || ''
-  prompt.value = promptChoices.value.includes(preferredPrompt)
+  const chosenPrompt = promptChoices.value.includes(preferredPrompt)
     ? preferredPrompt
     : (promptChoices.value[0] ?? '速览版')
+  prompt.value = chosenPrompt
+  enginePrompt.value = chosenPrompt
   split.value = true
   exportMarkdown.value = false
   chapter.value = 'medium'
@@ -275,7 +287,7 @@ function chooseSource(kind: string): void {
     scheduleBiliParse()
   }
   if (!availableTemplates.value.some((item) => item.id === templateId.value)) {
-    templateId.value = availableTemplates.value[0]?.id ?? ''
+    templateId.value = preferredTemplateId(availableTemplates.value, '')
   }
   if (kind === 'favorites' && production.account) void loadFolders()
 }
@@ -447,7 +459,7 @@ async function parseBili(input: string): Promise<void> {
       titleAuto.value = true
     }
     if (!templateId.value || !availableTemplates.value.some((item) => item.id === templateId.value)) {
-      templateId.value = availableTemplates.value[0]?.id ?? 'video-note'
+      templateId.value = preferredTemplateId(availableTemplates.value, '')
     }
   } catch (cause) {
     if (seq !== parseSeq || biliUrl.value.trim() !== value) return
@@ -508,11 +520,11 @@ function nextStep(): void {
     return
   }
   if (step.value === 2 && !selectedTemplate.value) {
-    error.value = '先选择一个模板'
+    error.value = '先选择一个引擎模式'
     return
   }
   if (step.value === 2 && !availableTemplates.value.some((item) => item.id === templateId.value)) {
-    templateId.value = availableTemplates.value[0]?.id ?? ''
+    templateId.value = preferredTemplateId(availableTemplates.value, '')
   }
   step.value = Math.min(4, step.value + 1)
 }
@@ -579,8 +591,12 @@ async function start(): Promise<void> {
   }
   starting.value = true
   error.value = ''
+  const engineBrief = [
+    enginePromptEntry.value?.system?.trim() ?? '',
+    noteTask.value.trim(),
+  ].filter(Boolean).join('\n\n')
   const options = {
-    prompt: isTechNote.value ? '技术笔记' : prompt.value,
+    prompt: isTechNote.value ? '技术笔记' : (templateId.value === 'ai-note' ? enginePrompt.value : prompt.value),
     tags: [],
     fields: [],
     split: split.value,
@@ -595,14 +611,14 @@ async function start(): Promise<void> {
     styles: isTechNote.value ? ['技术笔记'] : [styleA.value, styleB.value],
     destination: destination.value,
     folder: destination.value === 'folder' ? destinationFolder.value : '',
-    noteTask: templateId.value === 'ai-note' ? noteTask.value.trim() : '',
+    noteTask: templateId.value === 'ai-note' ? engineBrief : '',
     noteMode: supportsOperation.value ? noteMode.value : 'analysis',
     extraTerms: extraTermsText.value
       .split(/\r?\n/)
       .map((item) => item.trim())
       .filter(Boolean),
     sourceNotes: sourceNotesText.value.trim(),
-    screenReader: isTechNote.value ? 'vision' : (supportsScreen.value && screenVision.value ? 'vision' : 'off'),
+    screenReader: isTechNote.value ? (sourceKind.value === 'text' ? 'off' : 'vision') : (supportsScreen.value && screenVision.value ? 'vision' : 'off'),
   }
   try {
     const requests: ProductionStartRequest[] = splitByVideo.value
@@ -712,13 +728,16 @@ watch(step, async (value) => {
     return
   }
   const body = root.querySelector<HTMLElement>('.prod-wizard-body')
-  const target = body?.querySelector<HTMLElement>('input:not([disabled]), textarea:not([disabled]), button:not([disabled])')
+  const selected = value === 2
+    ? Array.from(body?.querySelectorAll<HTMLElement>('.prod-wizard-template.is-selected') ?? []).find((item) => item.offsetParent !== null)
+    : null
+  const target = selected ?? body?.querySelector<HTMLElement>('input:not([disabled]), textarea:not([disabled]), button:not([disabled])')
   ;(target ?? body ?? root).focus()
 })
 
 watch(availableTemplates, (list) => {
   if (list.length && !list.some((item) => item.id === templateId.value)) {
-    templateId.value = list[0].id
+    templateId.value = preferredTemplateId(list, '')
   }
 })
 
@@ -747,7 +766,7 @@ onBeforeUnmount(() => {
       </header>
 
       <div class="prod-wizard-steps">
-        <span v-for="(label, index) in ['来源', '模板', '选项', '确认']" :key="label" class="prod-wizard-step" :class="{ 'is-active': step === index + 1, 'is-done': step > index + 1 }" :aria-current="step === index + 1 ? 'step' : undefined">
+        <span v-for="(label, index) in ['来源', '引擎', '选项', '确认']" :key="label" class="prod-wizard-step" :class="{ 'is-active': step === index + 1, 'is-done': step > index + 1 }" :aria-current="step === index + 1 ? 'step' : undefined">
           <i>{{ step > index + 1 ? '✓' : index + 1 }}</i>
           {{ label }}
         </span>
@@ -876,7 +895,7 @@ onBeforeUnmount(() => {
 
             <template v-else>
               <h3>粘贴已有文稿</h3>
-              <p>适合已有转写稿、文章、会议记录；不经过转写，直接校对和加工。</p>
+              <p>适合已有转写稿、文章、会议记录；不经过转写，直接交给引擎。</p>
               <textarea v-model="text" class="prod-textarea" placeholder="把文稿粘贴到这里…" />
               <div class="prod-inline-actions">
                 <button type="button" class="prod-btn is-small" @click="text = '这是一份示例文稿。\n\n## 要点\n\n- 制度设计决定了扩面的天花板。\n- 分配问题比总量问题更值得看。\n- 生产力与商品服务供给才是长期变量。'">填入示例文稿</button>
@@ -887,27 +906,56 @@ onBeforeUnmount(() => {
         </template>
 
         <template v-else-if="step === 2">
-          <div v-if="!availableTemplates.length" class="prod-wizard-empty">当前来源没有可用模板。</div>
-          <div v-else class="prod-wizard-template-grid">
-            <button
-              v-for="template in availableTemplates"
-              :key="template.id"
-              type="button"
-              class="prod-wizard-template"
-              :class="{ 'is-selected': templateId === template.id }"
-              @click="templateId = template.id"
-            >
-              <span class="prod-wizard-template-top">
-                <BookOpen :size="14" />
-                <b>{{ template.name }}</b>
-                <span class="prod-badge" :class="{ 'is-blue': template.badge === '基础', 'is-gold': template.badge === '垂直' }">{{ template.badge }}</span>
-              </span>
-              <p>{{ template.description }}</p>
-              <span class="prod-pipeline">
-                <span v-for="item in template.pipeline" :key="item">{{ item }}</span>
-              </span>
-            </button>
-          </div>
+          <div v-if="!availableTemplates.length" class="prod-wizard-empty">当前来源没有可用模式。</div>
+          <template v-else>
+            <div v-if="engineAvailable.length" class="prod-wizard-group">
+              <div class="prod-wizard-group-head"><b>引擎模式</b><span>走 Agent 循环</span></div>
+              <div class="prod-wizard-template-grid">
+                <button
+                  v-for="template in engineAvailable"
+                  :key="template.id"
+                  type="button"
+                  class="prod-wizard-template is-engine"
+                  :class="{ 'is-selected': templateId === template.id }"
+                  @click="templateId = template.id"
+                >
+                  <span class="prod-wizard-template-top">
+                    <BookOpen :size="14" />
+                    <b>{{ template.name }}</b>
+                    <span class="prod-badge is-blue">{{ template.id === production.settings?.defaultTemplate ? '默认' : '引擎' }}</span>
+                  </span>
+                  <p>{{ template.description }}</p>
+                  <span class="prod-pipeline">
+                    <span v-for="item in pipelineFor(template, sourceKind)" :key="item">{{ item }}</span>
+                  </span>
+                </button>
+              </div>
+            </div>
+            <p v-if="legacySelected" class="prod-wizard-legacy-note">当前选中的是旧式流水线「{{ selectedTemplate?.name }}」；展开下方可切换为引擎模式。</p>
+            <details v-if="legacyAvailable.length" class="prod-wizard-legacy">
+              <summary>旧式流水线 · {{ legacyAvailable.length }} 个 · 单次生成，不走 Agent 循环</summary>
+              <div class="prod-wizard-template-grid">
+                <button
+                  v-for="template in legacyAvailable"
+                  :key="template.id"
+                  type="button"
+                  class="prod-wizard-template"
+                  :class="{ 'is-selected': templateId === template.id }"
+                  @click="templateId = template.id"
+                >
+                  <span class="prod-wizard-template-top">
+                    <BookOpen :size="14" />
+                    <b>{{ template.name }}</b>
+                    <span class="prod-badge" :class="{ 'is-blue': template.badge === '基础', 'is-gold': template.badge === '垂直' }">{{ template.badge }}</span>
+                  </span>
+                  <p>{{ template.description }}</p>
+                  <span class="prod-pipeline">
+                    <span v-for="item in pipelineFor(template, sourceKind)" :key="item">{{ item }}</span>
+                  </span>
+                </button>
+              </div>
+            </details>
+          </template>
           <div v-if="supportsOperation" class="prod-option-section">
             <h4>笔记形态</h4>
             <div class="prod-destination">
@@ -945,34 +993,41 @@ onBeforeUnmount(() => {
               <input v-model="title" class="prod-input" :placeholder="displayTitle()" @input="onTitleInput" />
             </label>
             <label v-if="selectedTemplate?.id !== 'ai-note' && !isOperation && !isTechNote" class="prod-field">
-              <span>提示词风格</span>
+              <span>写作配方</span>
               <select v-model="prompt" class="prod-select">
                 <option v-for="name in promptChoices" :key="name" :value="name">{{ name }}</option>
               </select>
             </label>
             <div v-else-if="isTechNote" class="prod-field is-wide">
-              <span>提示词风格</span>
-              <p class="prod-wizard-hint">技术笔记固定链路：转写 → 画面识别 → 术语校正 → 校对 → 技术成文；提示词已锁定。</p>
+              <span>写作要求</span>
+              <p class="prod-wizard-hint">技术写作要求由技术模式提供，不替换 system。{{ sourceKind === 'text' ? '文本来源跳过画面识别，只做术语校正。' : '链路：转写 → 画面识别 → 术语校正 → 技术成文。' }}</p>
             </div>
             <div v-else-if="isOperation" class="prod-field is-wide">
-              <span>提示词风格</span>
+              <span>写作要求</span>
               <p class="prod-wizard-hint">操作稿使用内置结构：前提 → 步骤 → 验证 → 风险 → 未验证 → 素材缺失 → 来源。</p>
             </div>
             <div v-else class="prod-field">
-              <span>提示词风格</span>
-              <p class="prod-wizard-hint">Rust 单次引擎 · 读校对稿 → 写整篇；可在下面写自定义要求</p>
+              <span>写作方式</span>
+              <p class="prod-wizard-hint">Rust Agent 循环 · 引擎读素材、决定段落、写整篇；可在下面选主配方、补充额外要求</p>
             </div>
           </div>
 
           <div v-if="selectedTemplate?.id === 'ai-note'" class="prod-option-section">
-            <h4>写作要求</h4>
-            <textarea
-              v-model="noteTask"
-              class="prod-input prod-textarea is-fixed"
-              rows="4"
-              placeholder="留空：用内置一句话版 brief。填写后会替代内置 brief。"
-            />
-            <p class="prod-wizard-hint">这段要求会直接作为任务的写作 brief；只对 AI 成稿生效。</p>
+            <h4>写作配方</h4>
+            <label class="prod-field"><span>主配方</span>
+              <select v-model="enginePrompt" class="prod-select">
+                <option v-for="name in promptChoices" :key="name" :value="name">{{ name }}{{ visiblePrompts.some((item) => item.name === name) ? '' : '（已隐藏）' }}</option>
+              </select>
+            </label>
+            <label class="prod-field" style="margin-top: 10px"><span>额外要求（可选）</span>
+              <textarea
+                v-model="noteTask"
+                class="prod-input prod-textarea is-fixed"
+                rows="3"
+                placeholder="例如：只保留可验证的数字；技术名词保留英文。留空则只用主配方。"
+              />
+            </label>
+            <p class="prod-wizard-hint">主配方来自「设置 → 默认写作配方」，只进入 user 消息；额外要求追加在后面。system 始终是 ZCode Agent 基座 + 输出契约。</p>
           </div>
 
           <div v-if="selectedTemplate?.id === 'long-note'" class="prod-option-section">
@@ -989,10 +1044,10 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <div v-if="selectedTemplate?.id === 'multi-style' || selectedTemplate?.id === 'multi-branch'" class="prod-option-section">
-            <h4>两套风格</h4>
+            <h4>两套配方</h4>
             <div class="prod-options-grid">
-              <label class="prod-field"><span>风格 A</span><select v-model="styleA" class="prod-select"><option v-for="name in promptChoices" :key="name">{{ name }}</option></select></label>
-              <label class="prod-field"><span>风格 B</span><select v-model="styleB" class="prod-select"><option v-for="name in promptChoices" :key="name">{{ name }}</option></select></label>
+              <label class="prod-field"><span>配方 A</span><select v-model="styleA" class="prod-select"><option v-for="name in promptChoices" :key="name">{{ name }}</option></select></label>
+              <label class="prod-field"><span>配方 B</span><select v-model="styleB" class="prod-select"><option v-for="name in promptChoices" :key="name">{{ name }}</option></select></label>
             </div>
           </div>
           <div v-if="selectedTemplate?.id === 'trace'" class="prod-option-section">
@@ -1069,10 +1124,10 @@ onBeforeUnmount(() => {
         <template v-else>
           <dl class="prod-summary">
             <div class="prod-summary-row"><dt>来源</dt><dd>{{ splitByVideo ? `每个视频一篇 · ${selectedVideos.length} 个视频` : sourceLabel + ' · ' + (sourceKind === 'bili' ? preview?.title || biliUrl : sourceKind === 'favorites' ? `${selectedFavIds.length} 个视频${selectedFavIds.length > 1 ? '（合并为一篇）' : ''}` : sourceKind === 'file' ? filePath : `${text.trim().length} 字`) }}</dd></div>
-            <div class="prod-summary-row"><dt>模板</dt><dd>{{ selectedTemplate?.name }} · {{ selectedTemplate?.pipeline.join(' → ') }}</dd></div>
+            <div class="prod-summary-row"><dt>模式</dt><dd>{{ selectedTemplate?.name }} · {{ selectedTemplate ? pipelineFor(selectedTemplate, sourceKind).join(' → ') : '' }}</dd></div>
             <div class="prod-summary-row"><dt>形态</dt><dd>{{ isOperation ? '操作稿 · 前提/步骤/验证/风险' : '分析稿 · 结论/论证/限定' }}</dd></div>
             <div class="prod-summary-row"><dt>标题</dt><dd>{{ splitByVideo ? '每个视频使用自己的标题' : displayTitle() }}</dd></div>
-            <div class="prod-summary-row"><dt>提示词</dt><dd>{{ selectedTemplate?.id === 'ai-note' ? (noteTask.trim() ? '自定义写作要求' : 'Rust 单次引擎 · 一句话版') : isTechNote ? '技术笔记（固定链路）' : isOperation ? '操作稿（内置结构）' : prompt }}</dd></div>
+            <div class="prod-summary-row"><dt>配方</dt><dd>{{ selectedTemplate?.id === 'ai-note' ? (enginePrompt || '内置写作要求') + (noteTask.trim() ? ' + 额外要求' : '') : isTechNote ? '技术写作要求（内置）' : isOperation ? '操作稿（内置结构）' : prompt }}</dd></div>
             <div class="prod-summary-row"><dt>打标</dt><dd>自动：按内容类型打 2–4 个领域/主题标签</dd></div>
             <div class="prod-summary-row"><dt>入库</dt><dd>{{ destination === 'auto' ? '自动归类（模型从已有文件夹选择）' : destinationFolder }}</dd></div>
             <div class="prod-summary-row"><dt>输出</dt><dd>{{ splitByVideo ? `创建 ${selectedVideos.length} 个任务，每个视频一篇笔记` : '保存到笔记库' }}</dd></div>

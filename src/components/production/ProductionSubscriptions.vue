@@ -18,6 +18,7 @@ import {
 } from 'lucide-vue-next'
 
 import * as api from '../../lib/api'
+import { engineTemplates, legacyTemplates, promptNames } from '../../lib/productionEngine'
 import { production, productionUi, visiblePrompts, visibleTemplates } from '../../stores/production'
 import type {
   AutoHealth,
@@ -66,7 +67,7 @@ const submitting = ref(false)
 const form = reactive({
   intervalMinutes: 30,
   templateId: 'ai-note',
-  prompt: '视频笔记·结构版',
+  prompt: '速览版',
   backfill: 0,
   minMinutes: 0,
   maxMinutes: 0,
@@ -142,20 +143,24 @@ const backfillChoices = [
   { value: 0, label: '不补跑', hint: '只处理添加之后发布的新视频' },
   { value: 3, label: '最近 3 条', hint: '适合先试一下效果' },
   { value: 5, label: '最近 5 条', hint: '会创建 5 个任务，按顺序执行' },
-  { value: 10, label: '最近 10 条', hint: '成本最高；只建议在确认模板后使用' },
+  { value: 10, label: '最近 10 条', hint: '成本最高；只建议在确认模式后使用' },
 ]
 const intervalOptions = computed(() => {
   const values = [...intervalChoices]
   if (form.intervalMinutes && !values.includes(form.intervalMinutes)) values.push(form.intervalMinutes)
   return values.sort((a, b) => a - b)
 })
-const watchedTemplates = computed(() => {
-  const list = templates.value.map((item) => item.id)
-  if (form.templateId && !list.includes(form.templateId)) list.unshift(form.templateId)
+const watchedEngineTemplates = computed(() => engineTemplates(templates.value))
+const watchedLegacyTemplates = computed(() => {
+  const list = legacyTemplates(templates.value)
+  if (form.templateId && !templates.value.some((item) => item.id === form.templateId)) {
+    const current = production.templates.find((item) => item.id === form.templateId)
+    if (current) list.unshift(current)
+  }
   return list
 })
 const prompts = computed(() => {
-  const names = visiblePrompts.value.map((item) => item.name)
+  const names = promptNames(visiblePrompts.value)
   if (form.prompt && !names.includes(form.prompt)) names.unshift(form.prompt)
   return names
 })
@@ -413,13 +418,12 @@ function openAdd(): void {
     ? 'ai-note'
     : (templates.value[0]?.id || 'video-note')
   const preferredPrompt = production.settings?.defaultPrompt || ''
-  // New subscriptions should follow the production default (the prompt the user
-  // already chose for 成稿 Agent); the old structured note recipe is only a fallback.
+  // New subscriptions follow the production default writing instruction.
   form.prompt = visiblePrompts.value.some((item) => item.name === preferredPrompt)
     ? preferredPrompt
-    : visiblePrompts.value.some((item) => item.name === '视频笔记·结构版')
-      ? '视频笔记·结构版'
-      : (visiblePrompts.value[0]?.name ?? '视频笔记·结构版')
+    : visiblePrompts.value.some((item) => item.name === '速览版')
+      ? '速览版'
+      : (visiblePrompts.value[0]?.name ?? '速览版')
   form.backfill = 0
   form.minMinutes = 0
   form.maxMinutes = 0
@@ -717,7 +721,7 @@ onBeforeUnmount(() => {
   <div class="sub-page">
     <div class="prod-page-head">
       <div>
-        <div class="prod-eyebrow">制作 / UP 订阅</div>
+        <div class="prod-eyebrow">自动化 / UP 订阅</div>
         <h1>UP 主更新，自动开始制作</h1>
         <p>只处理你选定的 UP 主；新视频先建立基线，再把基线之后发布的视频排成任务。自动生成的笔记先放到「待整理」，最终放哪由你移动。</p>
       </div>
@@ -1008,21 +1012,26 @@ onBeforeUnmount(() => {
                 </select>
               </label>
               <label class="prod-field">
-                <span>使用模板</span>
+                <span>使用模式</span>
                 <select v-model="form.templateId" class="prod-select">
-                  <option v-for="id in watchedTemplates" :key="id" :value="id">{{ templates.find((item) => item.id === id)?.name || production.templates.find((item) => item.id === id)?.name || id }}</option>
+                  <optgroup v-if="watchedEngineTemplates.length" label="引擎模式">
+                    <option v-for="item in watchedEngineTemplates" :key="item.id" :value="item.id">{{ item.name }}</option>
+                  </optgroup>
+                  <optgroup v-if="watchedLegacyTemplates.length" label="旧式流水线">
+                    <option v-for="item in watchedLegacyTemplates" :key="item.id" :value="item.id">{{ item.name }}</option>
+                  </optgroup>
                 </select>
               </label>
               <label class="prod-field">
-                <span>{{ form.templateId === 'ai-note' ? '笔记模板' : '提示词' }}</span>
+                <span>写作配方</span>
                 <select v-model="form.prompt" class="prod-select">
                   <option v-for="name in prompts" :key="name" :value="name">{{ name }}{{ visiblePrompts.some((item) => item.name === name) ? '' : '（已隐藏）' }}</option>
                 </select>
               </label>
             </div>
 
-            <p v-if="form.templateId === 'ai-note'" class="prod-wizard-hint" style="margin-top: 8px">AI 成稿（成稿 Agent）按所选笔记模板写作，默认跟随「设置 → 默认提示词」（当前 {{ production.settings?.defaultPrompt || '视频笔记·结构版' }}）；保存后按文末史源清单自动生成出处。</p>
-            <p v-else-if="form.templateId === 'video-note'" class="prod-wizard-hint" style="margin-top: 8px">视频笔记不跑联网溯源；需要自动溯源，把模板改成「AI 成稿」。</p>
+            <p v-if="form.templateId === 'ai-note'" class="prod-wizard-hint" style="margin-top: 8px">AI 成稿使用引擎内置循环，写作配方默认跟随「设置 → 默认写作配方」（当前 {{ production.settings?.defaultPrompt || '速览版' }}）；保存后按文末史源清单自动生成出处。</p>
+            <p v-else-if="form.templateId === 'video-note'" class="prod-wizard-hint" style="margin-top: 8px">视频笔记不跑联网溯源；需要自动溯源，把模式改成「AI 成稿」。</p>
 
             <div v-if="!editing" class="sub-block">
               <div class="sub-block-head"><b>首次检查</b><span>默认不补跑旧视频，避免一添加就产生一堆成本。</span></div>
