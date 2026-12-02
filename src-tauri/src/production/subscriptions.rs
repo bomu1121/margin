@@ -105,7 +105,10 @@ fn cookies(service: &ProductionService) -> Result<String, String> {
 fn auto_options(sub: &Subscription, service: &ProductionService) -> JobOptions {
     let mut options = JobOptions::default();
     options.prompt = sub.prompt.clone();
-    if sub.template_id == "ai-note" {
+    let uses_writing_recipe = super::engine_mode::resolve(&sub.template_id)
+        .map(|mode| mode.capabilities.writing_recipe)
+        .unwrap_or(false);
+    if uses_writing_recipe {
         // The AI-note engine reads a writing brief from note_task. The
         // subscription field stores a prompt *name*; resolve it to the actual
         // instructions instead of passing the bare name (e.g. "成文版").

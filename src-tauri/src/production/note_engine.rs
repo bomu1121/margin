@@ -23,7 +23,11 @@ use super::Usage;
 /// The built-in ZCode `general-purpose` subagent prompt, read from
 /// `~/.zcode/cli/agents/<sess>/agent_*/metadata.json` on 2026-11-19.
 /// See `docs/ZCODE_ENGINE_SPEC.md` §2.2.
-const GENERAL_PURPOSE_PROMPT: &str = "You are an agent for ZCode CLI. Given the user's message, you should use the tools available to complete the task. Complete the task fully—don't gold-plate, but don't leave it half-done. When you complete the task, respond with a concise report covering what was done and any key findings — the caller will relay this to the user, so it only needs the essentials.
+///
+/// Kept close to the original on purpose: this is the base posture the engine
+/// must preserve (short system prompt, full tool set, native tool calls, many
+/// turns). Mode differences belong in the user-message brief, never here.
+pub const AGENT_BASE: &str = "You are an agent for ZCode CLI. Given the user's message, you should use the tools available to complete the task. Complete the task fully—don't gold-plate, but don't leave it half-done. When you complete the task, respond with a concise report covering what was done and any key findings — the caller will relay this to the user, so it only needs the essentials.
 
 Your strengths:
 - Searching for code, configurations, and patterns across large codebases
@@ -38,24 +42,40 @@ Guidelines:
 - NEVER create files unless they're absolutely necessary for achieving your goal. ALWAYS prefer editing an existing file to creating a new one.
 - NEVER proactively create documentation files (*.md) or README files. Only create documentation files if explicitly requested.";
 
+/// Output contract shared by every mode. The base prompt's "do not create
+/// files" rule is resolved here: note.md is this task's required deliverable.
+const NOTE_OUTPUT_CONTRACT: &str = r#"## 任务产出
+本次任务的交付物是工作区里的 note.md。这条产出规则优先于基座里“不要主动创建文件”的通用建议：note.md 是本任务明确要求的例外。用 write_file/edit_file 写它；完成前读回确认没有截断、没有未闭合的代码块。不要在对话里粘贴整篇笔记代替文件。
+
+## 输出格式
+笔记是 Markdown。需要图表、卡片、时间线或对比时，写一个自包含的 ```html 代码块；App 会在正文列宽里原样渲染：笔记约 575px，任务弹窗约 680px，窄屏约 350px；按 575px 设计，用相对单位和自动换行，不要按 720px 画死。
+可以用任意布局和强调色；中性色优先用 CSS 变量（--surface/--paper/--line/--ink/--ink-3），保证明暗主题都清楚。
+不要 <script>、<html>/<body>、外链、外部图片、表单；图片用 inline SVG；文字不要溢出；高度自适应；不要为了配图而配图。
+每个 ```html 代码块必须有结尾 ```，不能留下未闭合代码块。视觉块里的正文/说明字号不得小于 15px，标签不得小于 13px；两三行流程或列表优先用 Markdown 列表，不要做成小字卡片。
+示例只示意写法，布局按内容决定：
+```html
+<div style='display:grid;gap:10px'>
+  <div style='padding:12px;border:1px solid var(--line);border-radius:8px'>
+    <b style='color:var(--ink)'>读取</b>
+    <p style='margin:4px 0 0;color:var(--ink-3);font-size:13px'>先把素材读进来。</p>
+  </div>
+</div>
+```"#;
+
 pub const DEFAULT_TASK: &str = "把素材写成一份可直接阅读的笔记，保存到 note.md。只使用素材里的信息，不编造数字、书名、链接。";
 
 /// Analogy, story and concrete example are part of the argument, not
 /// decoration. Keep this rule outside custom prompts so a brief that says
 /// "only conclusions and sections" cannot erase the author's persuasive moves.
-const MATERIAL_COVERAGE_PROMPT: &str = r#"## 素材覆盖
+pub(crate) const MATERIAL_COVERAGE_PROMPT: &str = r#"## 素材覆盖
 作者用来建立问题意识、支撑判断或帮助说服的类比、故事、具体例子，都属于论证本身，必须保留其核心内容：写清例子/类比的对象、它要说明的判断，以及它与正文的关系。不要因为不是“判断句小节”就把它当作背景、寒暄、装饰或广告删掉；真正的广告、赞助和节目安排才可以省略。不要只摘抽象结论，也不要把作者的原话/关键概念只丢在导语之外。
 
 ## 数字可读性
 正文里的年份统一写成阿拉伯数字（例如 1991年），不要写“一九九一年”；这样更适合快速阅读和检索。逐字引用、书名/篇名里的原始数字保持原文。"#;
 
-/// Research mode used by the whiteboard. The task message carries the user's
-/// question and the selected cards; this prompt sets the evidence posture.
-pub const WHITEBOARD_RESEARCH_PROMPT: &str = "You are a research assistant working from a user's whiteboard. The material is a set of cards the user selected: notes, links and image descriptions. Read material.md first. Fetch the links with fetch_url; use search_web when it is available to verify or expand. Write a Chinese research note to note.md: lead with the conclusion, then separate facts, inference and open questions. Every key fact needs its source URL. Never invent numbers, names, quotes or links. If the material does not support a claim, say it is unknown. The note should be useful for a later reader, not a transcript of your process.";
-
 /// Machine-readable source list for the provenance agent. Kept out of the
 /// visible note by using an HTML comment; the note itself stays human-first.
-const CLAIMS_PROMPT: &str = r#"## 史源清单
+pub(crate) const CLAIMS_PROMPT: &str = r#"## 史源清单
 若正文有可核史实，在 note.md 末尾追加一个 HTML 注释块：
 <!-- yebian-claims
 [{"quote":"正文原句","kind":"史载","work":"书名","section":"篇名/卷次","original":"史书原文","url":""}]
@@ -72,9 +92,6 @@ pub struct NoteEngineOptions {
     pub temperature: Option<f32>,
     /// Hard cost guard. This is a guardrail, not a writing rule.
     pub max_prompt_tokens: u64,
-    /// Optional task-specific system prompt. `None` keeps the general-purpose
-    /// agent prompt used by the note pipeline.
-    pub system_prompt: Option<String>,
     /// Search provider used by the optional `search_web` tool. `None` hides the
     /// tool instead of showing one that always fails.
     pub search: Option<SearchConfig>,
@@ -89,7 +106,6 @@ impl Default for NoteEngineOptions {
             max_tokens: None,
             temperature: None,
             max_prompt_tokens: 2_000_000,
-            system_prompt: None,
             search: None,
             mcp: None,
         }
@@ -668,6 +684,12 @@ fn failure(
     }
 }
 
+/// The system prompt is the same for every mode. Only the user-message task
+/// changes, so a mode can never replace the ZCode agent posture.
+fn system_prompt() -> String {
+    format!("{AGENT_BASE}\n\n{NOTE_OUTPUT_CONTRACT}")
+}
+
 pub async fn run(
     ai: &AiConfig,
     root: &Path,
@@ -685,29 +707,7 @@ pub async fn run(
     if let Err(error) = prepare(&workspace, material) {
         return Err(failure(error, &task, &[], &EngineUsage::default(), "", started_at, 0));
     }
-    let base_prompt = options.system_prompt.as_deref().unwrap_or(GENERAL_PURPOSE_PROMPT);
-    let system = format!(
-        "{base_prompt}
-
-{MATERIAL_COVERAGE_PROMPT}
-
-{CLAIMS_PROMPT}
-
-## 输出格式
-笔记是 Markdown。需要图表、卡片、时间线或对比时，写一个自包含的 ```html 代码块；App 会在正文列宽里原样渲染：笔记约 575px，任务弹窗约 680px，窄屏约 350px；按 575px 设计，用相对单位和自动换行，不要按 720px 画死。
-可以用任意布局和强调色；中性色优先用 CSS 变量（--surface/--paper/--line/--ink/--ink-3），保证明暗主题都清楚。
-不要 <script>、<html>/<body>、外链、外部图片、表单；图片用 inline SVG；文字不要溢出；高度自适应；不要为了配图而配图。
-每个 ```html 代码块必须有结尾 ```，不能留下未闭合代码块。视觉块里的正文/说明字号不得小于 15px，标签不得小于 13px；两三行流程或列表优先用 Markdown 列表，不要做成小字卡片。
-示例只示意写法，布局按内容决定：
-```html
-<div style='display:grid;gap:10px'>
-  <div style='padding:12px;border:1px solid var(--line);border-radius:8px'>
-    <b style='color:var(--ink)'>读取</b>
-    <p style='margin:4px 0 0;color:var(--ink-3);font-size:13px'>先把素材读进来。</p>
-  </div>
-</div>
-```"
-    );
+    let system = system_prompt();
     let user = format!(
         "{task}\n\n工作区：{}\n素材文件：material.md\n输出文件：note.md",
         workspace.display()
@@ -1070,5 +1070,27 @@ mod tests {
         assert_eq!(value["modelMs"], 12);
         assert_eq!(value["toolMs"], 3);
         assert_eq!(value["startedAt"], 1);
+    }
+
+    #[test]
+    fn system_prompt_is_the_shared_agent_base() {
+        let system = system_prompt();
+        assert!(system.starts_with(AGENT_BASE));
+        assert!(system.contains("本次任务的交付物是工作区里的 note.md"));
+        assert!(!system.contains("技术笔记"));
+        assert!(!system.contains("素材覆盖"));
+        assert!(!system.contains("yebian-claims"));
+    }
+
+    #[test]
+    fn default_tool_set_is_complete() {
+        let tools = tool_specs(false, Vec::new());
+        let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
+        for expected in ["read_file", "write_file", "edit_file", "list_dir", "bash", "fetch_url"] {
+            assert!(names.contains(&expected), "missing {expected}");
+        }
+        assert!(!names.contains(&"search_web"));
+        let with_search = tool_specs(true, Vec::new());
+        assert!(with_search.iter().any(|tool| tool.name == "search_web"));
     }
 }

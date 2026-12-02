@@ -286,6 +286,7 @@ impl ProductionStore {
         )
         .map_err(db_err)?;
         migrate_ai_key(&conn)?;
+        migrate_default_template(&conn)?;
         migrate_subscription_chain(&conn)?;
         conn.execute(
             "INSERT INTO production_prompt_versions (prompt_id, version, name, description, system, created_at)
@@ -404,12 +405,12 @@ impl ProductionStore {
             bili_logged_in: !cookies.is_empty(),
             bili_name: account.as_ref().map(|item| item.name.clone()).unwrap_or_default(),
             bili_mid: account.as_ref().map(|item| item.mid).unwrap_or(0),
-            default_template: self.setting_or("production.default_template", "video-note"),
+            default_template: self.setting_or("production.default_template", "ai-note"),
             retries: self.setting_number("production.retries", 2.0).max(0.0) as u32,
             notify: self.setting_bool("production.notify", true),
             sound: self.setting_bool("production.sound", true),
             ffmpeg_path: self.setting_or("production.ffmpeg_path", ""),
-            default_prompt: self.setting_or("production.default_prompt", "成文版"),
+            default_prompt: self.setting_or("production.default_prompt", "速览版"),
             default_fields: self
                 .get_setting("production.default_fields")
                 .ok()
@@ -2702,6 +2703,47 @@ fn migrate_auto_daily_cap(conn: &Connection) -> Result<(), String> {
     Ok(())
 }
 
+/// The first engine release still shipped `video-note` as the factory
+/// production default. Existing devices therefore keep opening the wizard on a
+/// legacy pipeline even though the engine is now the product. Migrate that
+/// factory value once; a later deliberate choice is left alone.
+fn migrate_default_template(conn: &Connection) -> Result<(), String> {
+    let migrated: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'production.default_template_v2'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(db_err)?;
+    if migrated.is_some() {
+        return Ok(());
+    }
+    let current: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'production.default_template'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(db_err)?;
+    if matches!(current.as_deref(), Some("video-note") | Some("text-note")) {
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('production.default_template', 'ai-note')
+             ON CONFLICT(key) DO UPDATE SET value = 'ai-note'",
+            [],
+        )
+        .map_err(db_err)?;
+    }
+    conn.execute(
+        "INSERT INTO settings (key, value) VALUES ('production.default_template_v2', '1')
+         ON CONFLICT(key) DO UPDATE SET value = '1'",
+        [],
+    )
+    .map_err(db_err)?;
+    Ok(())
+}
+
 fn migrate_subscription_chain(conn: &Connection) -> Result<(), String> {
     let migrated: Option<String> = conn
         .query_row(
@@ -3398,7 +3440,7 @@ mod tests {
             .into_iter()
             .map(|step| step.key)
             .collect();
-        assert_eq!(keys, ["source", "transcribe", "screen", "terms", "refine", "agent_note", "publish"]);
+        assert_eq!(keys, ["source", "transcribe", "screen", "terms", "agent_note", "publish"]);
     }
 
     #[test]
@@ -3617,6 +3659,49 @@ mod tests {
             .unwrap();
         assert_eq!(kept, "video-note");
         drop(conn);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn default_template_migrates_legacy_factory_value_once() {
+        let (dir, store) = temp_db();
+        {
+            let conn = store.lock().unwrap();
+            conn.execute("DELETE FROM settings WHERE key = 'production.default_template_v2'", [])
+                .unwrap();
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES ('production.default_template', 'video-note')
+                 ON CONFLICT(key) DO UPDATE SET value = 'video-note'",
+                [],
+            )
+            .unwrap();
+            migrate_default_template(&conn).unwrap();
+            let value: String = conn
+                .query_row(
+                    "SELECT value FROM settings WHERE key = 'production.default_template'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(value, "ai-note");
+
+            // The marker makes this one-shot: a later deliberate choice of a
+            // legacy pipeline must survive the next startup.
+            conn.execute(
+                "UPDATE settings SET value = 'video-note' WHERE key = 'production.default_template'",
+                [],
+            )
+            .unwrap();
+            migrate_default_template(&conn).unwrap();
+            let kept: String = conn
+                .query_row(
+                    "SELECT value FROM settings WHERE key = 'production.default_template'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(kept, "video-note");
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -9,6 +9,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::checkpoint::{self, CostModel};
 use super::cite_agent;
+use super::engine_mode;
 use super::clients::{self, AiConfig, AsrConfig, ChatResult, SearchConfig};
 use super::media;
 use super::note_engine;
@@ -159,7 +160,7 @@ pub async fn run(
     // The note engine speaks OpenAI-compatible tool calling. Fail before any
     // ASR/transcription work instead of losing tokens on a provider that cannot
     // carry tools.
-    if job.template_id == "ai-note" && config.protocol != "openai" {
+    if engine_mode::resolve(&job.template_id).is_some() && config.protocol != "openai" {
         return Err("笔记引擎需要 OpenAI 兼容协议（DeepSeek 属于这一类）；当前模型协议不是 OpenAI 兼容，请到设置里切回 DeepSeek/OpenAI 兼容模型".into());
     }
     let price = match config.price.clone() {
@@ -895,23 +896,23 @@ pub async fn run(
             material_text.push_str(screen_context.trim());
         }
         let material = clip_material(&material_text);
+        let mode = engine_mode::resolve(&job.template_id);
+        let capabilities = mode.map(|mode| mode.capabilities).unwrap_or_default();
         let mut engine_options = note_engine::NoteEngineOptions::default();
-        if job.template_id == "tech-note" {
-            engine_options.system_prompt = Some(prompts::technical_system().to_string());
+        // Do not advertise a tool that can only fail. Without a key the agent
+        // still fetches links that are already in the material.
+        if capabilities.search && !search.api_key.trim().is_empty() {
+            engine_options.search = Some(clients::SearchConfig {
+                provider: search.provider.clone(),
+                api_key: search.api_key.clone(),
+            });
         }
-        if job.template_id == "whiteboard-research" {
-            engine_options.system_prompt =
-                Some(note_engine::WHITEBOARD_RESEARCH_PROMPT.to_string());
-            // Do not advertise a tool that can only fail. Without a key the
-            // agent still fetches the URLs already selected on the board.
-            if !search.api_key.trim().is_empty() {
-                engine_options.search = Some(clients::SearchConfig {
-                    provider: search.provider.clone(),
-                    api_key: search.api_key.clone(),
-                });
-            }
+        if capabilities.mcp {
+            engine_options.mcp = crate::mcp::McpSession::connect_from_app(app).await;
         }
-        engine_options.mcp = crate::mcp::McpSession::connect_from_app(app).await;
+        let task = mode
+            .map(|mode| mode.task(&options.note_task))
+            .unwrap_or_else(|| options.note_task.trim().to_string());
         let log = |message: &str| {
             let _ = store.log(id, Some(index), "info", message);
         };
@@ -928,22 +929,8 @@ pub async fn run(
             let _ = store.log(id, Some(index), "info", &format!("#{} {label}{suffix}", turn.index + 1));
         };
         let hooks = note_engine::NoteEngineHooks { log: &log, turn: &turn };
-        let task = if job.template_id == "tech-note" {
-            Some("把素材写成一篇可直接阅读的技术笔记，保存到 note.md。素材里可能包含画面 OCR 证据；只使用素材，不补写没有依据的命令、链接或版本。")
-        } else if !options.note_task.trim().is_empty() {
-            Some(options.note_task.as_str())
-        } else {
-            None
-        };
-        let engine_label = if job.template_id == "whiteboard-research" {
-            "白板研究 Agent"
-        } else if job.template_id == "note-trace" {
-            "笔记溯源 Agent"
-        } else if job.template_id == "tech-note" {
-            "技术笔记 Agent"
-        } else {
-            "AI 成稿（Rust 引擎）"
-        };
+        let task = if task.trim().is_empty() { None } else { Some(task.as_str()) };
+        let engine_label = mode.map(|mode| mode.label).unwrap_or("AI 成稿（Rust 引擎）");
         mark(store, app, id, index, "running", engine_label, token)?;
         store.progress(id, 90, engine_label)?;
         store.log(id, Some(index), "info", &format!("已启动 {engine_label}；不需要保持制作页打开"))?;
@@ -1256,7 +1243,10 @@ pub async fn run(
     if let Some(index) = publish_index {
         mark(store, app, id, index, "done", &note_rel, token)?;
     }
-    if job.template_id == "ai-note" {
+    if engine_mode::resolve(&job.template_id)
+        .map(|mode| mode.capabilities.claims)
+        .unwrap_or(false)
+    {
         if let Some(index) = find_step(&job, "cites") {
             if token.is_cancelled() {
                 return Err("已取消".into());

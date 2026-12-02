@@ -63,15 +63,14 @@ pub fn builtin_templates() -> Vec<TemplateInfo> {
             "技术笔记",
             "基础",
             "基础",
-            "转写后先读画面，再写技术文章；不套操作卡，固定走场景检测与 OCR。",
-            &["来源", "转写", "画面", "校对", "AI 成稿", "入库"],
-            &["bili", "favorites", "file"],
+            "有画面时先读 OCR，再校正术语，然后把原始素材交给同一个 Agent；文本源跳过转写和画面，只做术语校正。",
+            &["来源", "转写", "画面", "术语", "AI 成稿", "入库"],
+            &["bili", "favorites", "file", "text"],
             vec![
                 step("source", "读取来源"),
                 step("transcribe", "转写"),
                 step("screen", "画面识别"),
                 step("terms", "术语校正"),
-                step("refine", "AI 校对"),
                 step("agent_note", "AI 成稿（Agent）"),
                 step("publish", "保存笔记"),
             ],
@@ -91,13 +90,12 @@ pub fn builtin_templates() -> Vec<TemplateInfo> {
             "AI 成稿",
             "基础",
             "基础",
-            "从校对稿直接成稿：Rust 单次引擎读素材、写整篇笔记；一次任务，不需要窗口常开。",
-            &["来源", "校对", "AI 成稿", "入库", "出处"],
+            "素材直接进引擎：Rust Agent 循环自己读素材、整理证据、写整篇笔记；一次任务，不需要窗口常开。",
+            &["来源", "转写", "AI 成稿", "入库", "出处"],
             &["bili", "favorites", "file", "text"],
             vec![
                 step("source", "读取来源"),
                 step("transcribe", "转写"),
-                step("refine", "AI 校对"),
                 step("agent_note", "AI 成稿"),
                 step("publish", "保存笔记"),
                 step("cites", "生成出处"),
@@ -222,8 +220,8 @@ pub fn steps_for(template_id: &str, source_kind: &str, multiple_items: bool) -> 
         .into_iter()
         // A text source is already a transcript; never transcribe it again.
         .filter(|step| !text_source || step.key != "transcribe")
-        // A text source is already the proofread draft; do not refine it again.
-        .filter(|step| !(text_source && template_id == "ai-note" && step.key == "refine"))
+        // Screen evidence needs a video; text keeps transcript + deterministic terms.
+        .filter(|step| !(text_source && step.key == "screen"))
         .map(|step| JobStepSeed { key: step.key, label: step.label })
         .collect::<Vec<_>>();
     let _ = multiple_items;
@@ -258,27 +256,46 @@ mod tests {
     }
 
     #[test]
-    fn ai_note_text_skips_transcribe_and_refine() {
-        let steps = steps_for("ai-note", "text", false);
-        let keys: Vec<&str> = steps.iter().map(|step| step.key.as_str()).collect();
+    fn ai_note_skips_hidden_refine_for_video_and_text() {
+        let text = steps_for("ai-note", "text", false);
+        let keys: Vec<&str> = text.iter().map(|step| step.key.as_str()).collect();
         assert_eq!(keys.first(), Some(&"source"));
         assert_eq!(keys.last(), Some(&"cites"));
         assert!(keys.contains(&"publish"));
         assert!(keys.contains(&"agent_note"));
         assert!(!keys.contains(&"transcribe"));
         assert!(!keys.contains(&"refine"));
+
         let video = steps_for("ai-note", "bili", false);
         assert!(video.iter().any(|step| step.key == "transcribe"));
-        assert!(video.iter().any(|step| step.key == "refine"));
+        assert!(video.iter().all(|step| step.key != "refine"));
+    }
+
+    #[test]
+    fn engine_modes_never_run_a_hidden_llm_before_the_agent() {
+        for id in ["ai-note", "tech-note"] {
+            let steps = steps_for(id, "bili", false);
+            assert!(
+                steps.iter().all(|step| step.key != "refine"),
+                "{id} must not run a hidden LLM before agent_note"
+            );
+        }
+    }
+
+    #[test]
+    fn tech_note_text_source_skips_screen_but_keeps_terms() {
+        let steps = steps_for("tech-note", "text", false);
+        let keys: Vec<&str> = steps.iter().map(|step| step.key.as_str()).collect();
+        assert_eq!(keys, ["source", "terms", "agent_note", "publish"]);
     }
 
     #[test]
     fn tech_note_has_its_own_visual_pipeline() {
         let template = template("tech-note").unwrap();
         let keys: Vec<&str> = template.steps.iter().map(|step| step.key.as_str()).collect();
-        assert_eq!(keys, ["source", "transcribe", "screen", "terms", "refine", "agent_note", "publish"]);
+        assert_eq!(keys, ["source", "transcribe", "screen", "terms", "agent_note", "publish"]);
         assert!(template.sources.contains(&"bili".to_string()));
-        assert!(!template.sources.contains(&"text".to_string()));
+        assert!(template.sources.contains(&"text".to_string()));
     }
 
     #[test]

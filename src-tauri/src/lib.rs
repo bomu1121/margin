@@ -976,9 +976,7 @@ fn whiteboard_research(
         job_id: String::new(),
         data_json: agent_data.clone(),
     })?;
-    let task = format!(
-        "{prompt}\n\n这是用户从白板选中的素材。先读 material.md；链接用 fetch_url 抓正文；有 search_web 就核实和补充。写一篇中文研究笔记到 note.md：结论先行；事实、推断、待查分开；关键事实带来源 URL；不要编造。"
-    );
+    let task = prompt.to_string();
     let request = production::StartJobRequest {
         template_id: "whiteboard-research".to_string(),
         title: "白板研究".to_string(),

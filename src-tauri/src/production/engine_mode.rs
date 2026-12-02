@@ -1,0 +1,241 @@
+//! Registry of note-engine modes.
+//!
+//! The ZCode agent base (`note_engine::system_prompt`) is identical for every
+//! mode. A mode only contributes:
+//! - a task brief placed in the user message (never the system prompt);
+//! - capability switches that gate optional protocol blocks and tools;
+//! - preprocessing defaults and a material plan for the UI/docs.
+//!
+//! Preprocessing may use deterministic tools (ASR, OCR, glossary matching),
+//! but it must never run another LLM pass before the agent. The agent is the
+//! only writer and reads the raw transcript plus evidence from material.md.
+//!
+//! Keeping these in one registry stops template-id string checks from growing
+//! in the pipeline and keeps technical/research specializations honest.
+
+use std::sync::OnceLock;
+
+use serde::Serialize;
+
+use super::note_engine::{CLAIMS_PROMPT, MATERIAL_COVERAGE_PROMPT};
+use super::prompts;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineCapabilities {
+    /// Emit the `yebian-claims` block and run the provenance step.
+    pub claims: bool,
+    /// Keep analogies, stories and concrete examples in an editorial note.
+    pub material_coverage: bool,
+    /// Allow `search_web` when a search provider is configured.
+    pub search: bool,
+    /// Attach configured MCP tools.
+    pub mcp: bool,
+    /// The job carries a user-selected writing recipe in `note_task`.
+    pub writing_recipe: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct EngineModeDefaults {
+    pub note_mode: Option<&'static str>,
+    pub prompt: Option<&'static str>,
+    pub screen_reader: Option<&'static str>,
+}
+
+#[derive(Debug, Clone)]
+pub struct EngineMode {
+    pub id: &'static str,
+    pub label: &'static str,
+    /// Task-scoped writing instructions, sent as the user message.
+    pub brief: String,
+    pub capabilities: EngineCapabilities,
+    /// Human-readable preprocessing chain; documentation/UI only.
+    pub material_plan: Vec<&'static str>,
+    pub defaults: EngineModeDefaults,
+}
+
+impl EngineMode {
+    /// Compose the user message for this mode. The system prompt never changes.
+    pub fn task(&self, note_task: &str) -> String {
+        let mut parts: Vec<&str> = Vec::new();
+        if !self.brief.trim().is_empty() {
+            parts.push(self.brief.trim());
+        }
+        let note_task = note_task.trim();
+        if !note_task.is_empty() {
+            parts.push(RECIPE_HEADER);
+            parts.push(note_task);
+        }
+        if self.capabilities.material_coverage {
+            parts.push(MATERIAL_COVERAGE_PROMPT);
+        }
+        if self.capabilities.claims {
+            parts.push(CLAIMS_PROMPT);
+        }
+        parts.join("\n\n")
+    }
+}
+
+const RECIPE_HEADER: &str = "## 本次写作配方
+以下是本次任务的写作要求。按它组织表达，但不要覆盖系统提示里的输出契约。";
+
+const AI_NOTE_BRIEF: &str = "把素材写成一份可直接阅读、可检索、可标注的笔记，保存到 note.md。下面的写作要求是本次成稿的主配方；主配方没有覆盖的地方，按素材本身的结构来写。";
+
+const WHITEBOARD_BRIEF: &str = "用户在白板上选中了一组卡片，素材已经写入 material.md。先读 material.md；卡片里的链接用 fetch_url 抓正文，有 search_web 就核实和补充。写一篇中文研究笔记到 note.md：结论先行，事实、推断、待查分开；关键事实带来源 URL；不要编造数字、人名、引语或链接。";
+
+pub fn modes() -> &'static [EngineMode] {
+    static MODES: OnceLock<Vec<EngineMode>> = OnceLock::new();
+    MODES
+        .get_or_init(|| {
+            vec![
+                EngineMode {
+                    id: "ai-note",
+                    label: "AI 成稿（Rust 引擎）",
+                    brief: AI_NOTE_BRIEF.into(),
+                    capabilities: EngineCapabilities {
+                        claims: true,
+                        material_coverage: true,
+                        search: false,
+                        mcp: true,
+                        writing_recipe: true,
+                    },
+                    material_plan: vec![
+                        "转写（视频源）",
+                        "素材写入 material.md（文本源直入）",
+                        "引擎读 material.md",
+                        "写 note.md",
+                        "出处（历史类）",
+                    ],
+                    defaults: EngineModeDefaults::default(),
+                },
+                EngineMode {
+                    id: "tech-note",
+                    label: "技术笔记 Agent",
+                    brief: prompts::technical_engine_brief(),
+                    capabilities: EngineCapabilities {
+                        claims: false,
+                        material_coverage: false,
+                        search: false,
+                        mcp: true,
+                        writing_recipe: false,
+                    },
+                    material_plan: vec![
+                        "转写（视频源）",
+                        "画面识别（视频源）",
+                        "术语校正",
+                        "引擎读 material.md",
+                        "写 note.md",
+                    ],
+                    defaults: EngineModeDefaults {
+                        note_mode: Some("analysis"),
+                        prompt: Some("技术笔记"),
+                        screen_reader: Some("vision"),
+                    },
+                },
+                EngineMode {
+                    id: "whiteboard-research",
+                    label: "白板研究 Agent",
+                    brief: WHITEBOARD_BRIEF.into(),
+                    capabilities: EngineCapabilities {
+                        claims: false,
+                        material_coverage: false,
+                        search: true,
+                        mcp: true,
+                        writing_recipe: false,
+                    },
+                    material_plan: vec![
+                        "白板卡片写入 material.md",
+                        "抓链接/检索",
+                        "写 note.md",
+                    ],
+                    defaults: EngineModeDefaults::default(),
+                },
+            ]
+        })
+        .as_slice()
+}
+
+pub fn resolve(template_id: &str) -> Option<&'static EngineMode> {
+    modes().iter().find(|mode| mode.id == template_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_mode_has_a_label_brief_and_plan() {
+        for mode in modes() {
+            assert!(!mode.label.trim().is_empty(), "{}", mode.id);
+            assert!(!mode.brief.trim().is_empty(), "{}", mode.id);
+            assert!(!mode.material_plan.is_empty(), "{}", mode.id);
+        }
+    }
+
+    #[test]
+    fn editorial_and_technical_capabilities_do_not_leak() {
+        let editorial = resolve("ai-note").expect("ai-note");
+        assert!(editorial.capabilities.claims);
+        assert!(editorial.capabilities.material_coverage);
+        assert!(editorial.capabilities.writing_recipe);
+        assert!(!editorial.capabilities.search);
+
+        let technical = resolve("tech-note").expect("tech-note");
+        assert!(!technical.capabilities.claims);
+        assert!(!technical.capabilities.material_coverage);
+        assert!(!technical.capabilities.search);
+    }
+
+    #[test]
+    fn task_scopes_the_brief_and_gates_protocols() {
+        let technical = resolve("tech-note").expect("tech-note");
+        let task = technical.task("");
+        assert!(task.contains("技术笔记"));
+        assert!(!task.contains("yebian-claims"));
+        assert!(!task.contains("素材覆盖"));
+
+        let editorial = resolve("ai-note").expect("ai-note");
+        let task = editorial.task("写作配方：速览版");
+        assert!(task.contains("本次写作配方"));
+        assert!(task.contains("速览版"));
+        assert!(task.contains("yebian-claims"));
+        assert!(task.contains("素材覆盖"));
+    }
+
+    #[test]
+    fn whiteboard_mode_owns_search_without_claims() {
+        let mode = resolve("whiteboard-research").expect("whiteboard-research");
+        assert!(mode.capabilities.search);
+        assert!(!mode.capabilities.claims);
+        let task = mode.task("研究一下这个主题");
+        assert!(task.contains("material.md"));
+        assert!(task.contains("来源 URL"));
+        assert!(task.contains("研究一下这个主题"));
+    }
+
+    #[test]
+    fn tech_note_defaults_match_the_engine_mode() {
+        let mode = resolve("tech-note").expect("tech-note");
+        assert_eq!(mode.defaults.note_mode, Some("analysis"));
+        assert_eq!(mode.defaults.prompt, Some("技术笔记"));
+        assert_eq!(mode.defaults.screen_reader, Some("vision"));
+    }
+
+    #[test]
+    fn engine_plans_never_include_a_hidden_llm_pass() {
+        for mode in modes() {
+            assert!(
+                mode.material_plan.iter().all(|step| !step.contains("校对")),
+                "{} must not run a hidden LLM pass before the agent",
+                mode.id
+            );
+        }
+    }
+
+    #[test]
+    fn legacy_templates_have_no_engine_mode() {
+        assert!(resolve("video-note").is_none());
+        assert!(resolve("text-note").is_none());
+        assert!(resolve("note-trace").is_none());
+    }
+}

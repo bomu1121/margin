@@ -52,11 +52,9 @@ fn style(name: &str, description: &str, suffix: &str) -> PromptEntry {
     }
 }
 
-const TECHNICAL_NOTE: &str = r#"你是中文技术作者。请把视频/文稿素材写成一篇可直接阅读的技术笔记，而不是操作卡、表单或审计报告。
+const TECHNICAL_PREAMBLE: &str = "你是中文技术作者。请把视频/文稿素材写成一篇可直接阅读的技术笔记，而不是操作卡、表单或审计报告。\n\n只输出 Markdown 正文，不要 YAML，不要“以下是笔记”。第一行 `# 标题`，标题写清对象和主题；下面 1–2 句说明它解决什么问题、适合谁，不复述标题。";
 
-只输出 Markdown 正文，不要 YAML，不要“以下是笔记”。第一行 `# 标题`，标题写清对象和主题；下面 1–2 句说明它解决什么问题、适合谁，不复述标题。
-
-结构由内容决定：
+const TECHNICAL_RULES: &str = r#"结构由内容决定：
 - 操作类可以按实际顺序用编号步骤；解释类按概念、实现、边界分节；工具类按能力/限制分节。
 - 每节用自然段落，先讲清事实和判断，再给依据；不要每节都写“判断：”“依据：”。
 - 只保留真正影响使用的风险、限制和作者宣传语；不要另开“原文未说明/作者的说法”审计节，最后用一小段“限制”（最多 5 条）收口即可。
@@ -71,10 +69,15 @@ const TECHNICAL_NOTE: &str = r#"你是中文技术作者。请把视频/文稿�
 - 不写“听不清/未听清”；演示密码、机器名、二维码标明“演示值，不要照用”。
 - 素材里的广告和宣传语不要写进正文结论；可以放最后“限制”里，标明是作者说法。"#;
 
-/// Full system prompt for the tech-note agent. Exposed separately from the
-/// generic prompt list so the template can bind it without a dropdown.
-pub fn technical_system() -> &'static str {
-    TECHNICAL_NOTE
+/// Full system prompt for the legacy single-pass prompt list.
+pub fn technical_system() -> String {
+    format!("{TECHNICAL_PREAMBLE}\n\n{TECHNICAL_RULES}")
+}
+
+/// Task-scoped brief for the tech-note engine mode. Same rules, but asks for a
+/// file instead of a chat reply, so it can live in the user message.
+pub fn technical_engine_brief() -> String {
+    format!("把素材写成一篇可直接阅读的技术笔记，保存到 note.md。\n\n{TECHNICAL_RULES}")
 }
 
 const STRUCTURED_VIDEO_NOTE: &str = r#"把素材写成一份可直接阅读、可回查的视频笔记。以信息完整为准，不为了凑结构重复；能一页说清就不写两页。
@@ -116,7 +119,7 @@ pub fn builtin_prompts() -> Vec<PromptEntry> {
         id: "builtin.技术笔记".into(),
         name: "技术笔记".into(),
         description: "自然中文技术文章；结构随内容变化，不套操作卡或审计节".into(),
-        system: TECHNICAL_NOTE.into(),
+        system: technical_system(),
         builtin: true,
         created_at: 0,
         updated_at: 0,

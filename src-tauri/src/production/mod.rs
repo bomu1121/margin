@@ -7,6 +7,7 @@
 
 pub(crate) mod clients;
 mod classify;
+mod engine_mode;
 mod facts;
 mod history;
 pub(crate) mod cite_agent;
@@ -869,7 +870,7 @@ pub struct SubscriptionInput {
 
 fn default_interval() -> u32 { 30 }
 fn default_subscription_template() -> String { "ai-note".into() }
-fn default_subscription_prompt() -> String { "视频笔记·结构版".into() }
+fn default_subscription_prompt() -> String { "速览版".into() }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -1843,10 +1844,20 @@ impl ProductionService {
         {
             return Err("操作稿目前只支持视频笔记和文稿笔记".into());
         }
-        if request.template_id == "tech-note" {
-            request.options.note_mode = "analysis".into();
-            request.options.prompt = "技术笔记".into();
-            request.options.screen_reader = "vision".into();
+        if let Some(defaults) = engine_mode::resolve(&request.template_id).map(|mode| mode.defaults) {
+            if let Some(note_mode) = defaults.note_mode {
+                request.options.note_mode = note_mode.into();
+            }
+            if let Some(prompt) = defaults.prompt {
+                request.options.prompt = prompt.into();
+            }
+            if let Some(screen_reader) = defaults.screen_reader {
+                // A text source has no frames; let it skip the mode's vision
+                // default instead of failing the whole request.
+                if request.source.kind != "text" {
+                    request.options.screen_reader = screen_reader.into();
+                }
+            }
         }
         let screen_reader = request.options.screen_reader.trim().to_ascii_lowercase();
         request.options.screen_reader = match screen_reader.as_str() {
@@ -2042,7 +2053,10 @@ impl ProductionService {
         if let Some(prompt) = prompt.map(str::trim).filter(|value| !value.is_empty()) {
             let mut options = existing.options.clone();
             options.prompt = prompt.to_string();
-            if existing.template_id == "ai-note" {
+            if engine_mode::resolve(&existing.template_id)
+                .map(|mode| mode.capabilities.writing_recipe)
+                .unwrap_or(false)
+            {
                 // `note_task` is the resolved writing brief, not the prompt name;
                 // without refreshing it the rerun would keep the old recipe.
                 let custom = self
