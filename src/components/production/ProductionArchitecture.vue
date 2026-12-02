@@ -86,10 +86,10 @@ const techDetails: Record<string, { title: string; tag: string; body: string; po
     points: ['只读文字，不理解“这个界面在做什么”', '误读会进“待确认”，不直接当事实'],
   },
   writer: {
-    title: '技术成文',
-    tag: 'TECHNICAL_NOTE',
-    body: '画面证据压成短句后，和技术转写一起交给技术写作提示词。模型只负责组织文章，不自己调 ffmpeg。',
-    points: ['工具在链路里，不在模型手里', '结构随内容变化，不强制操作卡'],
+    title: 'Agent 成稿',
+    tag: 'TECHNICAL_NOTE + note_engine',
+    body: '画面证据压成短句后，和技术转写一起交给同一个 Agent。Agent 用文件工具读素材、写 note.md；它看不到 ffmpeg/Python 工具表。',
+    points: ['画面工具在链路里，不在模型手里', '成稿复用 AI 成稿的 Agent 循环'],
   },
   validate: {
     title: '发布前校验',
@@ -104,10 +104,10 @@ const activeDetail = computed(() =>
 )
 
 const compareRows = [
-  ['拓扑', '循环：模型 ↔ 工具，多回合', '流水线：固定步骤，最后单次成文'],
-  ['工具权限', '模型自己决定调用哪个工具', '工具在链路里，模型看不到工具表'],
-  ['结束条件', '模型不再调用工具，写出 note.md', '固定步骤跑完 + 技术校验通过'],
-  ['产物', 'note.md + 每轮工具轨迹 + 出处', 'screen-01.json + 校验报告 + 技术笔记'],
+  ['拓扑', '纯 Agent 循环：模型 ↔ 工具，多回合', '画面准备 + 复用同一个 Agent 成稿'],
+  ['工具权限', '模型自己决定调用哪个工具', '画面工具在链路里；成稿用 Agent 文件工具'],
+  ['结束条件', '模型不再调用工具，写出 note.md', '固定准备步骤 + Agent 写出 note.md + 校验'],
+  ['产物', 'note.md + 每轮工具轨迹 + 出处', 'screen-01.json + Agent trace + 技术笔记'],
   ['最适合', '长视频、访谈、需要查证和论证', '技术讲解、工具介绍、UI 证据多的视频'],
   ['主要风险', '多跑几轮，成本和延迟不可预测', 'OCR 误读、抽帧漏掉短暂弹窗'],
 ]
@@ -126,8 +126,8 @@ const zcode = {
         <div class="prod-eyebrow">制作 / 引擎</div>
         <h1>引擎不是一条线</h1>
         <p class="engine-lead">
-          AI 成稿是一个会自己调工具的 agent；技术笔记是一条先把画面变成证据的固定工具链。
-          它们共用来源、转写、校对和入库，但中间那一层完全不同。
+          AI 成稿是一个会自己调工具的 agent；技术笔记先把画面变成证据，再把同一套 Agent 成稿引擎接在后面。
+          一个从素材直接进循环，一个先补画面证据再进循环。
         </p>
       </div>
       <div class="engine-mode-switch" role="tablist" aria-label="查看哪条链路">
@@ -137,7 +137,7 @@ const zcode = {
         </button>
         <button type="button" :class="{ 'is-on': mode === 'tech' }" @click="mode = 'tech'">
           <ScanText :size="15" />
-          <span><b>技术笔记</b><small>固定工具链</small></span>
+          <span><b>技术笔记</b><small>画面 + Agent</small></span>
         </button>
       </div>
     </header>
@@ -256,9 +256,9 @@ const zcode = {
       <div class="stage-top">
         <div>
           <span class="stage-kicker">模板 B / 技术笔记</span>
-          <h2>固定工具链：先把画面变成证据</h2>
+          <h2>画面准备 + 同一个 Agent 成稿</h2>
         </div>
-        <span class="stage-chip is-gold"><LockKeyhole :size="12" /> 工具不在模型手里</span>
+        <span class="stage-chip is-gold"><LockKeyhole :size="12" /> 画面工具在链路里</span>
       </div>
 
       <div class="tech-canvas">
@@ -270,7 +270,7 @@ const zcode = {
           <ArrowDown :size="11" class="rail-arrow" />
           <div class="tech-node"><span>03</span><b>术语校正</b><small>规范名 / 别名 / 待确认</small></div>
           <ArrowDown :size="11" class="rail-arrow" />
-          <div class="tech-node is-key"><span>04</span><b>技术成文</b><small>TECHNICAL_NOTE</small></div>
+          <div class="tech-node is-key"><span>04</span><b>AI 成稿（Agent）</b><small>复用 6 工具循环 · note.md</small></div>
           <ArrowDown :size="11" class="rail-arrow" />
           <div class="tech-node"><span>05</span><b>发布前校验</b><small>URL / 命令 / 长度</small></div>
           <ArrowDown :size="11" class="rail-arrow" />
@@ -298,12 +298,12 @@ const zcode = {
           <button type="button" class="tech-evidence" :class="{ 'is-active': activeTech === 'writer' }" @click="activeTech = 'writer'">
             <span>05</span><b>短证据注入</b><small>screen-01.json</small>
           </button>
-          <div class="evidence-join"><ArrowRight :size="12" /> 证据进入“技术成文”</div>
+          <div class="evidence-join"><ArrowRight :size="12" /> 证据进入 Agent 成稿</div>
         </div>
 
         <div class="tech-lock">
           <LockKeyhole :size="18" />
-          <div><b>模型看不到 ffmpeg / Python 工具表</b><span>它只收到压缩后的画面证据。工具调用是链路行为，不是模型行为。</span></div>
+          <div><b>画面工具在链路里，成稿仍走 Agent</b><span>模型看不到 ffmpeg/Python 工具表，只收到画面证据；写 note.md 时复用 AI 成稿的 6 文件工具循环。</span></div>
         </div>
       </div>
 
@@ -341,9 +341,9 @@ const zcode = {
         </div>
         <div class="topology-card is-tech">
           <div class="topology-icon"><GitBranch :size="17" /></div>
-          <b>技术笔记 · 流水线拓扑</b>
-          <span>主线 + 画面支路</span>
-          <small>重点是“先拿到什么证据”由模板决定。</small>
+          <b>技术笔记 · 流水线 + Agent</b>
+          <span>画面准备 → Agent 成稿</span>
+          <small>证据由模板准备，写作复用同一个 Agent。</small>
         </div>
       </div>
       <div class="compare-table">
