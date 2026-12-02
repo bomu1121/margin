@@ -109,4 +109,4 @@ App 内：制作台 → 视频笔记 → 第 2 步选「分析稿」→ 第 3 �
 - 收藏夹 4 个样本都是“项目介绍/工具选型”，不是安装教程；样例不能外推到所有技术视频。
 - 没接 Gemini/Twelve Labs/Qwen-VL；没有人工逐条执行验证，也没有独立 visual-judge。
 - Python 依赖不是安装包自带；目标机器没有 Python/RapidOCR 时会回退 Windows OCR，质量会下降。
-- Release 已重打：NSIS 19,298,660 B / 18.40 MiB，主程序 28,337,664 B（未安装验收）。
+- Release 已重打：NSIS 19,286,152 B / 18.39 MiB，主程序 28,344,832 B（未安装验收）。
