@@ -108,6 +108,7 @@ const promptChoices = computed(() => visiblePrompts.value.map((item) => item.nam
 const selectedTemplate = computed(() => templateById(production.templates, templateId.value))
 const supportsOperation = computed(() => ['video-note', 'text-note'].includes(templateId.value))
 const supportsScreen = computed(() => templateId.value === 'video-note' && sourceKind.value !== 'text')
+const isTechNote = computed(() => templateId.value === 'tech-note')
 const isOperation = computed(() => supportsOperation.value && noteMode.value === 'operation')
 const operationHint = computed(() => {
   if (!supportsOperation.value || isOperation.value) return false
@@ -579,7 +580,7 @@ async function start(): Promise<void> {
   starting.value = true
   error.value = ''
   const options = {
-    prompt: prompt.value,
+    prompt: isTechNote.value ? '技术笔记' : prompt.value,
     tags: [],
     fields: [],
     split: split.value,
@@ -591,7 +592,7 @@ async function start(): Promise<void> {
     traceClaims: Math.max(3, Math.min(20, Number(traceClaims.value) || 10)),
     drillCount: drillCount.value,
     mindDepth: mindDepth.value,
-    styles: [styleA.value, styleB.value],
+    styles: isTechNote.value ? ['技术笔记'] : [styleA.value, styleB.value],
     destination: destination.value,
     folder: destination.value === 'folder' ? destinationFolder.value : '',
     noteTask: templateId.value === 'ai-note' ? noteTask.value.trim() : '',
@@ -601,7 +602,7 @@ async function start(): Promise<void> {
       .map((item) => item.trim())
       .filter(Boolean),
     sourceNotes: sourceNotesText.value.trim(),
-    screenReader: supportsScreen.value && screenVision.value ? 'vision' : 'off',
+    screenReader: isTechNote.value ? 'vision' : (supportsScreen.value && screenVision.value ? 'vision' : 'off'),
   }
   try {
     const requests: ProductionStartRequest[] = splitByVideo.value
@@ -943,12 +944,16 @@ onBeforeUnmount(() => {
               <span>笔记标题</span>
               <input v-model="title" class="prod-input" :placeholder="displayTitle()" @input="onTitleInput" />
             </label>
-            <label v-if="selectedTemplate?.id !== 'ai-note' && !isOperation" class="prod-field">
+            <label v-if="selectedTemplate?.id !== 'ai-note' && !isOperation && !isTechNote" class="prod-field">
               <span>提示词风格</span>
               <select v-model="prompt" class="prod-select">
                 <option v-for="name in promptChoices" :key="name" :value="name">{{ name }}</option>
               </select>
             </label>
+            <div v-else-if="isTechNote" class="prod-field is-wide">
+              <span>提示词风格</span>
+              <p class="prod-wizard-hint">技术笔记固定链路：转写 → 画面识别 → 术语校正 → 校对 → 技术成文；提示词已锁定。</p>
+            </div>
             <div v-else-if="isOperation" class="prod-field is-wide">
               <span>提示词风格</span>
               <p class="prod-wizard-hint">操作稿使用内置结构：前提 → 步骤 → 验证 → 风险 → 未验证 → 素材缺失 → 来源。</p>
@@ -1067,7 +1072,7 @@ onBeforeUnmount(() => {
             <div class="prod-summary-row"><dt>模板</dt><dd>{{ selectedTemplate?.name }} · {{ selectedTemplate?.pipeline.join(' → ') }}</dd></div>
             <div class="prod-summary-row"><dt>形态</dt><dd>{{ isOperation ? '操作稿 · 前提/步骤/验证/风险' : '分析稿 · 结论/论证/限定' }}</dd></div>
             <div class="prod-summary-row"><dt>标题</dt><dd>{{ splitByVideo ? '每个视频使用自己的标题' : displayTitle() }}</dd></div>
-            <div class="prod-summary-row"><dt>提示词</dt><dd>{{ selectedTemplate?.id === 'ai-note' ? (noteTask.trim() ? '自定义写作要求' : 'Rust 单次引擎 · 一句话版') : isOperation ? '操作稿（内置结构）' : prompt }}</dd></div>
+            <div class="prod-summary-row"><dt>提示词</dt><dd>{{ selectedTemplate?.id === 'ai-note' ? (noteTask.trim() ? '自定义写作要求' : 'Rust 单次引擎 · 一句话版') : isTechNote ? '技术笔记（固定链路）' : isOperation ? '操作稿（内置结构）' : prompt }}</dd></div>
             <div class="prod-summary-row"><dt>打标</dt><dd>自动：按内容类型打 2–4 个领域/主题标签</dd></div>
             <div class="prod-summary-row"><dt>入库</dt><dd>{{ destination === 'auto' ? '自动归类（模型从已有文件夹选择）' : destinationFolder }}</dd></div>
             <div class="prod-summary-row"><dt>输出</dt><dd>{{ splitByVideo ? `创建 ${selectedVideos.length} 个任务，每个视频一篇笔记` : '保存到笔记库' }}</dd></div>

@@ -153,8 +153,8 @@ export function disposeProductionUpdates(): void {
 
 // 制作台只暴露当前实际在用的链路；旧任务仍能读取自身数据，
 // 但不再有可选的旧模板入口。
-const VISIBLE_TEMPLATE_IDS = new Set(['video-note', 'text-note', 'ai-note', 'trace'])
-const VISIBLE_BUILTIN_PROMPTS = new Set(['速览版', '技术笔记'])
+const VISIBLE_TEMPLATE_IDS = new Set(['video-note', 'tech-note', 'text-note', 'ai-note', 'trace'])
+const VISIBLE_BUILTIN_PROMPTS = new Set(['速览版'])
 
 export const visibleTemplates = computed(() =>
   production.templates.filter((template) => VISIBLE_TEMPLATE_IDS.has(template.id)),
