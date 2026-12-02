@@ -1245,6 +1245,104 @@ button.curation-review,
 }
 .rail-orphans .anno.is-orphan { border-left-color: var(--gold); background: transparent; }
 
+/* ---------- reading margin: relation map ----------
+ * The inline map is part of the page margin, so it has no card, no dark stage
+ * and no glow. Its canvas reads the same --ink/--line tokens as the article;
+ * the fullscreen overlay remains a separate dark data view. */
+.note-layout .graph-card {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+  color: var(--ink);
+}
+.note-layout .graph-card::before { display: none; }
+.note-layout .graph-head {
+  align-items: center;
+  gap: 10px;
+  padding: 2px 0 0;
+}
+.note-layout .graph-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.note-layout .graph-heading b {
+  color: var(--ink);
+  font-size: var(--fs-head);
+  font-weight: 500;
+}
+.note-layout .graph-summary {
+  color: var(--ink-3);
+  font-family: var(--sans);
+  font-size: var(--fs-meta);
+  white-space: nowrap;
+}
+.note-layout .graph-expand {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-3);
+  opacity: .5;
+  transition: opacity .12s ease, color .12s ease;
+}
+.note-layout .graph-expand:hover {
+  border: 0;
+  color: var(--ink);
+  opacity: 1;
+}
+.note-layout .graph-expand:disabled {
+  cursor: default;
+  opacity: .22;
+}
+.note-layout .graph-stage {
+  height: 300px;
+  margin-top: 6px;
+}
+.note-layout .graph-tip {
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--surface) 97%, transparent);
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--ink) 12%, transparent);
+}
+.note-layout .graph-tip span { color: var(--ink-3); }
+.note-layout .graph-tip b { color: var(--ink); }
+.note-layout .graph-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 8px;
+  padding: 16px 0 14px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-3);
+  font-family: var(--sans);
+  font-size: var(--fs-meta);
+  line-height: 1.6;
+}
+.note-layout .graph-empty b {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.note-layout .graph-foot {
+  gap: 10px;
+  padding: 6px 0 0;
+  color: var(--ink-3);
+}
+.note-layout .graph-legend { gap: 10px; color: var(--ink-3); }
+.note-layout .graph-legend i { box-shadow: none; }
+.note-layout .legend-note { background: var(--blue); }
+.note-layout .legend-tag { background: var(--ink-3); }
+.note-layout .legend-person { background: var(--green); }
+.note-layout .legend-period { background: var(--ink-2); }
+.note-layout .graph-hint { color: var(--ink-3); }
+
+/* The fullscreen map keeps its dark canvas, but its header follows the
+ * app's Chinese section labels instead of the old Latin eyebrow. */
+.graph-overlay .graph-eyebrow { letter-spacing: .04em; }
+
 /* Floating annotation sheet used when the page margin is collapsed. It is
  * deliberately a small opaque-ish sheet: here it overlays text, unlike the
  * transparent margin cards. */

@@ -39,6 +39,8 @@ interface Body {
 
 const ATTR_RADIUS = 0.58
 const RELATED_RADIUS = 0.94
+// Keep related notes outside the attribute ring and clear of the center disc.
+const MIN_RELATED_RADIUS = 0.76
 const TICKS = 280
 
 function clampRadius(body: Body, max: number): void {
@@ -172,6 +174,11 @@ export function layoutLocalGraph(graph: LocalGraph): LocalGraphLayout {
       note.vx *= 0.82
       note.vy *= 0.82
       clampRadius(note, 1)
+      const radius = Math.hypot(note.x, note.y) || 1e-6
+      if (radius < MIN_RELATED_RADIUS) {
+        note.x = (note.x / radius) * MIN_RELATED_RADIUS
+        note.y = (note.y / radius) * MIN_RELATED_RADIUS
+      }
     }
   }
 

@@ -36,25 +36,69 @@ const tooltip = ref<{
   below: boolean
 } | null>(null)
 
+interface GraphPalette {
+  note: string
+  tag: string
+  person: string
+  period: string
+  ink: string
+  ink2: string
+  paper: string
+  surface: string
+  gold: string
+}
+
 const GRAPH_THEME_COLORS: Record<string, { note: string; tag: string; person: string; period: string }> = {
   neutral: { note: '#4493f8', tag: '#8b949e', person: '#3fb950', period: '#6e7681' },
   warm: { note: '#5aa7f0', tag: '#93938c', person: '#5cc98e', period: '#7c7c76' },
   graphite: { note: '#7170ff', tag: '#8a8f98', person: '#27a644', period: '#6e7681' },
   noblue: { note: '#e07a5f', tag: '#91897c', person: '#5cc98e', period: '#7c756b' },
 }
-const COLORS = {
-  note: '#4493f8',
-  tag: '#8b949e',
-  person: '#3fb950',
-  period: '#6e7681',
-  text: '#e6e9ef',
-  text2: '#c2ccd9',
-  text3: '#7e8b9b',
+
+/* The inline graph sits on the reading paper, so it borrows the page tokens
+ * and follows light/dark automatically. The fullscreen graph stays a dedicated
+ * dark data canvas. Both share node semantics (blue note, gray tag, green person). */
+const OVERLAY_PALETTE: GraphPalette = {
+  ...GRAPH_THEME_COLORS.neutral,
+  ink: '#e6e9ef',
+  ink2: '#c2ccd9',
+  paper: '#080b10',
+  surface: '#161b22',
+  gold: '#e3ad4f',
+}
+
+const PAPER_PALETTE: GraphPalette = {
+  ...GRAPH_THEME_COLORS.neutral,
+  ink: '#1f2328',
+  ink2: '#57606a',
+  paper: '#f6f8fa',
+  surface: '#ffffff',
+  gold: '#9a6700',
+}
+
+function palette(overlay: boolean): GraphPalette {
+  return overlay ? OVERLAY_PALETTE : PAPER_PALETTE
 }
 
 function syncThemeColors(): void {
-  const theme = document.documentElement.dataset.theme ?? 'neutral'
-  Object.assign(COLORS, GRAPH_THEME_COLORS[theme] ?? GRAPH_THEME_COLORS.neutral)
+  const root = document.documentElement
+  const computed = getComputedStyle(root)
+  const read = (name: string, fallback: string): string =>
+    computed.getPropertyValue(name).trim() || fallback
+  const theme = root.dataset.theme ?? 'neutral'
+  const overlay = GRAPH_THEME_COLORS[theme] ?? GRAPH_THEME_COLORS.neutral
+  Object.assign(OVERLAY_PALETTE, overlay)
+  Object.assign(PAPER_PALETTE, {
+    note: read('--blue', PAPER_PALETTE.note),
+    tag: read('--ink-3', PAPER_PALETTE.tag),
+    person: read('--green', PAPER_PALETTE.person),
+    period: read('--ink-2', PAPER_PALETTE.period),
+    ink: read('--ink', PAPER_PALETTE.ink),
+    ink2: read('--ink-2', PAPER_PALETTE.ink2),
+    paper: read('--paper', PAPER_PALETTE.paper),
+    surface: read('--surface', PAPER_PALETTE.surface),
+    gold: read('--gold', PAPER_PALETTE.gold),
+  })
 }
 
 function onThemeChange(): void {
@@ -67,6 +111,11 @@ const SUMMARY = computed(() => {
   if (!value) return '0 个连接'
   const notes = value.related.length ? ` · ${value.related.length} 篇邻居` : ''
   return `${value.attrs.length} 个连接${notes}`
+})
+
+const isEmpty = computed(() => {
+  const value = layout.value
+  return !value || (value.attrs.length === 0 && value.related.length === 0)
 })
 
 let resizeObserver: ResizeObserver | null = null
@@ -109,11 +158,11 @@ interface DrawNode {
   center?: boolean
 }
 
-function kindColor(kind: string): string {
-  if (kind === 'note') return COLORS.note
-  if (kind === 'person') return COLORS.person
-  if (kind === 'period' || kind === 'source') return COLORS.period
-  return COLORS.tag
+function kindColor(kind: string, colors: GraphPalette): string {
+  if (kind === 'note') return colors.note
+  if (kind === 'person') return colors.person
+  if (kind === 'period' || kind === 'source') return colors.period
+  return colors.tag
 }
 
 function rgba(hex: string, alpha: number): string {
@@ -133,18 +182,6 @@ function labelOf(node: GraphNode): string {
 
 function easeOut(value: number): number {
   return 1 - Math.pow(1 - value, 3)
-}
-
-function titleLines(title: string, maxChars: number): string[] {
-  const cleaned = title.replace(/^【[^】]*】/, '').replace(/\s+/g, ' ').trim()
-  const lines: string[] = []
-  let rest = cleaned
-  while (rest && lines.length < 2) {
-    lines.push(rest.slice(0, maxChars))
-    rest = rest.slice(maxChars)
-  }
-  if (rest && lines.length) lines[lines.length - 1] += '…'
-  return lines
 }
 
 function setupCanvas(canvas: HTMLCanvasElement): CanvasRenderingContext2D | null {
@@ -206,6 +243,7 @@ function drawNodes(
   progress: number,
   overlay: boolean,
 ): DrawNode[] {
+  const colors = palette(overlay)
   const nodes: DrawNode[] = [
     {
       key: value.current.id,
@@ -214,8 +252,8 @@ function drawNodes(
       full: currentTitle.value,
       x: 0,
       y: 0,
-      r: overlay ? 64 : 30,
-      color: COLORS.note,
+      r: overlay ? 64 : 26,
+      color: colors.note,
       center: true,
     },
   ]
@@ -228,7 +266,7 @@ function drawNodes(
       x: attr.x,
       y: attr.y,
       r: attrRadius(attr.weight, overlay),
-      color: kindColor(attr.node.kind),
+      color: kindColor(attr.node.kind, colors),
       attrId: attr.node.label,
     })
   }
@@ -236,12 +274,12 @@ function drawNodes(
     nodes.push({
       key: related.node.id,
       kind: 'note',
-      label: noteShort(related.note.title, overlay ? 15 : 9),
+      label: noteShort(related.note.title, overlay ? 24 : 28),
       full: related.note.title,
       x: related.x,
       y: related.y,
       r: relatedRadius(related.weight, overlay),
-      color: COLORS.note,
+      color: colors.note,
       noteId: related.note.id,
     })
   }
@@ -322,25 +360,28 @@ function drawGraph(
   const value = layout.value
   if (!context || !scene || !value) return
 
+  const colors = palette(overlay)
   const color = (hex: string, alpha: number) => rgba(hex, alpha)
-  const labelFontSize = overlay ? 12.5 : 10
+  const labelFontSize = overlay ? 12.5 : 12
   const labelFont = `500 ${labelFontSize}px "Sora", "PingFang SC", "Microsoft YaHei", sans-serif`
-  const centerFont = `${overlay ? 15 : 10.5}px "Newsreader", "Noto Serif SC", "Songti SC", serif`
+  const centerFont = `${overlay ? 17 : 12.5}px "Newsreader", "Noto Serif SC", "Songti SC", serif`
   const localAlpha = Math.min(1, progress * 1.35)
 
   context.save()
   context.globalAlpha = localAlpha
 
-  context.save()
-  context.strokeStyle = 'rgba(255,255,255,0.055)'
-  context.lineWidth = 1
-  context.setLineDash([2, 7])
-  for (const radius of [0.58, 0.94]) {
-    context.beginPath()
-    context.arc(scene.cx, scene.cy, Math.max(0, radius * scene.scale * progress), 0, Math.PI * 2)
-    context.stroke()
+  if (overlay) {
+    context.save()
+    context.strokeStyle = color(colors.ink, 0.055)
+    context.lineWidth = 1
+    context.setLineDash([2, 7])
+    for (const radius of [0.58, 0.94]) {
+      context.beginPath()
+      context.arc(scene.cx, scene.cy, Math.max(0, radius * scene.scale * progress), 0, Math.PI * 2)
+      context.stroke()
+    }
+    context.restore()
   }
-  context.restore()
 
   const nodes = drawNodes(value, scene, progress, overlay)
   const nodeById = new Map(nodes.map((node) => [node.key, node]))
@@ -358,7 +399,7 @@ function drawGraph(
       ? hoverId.value === edge.source || hoverId.value === edge.target
       : false
     const dimmed = Boolean(hoverId.value) && !connected
-    const alpha = dimmed ? 0.13 : connected ? 0.9 : 0.42
+    const alpha = dimmed ? 0.12 : connected ? 0.92 : overlay ? 0.42 : 0.66
     const bend = (index % 2 === 0 ? 1 : -1) * (overlay ? 16 : 7)
     const control = edgePath(source, target, bend)
     const gradient = context.createLinearGradient(source.x, source.y, target.x, target.y)
@@ -402,10 +443,10 @@ function drawGraph(
     context.beginPath()
     context.arc(x, y, radius, 0, Math.PI * 2)
     context.fill()
-    context.strokeStyle = 'rgba(8, 11, 16, 0.9)'
+    context.strokeStyle = color(colors.paper, 0.92)
     context.lineWidth = overlay ? 2 : 1.5
     context.stroke()
-    context.strokeStyle = 'rgba(255,255,255,0.28)'
+    context.strokeStyle = color(colors.ink, overlay ? 0.28 : 0.16)
     context.lineWidth = 1
     context.beginPath()
     context.arc(x, y, radius + (overlay ? 3.2 : 2.2), 0, Math.PI * 2)
@@ -426,16 +467,16 @@ function drawGraph(
     center.y,
     center.r,
   )
-  disc.addColorStop(0, '#252b33')
-  disc.addColorStop(1, '#10151b')
+  disc.addColorStop(0, colors.surface)
+  disc.addColorStop(1, colors.paper)
   context.fillStyle = disc
   context.beginPath()
   context.arc(center.x, center.y, center.r, 0, Math.PI * 2)
   context.fill()
-  context.strokeStyle = rgba(COLORS.note, 0.72)
+  context.strokeStyle = color(colors.note, 0.72)
   context.lineWidth = overlay ? 1.4 : 1.1
   context.stroke()
-  context.strokeStyle = 'rgba(255,255,255,0.08)'
+  context.strokeStyle = color(colors.ink, overlay ? 0.08 : 0.12)
   context.lineWidth = 1
   context.beginPath()
   context.arc(center.x, center.y, center.r + 5, 0, Math.PI * 2)
@@ -444,8 +485,8 @@ function drawGraph(
   context.textAlign = 'center'
   context.textBaseline = 'middle'
   context.font = centerFont
-  context.fillStyle = '#f2eee4'
-  const lines = titleLines(currentTitle.value, overlay ? 8 : 4)
+  context.fillStyle = colors.ink
+  const lines = ['本篇']
   const lineHeight = overlay ? 20 : 14
   const firstY = center.y - ((lines.length - 1) * lineHeight) / 2
   lines.forEach((line, index) => {
@@ -453,7 +494,7 @@ function drawGraph(
   })
   if (overlay) {
     context.font = '500 9px "Sora", "PingFang SC", sans-serif'
-    context.fillStyle = 'rgba(227,173,79,0.72)'
+    context.fillStyle = color(colors.gold, 0.78)
     context.fillText('CURRENT NOTE', center.x, center.y - center.r - 16)
   }
 
@@ -472,10 +513,8 @@ function drawGraph(
     .filter((node) => !node.center)
     .sort((a, b) => a.y - b.y)
   for (const node of ordered) {
-    const full = overlay ? node.full : node.label
-    const text = fitText(context, full, overlay ? 150 : 82)
-    const width = context.measureText(text).width + (overlay ? 18 : 12)
-    const height = labelFontSize + (overlay ? 10 : 7)
+    const full = node.label
+    const height = labelFontSize + (overlay ? 10 : 8)
     const dx = node.x - scene.cx
     const dy = node.y - scene.cy
     const length = Math.hypot(dx, dy) || 1
@@ -485,41 +524,64 @@ function drawGraph(
     const anchorY = node.y + dirY * (node.r + (overlay ? 12 : 8))
     const rightSide = dirX > 0.25
     const leftSide = dirX < -0.25
-    let left = rightSide
-      ? anchorX
+    const limit = overlay ? 4 : 6
+    const padX = overlay ? 18 : 10
+    const baseMax = overlay ? 150 : 150
+    const text = fitText(context, full, baseMax)
+    const width = context.measureText(text).width + padX
+    // A side placement only wins when the whole chip still fits; otherwise the
+    // label moves below/above so it is not truncated just because the node is
+    // near the canvas edge.
+    const sideRoom = rightSide
+      ? scene.width - limit - anchorX
       : leftSide
-        ? anchorX - width
-        : anchorX - width / 2
-    let top = anchorY - height / 2
-    const limit = 4
-    left = Math.max(limit, Math.min(scene.width - width - limit, left))
-    top = Math.max(limit, Math.min(scene.height - height - limit, top))
-
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      let overlaps = false
-      for (const box of boxes) {
-        if (
-          left < box.right + 2 &&
-          left + width > box.left - 2 &&
-          top < box.bottom + 2 &&
-          top + height > box.top - 2
-        ) {
-          overlaps = true
-          break
-        }
+        ? anchorX - limit
+        : 0
+    const clampLeft = (value: number): number =>
+      Math.max(limit, Math.min(scene.width - width - limit, value))
+    const clampTop = (value: number): number =>
+      Math.max(limit, Math.min(scene.height - height - limit, value))
+    const overlaps = (x: number, y: number): boolean =>
+      boxes.some(
+        (box) =>
+          x < box.right + 2 &&
+          x + width > box.left - 2 &&
+          y < box.bottom + 2 &&
+          y + height > box.top - 2,
+      )
+    let left = 0
+    let top = 0
+    if (overlay) {
+      left = clampLeft(rightSide ? anchorX : leftSide ? anchorX - width : anchorX - width / 2)
+      top = clampTop(anchorY - height / 2)
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        if (!overlaps(left, top)) break
+        left = clampLeft(left + dirX * 12)
+        top = clampTop(top + dirY * 12)
       }
-      if (!overlaps) break
-      left += dirX * (overlay ? 12 : 7)
-      top += dirY * (overlay ? 12 : 7)
-      left = Math.max(limit, Math.min(scene.width - width - limit, left))
-      top = Math.max(limit, Math.min(scene.height - height - limit, top))
+    } else {
+      const candidates: Array<{ left: number; top: number }> = []
+      const add = (x: number, y: number): void => {
+        candidates.push({ left: clampLeft(x), top: clampTop(y) })
+      }
+      if (rightSide && width <= sideRoom - 2) add(anchorX, anchorY - height / 2)
+      if (leftSide && width <= sideRoom - 2) add(anchorX - width, anchorY - height / 2)
+      if (dirY < -0.2) add(node.x - width / 2, node.y - node.r - 7 - height)
+      if (dirY > 0.2) add(node.x - width / 2, node.y + node.r + 7)
+      add(node.x - width / 2, node.y + node.r + 7)
+      add(node.x - width / 2, node.y - node.r - 7 - height)
+      add(anchorX, anchorY - height / 2)
+      add(anchorX - width, anchorY - height / 2)
+      const chosen = candidates.find((candidate) => !overlaps(candidate.left, candidate.top)) ?? candidates[0]
+      left = chosen.left
+      top = chosen.top
     }
 
     boxes.push({ left, top, right: left + width, bottom: top + height })
     const active = hoverId.value === node.key
-    const boxAlpha = active ? 0.94 : 0.74
+    const boxAlpha = active ? 0.96 : 0.92
     context.save()
-    context.strokeStyle = active ? rgba(node.color, 0.55) : 'rgba(255,255,255,0.07)'
+    context.strokeStyle = active ? rgba(node.color, 0.55) : color(colors.ink, overlay ? 0.09 : 0.12)
     context.lineWidth = 1
     context.beginPath()
     const startX = node.x + dirX * (node.r + 2)
@@ -532,12 +594,12 @@ function drawGraph(
     context.restore()
 
     context.save()
-    context.fillStyle = `rgba(8, 12, 17, ${boxAlpha})`
-    context.strokeStyle = active ? rgba(node.color, 0.55) : 'rgba(255,255,255,0.07)'
+    context.fillStyle = color(colors.surface, boxAlpha)
+    context.strokeStyle = active ? rgba(node.color, 0.55) : color(colors.ink, overlay ? 0.09 : 0.12)
     roundRect(context, left, top, width, height, overlay ? 5 : 3)
     context.fill()
     context.stroke()
-    context.fillStyle = active ? '#ffffff' : COLORS.text2
+    context.fillStyle = active ? colors.ink : colors.ink2
     context.textAlign = 'center'
     context.fillText(text, left + width / 2, top + height / 2 + 0.5)
     context.restore()
@@ -849,20 +911,28 @@ onBeforeUnmount(() => {
   <section ref="cardRef" class="graph-card" aria-label="当前笔记的局部关系图">
     <header class="graph-head">
       <div class="graph-heading">
-        <span class="graph-eyebrow">RELATION MAP</span>
-        <b>这篇的关系</b>
+        <b>关系图</b>
+        <span class="graph-summary">{{ SUMMARY }}</span>
       </div>
-      <div class="graph-actions">
-        <span>{{ SUMMARY }}</span>
-        <button class="graph-expand" type="button" aria-label="全屏查看关系图" @click="openOverlay">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M9 3H3v6M15 3h6v6M9 21H3v-6M15 21h6v-6" />
-          </svg>
-        </button>
-      </div>
+      <button
+        class="graph-expand"
+        type="button"
+        aria-label="全屏查看关系图"
+        :disabled="isEmpty"
+        @click="openOverlay"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M9 3H3v6M15 3h6v6M9 21H3v-6M15 21h6v-6" />
+        </svg>
+      </button>
     </header>
 
-    <div class="graph-stage">
+    <div v-if="isEmpty" class="graph-empty">
+      <b>还没有连接</b>
+      <span>给这篇加标签，或与其他笔记共享标签，关系会出现在这里。</span>
+    </div>
+
+    <div v-else class="graph-stage">
       <canvas
         ref="canvasRef"
         class="graph-canvas"
@@ -885,7 +955,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <footer class="graph-foot">
+    <footer v-if="!isEmpty" class="graph-foot">
       <div class="graph-legend">
         <span><i class="legend-note" />笔记</span>
         <span><i class="legend-tag" />标签</span>
@@ -901,7 +971,7 @@ onBeforeUnmount(() => {
       <div ref="overlayCardRef" class="graph-modal">
         <header class="graph-modal-head">
           <div>
-            <span class="graph-eyebrow">RELATION MAP</span>
+            <span class="graph-eyebrow">关系图</span>
             <b>{{ currentTitle }}</b>
           </div>
           <div class="graph-modal-actions">

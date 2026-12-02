@@ -3060,7 +3060,7 @@ onBeforeUnmount(() => {
         </section>
 
         <section v-else-if="railTab === 'links'" class="rail-panel" role="tabpanel" aria-label="关联">
-          <p class="rail-panel-hint">当前笔记与标签、人物、相关笔记的连接。</p>
+          <p class="rail-panel-hint">标签、人物与相关笔记连成这张局部图；点节点可跳转。</p>
           <RelationGraph v-if="note" :notes="library.notes" :note-id="note.id" />
         </section>
 
