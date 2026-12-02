@@ -235,3 +235,44 @@
 .doc-main .prose ol.li-sub { list-style: decimal; }
 .doc-main .prose ol.li-sub li { padding-left: 2px; }
 .doc-main .prose ol.li-sub li::before { content: none; }
+
+/* ---------- how-to / operation steps ---------- */
+/* `###` steps used to become full sections, which added 30px of section
+ * spacing per step. They are subheadings inside 步骤 now; keep each step's
+ * title and its 做/看到/注意 rows visually together. */
+.doc-main .unit:has(> .prose > h3.note-h3) {
+  margin-top: 22px;
+  margin-bottom: 3px;
+}
+.doc-main .prose h3.note-h3 {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -.01em;
+  line-height: 1.45;
+}
+.doc-main .unit:has(.step-k) {
+  margin-bottom: 3px;
+}
+.doc-main .unit:has(.step-k) .prose {
+  font-size: 16px;
+  line-height: 1.75;
+}
+.doc-main .prose .step-k {
+  display: inline-block;
+  min-width: 2.6em;
+  margin-right: 8px;
+  color: var(--ink-3);
+  font-family: var(--sans);
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: right;
+}
+.doc-main .prose .step-k.is-do { color: var(--blue); }
+.doc-main .prose .step-k.is-see { color: var(--green); }
+.doc-main .prose .step-k.is-note { color: var(--gold); }
+.doc-main .prose .step-k.is-link,
+.doc-main .prose .step-k.is-cmd { color: var(--ink-3); }
+

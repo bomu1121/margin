@@ -218,11 +218,11 @@ export function parseNote(markdown: string, resolveWiki?: WikiResolver): ParsedN
           sections.push(current)
         }
       } else if (depth >= 3) {
-        if (mode === 'body' || mode === 'other') {
-          current = { heading: text, blocks: [] }
-          sections.push(current)
-        } else if (text) {
-          const block = factory(text, 'raw', `<h3>${escapeHtml(text)}</h3>`)
+        if (text) {
+          // `###` is a subheading inside the current section, not a new
+          // section. Treating each operation step as a section added 30px of
+          // section spacing per step and made short guides look like forms.
+          const block = factory(text, 'raw', `<h3 class="note-h3">${escapeHtml(text)}</h3>`)
           push(block)
         }
       }
@@ -260,6 +260,13 @@ export function parseNote(markdown: string, resolveWiki?: WikiResolver): ParsedN
         } else if (mode === 'summary') {
           summary.push(factory(text, 'li', inline(text)))
         } else {
+          const label = text.match(/^(做|看到|注意|链接|命令)[：:]\s*([\s\S]*)$/)
+          if (label && !ordered) {
+            const key = { 做: 'do', 看到: 'see', 注意: 'note', 链接: 'link', 命令: 'cmd' }[label[1]]
+            const html = `<span class="step-k is-${key}">${label[1]}</span>${inline(label[2])}`
+            push(factory(text, 'li', html))
+            continue
+          }
           const marker = ordered ? `${start + index}.` : '·'
           const html = `<span class="li-mark${ordered ? ' is-number' : ''}">${marker}</span> ${listItemHtml(item)}`
           push(factory(text, 'li', html))
