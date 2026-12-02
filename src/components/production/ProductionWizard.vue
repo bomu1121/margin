@@ -107,6 +107,7 @@ let parseSeq = 0
 const promptChoices = computed(() => visiblePrompts.value.map((item) => item.name))
 const selectedTemplate = computed(() => templateById(production.templates, templateId.value))
 const supportsOperation = computed(() => ['video-note', 'text-note'].includes(templateId.value))
+const supportsScreen = computed(() => templateId.value === 'video-note' && sourceKind.value !== 'text')
 const isOperation = computed(() => supportsOperation.value && noteMode.value === 'operation')
 const operationHint = computed(() => {
   if (!supportsOperation.value || isOperation.value) return false
@@ -600,7 +601,7 @@ async function start(): Promise<void> {
       .map((item) => item.trim())
       .filter(Boolean),
     sourceNotes: sourceNotesText.value.trim(),
-    screenReader: isOperation.value && screenVision.value ? 'vision' : 'off',
+    screenReader: supportsScreen.value && screenVision.value ? 'vision' : 'off',
   }
   try {
     const requests: ProductionStartRequest[] = splitByVideo.value
@@ -929,9 +930,9 @@ onBeforeUnmount(() => {
               标题/简介看起来像操作类内容，建议选「操作稿」。
               <button type="button" class="prod-inline-link" @click="noteMode = 'operation'">改用操作稿</button>
             </p>
-            <label v-if="isOperation" class="prod-check-row" style="margin-top: 8px">
+            <label v-if="supportsScreen" class="prod-check-row" style="margin-top: 8px">
               <input v-model="screenVision" type="checkbox" />
-              读取画面 OCR（Windows 本机；用视频帧校验按钮/字段名，耗时会变长）
+              读取画面 OCR（本机场景检测 + OCR；失败自动回退，耗时会变长）
             </label>
           </div>
         </template>
