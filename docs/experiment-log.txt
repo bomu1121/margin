@@ -6027,3 +6027,11 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **验证**：`cargo test --lib` **350 passed / 0 failed / 8 ignored**；`npm run build` main **693.06 kB / gzip 233.21 kB**、CSS **303.05 kB / gzip 45.87 kB**；`npm run tauri build` 通过，NSIS **19,294,235 B / 18.40 MiB**、主程序 **28,311,552 B**（未重新安装）。
 - **边界**：仅 Windows 本机 OCR；B 站 1080p 需登录；10 秒一帧会漏短暂弹窗；没有人工逐条执行验证，也没有独立 visual-judge。
 
+2026-12-02 — P307.3: 操作稿步骤渲染收紧
+
+- **问题**：用户看到 Douzy 操作稿在阅读页被拉成大表单：每个 `### 1.` 都是新的 section，额外 30px 节间距；`做`/`看到` 各自一条 `.unit`（9px 间距），首屏只有 6 步却铺满整页。
+- **改法**：`parseNote` 的 `###` 不再创建 section，作为当前小节内的 `h3.note-h3`；列表项识别 `做/看到/注意/链接/命令`，渲染为 `step-k` 标签而不是圆点；`.unit:has(.step-k)` 间距 3px，字号 16px/行高 1.75；步骤 h3 17px/1.45，与首行紧贴。其它 Markdown 列表/有序列表行为不变。
+- **实测**：Douzy 样本首屏从散开的 6 步变成连续的 6 步；`h3.note-h3` 4 个、`step-k` 6 个；首步 group 约 105px（标题+3 行），后续行 35px，不再每步 100+px 空白。截图 `.zcode/howto-step-fixed.png`。
+- **验证**：`npm run build` main **693.24 kB / gzip 233.34 kB**、CSS **303.79 kB / gzip 46.00 kB**；`cargo test --lib` **350 passed / 8 ignored**（本轮无 Rust 改动）；`npm run tauri build` 通过，NSIS **19,294,581 B / 18.40 MiB**、主程序 **28,311,552 B**。
+- **边界**：这是阅读器通用改动，所有 `###` 子标题现在都留在当前 section；未做独立 visual-judge，窄屏/暗色只做了 CSS 兼容，未逐档截图。
+

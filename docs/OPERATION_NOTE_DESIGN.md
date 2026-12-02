@@ -486,8 +486,8 @@ cargo test --lib
   350 passed; 0 failed; 8 ignored
 
 npm run build
-  main 693.06 kB / gzip 233.21 kB
-  CSS  303.05 kB / gzip 45.87 kB
+  main 693.24 kB / gzip 233.34 kB
+  CSS  303.79 kB / gzip 46.00 kB
 ```
 
 未做：macOS/Linux 画面 OCR、术语表导入/导出、独立 visual-judge、人工逐条执行验证。安装包已重打。
@@ -560,7 +560,7 @@ npm run build
 | 操作稿 | 12 步 / 3 URL / 0 命令 / **2,800 字**（含画面 OCR） |
 | 耗时/成本 | **158s / ¥0.1526** |
 | 发布 | `sample-vault/待整理/用 SafeCode 在 Ubuntu VPS 上部署 Claude Code 网页环境.md` |
-| Release | `npm run tauri build` 通过；NSIS 19,294,235 B / 18.40 MiB，主程序 28,311,552 B |
+| Release | P307.3 重打后记录；NSIS/主程序见 HANDOFF |
 | 对照旧稿 | 5,316 字 → 2,800 字（−47.3%）；旧稿已归档到 `.zcode/operation-archive/` |
 | 内容修正 | 下载链接放进第 1 步；检查更新提前；去掉“20 美元/月”；登录拆成“复制链接/远程桌面登录”；补上本机远程控制；删掉推断出来的“本地已安装远程桌面工具” |
 
