@@ -113,6 +113,9 @@ pub(crate) struct ArtifactFile {
     pub title: String,
     #[serde(default)]
     pub note_type: String,
+    /// `analysis` / `operation`; only operation is written to frontmatter.
+    #[serde(default)]
+    pub note_mode: String,
     #[serde(default)]
     pub domain: String,
     #[serde(default)]

@@ -989,6 +989,7 @@ fn whiteboard_research(
             url: String::new(),
             videos: Vec::new(),
             pages: Vec::new(),
+            description: String::new(),
         },
         options: production::JobOptions {
             note_task: task,
@@ -1213,6 +1214,15 @@ fn production_save_settings(
     input: production::SaveSettings,
 ) -> Result<production::ProductionSettings, String> {
     state.production.save_settings(&input)
+}
+
+#[tauri::command]
+async fn production_screen_ocr(
+    state: State<'_, AppState>,
+    path: String,
+    model: Option<String>,
+) -> Result<String, String> {
+    state.production.screen_ocr(Path::new(&path), model.as_deref()).await
 }
 
 #[tauri::command(async)]
@@ -2408,6 +2418,7 @@ pub fn run() {
             production_templates,
             production_settings,
             production_save_settings,
+            production_screen_ocr,
             production_list,
             production_get,
             production_run_graph,

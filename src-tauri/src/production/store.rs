@@ -416,6 +416,7 @@ impl ProductionStore {
                 .flatten()
                 .and_then(|raw| serde_json::from_str(&raw).ok())
                 .unwrap_or_else(|| vec!["人物".into(), "事件".into()]),
+            glossary: super::terms::load_glossary(self, &[]).terms,
         }
     }
 
@@ -475,6 +476,49 @@ impl ProductionStore {
         if let Some(fields) = &input.default_fields {
             self.set_setting("production.default_fields", &serde_json::to_string(fields).map_err(|e| e.to_string())?)?;
         }
+        if let Some(items) = &input.glossary {
+            if items.len() > 100 {
+                return Err("术语表最多 100 条".into());
+            }
+            let mut terms = Vec::with_capacity(items.len());
+            for item in items {
+                let canonical = item.canonical.trim();
+                if canonical.is_empty() {
+                    return Err("术语规范名不能为空".into());
+                }
+                if canonical.chars().count() > 80 {
+                    return Err(format!("术语规范名最多 80 字：{canonical}"));
+                }
+                let aliases: Vec<String> = item
+                    .aliases
+                    .iter()
+                    .map(|value| value.trim().to_string())
+                    .filter(|value| !value.is_empty())
+                    .collect();
+                if aliases.len() > 20 || aliases.iter().any(|value| value.chars().count() > 80) {
+                    return Err(format!("术语「{canonical}」的别名最多 20 个、每个最多 80 字"));
+                }
+                let context: Vec<String> = item
+                    .context
+                    .iter()
+                    .map(|value| value.trim().to_string())
+                    .filter(|value| !value.is_empty())
+                    .collect();
+                if context.len() > 20 || context.iter().any(|value| value.chars().count() > 80) {
+                    return Err(format!("术语「{canonical}」的上下文词最多 20 个、每个最多 80 字"));
+                }
+                terms.push(super::terms::GlossaryTerm {
+                    canonical: canonical.to_string(),
+                    aliases,
+                    context,
+                    ambiguous: item.ambiguous,
+                });
+            }
+            self.set_setting(
+                "production.glossary",
+                &serde_json::to_string(&super::terms::Glossary { terms }).map_err(|e| e.to_string())?,
+            )?;
+        }
         Ok(())
     }
 
@@ -507,7 +551,7 @@ impl ProductionStore {
         } else {
             request.title.trim().to_string()
         };
-        let steps = steps_for(template, &request.source);
+        let steps = steps_for(template, &request.source, &request.options);
         let settings = self.settings();
         let config = JobConfig {
             pipeline_version: PIPELINE_VERSION,
@@ -709,6 +753,7 @@ impl ProductionStore {
         job_id: &str,
         template_id: &str,
         source: &SourceSpec,
+        options: &JobOptions,
     ) -> Result<Vec<JobStep>, String> {
         let count: i64 = {
             let conn = self.lock()?;
@@ -722,7 +767,7 @@ impl ProductionStore {
         if count == 0 {
             let template = templates::template(template_id)
                 .ok_or_else(|| format!("任务模板不存在：{template_id}"))?;
-            let steps = steps_for(&template, source);
+            let steps = steps_for(&template, source, options);
             let conn = self.lock()?;
             for step in &steps {
                 conn.execute(
@@ -2789,9 +2834,43 @@ fn row_to_checkpoint(row: &rusqlite::Row<'_>) -> rusqlite::Result<CheckpointRow>
     })
 }
 
-fn steps_for(template: &TemplateInfo, source: &SourceSpec) -> Vec<JobStep> {
+fn steps_for(template: &TemplateInfo, source: &SourceSpec, options: &JobOptions) -> Vec<JobStep> {
     let multiple = source.kind == "favorites" || source.videos.len() > 1 || source.pages.len() > 1;
-    templates::steps_for(&template.id, &source.kind, multiple)
+    let operation = options.note_mode.trim() == "operation";
+    let mut seeds = templates::steps_for(&template.id, &source.kind, multiple);
+    if operation {
+        // The terms pass must happen after ASR (or after the source for text
+        // templates) and before the model sees the material.
+        let mut at = seeds
+            .iter()
+            .position(|step| step.key == "transcribe")
+            .map(|index| index + 1)
+            .or_else(|| seeds.iter().position(|step| step.key == "source").map(|index| index + 1))
+            .unwrap_or(0);
+        if options.screen_reader.trim() == "vision"
+            && !matches!(source.kind.as_str(), "text")
+            && !seeds.iter().any(|step| step.key == "screen")
+        {
+            seeds.insert(
+                at.min(seeds.len()),
+                templates::JobStepSeed {
+                    key: "screen".into(),
+                    label: "画面识别".into(),
+                },
+            );
+            at += 1;
+        }
+        if !seeds.iter().any(|step| step.key == "terms") {
+            seeds.insert(
+                at.min(seeds.len()),
+                templates::JobStepSeed {
+                    key: "terms".into(),
+                    label: "术语校正".into(),
+                },
+            );
+        }
+    }
+    seeds
         .into_iter()
         .enumerate()
         .map(|(index, step)| JobStep {
@@ -2944,6 +3023,46 @@ mod tests {
         assert_eq!(store.list_prompts().unwrap().len(), 1);
         store.delete_prompt(&saved.id).unwrap();
         assert!(store.list_prompts().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn glossary_round_trips_and_rejects_empty_names() {
+        let (dir, store) = temp_db();
+        let term = super::super::terms::GlossaryTerm {
+            canonical: "Claude Code UI".into(),
+            aliases: vec!["Cloud C O I".into()],
+            context: vec!["界面".into()],
+            ambiguous: false,
+        };
+        store
+            .save_settings(&SaveSettings {
+                glossary: Some(vec![term]),
+                ..SaveSettings::default()
+            })
+            .unwrap();
+        let saved = store
+            .settings()
+            .glossary
+            .into_iter()
+            .find(|item| item.canonical == "Claude Code UI")
+            .expect("saved glossary term");
+        assert_eq!(saved.aliases, vec!["Cloud C O I"]);
+        assert_eq!(saved.context, vec!["界面"]);
+
+        let empty = super::super::terms::GlossaryTerm {
+            canonical: "  ".into(),
+            aliases: Vec::new(),
+            context: Vec::new(),
+            ambiguous: false,
+        };
+        let error = store
+            .save_settings(&SaveSettings {
+                glossary: Some(vec![empty]),
+                ..SaveSettings::default()
+            })
+            .unwrap_err();
+        assert!(error.contains("规范名"), "{error}");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -3244,6 +3363,34 @@ mod tests {
     }
 
     #[test]
+    fn operation_inserts_terms_after_transcribe_or_source() {
+        let video = templates::template("video-note").unwrap();
+        let mut options = JobOptions::default();
+        options.note_mode = "operation".into();
+        let video_source = SourceSpec { kind: "bili".into(), ..SourceSpec::default() };
+        let keys: Vec<String> = steps_for(&video, &video_source, &options)
+            .into_iter()
+            .map(|step| step.key)
+            .collect();
+        assert_eq!(keys, ["source", "transcribe", "terms", "refine", "prompt", "publish"]);
+
+        let text = templates::template("text-note").unwrap();
+        let text_source = SourceSpec { kind: "text".into(), ..SourceSpec::default() };
+        let keys: Vec<String> = steps_for(&text, &text_source, &options)
+            .into_iter()
+            .map(|step| step.key)
+            .collect();
+        assert_eq!(keys, ["source", "terms", "refine", "prompt", "publish"]);
+
+        options.note_mode = "analysis".into();
+        let keys: Vec<String> = steps_for(&video, &video_source, &options)
+            .into_iter()
+            .map(|step| step.key)
+            .collect();
+        assert!(!keys.contains(&"terms".to_string()));
+    }
+
+    #[test]
     fn ensure_steps_rebuilds_steps_missing_from_synced_job() {
         let (dir, store) = temp_db();
         let template = templates::template("text-note").unwrap();
@@ -3255,7 +3402,7 @@ mod tests {
                 .unwrap();
         }
         let rebuilt = store
-            .ensure_steps(&job.id, &job.template_id, &job.source)
+            .ensure_steps(&job.id, &job.template_id, &job.source, &job.options)
             .unwrap();
         assert_eq!(
             rebuilt.iter().map(|step| step.key.as_str()).collect::<Vec<_>>(),

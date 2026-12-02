@@ -69,6 +69,8 @@ pub struct BiliVideoPreview {
     pub duration: i64,
     pub pubdate: i64,
     pub cover: String,
+    #[serde(default)]
+    pub description: String,
     pub pages: Vec<BiliPage>,
 }
 
@@ -837,6 +839,7 @@ pub async fn fetch_bili_preview(input: &str) -> Result<BiliVideoPreview, String>
         duration: data.get("duration").and_then(Value::as_i64).unwrap_or(0),
         pubdate: data.get("pubdate").and_then(Value::as_i64).unwrap_or(0),
         cover: data.get("pic").and_then(Value::as_str).unwrap_or_default().to_string(),
+        description: data.get("desc").and_then(Value::as_str).unwrap_or_default().to_string(),
         pages,
     })
 }
@@ -881,6 +884,74 @@ pub async fn bili_audio_url(bvid: &str, cid: i64) -> Result<String, String> {
         .and_then(Value::as_str)
         .map(|url| url.to_string())
         .ok_or_else(|| "这条视频没有可下载的音轨".to_string())
+}
+
+/// Video stream for screen OCR. Uses the logged-in cookies when available;
+/// guests are capped at 480p, which is too small to read UI labels.
+pub async fn bili_video_url(bvid: &str, cid: i64, cookies: &str) -> Result<String, String> {
+    let url = format!(
+        "https://api.bilibili.com/x/player/playurl?bvid={}&cid={}&fnval=16&fourk=1&qn=120",
+        urlencoding(bvid),
+        cid
+    );
+    let value = bili_json(cookies, &url).await?;
+    let data = bili_code(&value)?;
+    let video = data
+        .get("dash")
+        .and_then(|dash| dash.get("video"))
+        .and_then(Value::as_array)
+        .and_then(|items| {
+            items
+                .iter()
+                .filter(|item| item.get("height").and_then(Value::as_u64).unwrap_or(0) <= 1080)
+                .max_by_key(|item| item.get("bandwidth").and_then(Value::as_u64).unwrap_or(0))
+        });
+    if let Some(video) = video {
+        for key in ["baseUrl", "base_url"] {
+            if let Some(url) = video.get(key).and_then(Value::as_str) {
+                if !url.is_empty() {
+                    return Ok(url.to_string());
+                }
+            }
+        }
+    }
+    data.get("durl")
+        .and_then(Value::as_array)
+        .and_then(|items| items.first())
+        .and_then(|item| item.get("url"))
+        .and_then(Value::as_str)
+        .map(|url| url.to_string())
+        .ok_or_else(|| "这条视频没有可下载的画面".to_string())
+}
+
+pub async fn download_bili_video(url: &str, target: &Path, cookies: &str, token: &CancellationToken) -> Result<u64, String> {
+    let request = bili_headers(download_client()?.get(url), cookies)
+        .header(ACCEPT_ENCODING, "identity");
+    let response = tokio::select! {
+        _ = token.cancelled() => return Err("已取消".into()),
+        response = request.send() => response.map_err(|error| format!("下载 B站视频失败：{error}"))?,
+    };
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("下载 B站视频失败：HTTP {status}"));
+    }
+    if let Some(parent) = target.parent() {
+        tokio::fs::create_dir_all(parent).await.map_err(|error| error.to_string())?;
+    }
+    let mut file = tokio::fs::File::create(target).await.map_err(|error| error.to_string())?;
+    let mut stream = response.bytes_stream();
+    let mut written = 0u64;
+    while let Some(chunk) = tokio::select! {
+        _ = token.cancelled() => return Err("已取消".into()),
+        chunk = stream.next() => chunk,
+    } {
+        let chunk = chunk.map_err(|error| error.to_string())?;
+        tokio::io::AsyncWriteExt::write_all(&mut file, &chunk)
+            .await
+            .map_err(|error| error.to_string())?;
+        written += chunk.len() as u64;
+    }
+    Ok(written)
 }
 
 pub async fn download_bili_audio(url: &str, target: &Path, token: &CancellationToken) -> Result<u64, String> {

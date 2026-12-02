@@ -235,6 +235,14 @@ fn render_note(file: &ArtifactFile, raw_body: &str) -> String {
         .unwrap_or("");
     let mut lines = vec!["---".to_string(), format!("id: {}", yaml(&file.note_id)), format!("标题: {}", yaml(&title))];
     lines.push(format!("类型: {}", yaml(note_type)));
+    if !file.note_mode.trim().is_empty() && file.note_mode.trim() != "analysis" {
+        let label = if file.note_mode.trim() == "operation" {
+            "操作稿"
+        } else {
+            file.note_mode.trim()
+        };
+        lines.push(format!("笔记形态: {}", yaml(label)));
+    }
     if !source.label.is_empty() {
         lines.push(format!("来源: {}", yaml(&source.label)));
     }

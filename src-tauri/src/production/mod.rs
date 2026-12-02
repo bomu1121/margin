@@ -15,15 +15,18 @@ mod history_search;
 pub(crate) mod source_search;
 mod media;
 mod note_engine;
+mod operation;
 mod pipeline;
 mod prompts;
 mod providers;
 mod checkpoint;
 mod publish;
 mod retry;
+mod screen;
 mod store;
 pub(crate) mod subscriptions;
 mod templates;
+mod terms;
 mod trace;
 pub(crate) mod trace_agent;
 pub(crate) mod web_fetch;
@@ -88,6 +91,10 @@ pub struct SourceSpec {
     pub videos: Vec<BiliVideoRef>,
     #[serde(default)]
     pub pages: Vec<u32>,
+    /// Video description / author-provided links. Kept separate from the
+    /// transcript so operation notes can cite links that were never spoken.
+    #[serde(default)]
+    pub description: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -141,6 +148,21 @@ pub struct JobOptions {
     /// one-sentence request. This is the "喂法" the engine passes to the model.
     #[serde(default)]
     pub note_task: String,
+    /// Output shape. Empty is treated as analysis for old jobs.
+    /// `operation` selects the built-in step-by-step prompt and validator;
+    /// it is deliberately not a per-topic template.
+    #[serde(default)]
+    pub note_mode: String,
+    /// Per-job terminology hints, one per line: `canonical|alias`.
+    #[serde(default)]
+    pub extra_terms: Vec<String>,
+    /// User-supplied links/commands/UI copy. Marked as user supplement in the
+    /// prompt; never described as the video's own words.
+    #[serde(default)]
+    pub source_notes: String,
+    /// Screen evidence is opt-in. P0 supports `off` only.
+    #[serde(default)]
+    pub screen_reader: String,
 }
 
 fn default_true() -> bool { true }
@@ -174,6 +196,10 @@ impl Default for JobOptions {
             trace_note_id: String::new(),
             trace_note_path: String::new(),
             note_task: String::new(),
+            note_mode: "analysis".into(),
+            extra_terms: Vec::new(),
+            source_notes: String::new(),
+            screen_reader: "off".into(),
         }
     }
 }
@@ -639,6 +665,8 @@ pub struct ProductionSettings {
     pub ffmpeg_path: String,
     pub default_prompt: String,
     pub default_fields: Vec<String>,
+    #[serde(default)]
+    pub glossary: Vec<terms::GlossaryTerm>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -675,6 +703,7 @@ pub struct SaveSettings {
     pub ffmpeg_path: Option<String>,
     pub default_prompt: Option<String>,
     pub default_fields: Option<Vec<String>>,
+    pub glossary: Option<Vec<terms::GlossaryTerm>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -1027,6 +1056,12 @@ impl ProductionService {
 
     pub fn settings(&self) -> ProductionSettings {
         self.store.settings()
+    }
+
+    /// OCR one screen frame with the configured vision endpoint. Exposed as a
+    /// command for diagnostics and reused by the operation `screen` step.
+    pub async fn screen_ocr(&self, path: &Path, model: Option<&str>) -> Result<String, String> {
+        screen::ocr_image(&self.store, path, &CancellationToken::new(), model).await
     }
 
     /// AI config for interactive features (note chat). Unlike the production
@@ -1796,7 +1831,48 @@ impl ProductionService {
         self.start(root, request)
     }
 
-    pub fn start(&self, root: &Path, request: StartJobRequest) -> Result<Job, String> {
+    pub fn start(&self, root: &Path, mut request: StartJobRequest) -> Result<Job, String> {
+        let mode = request.options.note_mode.trim().to_ascii_lowercase();
+        request.options.note_mode = match mode.as_str() {
+            "" | "analysis" => "analysis".into(),
+            "operation" => "operation".into(),
+            other => return Err(format!("未知笔记形态：{other}")),
+        };
+        if request.options.note_mode == "operation"
+            && !matches!(request.template_id.as_str(), "video-note" | "text-note")
+        {
+            return Err("操作稿目前只支持视频笔记和文稿笔记".into());
+        }
+        let screen_reader = request.options.screen_reader.trim().to_ascii_lowercase();
+        request.options.screen_reader = match screen_reader.as_str() {
+            "" | "off" => "off".into(),
+            "vision" => {
+                if request.options.note_mode != "operation" {
+                    return Err("画面识别目前只用于操作稿".into());
+                }
+                if request.source.kind == "text" {
+                    return Err("文本来源没有画面，不能启用画面识别".into());
+                }
+                "vision".into()
+            }
+            other => return Err(format!("未知画面识别方式：{other}")),
+        };
+        request.options.extra_terms = request
+            .options
+            .extra_terms
+            .into_iter()
+            .map(|item| item.trim().to_string())
+            .filter(|item| !item.is_empty())
+            .collect();
+        if request.options.extra_terms.len() > 50 {
+            return Err("补充术语最多 50 条".into());
+        }
+        if request.options.extra_terms.iter().any(|item| item.chars().count() > 120) {
+            return Err("每条补充术语最多 120 字".into());
+        }
+        if request.options.source_notes.chars().count() > 20_000 {
+            return Err("补充链接/文案最多 20,000 字".into());
+        }
         let template = templates::template(&request.template_id)
             .ok_or_else(|| format!("未知模板：{}", request.template_id))?;
         if !template.sources.iter().any(|source| source == &request.source.kind) {

@@ -78,6 +78,7 @@ pub fn publish(store: &ProductionStore, input: PublishInput<'_>) -> Result<Strin
         folder: folder.clone(),
         title: title.clone(),
         note_type,
+        note_mode: input.job.options.note_mode.clone(),
         domain: String::new(),
         tags: input.tags.into_iter().filter(|tag| tag != "自动制作").collect(),
         entities: input.entities,
