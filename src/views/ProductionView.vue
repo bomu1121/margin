@@ -575,6 +575,16 @@ watch(
   },
 )
 
+const mainScroller = ref<HTMLElement | null>(null)
+
+watch(
+  () => productionUi.view,
+  () => {
+    mainScroller.value?.scrollTo({ top: 0 })
+  },
+  { flush: 'post' },
+)
+
 onMounted(async () => {
   for (const job of production.jobs.filter((item) => item.status === 'success')) knownSuccess.add(job.id)
   if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission()
@@ -586,7 +596,7 @@ onMounted(async () => {
 
 <template>
   <div class="prod-layout" :class="{ 'is-settings': productionUi.view === 'settings', 'is-architecture': productionUi.view === 'architecture', 'is-engine': isEngineView }">
-    <div class="prod-main">
+    <div ref="mainScroller" class="prod-main">
       <div class="prod-main-inner">
         <nav v-if="isEngineView" class="prod-engine-tabs" aria-label="引擎分区">
           <button type="button" :class="{ 'is-active': productionUi.view === 'architecture' }" @click="productionUi.view = 'architecture'">框架</button>

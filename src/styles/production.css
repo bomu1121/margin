@@ -147,10 +147,10 @@
 .prod-mini-meta { display: flex; align-items: center; gap: 5px; color: var(--ink-3); font-size: 12px; }
 
 .prod-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; height: 100%; min-height: 0; }
-.prod-layout.is-settings, .prod-layout.is-architecture { grid-template-columns: minmax(0, 1fr); }
+.prod-layout.is-settings, .prod-layout.is-engine { grid-template-columns: minmax(0, 1fr); }
 .prod-layout.is-architecture .prod-main-inner { max-width: 1180px; }
 .prod-section-actions { display: flex; align-items: center; gap: 12px; }
-.prod-main { height: 100%; min-height: 0; overflow: auto; }
+.prod-main { height: 100%; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
 .prod-main-inner { max-width: 1080px; margin: 0 auto; padding: 24px 30px 38px; }
 .prod-page-head {
   display: flex;
