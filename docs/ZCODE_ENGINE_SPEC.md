@@ -86,3 +86,10 @@ tail -c +110001 "…jsonl" | head -c 1500
 ```bash
 read "C:/Users/<user>/.zcode/cli/agents/<sess>/agent_<id>/metadata.json"
 ```
+
+## 6. 落地状态（2026-12-02）
+
+- `production/note_engine.rs` 的 system 固定为 `AGENT_BASE + NOTE_OUTPUT_CONTRACT`；`ai-note`、`tech-note`、`whiteboard-research` 不再替换 system。
+- `production/engine_mode.rs` 声明每个模式的 user brief、能力开关（claims / material_coverage / search / mcp / writing_recipe）、预处理默认值和素材计划。
+- `tech-note` 的技术要求走 user brief；`cites` 只在 claims 能力开启时运行；协议门禁对所有引擎模式生效。
+- 已解决（P313）：`ai-note` 与 `tech-note` 都移除了 Agent 前的 `refine`。现在是 `ai-note: transcribe → agent_note`、`tech-note: transcribe → screen → terms → agent_note`；Agent 直接读原始转写，画面 OCR 和术语表只作为确定性证据。`refine` 只留在旧式流水线。
