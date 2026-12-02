@@ -6038,7 +6038,7 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 2026-12-02 — P308: 技术笔记与本地画面证据
 
 - **背景**：操作卡虽可读，但仍不适配技术讲解/选型/原理类视频；用户要求回到自然技术文章，并在转写暗示需要画面时提取关键界面信息。
-- **技术笔记**：新增独立模板 `tech-note`（不是提示词下拉），固定链路 `source → transcribe → screen → terms → refine → prompt → publish`；后端强制分析形态/技术提示词/画面识别，发布 `类型: 技术笔记`。`TECHNICAL_NOTE` 不继承 BASE 的“判断/依据”模板。结构随内容决定，操作步骤只在需要时编号；最后用「限制」≤5 条收口，不另开“原文未说明/作者说法”审计节。长度目标按视频时长分档，3 分钟内 1,200–1,800 字。
+- **技术笔记**：新增独立模板 `tech-note`（不是提示词下拉），固定链路 `source → transcribe → screen → terms → refine → agent_note → publish`；后端强制分析形态/技术提示词/画面识别，发布 `类型: 技术笔记`。`TECHNICAL_NOTE` 作为 agent system prompt，不继承 BASE 的“判断/依据”模板；成稿复用 `note_engine` 的文件工具循环。结构随内容决定，操作步骤只在需要时编号；最后用「限制」≤5 条收口，不另开“原文未说明/作者说法”审计节。长度目标按视频时长分档，3 分钟内 1,200–1,800 字。
 - **画面证据**：`screen_reader=vision` 扩展到分析稿；`needs_screen()` 先检查“这里/按钮/二维码/链接/端口/命令”等线索，无线索直接跳过。本地链路 `B站 1080p → PySceneDetect 0.7.3（每场景 1 帧）→ RapidOCR（onnxruntime）`，脚本 `tools/video-evidence.py`，依赖 `tools/requirements-video.txt`；Python/依赖缺失或 403 时回退 Windows OCR。
 - **收藏夹实测**：Grok Bot 77s → 2,478 字 / 57s / ¥0.0396；Orca IDE 250s → 3,354 字 / 127s / ¥0.1149；reverse-skill 156s → 3,307 字 / 100s / ¥0.0661；10 个开源游戏工具 347s → 3,632 字 / 305s / ¥0.1148。前 3 篇用第一版技术提示词（仍带“判断：”），第 4 篇用独立 `TECHNICAL_NOTE`，已无强制的“判断/依据”标签。
 - **工具验证**：在 77s Grok Bot 视频上单独跑 `video-evidence.py`，PySceneDetect 出 24 个场景，RapidOCR 读出 GitHub 项目描述、侧栏、按钮和权限提示；比 Windows OCR 更完整。

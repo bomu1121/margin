@@ -13,10 +13,10 @@
 因此新增独立模板 `tech-note`：
 
 ```text
-来源 → 转写 → 画面识别 → 术语校正 → 校对 → 技术成文 → 入库
+来源 → 转写 → 画面识别 → 术语校正 → 校对 → Agent 成稿 → 入库
 ```
 
-- 模板固定提示词 `TECHNICAL_NOTE`，向导不显示提示词下拉；
+- 模板固定提示词 `TECHNICAL_NOTE`，向导不显示提示词下拉；成稿复用 `note_engine` 的 Rust Agent 循环（6 文件工具、多回合、note.md）；
 - `screen` 是模板内置步骤，不需要用户另勾“读取画面 OCR”；
 - 后端 `start()` 强制 `note_mode=analysis`、`prompt=技术笔记`、`screen_reader=vision`，前端不能把它降级成普通视频笔记；
 - 发布 frontmatter 写 `类型: 技术笔记`；
