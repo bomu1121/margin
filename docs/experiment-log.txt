@@ -6102,3 +6102,11 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **实测**：三个模式下同层槽位中心完全一致（SVG 用户单位）：runtime/tools 3 槽 94.7、loop 4 槽 72.8、context/output 5 槽 59.6、prompt 7 槽 44.6–44.5。AI ↔ 技术笔记只改变空槽填充；运行时/循环/工具没有位移。
 - **验证**：`npm run build` 通过，main **745.57 kB / gzip 250.34 kB**、CSS **347.82 kB / gzip 53.10 kB**。截图 `shots/production-p313c-engine-slots-ai-1720.png`、`-tech-1720.png`、`-zcode-1720.png`、`-ai-dark-1720.png`、`-tech-dark-1720.png`。
 - **边界**：空槽是结构槽位，不代表部件缺失或禁用；ZCode 作为参照模式部件更少，空槽更多是预期结果；部件账本仍是静态人工归纳，不读运行时 job；只验证 dev 前端，未重打安装包；390 宽横向溢出未修。
+
+2026-12-03 — P313d: 引擎塔稳定层距
+
+- **问题**：选中层上浮 12px、改动层上浮 3px；ZCode 选中配方、AI/技术笔记选中上下文，切换模式时不同层被抬起，层间空隙跟着变化。几何位移和高亮语义混在一起，违背“切换时塔不动”。
+- **改法**：删除 `lift` 计算、`--lift` 内联变量和 `.slab` 的 translateY；选中 / 改动 / hover 只改描边、光晕、填充色。层与层的垂直位置完全由 `layerZ()` 的固定 66 单位间距决定。
+- **实测**：ZCode / AI / 技术笔记三态所有 `slab` 的 `getBoundingClientRect()` 上下边界完全一致，`transform` 均为 `none`；层高 230.2–230.3（浏览器渲染），层间距稳定。`equalZA: true`。
+- **验证**：`npm run build` 通过，main **745.38 kB / gzip 250.25 kB**、CSS **347.73 kB / gzip 53.05 kB**。截图 `production-p313d-engine-stable-zcode-1720.png`、`-ai-1720.png`、`-ai-dark-1720.png`。
+- **边界**：取消抬升后，选中层只靠光晕 / 描边区分；ZCode 参照层的选中提示比 AI 蓝色改动层更弱，但塔体稳定优先；部件账本仍是静态人工归纳；只验证 dev 前端，未重打安装包。
