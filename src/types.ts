@@ -184,6 +184,7 @@ export interface ProductionSource {
   url: string
   videos: BiliVideoRef[]
   pages: number[]
+  description?: string
 }
 
 export interface ProductionOptions {
@@ -206,6 +207,10 @@ export interface ProductionOptions {
   auto?: boolean
   subscriptionId?: string
   noteTask?: string
+  noteMode?: 'analysis' | 'operation' | string
+  extraTerms?: string[]
+  sourceNotes?: string
+  screenReader?: 'off' | 'vision' | string
 }
 
 export interface ProductionUsage {
@@ -870,6 +875,14 @@ export interface ProductionSettings {
   ffmpegPath: string
   defaultPrompt: string
   defaultFields: string[]
+  glossary: GlossaryTerm[]
+}
+
+export interface GlossaryTerm {
+  canonical: string
+  aliases: string[]
+  context: string[]
+  ambiguous: boolean
 }
 
 export interface ProductionSaveSettings {
@@ -904,6 +917,7 @@ export interface ProductionSaveSettings {
   ffmpegPath?: string
   defaultPrompt?: string
   defaultFields?: string[]
+  glossary?: GlossaryTerm[]
 }
 
 export interface SubscriptionFilters {
@@ -1087,6 +1101,7 @@ export interface BiliVideoPreview {
   duration: number
   pubdate: number
   cover: string
+  description: string
   pages: BiliPage[]
 }
 

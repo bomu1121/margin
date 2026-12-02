@@ -74,6 +74,38 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;')
 }
 
+interface MarkedToken {
+  type?: string
+  text?: string
+  raw?: string
+  ordered?: boolean
+  start?: number
+  items?: MarkedToken[]
+  tokens?: MarkedToken[]
+}
+
+/** Render a list item's own text plus any nested lists. The reader stores one
+ * block per top-level item, so nested items must be part of that block's HTML
+ * or they collapse into one line. */
+function listItemHtml(item: MarkedToken): string {
+  const tokens = item.tokens ?? []
+  if (!tokens.length) return inline(String(item.text ?? ''))
+  return tokens
+    .map((token) => {
+      if (token.type === 'list') return nestedListHtml(token)
+      if (token.type === 'code') return sanitize(marked.parse(String(token.raw ?? '')) as string)
+      if (token.type === 'paragraph' || token.type === 'text') return inline(String(token.text ?? ''))
+      return token.text ? inline(String(token.text)) : ''
+    })
+    .join('')
+}
+
+function nestedListHtml(token: MarkedToken): string {
+  const tag = token.ordered ? 'ol' : 'ul'
+  const items = (token.items ?? []).map((item) => `<li>${listItemHtml(item)}</li>`).join('')
+  return `<${tag} class="li-sub">${items}</${tag}>`
+}
+
 interface BlockFactory {
   (text: string, kind: Block['kind'], html: string): Block
 }
@@ -217,8 +249,10 @@ export function parseNote(markdown: string, resolveWiki?: WikiResolver): ParsedN
     }
 
     if (type === 'list') {
-      const items = (token.items ?? []) as Array<Record<string, unknown>>
-      for (const item of items) {
+      const items = (token.items ?? []) as MarkedToken[]
+      const ordered = Boolean(token.ordered)
+      const start = typeof token.start === 'number' ? token.start : 1
+      for (const [index, item] of items.entries()) {
         const text = String(item.text ?? '')
         if (!text.trim()) continue
         if (mode === 'glossary') {
@@ -226,7 +260,8 @@ export function parseNote(markdown: string, resolveWiki?: WikiResolver): ParsedN
         } else if (mode === 'summary') {
           summary.push(factory(text, 'li', inline(text)))
         } else {
-          const html = `<span class="li-mark">·</span> ${inline(text)}`
+          const marker = ordered ? `${start + index}.` : '·'
+          const html = `<span class="li-mark${ordered ? ' is-number' : ''}">${marker}</span> ${listItemHtml(item)}`
           push(factory(text, 'li', html))
         }
       }

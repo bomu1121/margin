@@ -198,3 +198,40 @@
 
 .force-scope-group button,
 .force-brand span:last-child { font-size: var(--fs-meta); }
+
+/* ---------- lists: keep order and nested structure ---------- */
+/* The custom parser used to flatten every list item into one `·` line. Keep
+ * ordered lists numbered and render nested lists as a quieter sub-list; this
+ * matters most for operation notes, where step order and 动作/验证 sub-items are
+ * the content. */
+.doc-main .prose .li-mark.is-number {
+  display: inline-block;
+  min-width: 1.8em;
+  margin-right: 6px;
+  color: var(--ink-3);
+  font-family: var(--mono);
+  font-size: .82em;
+  text-align: right;
+  white-space: nowrap;
+}
+.doc-main .prose .li-sub {
+  margin: 3px 0 4px 4px;
+  padding-left: 16px;
+  list-style: none;
+}
+.doc-main .prose .li-sub li {
+  position: relative;
+  margin: 2px 0;
+  color: var(--ink-2);
+  font-size: .93em;
+  line-height: 1.75;
+}
+.doc-main .prose .li-sub li::before {
+  content: "·";
+  position: absolute;
+  left: -11px;
+  color: var(--ink-3);
+}
+.doc-main .prose ol.li-sub { list-style: decimal; }
+.doc-main .prose ol.li-sub li { padding-left: 2px; }
+.doc-main .prose ol.li-sub li::before { content: none; }

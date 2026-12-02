@@ -707,6 +707,7 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
         <div class="prod-task-heading">
           <div class="prod-task-eyebrow">
             <span class="prod-task-template">{{ template?.name ?? job.templateId }}</span>
+            <span v-if="job.options.noteMode === 'operation'" class="prod-task-prompt">操作稿</span>
             <span v-if="job.templateId === 'ai-note' && job.options.prompt" class="prod-task-prompt">{{ job.options.prompt }}</span>
             <span v-if="job.options.auto" class="prod-auto-badge">UP 自动</span>
             <span class="prod-task-status" :class="statusClass(job.status)">

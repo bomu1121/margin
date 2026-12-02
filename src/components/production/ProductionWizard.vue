@@ -91,6 +91,10 @@ const mindDepth = ref(3)
 const styleA = ref('成文版')
 const styleB = ref('速览版')
 const noteTask = ref('')
+const noteMode = ref<'analysis' | 'operation'>('analysis')
+const screenVision = ref(false)
+const extraTermsText = ref('')
+const sourceNotesText = ref('')
 const starting = ref(false)
 const error = ref('')
 const conflictOpen = ref(false)
@@ -102,6 +106,13 @@ let parseSeq = 0
 
 const promptChoices = computed(() => visiblePrompts.value.map((item) => item.name))
 const selectedTemplate = computed(() => templateById(production.templates, templateId.value))
+const supportsOperation = computed(() => ['video-note', 'text-note'].includes(templateId.value))
+const isOperation = computed(() => supportsOperation.value && noteMode.value === 'operation')
+const operationHint = computed(() => {
+  if (!supportsOperation.value || isOperation.value) return false
+  const text = `${title.value} ${preview.value?.title ?? ''} ${preview.value?.description ?? ''}`
+  return /(安装|配置|部署|教程|步骤|设置|下载|命令行|端口|VPS|服务器|防封|使用说明)/i.test(text)
+})
 const selectedVideos = computed(() => favVideos.value.filter((video) => selectedFavIds.value.includes(video.bvid)))
 const splitByVideo = computed(() => sourceKind.value === 'favorites' && selectedVideos.value.length > 0 && templateId.value !== 'series')
 const batchTooLarge = computed(() => splitByVideo.value && selectedVideos.value.length > 10)
@@ -184,6 +195,10 @@ function reset(): void {
   traceClaims.value = 10
   drillCount.value = 6
   mindDepth.value = 3
+  noteMode.value = 'analysis'
+  screenVision.value = false
+  extraTermsText.value = ''
+  sourceNotesText.value = ''
   styleA.value = '成文版'
   styleB.value = '速览版'
   destination.value = 'folder'
@@ -579,6 +594,13 @@ async function start(): Promise<void> {
     destination: destination.value,
     folder: destination.value === 'folder' ? destinationFolder.value : '',
     noteTask: templateId.value === 'ai-note' ? noteTask.value.trim() : '',
+    noteMode: supportsOperation.value ? noteMode.value : 'analysis',
+    extraTerms: extraTermsText.value
+      .split(/\r?\n/)
+      .map((item) => item.trim())
+      .filter(Boolean),
+    sourceNotes: sourceNotesText.value.trim(),
+    screenReader: isOperation.value && screenVision.value ? 'vision' : 'off',
   }
   try {
     const requests: ProductionStartRequest[] = splitByVideo.value
@@ -884,6 +906,34 @@ onBeforeUnmount(() => {
               </span>
             </button>
           </div>
+          <div v-if="supportsOperation" class="prod-option-section">
+            <h4>笔记形态</h4>
+            <div class="prod-destination">
+              <label class="prod-destination-option" :class="{ 'is-active': noteMode === 'analysis' }">
+                <input v-model="noteMode" type="radio" value="analysis" />
+                <span>
+                  <b>分析稿</b>
+                  <small>结论、论证、限定、反例；历史 / 时事 / 评论默认。</small>
+                </span>
+              </label>
+              <label class="prod-destination-option" :class="{ 'is-active': noteMode === 'operation' }">
+                <input v-model="noteMode" type="radio" value="operation" />
+                <span>
+                  <b>操作稿</b>
+                  <small>前提、编号步骤、命令 / 链接、验证与风险；服务/工具教程用。</small>
+                </span>
+              </label>
+            </div>
+            <p class="prod-wizard-hint" style="margin-top: 9px">操作稿不会自动执行命令；没有画面识别或链接时会明确写“素材缺失”。</p>
+            <p v-if="operationHint" class="prod-wizard-hint" style="margin-top: 6px">
+              标题/简介看起来像操作类内容，建议选「操作稿」。
+              <button type="button" class="prod-inline-link" @click="noteMode = 'operation'">改用操作稿</button>
+            </p>
+            <label v-if="isOperation" class="prod-check-row" style="margin-top: 8px">
+              <input v-model="screenVision" type="checkbox" />
+              读取画面 OCR（Windows 本机；用视频帧校验按钮/字段名，耗时会变长）
+            </label>
+          </div>
         </template>
 
         <template v-else-if="step === 3">
@@ -892,12 +942,16 @@ onBeforeUnmount(() => {
               <span>笔记标题</span>
               <input v-model="title" class="prod-input" :placeholder="displayTitle()" @input="onTitleInput" />
             </label>
-            <label v-if="selectedTemplate?.id !== 'ai-note'" class="prod-field">
+            <label v-if="selectedTemplate?.id !== 'ai-note' && !isOperation" class="prod-field">
               <span>提示词风格</span>
               <select v-model="prompt" class="prod-select">
                 <option v-for="name in promptChoices" :key="name" :value="name">{{ name }}</option>
               </select>
             </label>
+            <div v-else-if="isOperation" class="prod-field is-wide">
+              <span>提示词风格</span>
+              <p class="prod-wizard-hint">操作稿使用内置结构：前提 → 步骤 → 验证 → 风险 → 未验证 → 素材缺失 → 来源。</p>
+            </div>
             <div v-else class="prod-field">
               <span>提示词风格</span>
               <p class="prod-wizard-hint">Rust 单次引擎 · 读校对稿 → 写整篇；可在下面写自定义要求</p>
@@ -956,6 +1010,28 @@ onBeforeUnmount(() => {
               </label>
             </div>
           </div>
+          <div v-if="isOperation" class="prod-option-section">
+            <h4>操作稿补充</h4>
+            <label class="prod-field is-wide">
+              <span>补充术语（每行 <code>标准写法|识别别名</code>，可选）</span>
+              <textarea
+                v-model="extraTermsText"
+                class="prod-input prod-textarea is-fixed"
+                rows="3"
+                placeholder="例如：Claude Code UI|Cloud C O I&#10;Workspace|Workplace"
+              />
+            </label>
+            <label class="prod-field is-wide" style="margin-top: 8px">
+              <span>补充链接 / 命令 / 界面文案（可选）</span>
+              <textarea
+                v-model="sourceNotesText"
+                class="prod-input prod-textarea is-fixed"
+                rows="4"
+                placeholder="把视频简介或画面里的仓库地址、安装命令、按钮文案贴进来；会标成“用户补充”，不会被当成视频原话。"
+              />
+            </label>
+            <p class="prod-wizard-hint">没有画面 OCR 时，补充这些比让模型猜更可靠；不会执行任何命令。</p>
+          </div>
           <div class="prod-option-section">
             <h4>入库位置</h4>
             <div class="prod-destination">
@@ -988,8 +1064,9 @@ onBeforeUnmount(() => {
           <dl class="prod-summary">
             <div class="prod-summary-row"><dt>来源</dt><dd>{{ splitByVideo ? `每个视频一篇 · ${selectedVideos.length} 个视频` : sourceLabel + ' · ' + (sourceKind === 'bili' ? preview?.title || biliUrl : sourceKind === 'favorites' ? `${selectedFavIds.length} 个视频${selectedFavIds.length > 1 ? '（合并为一篇）' : ''}` : sourceKind === 'file' ? filePath : `${text.trim().length} 字`) }}</dd></div>
             <div class="prod-summary-row"><dt>模板</dt><dd>{{ selectedTemplate?.name }} · {{ selectedTemplate?.pipeline.join(' → ') }}</dd></div>
+            <div class="prod-summary-row"><dt>形态</dt><dd>{{ isOperation ? '操作稿 · 前提/步骤/验证/风险' : '分析稿 · 结论/论证/限定' }}</dd></div>
             <div class="prod-summary-row"><dt>标题</dt><dd>{{ splitByVideo ? '每个视频使用自己的标题' : displayTitle() }}</dd></div>
-            <div class="prod-summary-row"><dt>提示词</dt><dd>{{ selectedTemplate?.id === 'ai-note' ? (noteTask.trim() ? '自定义写作要求' : 'Rust 单次引擎 · 一句话版') : prompt }}</dd></div>
+            <div class="prod-summary-row"><dt>提示词</dt><dd>{{ selectedTemplate?.id === 'ai-note' ? (noteTask.trim() ? '自定义写作要求' : 'Rust 单次引擎 · 一句话版') : isOperation ? '操作稿（内置结构）' : prompt }}</dd></div>
             <div class="prod-summary-row"><dt>打标</dt><dd>自动：按内容类型打 2–4 个领域/主题标签</dd></div>
             <div class="prod-summary-row"><dt>入库</dt><dd>{{ destination === 'auto' ? '自动归类（模型从已有文件夹选择）' : destinationFolder }}</dd></div>
             <div class="prod-summary-row"><dt>输出</dt><dd>{{ splitByVideo ? `创建 ${selectedVideos.length} 个任务，每个视频一篇笔记` : '保存到笔记库' }}</dd></div>

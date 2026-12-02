@@ -13,7 +13,7 @@ import {
   visiblePrompts,
   visibleTemplates,
 } from '../../stores/production'
-import type { AsrUsageSummary, AutoSettings, BalanceResult, ModelOption, PriceQuote, ProductionDataUsage, ProductionSaveSettings, ProviderPreset, SaveAutoSettings, TestModelResult, UsageSummary } from '../../types'
+import type { AsrUsageSummary, AutoSettings, BalanceResult, GlossaryTerm, ModelOption, PriceQuote, ProductionDataUsage, ProductionSaveSettings, ProviderPreset, SaveAutoSettings, TestModelResult, UsageSummary } from '../../types'
 
 const emit = defineEmits<{ login: [] }>()
 
@@ -105,7 +105,31 @@ const form = reactive({
   sound: true,
   ffmpegPath: '',
   defaultPrompt: '成文版',
+  glossary: [] as GlossaryTerm[],
 })
+
+function splitGlossaryList(value: string): string[] {
+  return value
+    .split(/[,，\n]/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+function setGlossaryList(term: GlossaryTerm, key: 'aliases' | 'context', value: string): void {
+  term[key] = splitGlossaryList(value)
+}
+
+function onGlossaryListInput(term: GlossaryTerm, key: 'aliases' | 'context', event: Event): void {
+  setGlossaryList(term, key, (event.target as HTMLInputElement).value)
+}
+
+function addGlossaryTerm(): void {
+  form.glossary.push({ canonical: '', aliases: [], context: [], ambiguous: false })
+}
+
+function removeGlossaryTerm(index: number): void {
+  form.glossary.splice(index, 1)
+}
 
 const asrPriceLabel = computed(() => (
   form.asrEngine === 'mimo' && form.asrModel === 'mimo-v2.5-asr'
@@ -210,6 +234,12 @@ function fill(): void {
   form.sound = settings.sound
   form.ffmpegPath = settings.ffmpegPath
   form.defaultPrompt = settings.defaultPrompt
+  form.glossary = (settings.glossary ?? []).map((term) => ({
+    canonical: term.canonical,
+    aliases: [...term.aliases],
+    context: [...term.context],
+    ambiguous: term.ambiguous,
+  }))
 }
 
 watch(() => production.settings, fill, { immediate: true })
@@ -243,6 +273,7 @@ async function save(): Promise<void> {
     sound: form.sound,
     ffmpegPath: form.ffmpegPath,
     defaultPrompt: form.defaultPrompt,
+    glossary: form.glossary,
   }
   if (form.aiKey.trim()) input.aiKey = form.aiKey.trim()
   if (form.asrKey.trim()) input.asrKey = form.asrKey.trim()
@@ -1005,6 +1036,29 @@ onUnmounted(() => {
           <label class="prod-field"><span>ffmpeg 路径</span><input v-model="form.ffmpegPath" class="prod-input" placeholder="留空使用 PATH 里的 ffmpeg" /></label>
         </div>
         <div class="prod-check-row"><label><input v-model="form.notify" type="checkbox" /> 运行结束发系统通知</label><label><input v-model="form.sound" type="checkbox" /> 播放提示音</label></div>
+
+        <div class="prod-option-section">
+          <div class="prod-section-line">
+            <div>
+              <h4>操作稿术语表</h4>
+              <p class="prod-wizard-hint">转写别名只在「规范名 / 别名 / 上下文」命中时替换；勾选「歧义」后，必须命中上下文词才会替换，否则只进待确认。</p>
+            </div>
+            <button type="button" class="prod-btn is-small" @click="addGlossaryTerm">新增术语</button>
+          </div>
+          <div v-if="form.glossary.length" class="glossary-table">
+            <div class="glossary-row is-head">
+              <span>规范名</span><span>识别别名（逗号分隔）</span><span>上下文词（逗号分隔）</span><span>歧义</span><span></span>
+            </div>
+            <div v-for="(term, index) in form.glossary" :key="index" class="glossary-row">
+              <input v-model="term.canonical" class="prod-input" placeholder="Claude" />
+              <input :value="term.aliases.join('，')" class="prod-input" placeholder="Cloud" @input="onGlossaryListInput(term, 'aliases', $event)" />
+              <input :value="term.context.join('，')" class="prod-input" placeholder="Code，订阅" @input="onGlossaryListInput(term, 'context', $event)" />
+              <label class="glossary-ambiguous"><input v-model="term.ambiguous" type="checkbox" /> 歧义</label>
+              <button type="button" class="prod-icon-btn" aria-label="删除术语" @click="removeGlossaryTerm(index)"><Trash2 :size="13" /></button>
+            </div>
+          </div>
+          <p v-else class="prod-wizard-hint">还没有术语；保存后只对之后创建的操作稿任务生效。</p>
+        </div>
         <div class="prod-inline-actions"><button type="button" class="prod-btn is-primary" :disabled="saving" @click="save">保存设置</button></div>
       </section>
 
