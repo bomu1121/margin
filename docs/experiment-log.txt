@@ -6053,3 +6053,9 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **实测**：1660×1202 下 AI 成稿循环图完整；1000 宽输入/工具横排、循环图占满宽度，`scrollWidth=clientWidth=1000`；技术笔记页主线/支路无重叠。截图 `.zcode/agent-arch-v2-top.png`、`tech-arch-v2b.png`、`agent-arch-1000b.png`。`npm run build` main **716.50 kB / gzip 241.12 kB**、CSS **320.78 kB / gzip 48.42 kB**；`cargo test --lib` **353 passed / 8 ignored**；`npm run tauri build` 通过，NSIS **19,302,356 B / 18.41 MiB**、主程序 **28,348,928 B**。
 - **边界**：只做展示，不读取实时 job 状态；技术笔记的“画面工具在链路里，不在模型手里”是当前实现，不是未来 agent 化后的形态；没有走独立 visual-judge，只做了 dev 截图检查。
 
+2026-12-02 — P308.1b: 引擎页改成一套积木框架
+
+- **原因**：用户指出上一版把 AI 成稿和技术笔记画成两张独立图，不像“同一套基础框架上切换模板”，Agent 循环也被压成一层文字。
+- **改法**：一套六层积木（运行时/指令/循环/上下文/工具/产物）+ 三个模式切换（ZCode 参照 / AI 成稿 / 技术笔记）。切换只改变每层内容和“不同/继承/参照”标记；右侧显示改了什么、继承什么、当前切面。底部固定 Agent 循环条：模型 → tool_calls → 工具执行 → 观察 → 回到模型，附回合/预算/取消/无 finish。
+- **实测**：1660 宽完整、1000 宽单列；截图 `.zcode/engine-blocks-ai.png`、`engine-blocks-tech.png`、`engine-blocks-loop.png`；`npm run build` main **703.48 kB / gzip 236.72 kB**、CSS **313.62 kB / gzip 47.50 kB**。
+- **边界**：展示页是静态内容，不读实时 job；三套模式的层级内容是人工归纳，不是运行时自动生成；没有 visual-judge。
