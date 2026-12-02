@@ -29,7 +29,6 @@ import './engine-architecture.css'
 
 const mode = ref<Mode>('ai')
 const selectedLayer = ref<LayerKey>('context')
-const hoveredLayer = ref<LayerKey | null>(null)
 const view = ref<View>({ yaw: -34, pitch: 30 })
 const playing = ref(true)
 const tokenAngle = ref(300)
@@ -153,7 +152,6 @@ const base = computed(() => {
 const slabs = computed(() => LAYERS.map((layer, index) => {
   const z = layerZ(index)
   const faces = boxFaces(0, 0, z, TOWER.w, TOWER.d, TOWER.t, view.value)
-  const lift = selectedLayer.value === layer.key ? 12 : hoveredLayer.value === layer.key ? 6 : isChanged(layer.key) ? 3 : 0
   const parts: LayerPart[] = active.value.parts[layer.key]
   const slotCount = SLOT_COUNTS[layer.key]
   const moduleGap = 5
@@ -197,7 +195,6 @@ const slabs = computed(() => LAYERS.map((layer, index) => {
     topEdge: [faces.front[2], faces.front[3]],
     bottomEdge: [faces.front[0], faces.front[1]],
     changeEdge: [faces.top[0], faces.top[1]],
-    lift,
   }
 }))
 
@@ -300,7 +297,6 @@ const loopLink = computed(() => {
 function setMode(next: Mode) {
   mode.value = next
   selectedLayer.value = MODES[next].signature
-  hoveredLayer.value = null
   hoveredPart.value = null
 }
 
@@ -530,10 +526,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
               :key="slab.key"
               :data-layer="slab.key"
               :class="['slab', tagClassFor(slab.key), { 'is-selected': selectedLayer === slab.key }]"
-              :style="{ '--lift': `${slab.lift}px` }"
               @click.stop="selectLayer(slab.key)"
-              @mouseenter="hoveredLayer = slab.key"
-              @mouseleave="hoveredLayer = null"
             >
               <polygon class="face side" :points="pointsAttr(slab.faces.side)" />
               <polygon class="face front" :points="pointsAttr(slab.faces.front)" />

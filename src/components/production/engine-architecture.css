@@ -81,9 +81,9 @@
 .base-seam { stroke: var(--accent); stroke-width: 1.6; opacity: .55; }
 .base-bolt { fill: var(--surface); stroke: var(--line-2); stroke-width: .8; }
 
-.slab { transform: translateY(calc(var(--lift, 0px) * -1)); transition: transform .28s cubic-bezier(.2,.8,.2,1), filter .28s; cursor: pointer; }
+.slab { transition: filter .28s; cursor: pointer; }
 .slab:hover { filter: drop-shadow(0 8px 13px color-mix(in srgb, var(--accent) 13%, transparent)); }
-.slab.is-selected { filter: drop-shadow(0 10px 16px color-mix(in srgb, var(--accent) 24%, transparent)); }
+.slab.is-selected { filter: drop-shadow(0 10px 16px color-mix(in srgb, var(--accent) 30%, transparent)); }
 .slab.is-changed:not(.is-selected) { filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 23%, transparent)); }
 .slab .face.top { fill: var(--slab-top); stroke: color-mix(in srgb, var(--ink) 11%, transparent); stroke-width: .9; transition: fill .3s, stroke .3s; }
 .slab .face.front { fill: var(--slab-front); stroke: color-mix(in srgb, var(--ink) 8%, transparent); stroke-width: .8; transition: fill .3s, stroke .3s; }
