@@ -1,0 +1,5 @@
+# Local video evidence: scene detection + Chinese UI OCR (no API key).
+# Install with: py -3.12 -m pip install -r tools/requirements-video.txt
+scenedetect>=0.7,<0.8
+rapidocr_onnxruntime>=1.4
+opencv-python-headless>=4.10
