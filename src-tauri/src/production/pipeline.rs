@@ -1730,6 +1730,9 @@ async fn merge_notes(
 }
 
 fn styles_for(template_id: &str, options: &JobOptions, default_prompt: &str) -> Vec<String> {
+    if template_id == "tech-note" {
+        return vec!["技术笔记".into()];
+    }
     if options.note_mode.trim() == "operation" {
         return vec!["操作稿".into()];
     }

@@ -59,6 +59,24 @@ pub fn builtin_templates() -> Vec<TemplateInfo> {
             vec![step("source", "读取来源"), step("transcribe", "转写"), step("refine", "AI 校对"), step("prompt", "AI 加工"), step("publish", "保存笔记")],
         ),
         make_template(
+            "tech-note",
+            "技术笔记",
+            "基础",
+            "基础",
+            "转写后先读画面，再写技术文章；不套操作卡，固定走场景检测与 OCR。",
+            &["来源", "转写", "画面", "校对", "成文", "入库"],
+            &["bili", "favorites", "file"],
+            vec![
+                step("source", "读取来源"),
+                step("transcribe", "转写"),
+                step("screen", "画面识别"),
+                step("terms", "术语校正"),
+                step("refine", "AI 校对"),
+                step("prompt", "技术成文"),
+                step("publish", "保存笔记"),
+            ],
+        ),
+        make_template(
             "text-note",
             "文稿笔记",
             "基础",
@@ -252,6 +270,15 @@ mod tests {
         let video = steps_for("ai-note", "bili", false);
         assert!(video.iter().any(|step| step.key == "transcribe"));
         assert!(video.iter().any(|step| step.key == "refine"));
+    }
+
+    #[test]
+    fn tech_note_has_its_own_visual_pipeline() {
+        let template = template("tech-note").unwrap();
+        let keys: Vec<&str> = template.steps.iter().map(|step| step.key.as_str()).collect();
+        assert_eq!(keys, ["source", "transcribe", "screen", "terms", "refine", "prompt", "publish"]);
+        assert!(template.sources.contains(&"bili".to_string()));
+        assert!(!template.sources.contains(&"text".to_string()));
     }
 
     #[test]

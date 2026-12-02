@@ -1843,6 +1843,11 @@ impl ProductionService {
         {
             return Err("操作稿目前只支持视频笔记和文稿笔记".into());
         }
+        if request.template_id == "tech-note" {
+            request.options.note_mode = "analysis".into();
+            request.options.prompt = "技术笔记".into();
+            request.options.screen_reader = "vision".into();
+        }
         let screen_reader = request.options.screen_reader.trim().to_ascii_lowercase();
         request.options.screen_reader = match screen_reader.as_str() {
             "" | "off" => "off".into(),

@@ -3391,6 +3391,17 @@ mod tests {
     }
 
     #[test]
+    fn tech_note_steps_include_screen_and_terms() {
+        let template = templates::template("tech-note").unwrap();
+        let source = SourceSpec { kind: "bili".into(), ..SourceSpec::default() };
+        let keys: Vec<String> = steps_for(&template, &source, &JobOptions::default())
+            .into_iter()
+            .map(|step| step.key)
+            .collect();
+        assert_eq!(keys, ["source", "transcribe", "screen", "terms", "refine", "prompt", "publish"]);
+    }
+
+    #[test]
     fn ensure_steps_rebuilds_steps_missing_from_synced_job() {
         let (dir, store) = temp_db();
         let template = templates::template("text-note").unwrap();

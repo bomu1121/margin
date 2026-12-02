@@ -309,6 +309,7 @@ fn force_h1(body: &str, title: &str) -> String {
 fn note_type(job: &Job) -> String {
     match job.template_id.as_str() {
         "text-note" => "学习笔记".into(),
+        "tech-note" => "技术笔记".into(),
         "gameguide" => "攻略笔记".into(),
         _ if job.source_kind == "text" => "学习笔记".into(),
         _ => "视频笔记".into(),
