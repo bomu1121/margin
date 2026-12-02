@@ -97,12 +97,13 @@ console.log('auto paused for rerun batch')
 const rows = []
 for (const target of pending) {
   console.log(`\n## ${target.title}`)
+  const templateId = target.templateId || 'ai-note'
   const request = {
-    templateId: 'ai-note',
+    templateId,
     title: target.title,
     source: { kind: 'bili', url: target.url, text: '', path: '', videos: [], pages: [] },
     options: {
-      prompt: '重跑待审',
+      prompt: templateId === 'tech-note' ? '技术笔记' : '重跑待审',
       tags: [],
       fields: [],
       split: false,
@@ -122,7 +123,7 @@ for (const target of pending) {
       subscriptionId: '',
       traceNoteId: '',
       traceNotePath: '',
-      noteTask: BRIEF,
+      noteTask: target.noteTask || (templateId === 'ai-note' ? BRIEF : ''),
     },
   }
   let job
