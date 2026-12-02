@@ -873,8 +873,32 @@ pub async fn run(
     }
 
     if let Some(index) = find_step(&job, "agent_note") {
-        let material = clip_material(&join_items(&items));
+        let mut material_text = join_items(&items);
+        if !job.source.description.trim().is_empty() {
+            material_text.push_str("
+
+视频简介（作者提供的链接/说明）：
+");
+            material_text.push_str(job.source.description.trim());
+        }
+        if !job.options.source_notes.trim().is_empty() {
+            material_text.push_str("
+
+用户补充（不是视频原话，只作为来源）：
+");
+            material_text.push_str(job.options.source_notes.trim());
+        }
+        if !screen_context.trim().is_empty() {
+            material_text.push_str("
+
+");
+            material_text.push_str(screen_context.trim());
+        }
+        let material = clip_material(&material_text);
         let mut engine_options = note_engine::NoteEngineOptions::default();
+        if job.template_id == "tech-note" {
+            engine_options.system_prompt = Some(prompts::technical_system().to_string());
+        }
         if job.template_id == "whiteboard-research" {
             engine_options.system_prompt =
                 Some(note_engine::WHITEBOARD_RESEARCH_PROMPT.to_string());
@@ -904,7 +928,9 @@ pub async fn run(
             let _ = store.log(id, Some(index), "info", &format!("#{} {label}{suffix}", turn.index + 1));
         };
         let hooks = note_engine::NoteEngineHooks { log: &log, turn: &turn };
-        let task = if !options.note_task.trim().is_empty() {
+        let task = if job.template_id == "tech-note" {
+            Some("把素材写成一篇可直接阅读的技术笔记，保存到 note.md。素材里可能包含画面 OCR 证据；只使用素材，不补写没有依据的命令、链接或版本。")
+        } else if !options.note_task.trim().is_empty() {
             Some(options.note_task.as_str())
         } else {
             None
@@ -913,6 +939,8 @@ pub async fn run(
             "白板研究 Agent"
         } else if job.template_id == "note-trace" {
             "笔记溯源 Agent"
+        } else if job.template_id == "tech-note" {
+            "技术笔记 Agent"
         } else {
             "AI 成稿（Rust 引擎）"
         };

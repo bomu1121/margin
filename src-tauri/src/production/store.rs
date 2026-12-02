@@ -3398,7 +3398,7 @@ mod tests {
             .into_iter()
             .map(|step| step.key)
             .collect();
-        assert_eq!(keys, ["source", "transcribe", "screen", "terms", "refine", "prompt", "publish"]);
+        assert_eq!(keys, ["source", "transcribe", "screen", "terms", "refine", "agent_note", "publish"]);
     }
 
     #[test]

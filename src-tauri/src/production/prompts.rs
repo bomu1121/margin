@@ -71,6 +71,12 @@ const TECHNICAL_NOTE: &str = r#"你是中文技术作者。请把视频/文稿�
 - 不写“听不清/未听清”；演示密码、机器名、二维码标明“演示值，不要照用”。
 - 素材里的广告和宣传语不要写进正文结论；可以放最后“限制”里，标明是作者说法。"#;
 
+/// Full system prompt for the tech-note agent. Exposed separately from the
+/// generic prompt list so the template can bind it without a dropdown.
+pub fn technical_system() -> &'static str {
+    TECHNICAL_NOTE
+}
+
 const STRUCTURED_VIDEO_NOTE: &str = r#"把素材写成一份可直接阅读、可回查的视频笔记。以信息完整为准，不为了凑结构重复；能一页说清就不写两页。
 
 必须按以下结构输出：
