@@ -8,6 +8,7 @@ import {
   Settings2,
   Shapes,
   Sparkles,
+  Workflow,
 } from 'lucide-vue-next'
 
 import { jobStatusLabel } from '../../lib/production'
@@ -68,6 +69,10 @@ onMounted(() => {
         <ListVideo :size="15" />
         任务
         <span v-if="activeJobs.length" class="prod-nav-count" :title="`${activeJobs.length} 个进行中`">{{ activeJobs.length }}</span>
+      </button>
+      <button type="button" :class="{ 'is-active': productionUi.view === 'architecture' }" @click="setView('architecture')">
+        <Workflow :size="15" />
+        引擎
       </button>
       <button type="button" :class="{ 'is-active': productionUi.view === 'subscriptions' }" @click="setView('subscriptions')">
         <Rss :size="15" />

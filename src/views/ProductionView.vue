@@ -20,6 +20,7 @@ import {
 } from 'lucide-vue-next'
 
 import BiliLoginDialog from '../components/production/BiliLoginDialog.vue'
+import ProductionArchitecture from '../components/production/ProductionArchitecture.vue'
 import ProductionSettings from '../components/production/ProductionSettings.vue'
 import ProductionSubscriptions from '../components/production/ProductionSubscriptions.vue'
 import ProductionTaskDialog from '../components/production/ProductionTaskDialog.vue'
@@ -564,7 +565,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="prod-layout" :class="{ 'is-settings': productionUi.view === 'settings' }">
+  <div class="prod-layout" :class="{ 'is-settings': productionUi.view === 'settings', 'is-architecture': productionUi.view === 'architecture' }">
     <div class="prod-main">
       <div class="prod-main-inner">
       <div v-if="notice" class="prod-banner" style="margin-bottom: 12px"><span class="prod-banner-tag">提示</span>{{ notice }}</div>
@@ -662,7 +663,10 @@ onMounted(async () => {
 
         <div class="prod-section-head">
           <div><h2>内置模板</h2></div>
-          <button type="button" class="prod-link" @click="productionUi.view = 'templates'">查看全部 {{ visibleTemplates.length }} 个 →</button>
+          <div class="prod-section-actions">
+            <button type="button" class="prod-link" @click="productionUi.view = 'architecture'">两条链路怎么工作 →</button>
+            <button type="button" class="prod-link" @click="productionUi.view = 'templates'">查看全部 {{ visibleTemplates.length }} 个 →</button>
+          </div>
         </div>
         <div class="prod-template-grid">
           <TemplateCard
@@ -757,12 +761,13 @@ onMounted(async () => {
         </div>
       </template>
 
+      <ProductionArchitecture v-else-if="productionUi.view === 'architecture'" />
       <ProductionSubscriptions v-else-if="productionUi.view === 'subscriptions'" @login="openLogin" @changed="onStarted" />
       <ProductionSettings v-else-if="productionUi.view === 'settings'" @login="openLogin" />
     </div>
 
     </div>
-    <aside v-if="productionUi.view !== 'settings'" class="prod-rail">
+    <aside v-if="productionUi.view !== 'settings' && productionUi.view !== 'architecture'" class="prod-rail">
       <div class="prod-rail-head"><span>制作引擎</span><span class="prod-engine-pill">本地</span></div>
       <div class="prod-engine-card">
         <div class="prod-engine-top"><Cpu :size="14" /><strong>Rust 任务引擎</strong><i class="prod-dot" :class="production.settings?.hasAiKey ? 'is-green' : 'is-gold'" /></div>
