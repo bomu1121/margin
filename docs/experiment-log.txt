@@ -6049,7 +6049,7 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 
 - **需求**：用户不想靠翻文档理解“AI 成稿抄了 ZCode 什么、技术笔记为什么是独立链路、后续模板怎么扩展”。需要制作台里一个美观的展示页，而不是学术文档。
 - **页面**：`ProductionArchitecture.vue`，侧栏「引擎」。内容分五块：共用底座、AI 成稿 agent 链路、技术笔记画面链路、ZCode 对照（抄了/改成自己的/没抄）、两模板差异表与“新链路=新步骤+新工具+新验收”的扩展原则。
-- **视觉**：两条模板卡用蓝/金顶边和不同图标；链路用窄步骤条 + 高亮关键步（Agent 循环 / 画面抽帧+OCR）；ZCode 对照三列卡；差异用三列表格；扩展点 2×2 卡片；无长段学术文案。
-- **实测**：1660×1202 页面高度 2156px，无横向溢出；1000 宽切单列，`scrollWidth=clientWidth=1000`；截图 `.zcode/architecture-page.png`、`architecture-bottom.png`、`architecture-1000.png`。`npm run build` main **704.97 kB / gzip 237.15 kB**、CSS **310.65 kB / gzip 47.01 kB**；`cargo test --lib` **353 passed / 8 ignored**；`npm run tauri build` 通过，NSIS **19,302,356 B / 18.41 MiB**、主程序 **28,348,928 B**。
+- **视觉**：AI 成稿页以 Agent 循环为中心：左侧输入层、中间模型/tool_calls/工具执行/观察/循环状态、右侧 workspace 工具边界、底部 note.md→artifact→校验→outbox；点击节点显示细节。技术笔记页改成“主线 + 画面证据支路”，明确模型看不到 ffmpeg/Python 工具表。ZCode 对照三列卡、循环 vs 流水线差异表、模板扩展 2×2 卡片。
+- **实测**：1660×1202 下 AI 成稿循环图完整；1000 宽输入/工具横排、循环图占满宽度，`scrollWidth=clientWidth=1000`；技术笔记页主线/支路无重叠。截图 `.zcode/agent-arch-v2-top.png`、`tech-arch-v2b.png`、`agent-arch-1000b.png`。`npm run build` main **716.50 kB / gzip 241.12 kB**、CSS **320.78 kB / gzip 48.42 kB**；`cargo test --lib` **353 passed / 8 ignored**；`npm run tauri build` 通过，NSIS **19,302,356 B / 18.41 MiB**、主程序 **28,348,928 B**。
 - **边界**：只做展示，不读取实时 job 状态；技术笔记的“画面工具在链路里，不在模型手里”是当前实现，不是未来 agent 化后的形态；没有走独立 visual-judge，只做了 dev 截图检查。
 
