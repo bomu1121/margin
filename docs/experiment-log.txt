@@ -5994,3 +5994,36 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **改法**：把 `chat_threads` / `chat_messages` 加入 `SYNCED_TABLES`。线程按 id 整行 LWW；消息按 id 追加；删除走墓碑。`chat_chunk_embeddings` 和 API Key 仍不同步。
 - **实测**：单测 `chat_threads_and_messages_converge_and_delete`：A 建线程 + 2 消息 → B 收敛；B 追加第 3 条 → A 收敛；A 删线程 → B 线程和消息都被删，未复活。`cargo test --lib` **325 passed / 0 failed / 8 ignored**。本机 shadow 已有 3 个线程 / 9 条消息，`sync_conflicts` 0、`last_error` 空；同步服务器已接受（本机侧验证，另一台尚未 pull）。
 - **边界**：现有本地对话会在下次同步时一起上传到同步服务器；API Key 和向量缓存仍需每台设备单独准备；没有导出/分享/重命名/删除撤销；同步表全量 diff，会话很大时 payload 会变重。
+
+2026-12-02 — P307: 操作稿形态（P0）
+
+- **需求**：软件/配置类视频不能只出分析稿；需要一份能照着做的操作稿，且链接/命令不能编。只有 `analysis` / `operation` 两种形态，主题继续走标签，不新增分类模板。
+- **后端**：`JobOptions` 增加 `note_mode` / `extra_terms` / `source_notes` / `screen_reader`；`video-note` / `text-note` 可选 operation，旧作业默认 analysis。流水线 `source → transcribe → terms → refine → prompt → publish`；`terms` 用内置表 + `production.glossary` + 本任务补充，歧义别名（`Cloud → Claude`）要求上下文，未命中只进待确认。B 站 preview 读取 `desc`，来源元数据注入 prompt。
+- **操作稿契约**：强制 `一句话结论 / 操作前确认 / 步骤 / 验证 / 风险与限制 / 作者未验证 / 素材缺失 / 来源`；≥2 个编号步骤；URL/命令必须来自转写、简介或用户补充；拒绝「听不清/未听清」。发布写 `笔记形态: 操作稿` 和 `形态/操作稿`。
+- **实测（BV1x1sp6MEWg，491s）**：ASR 9/9 段、3041 字；术语校正 4 处变更、1 条待确认；最终操作稿 5316 字、13 步、3 URL、0 命令；187s / ¥0.1842；发布 `待整理/SafeCode 在 Windows 上配置 VPS Claude Code 环境.md`。首轮操作稿 4891 字 / 11 步 / 157s / ¥0.1648，但来源小节误写「链接未给出」，已由来源元数据注入修掉。
+- **失败尝试**：一次 5572 字稿在 URL 校验失败，原因是 B 站自动补 `?p=1`；成本 ¥0.1253，未入库。
+- **开发中抓到的 bug**：① `### 1.` 步骤被算 0；② `10.`/`11.` 被漏算（13 步报 9）；③ `?p=1` 被误判编造；④ 步骤子项 1 空格被 `marked` 渲染成独立列表。分别用标题前缀剥离、完整数字前缀、URL 归一化（只忽略分享参数和 `p=1`，`p=2` 仍拒绝）+ 来源 URL 回写、按编号宽度归一化缩进修掉，均有单测。阅读器另外修了有序列表编号和嵌套子列表。
+- **验证**：`cargo test --lib production::operation::tests` **9 passed / 0 failed**；`cargo test --lib` **339 passed / 0 failed / 8 ignored**；`npm run build` main **689.91 kB / gzip 232.09 kB**、CSS **302.29 kB / gzip 45.74 kB**。
+- **边界**：`screen_reader=vision` 未启用，画面里的按钮/链接/二维码仍拿不到；只跑 1 个视频、无 eval 集；validator 不保证步骤真实可执行；术语表很小，`ClaudeX` 等只能标待确认；最终稿 13 步未人工逐条核对；测试产生多篇同视频操作稿未删除；未重打安装包、未提交。
+
+2026-12-02 — P307.1: 操作稿可读性重做（调研驱动）
+
+- **问题**：第一版 5,316 字，每步固定四段模板 + 反复“素材未说明”，被用户指出像审计报告。不是排版问题，是内容形态问题。
+- **调研**：Diátaxis how-to（practical usability > completeness；不要把教学/参考/细枝末节塞进操作指南；面向已决定要做的读者）、Microsoft style guide（编号列表；一步一个动作；步骤一屏内；标题可扫描）、Google procedures（one action per step；步骤不能太长）、Stripe quickstart（前提 → 编号步骤 → 测试 → 下一步）。结论：正文先让读者完成，核对/缺口/作者说法放文末。
+- **改法**：prompt 改成 `开始前 → ### N. 短标题步骤（做/看到/注意，最多三行） → 验证 → 没讲清楚 → 来源与核对`；下载/仓库链接放需要它的那一步；步骤里禁止“素材未说明”；`看到` 只写可观察结果；同一表单字段合并；演示密码重复输入不拼接；不确定字段写“原文如此，待确认”。validator 改为 5 小节、`### N.` 短标题、URL/命令来源、步骤内缺口拒绝、`看到` 操作短语拒绝、3,600 字上限。
+- **实测迭代**：2,530 字/10 步/¥0.1735（链接仍在文末、登录动作写进看到）→ 2,429 字/12 步/¥0.1700（补链接位置、检查更新顺序、拆分登录）→ 一次校验失败 ¥0.1707（“生成一条可复制的命令”被误判为操作，规则收紧）→ 2,985 字/14 步/¥0.1555（覆盖本机远程控制，但同表单拆成两步、密码重复）→ **最终 2,675 字/13 步/3 URL/0 命令/127s/¥0.1547**，发布 `待整理/在 VPS 上部署 Claude Code 网页环境.md`。
+- **对照**：旧稿 5,316 字 → 2,675 字（−49.7%）。旧稿和 7 篇中间产物已移到 `.zcode/operation-archive/`，笔记库只保留最终稿与设计稿。
+- **修复的误杀**：`看到：生成一条可复制的命令` 是结果，不是操作；规则从“包含动词”收紧为“以动词开头/命中打开链接、并登录、点“、发给、粘贴等操作短语”。
+- **验证**：`cargo test --lib production::operation::tests` **13 passed**；`cargo test --lib` **345 passed / 0 failed / 8 ignored**；`npm run build` main **692.69 kB / gzip 233.07 kB**、CSS **303.05 kB / gzip 45.87 kB**；阅读器截图 `.zcode/howto-note-final.png`；`npm run tauri build` 通过，NSIS **19,268,141 B / 18.38 MiB**，主程序 **28,220,928 B**（未重新安装）。
+- **边界**：只跑 1 个视频；最终稿仍人工删掉“本地已安装远程桌面工具”这一条推断，并把远程桌面缺口补进「没讲清楚」；`Workplace`/`本土设置` 未逐帧核对；没有内容级 eval，也没有独立 visual-judge。
+
+2026-12-02 — P307.2: 画面 OCR + 6 样本内容 eval
+
+- **画面识别**：`screen_reader=vision` 解禁。B 站视频用登录 cookies 取 1080p dash 流（`bili_video_url`/`download_bili_video`），ffmpeg 每 10 秒抽一帧（最多 60 帧），Windows 自带 `Windows.Media.Ocr` 逐帧 OCR；`screen-01.json` 保存原始文字，prompt 只收按 UI 关键词截取的证据（≤8,000 字）。OCR/下载/ffmpeg 失败时标记“画面识别失败，已跳过”，不阻塞操作稿。
+- **实际纠正**：原视频画面里 `Workplace` 实为 `workspace`，`本地设置/本土设置` 实为 `本土化设置`，`Chromium` 实为 `Chrome`；SafeCode 桌面端稿据此标出“SuperCode vs SafeCode”矛盾。
+- **修掉的误判**：① `看到：打开网关配置页面，里面有…` 是结果不是操作，去掉“打开”强制拒绝；② 模型把 OCR 结果放代码块，validator 只校验 shell 语言代码块；③ OCR 把 `claude.ai/install.ps1` 读成 `ctaude.ai/instatt.psl`，仅当素材含“画面 OCR”时允许 t/l、1/l 混淆等价；④ URL 后接中文括号时 token 被污染，补中文标点边界。
+- **6 样本 eval**（原视频 + 历史 5 个操作类视频）：6/6 success；步数 12/12/13/13/13/9；2,800/2,222/2,628/2,490/2,118/1,494 字；158/98/178/91/92/51 秒；¥0.1526/0.0879/0.1621/0.0793/0.1045/0.0425；平均 2,292 字 / 12 步，合计 ¥0.6289。6/6 都有 5 个小节，步骤里 0 处“素材未说明”。原始数据 `docs/operation-eval-2026-12-02.json`，样本稿归档在 `.zcode/operation-eval/vault-notes/`。
+- **例外**：Photoshop GIF 视频的 1080p 画面下载返回 403，该样本关闭画面识别；Claude Code 安装稿没有拿到完整安装命令；Douzy 的按钮 OCR 不完整；蓝色星原的“因子/樱子果树”标题冲突都写进「没讲清楚」。
+- **验证**：`cargo test --lib` **350 passed / 0 failed / 8 ignored**；`npm run build` main **693.06 kB / gzip 233.21 kB**、CSS **303.05 kB / gzip 45.87 kB**；`npm run tauri build` 通过，NSIS **19,294,235 B / 18.40 MiB**、主程序 **28,311,552 B**（未重新安装）。
+- **边界**：仅 Windows 本机 OCR；B 站 1080p 需登录；10 秒一帧会漏短暂弹窗；没有人工逐条执行验证，也没有独立 visual-judge。
+
