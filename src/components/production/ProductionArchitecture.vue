@@ -45,8 +45,8 @@ const MODE_THEME: Record<Mode, { accent: string; soft: string; line: string }> =
 
 const MODE_TAGLINE: Record<Mode, string> = {
   zcode: '短提示 · 全工具 · 多回合',
-  ai: '素材直入 · 不做画面预处理',
-  tech: '有画面先看 · 再走同一个 Agent',
+  ai: '素材直入 · 配方进 user',
+  tech: '有画面先看 · 文本源只做术语',
 }
 
 const modeOptions: Array<{ key: Mode; icon: Component }> = [
@@ -56,8 +56,8 @@ const modeOptions: Array<{ key: Mode; icon: Component }> = [
 ]
 
 const LEDGER_GROUPS: Array<{ key: 'keep' | 'change' | 'skip'; title: string; icon: Component; items: string[] }> = [
-  { key: 'keep', title: '抄了', icon: CheckCircle2, items: ['短系统提示', '原生 tool calling', '多回合 / 无 finish', '模型不调工具即结束', '写文件产出 note.md'] },
-  { key: 'change', title: '我们改了什么', icon: GitBranch, items: ['Electron / Node → Rust 进程内', '全工具 → 6 个本地工具', '上下文收窄到 workspace', '产物：Outbox / 成本 / 断点'] },
+  { key: 'keep', title: '继承的原理', icon: CheckCircle2, items: ['短系统提示', '原生 tool calling', '多回合 / 无 finish', '模型不调工具即结束', '写文件产出 note.md'] },
+  { key: 'change', title: '底座改造', icon: GitBranch, items: ['Electron / Node → Rust 进程内', '全工具 → 6 个本地工具', '上下文收窄到 workspace', '产物：Outbox / 成本 / 断点'] },
   { key: 'skip', title: '没抄', icon: XCircle, items: ['110KB 主会话提示', '聊天层 / 后续对话', 'AGENTS.md / skills 注入'] },
 ]
 
@@ -92,6 +92,15 @@ function countParts(key: Mode) {
 }
 
 const activeStats = computed(() => countParts(mode.value))
+const statSummary = computed(() => {
+  const stats = activeStats.value
+  const parts = [`${active.value.changed.length} 层`]
+  if (stats.add) parts.push(`+${stats.add}`)
+  if (stats.remove) parts.push(`−${stats.remove}`)
+  if (stats.change) parts.push(`~${stats.change}`)
+  return parts.join(' · ')
+})
+const baselineLabel = computed(() => (mode.value === 'zcode' ? 'ZCode CLI general-purpose' : '共享底座 · ZCode 原理 + Rust 落地'))
 
 function isPartHot(layer: LayerKey, index: number): boolean {
   return hoveredPart.value?.layer === layer && hoveredPart.value.index === index
@@ -335,8 +344,8 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
         <div class="prod-eyebrow">引擎 / 框架</div>
         <h1>一套底座，三种 Agent</h1>
         <p class="engine-lead">
-          ZCode 是参照原型。<b>AI 成稿</b>和<b>技术笔记</b>共用同一座六层积木塔、同一个 Agent 循环；
-          切换时塔不动，只换进料口和几块插件。
+          ZCode 是参照原型。运行时和工具已按它的原理落到 Rust 底座；<b>AI 成稿</b>和<b>技术笔记</b>共用同一座六层积木塔和同一个 Agent 循环，
+          切换时塔不动，只换进料口和模式插件。
         </p>
         <div class="engine-thesis">
           <span>同一座塔</span><span>同一个环</span><span>只换插件</span><span>Rust 进程内</span>
@@ -373,9 +382,9 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
           <b>{{ MODES[item.key].count }}</b>
           <small v-if="item.key === 'zcode'">仅参照</small>
           <span v-else class="mode-delta">
-            <i class="is-add">+{{ countParts(item.key).add }}</i>
-            <i class="is-remove">−{{ countParts(item.key).remove }}</i>
-            <i class="is-change">~{{ countParts(item.key).change }}</i>
+            <i v-if="countParts(item.key).add" class="is-add">+{{ countParts(item.key).add }}</i>
+            <i v-if="countParts(item.key).remove" class="is-remove">−{{ countParts(item.key).remove }}</i>
+            <i v-if="countParts(item.key).change" class="is-change">~{{ countParts(item.key).change }}</i>
           </span>
         </span>
       </button>
@@ -393,7 +402,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
       <template v-else-if="mode === 'ai'">
         <div class="feed-head"><div><span>进料</span><b>素材直入</b></div><span class="feed-badge is-neutral">不做画面预处理</span></div>
         <div class="feed-steps">
-          <div class="feed-step"><span class="feed-dot">1</span><span class="feed-copy"><b>转写 / 文稿</b><small>声音或已有文字变成可读素材</small></span></div>
+          <div class="feed-step"><span class="feed-dot">1</span><span class="feed-copy"><b>转写（视频）/ 文稿（文本）</b><small>声音或已有文字变成可读素材</small></span></div>
           <div class="feed-step is-key"><span class="feed-dot">2</span><span class="feed-copy"><b>material.md</b><small>素材和任务直接进 workspace；模型自己决定读什么、写什么</small></span></div>
         </div>
       </template>
@@ -576,7 +585,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
             <template v-else-if="mode === 'ai'">
               <div class="feed-head"><div><span>进料</span><b>素材直入</b></div><span class="feed-badge is-neutral">不做画面预处理</span></div>
               <div class="feed-steps">
-                <div class="feed-step"><span class="feed-dot">1</span><span class="feed-copy"><b>转写 / 文稿</b><small>声音或已有文字变成可读素材</small></span></div>
+                <div class="feed-step"><span class="feed-dot">1</span><span class="feed-copy"><b>转写（视频）/ 文稿（文本）</b><small>声音或已有文字变成可读素材</small></span></div>
                 <div class="feed-step is-key"><span class="feed-dot">2</span><span class="feed-copy"><b>material.md</b><small>素材和任务直接进 workspace；模型自己决定读什么、写什么</small></span></div>
               </div>
             </template>
@@ -597,9 +606,10 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
             <div class="rail-title-row">
               <h2>{{ active.label }}</h2>
               <span v-if="mode === 'zcode'" class="rail-badge">参照原型</span>
-              <span v-else class="rail-badge is-live">{{ active.changed.length }} 层 · +{{ activeStats.add }} −{{ activeStats.remove }} ~{{ activeStats.change }}</span>
+              <span v-else class="rail-badge is-live">{{ statSummary }}</span>
             </div>
             <p>{{ active.summary }}</p>
+            <span class="rail-baseline">对照基线 · {{ baselineLabel }}</span>
           </div>
 
           <div v-if="mode === 'zcode'" class="rail-ledger">
@@ -665,9 +675,9 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
           </div>
         </aside>
 
-        <div class="loop-center-caption" :style="loop.captionStyle"><b>同一循环</b><span>三套共用 · 观察后回到模型 · 无 finish</span></div>
+        <div class="loop-center-caption" :style="loop.captionStyle"><b>同一循环</b></div>
 
-        <div class="base-caption"><b>BASE</b><span>同一套任务 / 工作区 / 入库</span></div>
+        <div class="base-caption"><b>BASE</b><span>同一套任务 / 工作区 / 入库 / Rust 运行时</span></div>
         <div class="drag-hint">拖动旋转 · 点层或小积木查看 · 差异已拆到部件</div>
       </div>
     </section>
