@@ -2879,6 +2879,8 @@ fn row_to_checkpoint(row: &rusqlite::Row<'_>) -> rusqlite::Result<CheckpointRow>
 fn steps_for(template: &TemplateInfo, source: &SourceSpec, options: &JobOptions) -> Vec<JobStep> {
     let multiple = source.kind == "favorites" || source.videos.len() > 1 || source.pages.len() > 1;
     let operation = options.note_mode.trim() == "operation";
+    let engine_terms = super::engine_mode::resolve(&template.id)
+        .is_some_and(|mode| mode.capabilities.terms);
     let mut seeds = templates::steps_for(&template.id, &source.kind, multiple);
     let mut at = seeds
         .iter()
@@ -2899,7 +2901,7 @@ fn steps_for(template: &TemplateInfo, source: &SourceSpec, options: &JobOptions)
         );
         at += 1;
     }
-    if operation {
+    if operation || engine_terms {
         // The terms pass must happen after ASR (or after the source for text
         // templates) and before the model sees the material.
         if !seeds.iter().any(|step| step.key == "terms") {
@@ -3441,6 +3443,24 @@ mod tests {
             .map(|step| step.key)
             .collect();
         assert_eq!(keys, ["source", "transcribe", "screen", "terms", "agent_note", "publish"]);
+    }
+
+    #[test]
+    fn ai_note_steps_include_terms_before_the_agent() {
+        let template = templates::template("ai-note").unwrap();
+        let video = SourceSpec { kind: "bili".into(), ..SourceSpec::default() };
+        let keys: Vec<String> = steps_for(&template, &video, &JobOptions::default())
+            .into_iter()
+            .map(|step| step.key)
+            .collect();
+        assert_eq!(keys, ["source", "transcribe", "terms", "agent_note", "publish", "cites"]);
+
+        let text = SourceSpec { kind: "text".into(), ..SourceSpec::default() };
+        let keys: Vec<String> = steps_for(&template, &text, &JobOptions::default())
+            .into_iter()
+            .map(|step| step.key)
+            .collect();
+        assert_eq!(keys, ["source", "terms", "agent_note", "publish", "cites"]);
     }
 
     #[test]

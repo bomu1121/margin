@@ -27,6 +27,8 @@ pub struct EngineCapabilities {
     pub claims: bool,
     /// Keep analogies, stories and concrete examples in an editorial note.
     pub material_coverage: bool,
+    /// Run the deterministic glossary pass after ASR/source and before the agent.
+    pub terms: bool,
     /// Allow `search_web` when a search provider is configured.
     pub search: bool,
     /// Attach configured MCP tools.
@@ -61,6 +63,7 @@ impl EngineMode {
         if !self.brief.trim().is_empty() {
             parts.push(self.brief.trim());
         }
+        parts.push(prompts::SHARED_STYLE);
         let note_task = note_task.trim();
         if !note_task.is_empty() {
             parts.push(RECIPE_HEADER);
@@ -79,7 +82,7 @@ impl EngineMode {
 const RECIPE_HEADER: &str = "## 本次写作配方
 以下是本次任务的写作要求。按它组织表达，但不要覆盖系统提示里的输出契约。";
 
-const AI_NOTE_BRIEF: &str = "把素材写成一份可直接阅读、可检索、可标注的笔记，保存到 note.md。下面的写作要求是本次成稿的主配方；主配方没有覆盖的地方，按素材本身的结构来写。";
+const AI_NOTE_BRIEF: &str = "把素材写成一份可直接阅读、可检索、可标注的笔记，保存到 note.md。下面的写作要求是本次成稿的主配方；主配方没有覆盖的地方，按素材本身的结构来写。\n\n第一行 # 标题写这篇笔记的判断或发现，标题要一句能独立成立，不要用“作者认为”“不必再评”这类评论口吻开头，也不要用冒号把一串证据堆在标题里；不要照抄视频标题里的感叹、悬念、“逆天/打脸/保姆级/太…了”等标题党措辞。视频标题里的型号、数字、纪录如果素材没有解释或证实，不要直接写进标题；原标题已经在前言的“标题”字段里，不需要在正文重复。如果素材只有歌词、广告、寒暄或无意义重复，标题直接写“这段素材没有留下可读正文”，正文只说明拿到了什么、缺什么，不要用视频标题冒充结论。";
 
 const WHITEBOARD_BRIEF: &str = "用户在白板上选中了一组卡片，素材已经写入 material.md。先读 material.md；卡片里的链接用 fetch_url 抓正文，有 search_web 就核实和补充。写一篇中文研究笔记到 note.md：结论先行，事实、推断、待查分开；关键事实带来源 URL；不要编造数字、人名、引语或链接。";
 
@@ -95,12 +98,14 @@ pub fn modes() -> &'static [EngineMode] {
                     capabilities: EngineCapabilities {
                         claims: true,
                         material_coverage: true,
+                        terms: true,
                         search: false,
                         mcp: true,
                         writing_recipe: true,
                     },
                     material_plan: vec![
                         "转写（视频源）",
+                        "术语校正",
                         "素材写入 material.md（文本源直入）",
                         "引擎读 material.md",
                         "写 note.md",
@@ -115,6 +120,7 @@ pub fn modes() -> &'static [EngineMode] {
                     capabilities: EngineCapabilities {
                         claims: false,
                         material_coverage: false,
+                        terms: true,
                         search: false,
                         mcp: true,
                         writing_recipe: false,
@@ -139,15 +145,12 @@ pub fn modes() -> &'static [EngineMode] {
                     capabilities: EngineCapabilities {
                         claims: false,
                         material_coverage: false,
+                        terms: false,
                         search: true,
                         mcp: true,
                         writing_recipe: false,
                     },
-                    material_plan: vec![
-                        "白板卡片写入 material.md",
-                        "抓链接/检索",
-                        "写 note.md",
-                    ],
+                    material_plan: vec!["白板卡片写入 material.md", "抓链接/检索", "写 note.md"],
                     defaults: EngineModeDefaults::default(),
                 },
             ]
@@ -177,12 +180,14 @@ mod tests {
         let editorial = resolve("ai-note").expect("ai-note");
         assert!(editorial.capabilities.claims);
         assert!(editorial.capabilities.material_coverage);
+        assert!(editorial.capabilities.terms);
         assert!(editorial.capabilities.writing_recipe);
         assert!(!editorial.capabilities.search);
 
         let technical = resolve("tech-note").expect("tech-note");
         assert!(!technical.capabilities.claims);
         assert!(!technical.capabilities.material_coverage);
+        assert!(technical.capabilities.terms);
         assert!(!technical.capabilities.search);
     }
 
@@ -191,11 +196,13 @@ mod tests {
         let technical = resolve("tech-note").expect("tech-note");
         let task = technical.task("");
         assert!(task.contains("技术笔记"));
+        assert!(task.contains("引号一律用“”"));
         assert!(!task.contains("yebian-claims"));
         assert!(!task.contains("素材覆盖"));
 
         let editorial = resolve("ai-note").expect("ai-note");
         let task = editorial.task("写作配方：速览版");
+        assert!(task.contains("引号一律用“”"));
         assert!(task.contains("本次写作配方"));
         assert!(task.contains("速览版"));
         assert!(task.contains("yebian-claims"));
@@ -228,6 +235,18 @@ mod tests {
                 mode.material_plan.iter().all(|step| !step.contains("校对")),
                 "{} must not run a hidden LLM pass before the agent",
                 mode.id
+            );
+        }
+    }
+
+    #[test]
+    fn terms_capability_matches_the_visible_material_plan() {
+        for mode in modes() {
+            let planned = mode.material_plan.iter().any(|step| step.contains("术语"));
+            assert_eq!(
+                mode.capabilities.terms, planned,
+                "{} exposes terms={} but its plan says {}",
+                mode.id, mode.capabilities.terms, planned
             );
         }
     }

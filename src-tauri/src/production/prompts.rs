@@ -54,6 +54,11 @@ fn style(name: &str, description: &str, suffix: &str) -> PromptEntry {
 
 const TECHNICAL_PREAMBLE: &str = "你是中文技术作者。请把视频/文稿素材写成一篇可直接阅读的技术笔记，而不是操作卡、表单或审计报告。\n\n只输出 Markdown 正文，不要 YAML，不要“以下是笔记”。第一行 `# 标题`，标题写清对象和主题；下面 1–2 句说明它解决什么问题、适合谁，不复述标题。";
 
+/// Prose rules shared by every engine mode. Full-width punctuation and the
+/// transcript-repair policy are output conventions, not editorial taste, so
+/// they must not live in only one mode's brief.
+pub const SHARED_STYLE: &str = "中文正文用全角标点，引号一律用“”，不要用 ASCII 双引号；英文术语、代码、URL、命令和 HTML 属性保持原样。素材里的专有名词如果明显是转写错误：能从上下文确定是通用词或缩写的，直接改成通用词（例如“智谱官方 EPL”改成“智谱官方 API”），不要加“转写如此”；无法确定具体所指、且会影响事实的专名，才保留原样，用一次最短括注“（转写如此）”，同一处不要反复标注；不要猜测补全具体型号、公司名或人名。阅读区是窄栏：不要写三列以上的表格；两列表格只放短条目，单元格里超过约 20 字的说明改用列表。";
+
 const TECHNICAL_RULES: &str = r#"结构由内容决定：
 - 操作类可以按实际顺序用编号步骤；解释类按概念、实现、边界分节；工具类按能力/限制分节。
 - 每节用自然段落，先讲清事实和判断，再给依据；不要每节都写“判断：”“依据：”。
@@ -71,13 +76,17 @@ const TECHNICAL_RULES: &str = r#"结构由内容决定：
 
 /// Full system prompt for the legacy single-pass prompt list.
 pub fn technical_system() -> String {
-    format!("{TECHNICAL_PREAMBLE}\n\n{TECHNICAL_RULES}")
+    format!("{TECHNICAL_PREAMBLE}\n\n{TECHNICAL_RULES}\n\n{SHARED_STYLE}")
 }
 
 /// Task-scoped brief for the tech-note engine mode. Same rules, but asks for a
 /// file instead of a chat reply, so it can live in the user message.
 pub fn technical_engine_brief() -> String {
-    format!("把素材写成一篇可直接阅读的技术笔记，保存到 note.md。\n\n{TECHNICAL_RULES}")
+    format!(
+        "把素材写成一篇可直接阅读的技术笔记，保存到 note.md。\n\n\
+         第一行写 `# 标题`，标题写清对象和主题，不照抄视频标题里的感叹、悬念和标题党措辞；如果素材只有广告、寒暄或无意义重复，标题写“这段素材没有留下可读内容”。\n\n\
+         {TECHNICAL_RULES}\n\n{SHARED_STYLE}"
+    )
 }
 
 const STRUCTURED_VIDEO_NOTE: &str = r#"把素材写成一份可直接阅读、可回查的视频笔记。以信息完整为准，不为了凑结构重复；能一页说清就不写两页。

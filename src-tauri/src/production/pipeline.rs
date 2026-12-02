@@ -403,6 +403,7 @@ pub async fn run(
     }
 
     let mut screen_context = String::new();
+    let mut screen_reason = String::new();
     if let Some(index) = find_step(&job, "screen") {
         mark(store, app, id, index, "running", "正在读取画面", token)?;
         if !items.iter().any(|item| super::screen::needs_screen(&item.text)) {
@@ -410,6 +411,7 @@ pub async fn run(
             mark(store, app, id, index, "done", "未发现画面需求", token)?;
             screen_context.clear();
         } else {
+        let mut screen_failures: Vec<String> = Vec::new();
         let ffmpeg = media::resolve_ffmpeg(&config.ffmpeg_path)?;
         let cookies = store
             .get_setting("production.bili.cookies")
@@ -424,18 +426,21 @@ pub async fn run(
                 "bili" | "favorites" => {
                     let Some(reference) = job.source.videos.get(item_index) else {
                         let _ = store.log(id, Some(index), "warn", "画面识别缺少视频信息，已跳过");
+                        screen_failures.push("缺少视频信息".into());
                         continue;
                     };
                     let url = match clients::bili_video_url(&reference.bvid, reference.cid, &cookies).await {
                         Ok(url) => url,
                         Err(error) => {
                             let _ = store.log(id, Some(index), "warn", &format!("画面识别取视频地址失败，已跳过：{error}"));
+                            screen_failures.push(error.to_string());
                             continue;
                         }
                     };
                     let path = temp.join(format!("screen-video-{item_index}.m4s"));
                     if let Err(error) = clients::download_bili_video(&url, &path, &cookies, token).await {
                         let _ = store.log(id, Some(index), "warn", &format!("画面识别下载视频失败，已跳过：{error}"));
+                        screen_failures.push(error.to_string());
                         continue;
                     }
                     path
@@ -444,12 +449,14 @@ pub async fn run(
                     let path = PathBuf::from(job.source.path.trim());
                     if !path.exists() {
                         let _ = store.log(id, Some(index), "warn", &format!("画面识别找不到视频文件，已跳过：{}", path.display()));
+                        screen_failures.push("找不到视频文件".into());
                         continue;
                     }
                     path
                 }
                 other => {
                     let _ = store.log(id, Some(index), "warn", &format!("画面识别暂不支持来源 {other}，已跳过"));
+                    screen_failures.push(format!("来源 {other} 不支持画面识别"));
                     continue;
                 }
             };
@@ -482,11 +489,13 @@ pub async fn run(
                     Ok(frames) => frames,
                     Err(error) => {
                         let _ = store.log(id, Some(index), "warn", &format!("画面识别提取帧失败，已跳过：{error}"));
+                        screen_failures.push(format!("提取帧失败：{error}"));
                         continue;
                     }
                 };
                 if frames.is_empty() {
                     let _ = store.log(id, Some(index), "warn", "画面识别没有提取到任何帧，已跳过");
+                    screen_failures.push("没有提取到任何帧".into());
                     continue;
                 }
                 for (frame_index, (seconds, path)) in frames.iter().enumerate() {
@@ -517,6 +526,7 @@ pub async fn run(
             }
             if frame_rows.is_empty() {
                 let _ = store.log(id, Some(index), "warn", "画面识别没有读出任何文字，已跳过");
+                screen_failures.push("没有读出任何文字".into());
                 continue;
             }
             let artifact = json!({
@@ -556,12 +566,19 @@ pub async fn run(
                 }
             }
         }
+        if screen_context.trim().is_empty() && !screen_failures.is_empty() {
+            screen_reason = screen_failures.join("；");
+        }
         let detail = if screen_context.trim().is_empty() {
-            "画面识别失败，已跳过"
+            if screen_reason.is_empty() {
+                "画面识别失败，已跳过".to_string()
+            } else {
+                format!("画面识别失败：{}", screen_reason.chars().take(120).collect::<String>())
+            }
         } else {
-            "画面已读取"
+            "画面已读取".to_string()
         };
-        mark(store, app, id, index, "done", detail, token)?;
+        mark(store, app, id, index, "done", &detail, token)?;
         }
     }
 
@@ -894,6 +911,12 @@ pub async fn run(
 
 ");
             material_text.push_str(screen_context.trim());
+        } else if !screen_reason.trim().is_empty() {
+            material_text.push_str("
+
+画面识别：本次没有可用的画面 OCR（");
+            material_text.push_str(&screen_reason);
+            material_text.push_str("）。涉及界面文字时写“素材未提供”，不要猜。");
         }
         let material = clip_material(&material_text);
         let mode = engine_mode::resolve(&job.template_id);
@@ -1082,8 +1105,11 @@ pub async fn run(
         );
     }
 
-    let technical_note = job.options.prompt.trim() == "技术笔记"
-        || (job.options.prompt.trim().is_empty() && config.default_prompt.trim() == "技术笔记");
+    let technical_note = uses_technical_contract(
+        &job.template_id,
+        &job.options.prompt,
+        &config.default_prompt,
+    );
     if job.options.note_mode != "operation" && technical_note {
         super::operation::align_source_url(&mut body, &job.source.url);
         let material = format!(
@@ -2055,6 +2081,18 @@ fn clip_material(text: &str) -> String {
     format!("{clipped}\n\n（素材超过 {LIMIT} 字，已截断；以上为前 {LIMIT} 字。）")
 }
 
+/// The technical-note contract belongs to the engine mode, not to the prompt
+/// name. Legacy templates still select it by prompt, but an engine mode must
+/// keep the contract even when the user changes the writing recipe.
+fn uses_technical_contract(template_id: &str, prompt: &str, default_prompt: &str) -> bool {
+    if template_id == "tech-note" {
+        return true;
+    }
+    engine_mode::resolve(template_id).is_none()
+        && (prompt.trim() == "技术笔记"
+            || (prompt.trim().is_empty() && default_prompt.trim() == "技术笔记"))
+}
+
 fn split_text(text: &str, max_chars: usize) -> Vec<String> {
     let text = text.trim();
     if text.chars().count() <= max_chars {
@@ -2125,6 +2163,15 @@ fn estimate_cost(usage: &Usage, price: Option<&super::providers::PriceQuote>, se
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn technical_contract_follows_the_engine_mode_not_the_prompt_name() {
+        assert!(uses_technical_contract("tech-note", "速览版", ""));
+        assert!(!uses_technical_contract("ai-note", "技术笔记", ""));
+        assert!(uses_technical_contract("video-note", "技术笔记", ""));
+        assert!(uses_technical_contract("video-note", "", "技术笔记"));
+        assert!(!uses_technical_contract("video-note", "", "成稿 Agent"));
+    }
 
     #[test]
     fn operation_source_header_does_not_require_a_description() {

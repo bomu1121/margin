@@ -29,15 +29,12 @@ pub struct PublishInput<'a> {
 }
 
 pub fn publish(store: &ProductionStore, input: PublishInput<'_>) -> Result<String, String> {
-    let mut body = ensure_body(&input.body, &input.job.title);
+    let body = ensure_body(&input.body, &input.job.title);
     let source_title = if input.job.template_id == "ai-note" {
         source_video_title(&input.job.source)
     } else {
         None
     };
-    if let Some(source_title) = source_title.as_deref() {
-        body = force_h1(&body, source_title);
-    }
     let body_sha = crate::production::checkpoint::sha256_bytes(body.as_bytes());
     if let Some(note) = claim_existing(&input.root, &input.job, &body_sha)? {
         return Ok(note);
@@ -275,35 +272,6 @@ fn source_video_title(source: &SourceSpec) -> Option<String> {
             let title = video.title.trim().replace('\r', " ").replace('\n', " ");
             (!title.is_empty()).then_some(title)
         })
-}
-
-/// AI 成稿以视频标题整理，但 agent 仍可能写自己的 H1；统一成视频标题。
-fn force_h1(body: &str, title: &str) -> String {
-    let title = title.trim();
-    if title.is_empty() {
-        return body.to_string();
-    }
-    let mut out = String::with_capacity(body.len() + title.len());
-    let mut replaced = false;
-    for line in body.split_inclusive('\n') {
-        if !replaced && line.trim_start().starts_with("# ") {
-            out.push_str("# ");
-            out.push_str(title);
-            if line.ends_with('\n') {
-                out.push('\n');
-            }
-            replaced = true;
-        } else {
-            out.push_str(line);
-        }
-    }
-    if replaced {
-        out
-    } else {
-        format!("# {title}
-
-{body}")
-    }
 }
 
 fn note_type(job: &Job) -> String {
@@ -707,7 +675,7 @@ mod tests {
     }
 
     #[test]
-    fn ai_note_prefers_video_title_and_replaces_its_own_h1() {
+    fn ai_note_keeps_the_agents_judgment_h1() {
         let source = SourceSpec {
             kind: "bili".into(),
             videos: vec![crate::production::BiliVideoRef {
@@ -717,11 +685,9 @@ mod tests {
             ..SourceSpec::default()
         };
         assert_eq!(source_video_title(&source).as_deref(), Some("视频原始标题"));
-        let body = force_h1("# AI 自己写的标题
-
-正文", "视频原始标题");
-        assert!(body.starts_with("# 视频原始标题
-"));
-        assert!(body.contains("正文"));
+        assert_eq!(
+            extract_h1("# AI 自己写的标题\n\n正文").as_deref(),
+            Some("AI 自己写的标题")
+        );
     }
 }

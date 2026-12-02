@@ -62,6 +62,16 @@ const NOTE_OUTPUT_CONTRACT: &str = r#"## 任务产出
 </div>
 ```"#;
 
+const ENVIRONMENT_NOTE: &str = r#"## 本机环境
+工具运行在本机 Windows。`bash` 实际调用 cmd.exe，不是 bash、PowerShell 或 Unix shell。
+- 当前目录已经是工作区；不要 `cd` 到绝对路径，也不要假设存在 `/tmp`、`/dev/null`。
+- 不要用 `pwd`、`ls`、`cat`、`grep`、`rm`、`sed`、`awk`、`python -c` 或 heredoc。
+- 查看或搜索文件内容用 read_file 的 offset/limit；列目录用 list_dir；写和改用 write_file / edit_file。
+- 只有文件工具确实不够时才用 bash；命令必须是 cmd.exe 能直接执行的写法。
+"#;
+
+const MAX_REPAIR_ROUNDS: usize = 2;
+
 pub const DEFAULT_TASK: &str = "把素材写成一份可直接阅读的笔记，保存到 note.md。只使用素材里的信息，不编造数字、书名、链接。";
 
 /// Analogy, story and concrete example are part of the argument, not
@@ -80,7 +90,7 @@ pub(crate) const CLAIMS_PROMPT: &str = r#"## 史源清单
 <!-- yebian-claims
 [{"quote":"正文原句","kind":"史载","work":"书名","section":"篇名/卷次","original":"史书原文","url":""}]
 -->
-规则：quote 必须逐字来自正文；只列史载/转述，判断不要列；最多 8 条。不要检索、不要补写素材里没有的书名或原文。史载/转述的 work 不能为空；original 只能是史书原文，不能填素材的现代转述；素材没有书名或原文时一律写 kind:"待查"，work/original 留空。没有史实就写 []。视觉块不要写新的史实。"#;
+规则：quote 必须逐字来自正文；只列史载/转述，判断不要列；最多 8 条。quote 里不要带“（转写如此）”这类编辑括注，换一句干净的正文。不要检索、不要补写素材里没有的书名或原文。史载是正文直接引用史书原文，work 和 original 都要有；转述是正文明确写出“某书/某文献记载”的概括，work 用正文写出的书名，original 留空；正文没有写出书名的，一律 kind:"待查"，work/original 留空。original 只能是史书原文，不能填素材的现代转述。没有史实就写 []。视觉块不要写新的史实。"#;
 
 #[derive(Clone)]
 pub struct NoteEngineOptions {
@@ -297,7 +307,12 @@ fn tool_specs(include_search: bool, mut extra: Vec<ToolSpec>) -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "bash".into(),
-            description: "在工作区执行一条命令，返回 exit code、stdout 和 stderr。用它可以查找文件、跑脚本或做文本处理。".into(),
+            description: if cfg!(windows) {
+                "在本机 Windows 的 cmd.exe 中执行一条命令，返回 exit code、stdout 和 stderr。当前目录就是工作区。不要用 pwd/ls/cat/grep/rm、/tmp、heredoc 或 python -c；查内容优先 read_file，列目录优先 list_dir。"
+            } else {
+                "在工作区执行一条命令，返回 exit code、stdout 和 stderr。用它可以查找文件、跑脚本或做文本处理。"
+            }
+            .into(),
             parameters: json!({
                 "type": "object",
                 "properties": {"command": {"type": "string", "description": "要执行的命令"}},
@@ -687,7 +702,7 @@ fn failure(
 /// The system prompt is the same for every mode. Only the user-message task
 /// changes, so a mode can never replace the ZCode agent posture.
 fn system_prompt() -> String {
-    format!("{AGENT_BASE}\n\n{NOTE_OUTPUT_CONTRACT}")
+    format!("{AGENT_BASE}\n\n{NOTE_OUTPUT_CONTRACT}\n\n{ENVIRONMENT_NOTE}")
 }
 
 pub async fn run(
@@ -723,6 +738,7 @@ pub async fn run(
     let mut total = EngineUsage::default();
     let mut last_content = String::new();
     let mut rounds = 0usize;
+    let mut repairs = 0usize;
     let mut finished = false;
     let mut final_note: Option<String> = None;
 
@@ -798,6 +814,22 @@ pub async fn run(
                 .filter(|text| !text.trim().is_empty())
                 .or_else(|| if response.content.trim().starts_with("# ") { Some(response.content.clone()) } else { None });
             let Some(candidate) = candidate else {
+                if repairs < MAX_REPAIR_ROUNDS {
+                    repairs += 1;
+                    (hooks.log)(&format!(
+                        "产出校验未通过：没有写出 note.md；请求模型修复（{repairs}/{MAX_REPAIR_ROUNDS}）"
+                    ));
+                    if !response.content.trim().is_empty() {
+                        messages.push(ChatMessage::assistant(
+                            Some(response.content.clone()),
+                            Vec::new(),
+                        ));
+                    }
+                    messages.push(ChatMessage::user(repair_prompt(
+                        "工作区里没有可入库的 note.md。用 write_file 写出完整笔记。",
+                    )));
+                    continue;
+                }
                 return Err(failure(
                     "模型没有写出 note.md",
                     &task,
@@ -808,6 +840,33 @@ pub async fn run(
                     rounds,
                 ));
             };
+            let candidate = normalize_year_numerals(&candidate);
+            let candidate = strip_empty_claims(candidate);
+            if let Err(error) = validate_note(&candidate) {
+                if repairs < MAX_REPAIR_ROUNDS {
+                    repairs += 1;
+                    (hooks.log)(&format!(
+                        "产出校验未通过：{error} 请求模型修复（{repairs}/{MAX_REPAIR_ROUNDS}）"
+                    ));
+                    if !response.content.trim().is_empty() {
+                        messages.push(ChatMessage::assistant(
+                            Some(response.content.clone()),
+                            Vec::new(),
+                        ));
+                    }
+                    messages.push(ChatMessage::user(repair_prompt(&error)));
+                    continue;
+                }
+                return Err(failure(
+                    format!("{error}（已尝试 {repairs} 次自动修复）"),
+                    &task,
+                    &turns,
+                    &total,
+                    &last_content,
+                    started_at,
+                    rounds,
+                ));
+            }
             final_note = Some(candidate);
             finished = true;
             break;
@@ -904,6 +963,46 @@ pub async fn run(
     let usage = total.to_usage();
     let run_json = build_run_json("done", None, &task, &turns, &total, &note, started_at, rounds);
     Ok(NoteEngineResult { note, turns, usage, workspace, rounds, run_json, note_source })
+}
+
+fn validate_note(note: &str) -> Result<(), String> {
+    if note.matches("```").count() % 2 != 0 {
+        return Err("note.md 里的 Markdown 代码块没有闭合：``` 的数量是奇数".into());
+    }
+    Ok(())
+}
+
+fn strip_empty_claims(note: String) -> String {
+    const MARKER: &str = "<!-- yebian-claims";
+    let Some(start) = note.find(MARKER) else {
+        return note;
+    };
+    let Some(offset) = note[start..].find("-->") else {
+        return note;
+    };
+    let end = start + offset + 3;
+    let body = note[start + MARKER.len()..start + offset].trim();
+    if !body.is_empty() && body != "[]" {
+        return note;
+    }
+    let before = note[..start].trim_end();
+    let after = note[end..].trim_start();
+    if after.is_empty() {
+        format!("{before}\n")
+    } else {
+        format!("{before}\n\n{after}")
+    }
+}
+
+fn repair_prompt(error: &str) -> String {
+    format!(
+        "你刚写出的 note.md 没通过产出校验：{error}\n\
+         请只修这个问题，不要重写整篇：\n\
+         - 先 read_file 读取 note.md，定位问题。\n\
+         - 用 edit_file 做最小修改。\n\
+         - 如果是代码块未闭合，把单独一行 ``` 补在对应 HTML 块的结束标签之后。\n\
+         - 修完直接结束，不要解释。"
+    )
 }
 
 fn year_digit(ch: char) -> Option<char> {
@@ -1092,5 +1191,25 @@ mod tests {
         assert!(!names.contains(&"search_web"));
         let with_search = tool_specs(true, Vec::new());
         assert!(with_search.iter().any(|tool| tool.name == "search_web"));
+    }
+
+    #[test]
+    fn note_validation_catches_unclosed_fences() {
+        assert!(validate_note("# 标题\n\n```html\n<div>ok</div>\n").is_err());
+        assert!(validate_note("# 标题\n\n```html\n<div>ok</div>\n```\n").is_ok());
+        assert!(validate_note("# 标题\n\n正文\n").is_ok());
+        assert!(repair_prompt("代码块没闭合").contains("edit_file"));
+    }
+
+    #[test]
+    fn empty_claims_block_is_removed_but_real_claims_stay() {
+        let empty = strip_empty_claims("# 标题\n\n正文\n\n<!-- yebian-claims\n[]\n-->\n".into());
+        assert_eq!(empty, "# 标题\n\n正文\n");
+
+        let real = "# 标题\n\n正文\n\n<!-- yebian-claims\n[{\"quote\":\"正文\"}]\n-->\n";
+        assert_eq!(strip_empty_claims(real.into()), real);
+
+        let blank = strip_empty_claims("# 标题\n\n正文\n\n<!-- yebian-claims\n\n-->\n".into());
+        assert_eq!(blank, "# 标题\n\n正文\n");
     }
 }

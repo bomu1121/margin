@@ -60,6 +60,54 @@ pub struct TermReport {
 fn builtin_terms() -> Vec<GlossaryTerm> {
     vec![
         GlossaryTerm {
+            canonical: "Claude Code".into(),
+            aliases: vec!["cloud code".into(), "claude code".into()],
+            context: Vec::new(),
+            ambiguous: false,
+        },
+        GlossaryTerm {
+            canonical: "CC Switch".into(),
+            aliases: vec!["c c switch".into(), "cc switch".into(), "ccswitch".into()],
+            context: Vec::new(),
+            ambiguous: false,
+        },
+        GlossaryTerm {
+            canonical: "API".into(),
+            aliases: vec!["EPL".into()],
+            context: vec!["智谱".into(), "官方".into(), "密钥".into(), "官网".into()],
+            ambiguous: true,
+        },
+        GlossaryTerm {
+            canonical: "02 专项".into(),
+            aliases: vec!["零二专项".into(), "〇二专项".into()],
+            context: Vec::new(),
+            ambiguous: false,
+        },
+        GlossaryTerm {
+            canonical: "中巨芯".into(),
+            aliases: vec!["中聚兴".into()],
+            context: Vec::new(),
+            ambiguous: false,
+        },
+        GlossaryTerm {
+            canonical: "含氟电子特气".into(),
+            aliases: vec!["韩服电子特气".into()],
+            context: Vec::new(),
+            ambiguous: false,
+        },
+        GlossaryTerm {
+            canonical: "隗嚣".into(),
+            aliases: vec!["韦敖".into(), "魏敖".into(), "韦嚣".into(), "魏嚣".into()],
+            context: vec!["陇右".into(), "建武".into(), "西城".into(), "刘秀".into()],
+            ambiguous: true,
+        },
+        GlossaryTerm {
+            canonical: "VLOC".into(),
+            aliases: vec!["VLOCC".into()],
+            context: vec!["散货".into(), "矿砂".into(), "巨无霸".into(), "油轮".into()],
+            ambiguous: true,
+        },
+        GlossaryTerm {
             canonical: "Claude".into(),
             aliases: vec!["Cloud".into()],
             context: vec![
@@ -136,6 +184,13 @@ fn parse_extra_terms(extra: &[String]) -> Vec<GlossaryTerm> {
 
 /// Load the shared glossary plus this job's supplemental terms. A malformed
 /// shared JSON must not block a job; it is ignored and built-ins remain.
+fn is_legacy_default(terms: &[GlossaryTerm]) -> bool {
+    const LEGACY: [&str; 6] = ["Claude", "Codex", "Ubuntu", "Chromium", "VPS", "SafeCode"];
+    terms.len() == LEGACY.len()
+        && LEGACY
+            .iter()
+            .all(|name| terms.iter().any(|term| term.canonical == *name))
+}
 pub fn load_glossary(store: &ProductionStore, extra_terms: &[String]) -> Glossary {
     // Once the user has saved a glossary, it is authoritative: deleting a
     // built-in row in settings must actually remove it. Only a missing or
@@ -145,7 +200,22 @@ pub fn load_glossary(store: &ProductionStore, extra_terms: &[String]) -> Glossar
         .ok()
         .flatten()
         .and_then(|raw| serde_json::from_str::<Glossary>(&raw).ok());
-    let mut terms = saved.map(|glossary| glossary.terms).unwrap_or_else(builtin_terms);
+    let mut terms = match saved {
+        Some(glossary) if is_legacy_default(&glossary.terms) => {
+            let mut terms = glossary.terms;
+            for term in builtin_terms() {
+                if !terms
+                    .iter()
+                    .any(|item| item.canonical.eq_ignore_ascii_case(&term.canonical))
+                {
+                    terms.push(term);
+                }
+            }
+            terms
+        }
+        Some(glossary) => glossary.terms,
+        None => builtin_terms(),
+    };
     terms.retain(|item| !item.canonical.trim().is_empty());
     // Supplemental terms win over built-ins with the same canonical.
     for item in parse_extra_terms(extra_terms) {
@@ -191,6 +261,25 @@ fn suffix_window(text: &str, end: usize) -> String {
     text[end..to].to_string()
 }
 
+fn prefix_window(text: &str, start: usize) -> String {
+    let before = &text[..start];
+    let mut from = before.len();
+    let mut count = 0usize;
+    for (offset, ch) in before.char_indices().rev() {
+        if count >= 30
+            || matches!(
+                ch,
+                '。' | '！' | '？' | '；' | '，' | ',' | ';' | '、' | '和' | '与' | '及' | '\n'
+            )
+        {
+            break;
+        }
+        from = offset;
+        count += 1;
+    }
+    before[from..].to_string()
+}
+
 fn has_context(context: &str, words: &[String]) -> bool {
     let lower = context.to_lowercase();
     words
@@ -215,12 +304,13 @@ fn normalize_term(text: &str, term: &GlossaryTerm) -> (String, Vec<TermChange>, 
         let alias_lower = alias.to_lowercase();
         let mut count = 0usize;
         let mut reviewed = false;
+        let mut first_context = String::new();
         for (start, _) in lower.match_indices(&alias_lower) {
             let end = start + alias.len();
             if !boundary_ok(&current, start, end, alias) {
                 continue;
             }
-            let context = suffix_window(&current, end);
+            let context = format!("{}{}", prefix_window(&current, start), suffix_window(&current, end));
             let allowed = !term.ambiguous || has_context(&context, &term.context);
             if !allowed {
                 if !reviewed {
@@ -234,6 +324,9 @@ fn normalize_term(text: &str, term: &GlossaryTerm) -> (String, Vec<TermChange>, 
                 }
                 continue;
             }
+            if count == 0 {
+                first_context = context.clone();
+            }
             output.push_str(&current[cursor..start]);
             output.push_str(canonical);
             cursor = end;
@@ -245,7 +338,7 @@ fn normalize_term(text: &str, term: &GlossaryTerm) -> (String, Vec<TermChange>, 
                 from: alias.to_string(),
                 to: canonical.to_string(),
                 count,
-                context: suffix_window(&current, 0),
+                context: first_context,
             });
             current = output;
         }
@@ -339,5 +432,79 @@ mod tests {
             }]),
         );
         assert_eq!(report.text, "Cloudy Claude");
+    }
+
+    #[test]
+    fn legacy_default_glossary_gets_new_terms() {
+        let dir = std::env::temp_dir().join(format!("yebian-glossary-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = ProductionStore::open(&dir.join("yebian.sqlite")).unwrap();
+        store
+            .set_setting(
+                "production.glossary",
+                r#"{"terms":[{"canonical":"Claude"},{"canonical":"Codex"},{"canonical":"Ubuntu"},{"canonical":"Chromium"},{"canonical":"VPS"},{"canonical":"SafeCode"}]}"#,
+            )
+            .unwrap();
+        let glossary = load_glossary(&store, &[]);
+        assert!(glossary.terms.iter().any(|item| item.canonical == "CC Switch"));
+        assert!(glossary.terms.iter().any(|item| item.canonical == "Claude Code"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn normalizes_cc_switch_and_cloud_code() {
+        let report = normalize("打开 c c switch，再启动 cloud code。", &glossary(builtin_terms()));
+        assert!(report.text.contains("CC Switch"), "{}", report.text);
+        assert!(report.text.contains("Claude Code"), "{}", report.text);
+    }
+
+    #[test]
+    fn ambiguous_alias_uses_context_before_the_term() {
+        let report = normalize("以智谱官方 EPL 为例，先去官网生成一个密钥。", &glossary(builtin_terms()));
+        assert!(report.text.contains("智谱官方 API"), "{}", report.text);
+        assert!(!report.text.contains("EPL"), "{}", report.text);
+
+        let unrelated = normalize("EPL 是另一种缩写。", &glossary(builtin_terms()));
+        assert!(unrelated.text.contains("EPL"), "{}", unrelated.text);
+        assert_eq!(unrelated.reviews.len(), 1);
+    }
+
+    #[test]
+    fn normalizes_high_confidence_tech_and_company_terms() {
+        let report = normalize(
+            "2008年启动的零二专项；中聚兴和韩服电子特气。",
+            &glossary(builtin_terms()),
+        );
+        assert!(report.text.contains("02 专项"), "{}", report.text);
+        assert!(report.text.contains("中巨芯"), "{}", report.text);
+        assert!(report.text.contains("含氟电子特气"), "{}", report.text);
+    }
+
+    #[test]
+    fn normalizes_shipping_acronym_with_context() {
+        let report = normalize(
+            "一百五十艘左右的 VLCC 和 VLOCC 这种巨无霸都涂上。",
+            &glossary(builtin_terms()),
+        );
+        assert!(report.text.contains("VLOC"), "{}", report.text);
+        assert!(report.changes[0].context.contains("巨无霸"), "{}", report.changes[0].context);
+        assert!(!report.text.contains("VLOCC"), "{}", report.text);
+
+        let unrelated = normalize("VLOCC 是另一个缩写。", &glossary(builtin_terms()));
+        assert!(unrelated.text.contains("VLOCC"), "{}", unrelated.text);
+        assert!(!unrelated.reviews.is_empty());
+    }
+    #[test]
+    fn normalizes_ambiguous_history_name_with_context() {
+        let report = normalize(
+            "刘秀亲征陇右，韦敖逃奔西城。",
+            &glossary(builtin_terms()),
+        );
+        assert!(report.text.contains("隗嚣"), "{}", report.text);
+        assert!(!report.text.contains("韦敖"), "{}", report.text);
+
+        let unrelated = normalize("韦敖是这家公司的负责人。", &glossary(builtin_terms()));
+        assert!(unrelated.text.contains("韦敖"), "{}", unrelated.text);
+        assert_eq!(unrelated.reviews.len(), 1);
     }
 }
