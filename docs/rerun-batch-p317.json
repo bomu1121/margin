@@ -1,0 +1,90 @@
+{
+  "measuredAt": "2026-12-02T18:10:37.436Z",
+  "queue": "D:\\Develop\\margin\\docs\\rerun-queue-p317.json",
+  "rows": [
+    {
+      "title": "8分钟搞定！Claude Code 保姆级安装+原理+真实用法（国内直连）",
+      "author": "",
+      "url": "https://www.bilibili.com/video/BV1KjoxBoEQJ/",
+      "oldRel": "开发测试/在 Windows 上安装并配置 Claude Code.md",
+      "jobId": "run_d6cc7418a62f416fa4d36f0f0fed4f7e",
+      "status": "success",
+      "noteId": "yn-6adf2d6b621cfbfe8b6531f3",
+      "notePath": "更新待审/8分钟搞定！Claude Code 保姆级安装+原理+真实用法（国内直连） (2).md",
+      "tags": [
+        "领域/技术",
+        "主题/Claude Code",
+        "主题/Windows 安装"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 2,
+      "citations": 0,
+      "cost": 0.14334175431111112,
+      "durationMs": 120386
+    },
+    {
+      "title": "一张图直出带数百个零件的 3D 机械蜘蛛：这期只留下一个结论",
+      "author": "eddieliugd",
+      "url": "https://www.bilibili.com/video/BV1FRxJ6tEq6",
+      "oldRel": "科技/一张图直出带数百个零件的 3D 机械蜘蛛：这期只留下一个结论.md",
+      "jobId": "run_07bfbf1ee611447aafc31c9f144dcc29",
+      "status": "success",
+      "noteId": "yn-31b49a64ee4919c44a8b9473",
+      "notePath": "更新待审/Claude Opus 5.5 真是逆天，一张图直出 3d机械蜘蛛，条触手、数百个零件，还能自动拆开再装回去。.md",
+      "tags": [
+        "领域/技术",
+        "主题/3D 生成",
+        "主题/自检与验证"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 0,
+      "citations": 0,
+      "cost": 0.04627188871111112,
+      "durationMs": 47002
+    },
+    {
+      "title": "五十亿美元的特种气体，卡住了八千亿美元的芯片产业",
+      "author": "院里新来了个杨主任",
+      "url": "https://www.bilibili.com/video/BV18vWt6xEos",
+      "oldRel": "科技/50亿美元的电子特气：芯片厂看得见管道，看不见上游.md",
+      "jobId": "run_ddd7fcf921eb4b2ba4fad7d17df41b29",
+      "status": "success",
+      "noteId": "yn-fb4acdbf671076105be1d24e",
+      "notePath": "更新待审/一个年销售额只有50亿美元的市场，成了半导体产业的瓶颈.md",
+      "tags": [
+        "领域/半导体",
+        "主题/特种气体",
+        "主题/供应链安全"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 6,
+      "citations": 0,
+      "cost": 0.17412278346666665,
+      "durationMs": 133682
+    },
+    {
+      "title": "当 AI 把提交 PR 变成流水线，开源社区卡在了审核这一环",
+      "author": "极海Channel",
+      "url": "https://www.bilibili.com/video/BV1QoWb6FEjC",
+      "oldRel": "科技/当 AI 把提交 PR 变成流水线，开源社区卡在了审核这一环.md",
+      "jobId": "run_862e672e23a4433c802655e9dc426771",
+      "status": "success",
+      "noteId": "yn-95f1b8aaa571d0054fa18c04",
+      "notePath": "更新待审/没人写代码了，开源社区怎么办？.md",
+      "tags": [
+        "领域/开源",
+        "主题/AI 代码审核",
+        "主题/开源社区治理"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 1,
+      "citations": 0,
+      "cost": 0.058391746488888896,
+      "durationMs": 56734
+    }
+  ]
+}

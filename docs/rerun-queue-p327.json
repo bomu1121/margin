@@ -1,0 +1,49 @@
+{
+  "updatedAt": "2026-12-02T19:25:47.993Z",
+  "note": "P327 长观点稿与命令型技术教程",
+  "pending": [],
+  "completed": [
+    {
+      "title": "蒋方舟说自己没拿外务省的钱？难道她那么夸张的美化日本...是自愿的？",
+      "author": "寒清关下说书人",
+      "url": "https://www.bilibili.com/video/BV1gQNR6RERb",
+      "oldRel": "待整理/蒋方舟说自己没拿外务省的钱？难道她那么夸张的美化日本...是自愿的？.md",
+      "jobId": "run_d12d07cd08b74e2d82bf36c7d8a3cb50",
+      "status": "success",
+      "noteId": "yn-1b44f632f6b6e65dafab76f8",
+      "notePath": "更新待审/蒋方舟说自己没拿外务省的钱？难道她那么夸张的美化日本...是自愿的？.md",
+      "tags": [
+        "领域/文化",
+        "主题/文化偶像",
+        "主题/公共舆论"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 4,
+      "citations": 4,
+      "cost": 0.31776713973333337,
+      "durationMs": 207472
+    },
+    {
+      "title": "【开源软件】百位粉丝验证：终极ClaudeVPS防封软件",
+      "author": "幕川儿",
+      "url": "https://www.bilibili.com/video/BV1x1sp6MEWg/",
+      "oldRel": "待整理/【开源软件】百位粉丝验证：终极ClaudeVPS防封软件.md",
+      "jobId": "run_8606f7a0a7544912bb75ffb088923ff4",
+      "status": "success",
+      "noteId": "yn-24f242a989f025a96907258b",
+      "notePath": "更新待审/SafeCode：在 Ubuntu VPS 上配置 Claude Code 运行环境.md",
+      "tags": [
+        "领域/技术",
+        "主题/Claude Code",
+        "主题/VPS 环境配置"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 0,
+      "citations": 0,
+      "cost": 0.11571794364444445,
+      "durationMs": 103846
+    }
+  ]
+}

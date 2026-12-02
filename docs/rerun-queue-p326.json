@@ -1,0 +1,82 @@
+{
+  "updatedAt": "2026-12-02T19:20:04.957Z",
+  "note": "P326 验证窄栏表格、VLOC 词表与标题口吻",
+  "pending": [],
+  "completed": [
+    {
+      "title": "十米的螺旋桨，花16万涂最新国产涂层，一年能省多少油？",
+      "author": "院里新来了个杨主任",
+      "url": "https://www.bilibili.com/video/BV1881XzaEX7",
+      "oldRel": "待整理/十米的螺旋桨，花16万涂最新国产涂层，一年能省多少油？.md",
+      "jobId": "run_ef2b4f18027140cd9a47943323d2f5ea",
+      "status": "success",
+      "noteId": "yn-40f7018f45993bea3869a361",
+      "notePath": "更新待审/螺旋桨仿生蒙皮：给超级油轮叶片涂一层“海豚皮”.md",
+      "tags": [
+        "领域/材料科学",
+        "主题/仿生蒙皮",
+        "主题/船舶节能"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 0,
+      "citations": 0,
+      "cost": 0.08764914026666668,
+      "durationMs": 59618
+    },
+    {
+      "title": "刘秀的军事才能被夸大了？",
+      "author": "王山水读通鉴",
+      "url": "https://www.bilibili.com/video/BV1D9ySzsEmk",
+      "oldRel": "历史/刘秀的军事才能被夸大了？.md",
+      "jobId": "run_ea04a9c3b61845569488e6f77cd955d3",
+      "status": "success",
+      "noteId": "yn-256358f071e9e03fcbb6be9f",
+      "notePath": "更新待审/刘秀的军事才能被夸大了？ (4).md",
+      "tags": [
+        "领域/历史",
+        "主题/刘秀军事",
+        "主题/昆阳之战"
+      ],
+      "people": [
+        "刘秀",
+        "王寻",
+        "隗嚣"
+      ],
+      "periods": [
+        "两汉之际"
+      ],
+      "claims": 3,
+      "citations": 2,
+      "cost": 0.07558414435555555,
+      "durationMs": 67008
+    },
+    {
+      "title": "孙权说周瑜有‘不臣之心’？",
+      "author": "王山水读通鉴",
+      "url": "https://www.bilibili.com/video/BV16F466UEc8",
+      "oldRel": "历史/孙权说周瑜有‘不臣之心’？.md",
+      "jobId": "run_972b0bae621748f490297de50baa4197",
+      "status": "success",
+      "noteId": "yn-97314e6d3a9a56ab32be3d69",
+      "notePath": "更新待审/孙权说周瑜有‘不臣之心’？.md",
+      "tags": [
+        "领域/历史",
+        "主题/三国史",
+        "主题/史料考据"
+      ],
+      "people": [
+        "孙权",
+        "周瑜",
+        "刘备"
+      ],
+      "periods": [
+        "东汉末"
+      ],
+      "claims": 5,
+      "citations": 5,
+      "cost": 0.07619841226666665,
+      "durationMs": 64717
+    }
+  ]
+}

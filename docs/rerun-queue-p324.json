@@ -1,0 +1,34 @@
+{
+  "updatedAt": "2026-12-02T19:02:16.504Z",
+  "note": "P324 验证转述 claim 进入待补原文",
+  "pending": [],
+  "completed": [
+    {
+      "title": "刘秀的军事才能被夸大了？",
+      "author": "王山水读通鉴",
+      "url": "https://www.bilibili.com/video/BV1D9ySzsEmk",
+      "oldRel": "历史/刘秀的军事才能被夸大了？.md",
+      "jobId": "run_109646a0c67e4c5ab46d05a8670bbb62",
+      "status": "success",
+      "noteId": "yn-7c93a65fc13c63c7fe59f75d",
+      "notePath": "更新待审/刘秀的军事才能被夸大了？ (3).md",
+      "tags": [
+        "领域/历史",
+        "主题/刘秀军事才能",
+        "主题/昆阳之战"
+      ],
+      "people": [
+        "刘秀",
+        "王寻",
+        "隗嚣"
+      ],
+      "periods": [
+        "东汉初"
+      ],
+      "claims": 3,
+      "citations": 2,
+      "cost": 0.07433592355555556,
+      "durationMs": 61864
+    }
+  ]
+}

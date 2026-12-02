@@ -1,0 +1,70 @@
+{
+  "note": "P318 验证术语校正扩展与空 claims 清理",
+  "completed": [
+    {
+      "title": "8分钟搞定！Claude Code 保姆级安装+原理+真实用法（国内直连）",
+      "author": "人工大黑",
+      "url": "https://www.bilibili.com/video/BV1KjoxBoEQJ/",
+      "oldRel": "开发测试/在 Windows 上安装并配置 Claude Code.md",
+      "jobId": "run_779c18e0d4214aababb6c94755d7708d",
+      "status": "success",
+      "noteId": "yn-aa8aa99f2249f413653a6058",
+      "notePath": "更新待审/8分钟搞定！Claude Code 保姆级安装+原理+真实用法（国内直连） (3).md",
+      "tags": [
+        "领域/技术",
+        "主题/Claude Code",
+        "主题/Windows 环境配置"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 0,
+      "citations": 0,
+      "cost": 0.13997103111111114,
+      "durationMs": 113113
+    },
+    {
+      "title": "五十亿美元的特种气体，卡住了八千亿美元的芯片产业",
+      "author": "院里新来了个杨主任",
+      "url": "https://www.bilibili.com/video/BV18vWt6xEos",
+      "oldRel": "科技/50亿美元的电子特气：芯片厂看得见管道，看不见上游.md",
+      "jobId": "run_20c0867b69b643baa6fe54c105e93d6d",
+      "status": "success",
+      "noteId": "yn-b3b64fefa482aae61f3c78bd",
+      "notePath": "更新待审/一个年销售额只有50亿美元的市场，成了半导体产业的瓶颈 (2).md",
+      "tags": [
+        "领域/半导体",
+        "主题/特种气体",
+        "主题/供应链安全"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 7,
+      "citations": 0,
+      "cost": 0.16463126826666669,
+      "durationMs": 127203
+    },
+    {
+      "title": "一张图直出带数百个零件的 3D 机械蜘蛛：这期只留下一个结论",
+      "author": "eddieliugd",
+      "url": "https://www.bilibili.com/video/BV1FRxJ6tEq6",
+      "oldRel": "科技/一张图直出带数百个零件的 3D 机械蜘蛛：这期只留下一个结论.md",
+      "jobId": "run_4d04022491164dee929c3b5d1f986429",
+      "status": "success",
+      "noteId": "yn-7d170b60ce1f4516837eae01",
+      "notePath": "更新待审/Claude Opus 5.5 真是逆天，一张图直出 3d机械蜘蛛，条触手、数百个零件，还能自动拆开再装回去。 (2).md",
+      "tags": [
+        "领域/技术",
+        "主题/Three.js",
+        "主题/3D 生成"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 0,
+      "citations": 0,
+      "cost": 0.033756200711111115,
+      "durationMs": 36194
+    }
+  ],
+  "updatedAt": "2026-12-02T18:18:53.447Z",
+  "pending": []
+}

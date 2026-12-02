@@ -1,0 +1,124 @@
+{
+  "updatedAt": "2026-12-02T18:47:07.819Z",
+  "note": "P322 多题材与技术笔记引擎重跑",
+  "pending": [],
+  "completed": [
+    {
+      "title": "刘秀的军事才能被夸大了？",
+      "author": "王山水读通鉴",
+      "url": "https://www.bilibili.com/video/BV1D9ySzsEmk",
+      "oldRel": "历史/刘秀的军事才能被夸大了？.md",
+      "jobId": "run_53743917f8224d9e90f12d0978407f19",
+      "status": "success",
+      "noteId": "yn-d5e0666bcd24c8bf19e38ce2",
+      "notePath": "更新待审/刘秀的军事才能被夸大了？.md",
+      "tags": [
+        "领域/历史",
+        "主题/刘秀军事能力",
+        "主题/昆阳之战"
+      ],
+      "people": [
+        "刘秀",
+        "王寻",
+        "韦敖"
+      ],
+      "periods": [
+        "东汉初"
+      ],
+      "claims": 4,
+      "citations": 2,
+      "cost": 0.07304022595555555,
+      "durationMs": 66742
+    },
+    {
+      "title": "胡塞没准要建国了，但也门不会统一",
+      "author": "军武志",
+      "url": "https://www.bilibili.com/video/BV17CyBzYEVJ",
+      "oldRel": "时事/胡塞没准要建国了，但也门不会统一.md",
+      "jobId": "run_93fcc4a526ce410a95ab1ea50e7d40fb",
+      "status": "success",
+      "noteId": "yn-859dbfd01dc1b596dfee125e",
+      "notePath": "更新待审/胡塞没准要建国了，但也门不会统一.md",
+      "tags": [
+        "领域/地缘政治",
+        "主题/也门战争",
+        "主题/胡塞武装"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 4,
+      "citations": 0,
+      "cost": 0.20597245902222225,
+      "durationMs": 141536
+    },
+    {
+      "title": "【老吏视角】读原始材料，看真实历史",
+      "author": "寒清关下说书人",
+      "url": "https://www.bilibili.com/video/BV1RQ1xzaEif",
+      "oldRel": "历史/【老吏视角】读原始材料，看真实历史 (4).md",
+      "jobId": "run_3fac2f51e17142e186f01e743f885257",
+      "status": "success",
+      "noteId": "yn-57f39674c4263189c31010ca",
+      "notePath": "更新待审/【老吏视角】读原始材料，看真实历史.md",
+      "tags": [
+        "领域/历史",
+        "主题/资源型城市转型",
+        "主题/产业结构调整"
+      ],
+      "people": [
+        "朱镕基",
+        "王亚辰",
+        "马波"
+      ],
+      "periods": [
+        "1991年"
+      ],
+      "claims": 6,
+      "citations": 0,
+      "cost": 0.32485947164444445,
+      "durationMs": 225270
+    },
+    {
+      "title": "用 Photoshop 把 PSD 多图层做成 GIF 动图",
+      "author": "绥绥葭",
+      "url": "https://www.bilibili.com/video/BV1nL411j73c",
+      "oldRel": "开发测试/操作稿评估/用 Photoshop 把 PSD 多图层做成 GIF 动图.md",
+      "jobId": "run_d8f4447de50648f7a09b51e17cf3c64a",
+      "status": "success",
+      "noteId": "yn-ee11866a6ca34e55abd2f8b6",
+      "notePath": "更新待审/用 Photoshop 把 PSD 里的几张静态图做成 GIF 帧动画.md",
+      "tags": [
+        "领域/设计",
+        "主题/Photoshop",
+        "主题/GIF 帧动画"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 0,
+      "citations": 0,
+      "cost": 0.0732485424,
+      "durationMs": 45204
+    },
+    {
+      "title": "在本机 Claude 桌面端接入 VPS 上的 Claude Code",
+      "author": "幕川儿",
+      "url": "https://www.bilibili.com/video/BV1MmyrztEFS",
+      "oldRel": "开发测试/操作稿评估/在本机 Claude 桌面端接入 VPS 上的 Claude Code.md",
+      "jobId": "run_7c3cb07cd095443cb8c98778e1763dc4",
+      "status": "success",
+      "noteId": "yn-d29ec99a7a6c4cd3ce2269dc",
+      "notePath": "更新待审/SafeCode：把 VPS 上的 Claude Code 转接到本机桌面端.md",
+      "tags": [
+        "领域/技术",
+        "主题/SafeCode",
+        "主题/Claude Code"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 0,
+      "citations": 0,
+      "cost": 0.062268568177777775,
+      "durationMs": 61393
+    }
+  ]
+}

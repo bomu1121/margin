@@ -1,0 +1,55 @@
+{
+  "updatedAt": "2026-12-02T18:54:12.075Z",
+  "note": "P323 验证共享文风、隗嚣词表与画面失败说明",
+  "pending": [],
+  "completed": [
+    {
+      "title": "刘秀的军事才能被夸大了？",
+      "author": "王山水读通鉴",
+      "url": "https://www.bilibili.com/video/BV1D9ySzsEmk",
+      "oldRel": "历史/刘秀的军事才能被夸大了？.md",
+      "jobId": "run_978258a918134ed499bb15de45821324",
+      "status": "success",
+      "noteId": "yn-81a73810870c67fbeb02f8ba",
+      "notePath": "更新待审/刘秀的军事才能被夸大了？ (2).md",
+      "tags": [
+        "领域/历史",
+        "主题/刘秀",
+        "主题/昆阳之战"
+      ],
+      "people": [
+        "刘秀",
+        "隗嚣",
+        "王寻"
+      ],
+      "periods": [
+        "东汉初"
+      ],
+      "claims": 3,
+      "citations": 1,
+      "cost": 0.08593780195555556,
+      "durationMs": 69075
+    },
+    {
+      "title": "用 Photoshop 把 PSD 多图层做成 GIF 动图",
+      "author": "绥绥葭",
+      "url": "https://www.bilibili.com/video/BV1nL411j73c",
+      "oldRel": "开发测试/操作稿评估/用 Photoshop 把 PSD 多图层做成 GIF 动图.md",
+      "jobId": "run_75a574e6d92644db8bbb202443addecf",
+      "status": "success",
+      "noteId": "yn-93ccc223e8614946bf275e3b",
+      "notePath": "更新待审/用 Photoshop 帧动画把 PSD 图层导出成 GIF.md",
+      "tags": [
+        "领域/设计",
+        "主题/Photoshop",
+        "主题/GIF 导出"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 0,
+      "citations": 0,
+      "cost": 0.07874081760000001,
+      "durationMs": 49625
+    }
+  ]
+}

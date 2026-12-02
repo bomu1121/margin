@@ -1,0 +1,128 @@
+{
+  "updatedAt": "2026-12-02T19:12:58.296Z",
+  "note": "P325 历史争议/制度评价/材料科普/强观点时事/事故通报",
+  "pending": [],
+  "completed": [
+    {
+      "title": "嘉靖二十年不上朝，为什么还能掌控明朝？",
+      "author": "王山水读通鉴",
+      "url": "https://www.bilibili.com/video/BV1SU4n65EKh",
+      "oldRel": "历史/嘉靖二十年不上朝，为什么还能掌控明朝？.md",
+      "jobId": "run_e0a4025035d94606a55954c93e828d01",
+      "status": "success",
+      "noteId": "yn-eebe0ba155e4f15fd48c5079",
+      "notePath": "更新待审/嘉靖二十年不上朝，为什么还能掌控明朝？.md",
+      "tags": [
+        "领域/历史",
+        "主题/明代政治",
+        "主题/皇权运作"
+      ],
+      "people": [
+        "嘉靖帝",
+        "严嵩"
+      ],
+      "periods": [
+        "明中后期"
+      ],
+      "claims": 5,
+      "citations": 4,
+      "cost": 0.08751774702222223,
+      "durationMs": 68753
+    },
+    {
+      "title": "王安石的青苗法，是好心办坏事吗？",
+      "author": "王山水读通鉴",
+      "url": "https://www.bilibili.com/video/BV1L14P6GEzf",
+      "oldRel": "历史/王安石的青苗法，是好心办坏事吗？.md",
+      "jobId": "run_abe53cf238284db5b96e526dbe612610",
+      "status": "success",
+      "noteId": "yn-ef2b6f25e9fb56323f702613",
+      "notePath": "更新待审/王安石的青苗法，是好心办坏事吗？.md",
+      "tags": [
+        "领域/历史",
+        "主题/青苗法",
+        "主题/王安石变法"
+      ],
+      "people": [
+        "王安石",
+        "苏轼",
+        "苏辙"
+      ],
+      "periods": [
+        "北宋"
+      ],
+      "claims": 3,
+      "citations": 0,
+      "cost": 0.07686794666666666,
+      "durationMs": 56093
+    },
+    {
+      "title": "十米的螺旋桨，花16万涂最新国产涂层，一年能省多少油？",
+      "author": "院里新来了个杨主任",
+      "url": "https://www.bilibili.com/video/BV1881XzaEX7",
+      "oldRel": "待整理/十米的螺旋桨，花16万涂最新国产涂层，一年能省多少油？.md",
+      "jobId": "run_b216a97c0d654142a2f18c70bd73d631",
+      "status": "success",
+      "noteId": "yn-b6dac28c3e827fcc2e6e65a0",
+      "notePath": "更新待审/海豚仿生蒙皮：船用螺旋桨减阻涂层的原理、实测与适用边界.md",
+      "tags": [
+        "领域/材料科学",
+        "主题/仿生减阻涂层",
+        "主题/船舶节能"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 0,
+      "citations": 0,
+      "cost": 0.08403870026666667,
+      "durationMs": 57761
+    },
+    {
+      "title": "令和女妖高市早苗，大选狂胜！接下来中美日都会做些什么？",
+      "author": "寒清关下说书人",
+      "url": "https://www.bilibili.com/video/BV1gZFDz2Eb4",
+      "oldRel": "待整理/令和女妖高市早苗，大选狂胜！接下来中美日都会做些什么？.md",
+      "jobId": "run_054fb506b57a4f0ca8d114a833fee2af",
+      "status": "success",
+      "noteId": "yn-450d01025625ce30099297a2",
+      "notePath": "更新待审/令和女妖高市早苗，大选狂胜！接下来中美日都会做些什么？.md",
+      "tags": [
+        "领域/国际政治",
+        "主题/中日关系",
+        "主题/日本选举"
+      ],
+      "people": [
+        "高市早苗",
+        "川普"
+      ],
+      "periods": [
+        "2026-02"
+      ],
+      "claims": 2,
+      "citations": 0,
+      "cost": 0.2794710677333333,
+      "durationMs": 171431
+    },
+    {
+      "title": "故障通告里2个最关键的信息",
+      "author": "极海Channel",
+      "url": "https://www.bilibili.com/video/BV1UFss62EvF",
+      "oldRel": "科技/故障通告里2个最关键的信息.md",
+      "jobId": "run_74df07d97f064fe6837ab856c7d89fa1",
+      "status": "success",
+      "noteId": "yn-9e15d75cfc65733a5d47704c",
+      "notePath": "更新待审/微软 Office 365 超 24 小时故障：扩容埋下的 bug 为什么回滚也没能止血.md",
+      "tags": [
+        "领域/技术",
+        "主题/故障复盘",
+        "主题/级联故障"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 0,
+      "citations": 0,
+      "cost": 0.06454870115555555,
+      "durationMs": 61253
+    }
+  ]
+}

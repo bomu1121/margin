@@ -1,0 +1,67 @@
+{
+  "measuredAt": "2026-12-02T18:35:10.407Z",
+  "queue": "D:\\Develop\\margin\\docs\\rerun-queue-p321.json",
+  "rows": [
+    {
+      "title": "8分钟搞定！Claude Code 保姆级安装+原理+真实用法（国内直连）",
+      "author": "人工大黑",
+      "url": "https://www.bilibili.com/video/BV1KjoxBoEQJ/",
+      "oldRel": "开发测试/在 Windows 上安装并配置 Claude Code.md",
+      "jobId": "run_43478cddf9344175a0cf7713c3679d85",
+      "status": "success",
+      "noteId": "yn-99dbcbe081d2e3171179d848",
+      "notePath": "更新待审/8分钟搞定！Claude Code 保姆级安装+原理+真实用法（国内直连） (5).md",
+      "tags": [
+        "领域/技术",
+        "主题/Claude Code",
+        "主题/AI 编程"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 0,
+      "citations": 0,
+      "cost": 0.13281711111111116,
+      "durationMs": 102687
+    },
+    {
+      "title": "仰望U9 跑出 503.17 km/h：量产车首破 500，马斯克十五年前的话被翻出来",
+      "author": "小丑朱迪",
+      "url": "https://www.bilibili.com/video/BV1ac4n67EZt",
+      "oldRel": "科技/仰望U9 跑出 503.17 km_h：量产车首破 500，马斯克十五年前的话被翻出来.md",
+      "jobId": "run_43ca447fa708499cb9b998da85e75772",
+      "status": "success",
+      "noteId": "yn-ceffccf2efd27e90bdcecd5a",
+      "notePath": "更新待审/打脸马斯克，比亚迪极速破500创造记录。 (3).md",
+      "tags": [
+        "领域/汽车产业",
+        "主题/比亚迪",
+        "主题/电动车市场"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 4,
+      "citations": 0,
+      "cost": 0.13566762844444444,
+      "durationMs": 113796
+    },
+    {
+      "title": "韩网热议 BLG 3:0 DK：一条比分标题，和一段没能留下的正文",
+      "author": "何某人hhh",
+      "url": "https://www.bilibili.com/video/BV1bV4e61Eym",
+      "oldRel": "游戏/韩网热议 BLG 3_0 DK：一条比分标题，和一段没能留下的正文.md",
+      "jobId": "run_50d74ddc9c6b4beeb2fa5e0158fd070a",
+      "status": "success",
+      "noteId": "yn-7b4c33c424b978bd7bf222c9",
+      "notePath": "更新待审/韩网热议BLG3：0DK：好恶心的剧本，blg打得好能把LCK四支队伍全干掉夺冠 (3).md",
+      "tags": [
+        "领域/其他"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 0,
+      "citations": 0,
+      "cost": 0.014092214044444449,
+      "durationMs": 13430
+    }
+  ]
+}

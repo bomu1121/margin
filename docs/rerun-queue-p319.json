@@ -1,0 +1,105 @@
+{
+  "pending": [
+    {
+      "url": "https://www.bilibili.com/video/BV1c7xY6cE94",
+      "title": "五胡归华录87：北魏与刘宋的淮北争夺战",
+      "author": "王山水读通鉴",
+      "oldRel": "历史/五胡归华录87：北魏与刘宋的淮北争夺战.md",
+      "lastError": "下载 B站音轨失败：HTTP 403 Forbidden",
+      "lastTriedAt": "2026-12-02T18:20:36.093Z"
+    }
+  ],
+  "completed": [
+    {
+      "title": "陈寿贬低诸葛亮军事水平，是公报私仇吗？",
+      "author": "王山水读通鉴",
+      "url": "https://www.bilibili.com/video/BV1hBxy6LEdQ",
+      "oldRel": "历史/陈寿贬低诸葛亮军事水平，是公报私仇吗？.md",
+      "jobId": "run_0bd6e735262f4f4ca228d075acdb782f",
+      "status": "success",
+      "noteId": "yn-83606abf407eafbef1e797d9",
+      "notePath": "更新待审/陈寿说诸葛亮军事水平差，是在公报私仇？.md",
+      "tags": [
+        "领域/历史",
+        "主题/三国史",
+        "主题/历史人物评价"
+      ],
+      "people": [
+        "陈寿",
+        "诸葛亮"
+      ],
+      "periods": [
+        "三国"
+      ],
+      "claims": 4,
+      "citations": 2,
+      "cost": 0.07948932142222222,
+      "durationMs": 70792
+    },
+    {
+      "title": "仰望U9 跑出 503.17 km/h：量产车首破 500，马斯克十五年前的话被翻出来",
+      "author": "小丑朱迪",
+      "url": "https://www.bilibili.com/video/BV1ac4n67EZt",
+      "oldRel": "科技/仰望U9 跑出 503.17 km_h：量产车首破 500，马斯克十五年前的话被翻出来.md",
+      "jobId": "run_d1e916bab7244124ab417f09613e5ff3",
+      "status": "success",
+      "noteId": "yn-b81f42d10105a7bccbab43b7",
+      "notePath": "更新待审/打脸马斯克，比亚迪极速破500创造记录。.md",
+      "tags": [
+        "领域/汽车产业",
+        "主题/比亚迪",
+        "主题/新能源汽车"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 7,
+      "citations": 0,
+      "cost": 0.12965401564444445,
+      "durationMs": 105983
+    },
+    {
+      "title": "韩网热议 BLG 3:0 DK：一条比分标题，和一段没能留下的正文",
+      "author": "何某人hhh",
+      "url": "https://www.bilibili.com/video/BV1bV4e61Eym",
+      "oldRel": "游戏/韩网热议 BLG 3_0 DK：一条比分标题，和一段没能留下的正文.md",
+      "jobId": "run_5fd5416325af4d1cabf63e0086b796b5",
+      "status": "success",
+      "noteId": "yn-5f8463cac79e637f2ecba9fc",
+      "notePath": "更新待审/韩网热议BLG3：0DK：好恶心的剧本，blg打得好能把LCK四支队伍全干掉夺冠.md",
+      "tags": [
+        "领域/内容创作",
+        "主题/素材不足",
+        "主题/视频笔记"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 0,
+      "citations": 0,
+      "cost": 0.023611766044444447,
+      "durationMs": 29307
+    },
+    {
+      "title": "实在太累了，请假休息两天：一次被行程挤出来的暂停",
+      "author": "院里新来了个杨主任",
+      "url": "https://www.bilibili.com/video/BV1ez4n6nEDs",
+      "oldRel": "社会/实在太累了，请假休息两天：一次被行程挤出来的暂停.md",
+      "jobId": "run_6970aab9fb514d698e677d363eb65367",
+      "status": "success",
+      "noteId": "yn-0d7086cd25b117b483b862bc",
+      "notePath": "更新待审/实在太累了，请假休息两天.md",
+      "tags": [
+        "领域/时间管理",
+        "主题/日程安排",
+        "主题/工作节奏"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 0,
+      "citations": 0,
+      "cost": 0.04580354364444445,
+      "durationMs": 50658
+    }
+  ],
+  "updatedAt": "2026-12-02T18:24:58.233Z",
+  "note": "P319 跨题材重跑：历史 claims、数字单位、电竞专名、社会随笔"
+}
