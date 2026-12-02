@@ -6043,5 +6043,5 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **收藏夹实测**：Grok Bot 77s → 2,478 字 / 57s / ¥0.0396；Orca IDE 250s → 3,354 字 / 127s / ¥0.1149；reverse-skill 156s → 3,307 字 / 100s / ¥0.0661；10 个开源游戏工具 347s → 3,632 字 / 305s / ¥0.1148。前 3 篇用第一版技术提示词（仍带“判断：”），第 4 篇用独立 `TECHNICAL_NOTE`，已无强制的“判断/依据”标签。
 - **工具验证**：在 77s Grok Bot 视频上单独跑 `video-evidence.py`，PySceneDetect 出 24 个场景，RapidOCR 读出 GitHub 项目描述、侧栏、按钮和权限提示；比 Windows OCR 更完整。
 - **验证**：`cargo test --lib` **351 passed / 8 ignored**；`npm run build` main **693.28 kB / gzip 233.33 kB**、CSS **303.79 kB / gzip 46.00 kB**。
-- **边界**：RapidOCR 只读文字，不懂语义；每场景一帧会漏短暂弹窗；Python 依赖不随安装包；4 个样本都是项目介绍/工具选型，不是安装教程；没有人工逐条执行验证或 visual-judge。
+- **边界**：RapidOCR 只读文字，不懂语义；每场景一帧会漏短暂弹窗；Python 依赖不随安装包；4 个样本都是项目介绍/工具选型，不是安装教程；没有人工逐条执行验证或 visual-judge。`npm run tauri build` 通过，NSIS **19,298,660 B / 18.40 MiB**、主程序 **28,337,664 B**（未安装验收）。
 
