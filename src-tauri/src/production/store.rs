@@ -2838,28 +2838,28 @@ fn steps_for(template: &TemplateInfo, source: &SourceSpec, options: &JobOptions)
     let multiple = source.kind == "favorites" || source.videos.len() > 1 || source.pages.len() > 1;
     let operation = options.note_mode.trim() == "operation";
     let mut seeds = templates::steps_for(&template.id, &source.kind, multiple);
+    let mut at = seeds
+        .iter()
+        .position(|step| step.key == "transcribe")
+        .map(|index| index + 1)
+        .or_else(|| seeds.iter().position(|step| step.key == "source").map(|index| index + 1))
+        .unwrap_or(0);
+    if options.screen_reader.trim() == "vision"
+        && !matches!(source.kind.as_str(), "text")
+        && !seeds.iter().any(|step| step.key == "screen")
+    {
+        seeds.insert(
+            at.min(seeds.len()),
+            templates::JobStepSeed {
+                key: "screen".into(),
+                label: "画面识别".into(),
+            },
+        );
+        at += 1;
+    }
     if operation {
         // The terms pass must happen after ASR (or after the source for text
         // templates) and before the model sees the material.
-        let mut at = seeds
-            .iter()
-            .position(|step| step.key == "transcribe")
-            .map(|index| index + 1)
-            .or_else(|| seeds.iter().position(|step| step.key == "source").map(|index| index + 1))
-            .unwrap_or(0);
-        if options.screen_reader.trim() == "vision"
-            && !matches!(source.kind.as_str(), "text")
-            && !seeds.iter().any(|step| step.key == "screen")
-        {
-            seeds.insert(
-                at.min(seeds.len()),
-                templates::JobStepSeed {
-                    key: "screen".into(),
-                    label: "画面识别".into(),
-                },
-            );
-            at += 1;
-        }
         if !seeds.iter().any(|step| step.key == "terms") {
             seeds.insert(
                 at.min(seeds.len()),

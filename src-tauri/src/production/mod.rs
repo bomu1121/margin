@@ -1847,9 +1847,6 @@ impl ProductionService {
         request.options.screen_reader = match screen_reader.as_str() {
             "" | "off" => "off".into(),
             "vision" => {
-                if request.options.note_mode != "operation" {
-                    return Err("画面识别目前只用于操作稿".into());
-                }
                 if request.source.kind == "text" {
                     return Err("文本来源没有画面，不能启用画面识别".into());
                 }

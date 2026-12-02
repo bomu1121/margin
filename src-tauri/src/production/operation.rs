@@ -365,6 +365,53 @@ fn url_is_grounded(url: &str, material: &str, source_url: &str) -> bool {
     extract_urls(material).iter().any(|item| canonical_url(item) == wanted)
 }
 
+fn check_provenance(body: &str, material: &str, source_url: &str) -> Result<(usize, usize), String> {
+    let urls = extract_urls(body);
+    let mut allowed_material = material.to_string();
+    if !source_url.trim().is_empty() {
+        allowed_material.push('\n');
+        allowed_material.push_str(source_url);
+    }
+    for url in &urls {
+        if url_is_grounded(url, &allowed_material, source_url) {
+            continue;
+        }
+        return Err(format!("笔记出现素材里没有的 URL：{url}"));
+    }
+
+    let commands = fenced_commands(body);
+    for command in &commands {
+        if normalized_contains(&allowed_material, command) {
+            continue;
+        }
+        return Err(format!(
+            "笔记的代码块里有素材未出现的命令：{}",
+            command.chars().take(120).collect::<String>()
+        ));
+    }
+    Ok((urls.len(), commands.len()))
+}
+
+/// Technical notes do not require a fixed section shape; they still may not
+/// invent URLs or shell commands, and may not leak transcript markers.
+pub fn validate_technical(body: &str, material: &str, source_url: &str) -> Result<OperationReport, String> {
+    if body.contains("听不清") || body.contains("未听清") {
+        return Err("技术笔记出现了转写标记（听不清/未听清），请改成「原文未说明」".into());
+    }
+    let chars = body.chars().count();
+    if chars > 8_000 {
+        return Err(format!("技术笔记 {chars} 字，超过 8,000 字上限"));
+    }
+    let (url_count, command_count) = check_provenance(body, material, source_url)?;
+    Ok(OperationReport {
+        sections: Vec::new(),
+        step_count: 0,
+        url_count,
+        command_count,
+        chars,
+    })
+}
+
 /// Validate the operation note against the material. The error string is shown
 /// to the user and is intentionally actionable (which section/URL/command).
 pub fn validate(body: &str, material: &str, source_url: &str) -> Result<OperationReport, String> {
@@ -428,35 +475,12 @@ pub fn validate(body: &str, material: &str, source_url: &str) -> Result<Operatio
         ));
     }
 
-    let urls = extract_urls(body);
-    let mut allowed_material = material.to_string();
-    if !source_url.trim().is_empty() {
-        allowed_material.push('\n');
-        allowed_material.push_str(source_url);
-    }
-    for url in &urls {
-        if url_is_grounded(url, &allowed_material, source_url) {
-            continue;
-        }
-        return Err(format!("操作稿出现素材里没有的 URL：{url}"));
-    }
-
-    let commands = fenced_commands(body);
-    for command in &commands {
-        if normalized_contains(&allowed_material, command) {
-            continue;
-        }
-        return Err(format!(
-            "操作稿的代码块里有素材未出现的命令：{}",
-            command.chars().take(120).collect::<String>()
-        ));
-    }
-
+    let (url_count, command_count) = check_provenance(body, material, source_url)?;
     Ok(OperationReport {
         sections: required.iter().map(|item| (*item).to_string()).collect(),
         step_count,
-        url_count: urls.len(),
-        command_count: commands.len(),
+        url_count,
+        command_count,
         chars,
     })
 }

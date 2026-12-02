@@ -333,3 +333,100 @@ mod tests {
         assert!(lines.iter().any(|line| line.contains("安装Chrome")), "{lines:?}");
     }
 }
+
+const VIDEO_EVIDENCE_SCRIPT: &str = include_str!("video_evidence.py");
+
+#[derive(serde::Deserialize)]
+struct EvidenceFile {
+    frames: Vec<EvidenceFrame>,
+}
+
+#[derive(serde::Deserialize)]
+struct EvidenceFrame {
+    seconds: f64,
+    text: String,
+}
+
+/// Run PySceneDetect + RapidOCR via the optional Python bridge. If Python or
+/// the two packages are missing, the caller falls back to ffmpeg + Windows OCR.
+pub fn rapid_evidence(
+    store: &ProductionStore,
+    video: &Path,
+    out_dir: &Path,
+    token: &CancellationToken,
+) -> Result<Vec<(f64, String)>, String> {
+    use std::os::windows::process::CommandExt;
+    if token.is_cancelled() {
+        return Err("已取消".into());
+    }
+    std::fs::create_dir_all(out_dir).map_err(|error| error.to_string())?;
+    let script = out_dir.join("video_evidence.py");
+    let output_json = out_dir.join("evidence.json");
+    std::fs::write(&script, VIDEO_EVIDENCE_SCRIPT).map_err(|error| error.to_string())?;
+    let configured = store
+        .get_setting("production.screen.python")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let candidates: Vec<(String, Vec<String>)> = if configured.trim().is_empty() {
+        vec![
+            ("py".into(), vec!["-3.12".into()]),
+            ("python3.12".into(), Vec::new()),
+            ("python".into(), Vec::new()),
+        ]
+    } else {
+        vec![(configured.trim().to_string(), Vec::new())]
+    };
+    let mut last_error = String::new();
+    for (python, prefix) in candidates {
+        let mut command = std::process::Command::new(&python);
+        command.creation_flags(0x08000000);
+        command.args(&prefix).arg(&script).arg(video).arg(&output_json);
+        let result = command.output();
+        match result {
+            Ok(output) if output.status.success() => {
+                let raw = std::fs::read_to_string(&output_json).map_err(|error| error.to_string())?;
+                let evidence: EvidenceFile = serde_json::from_str(&raw)
+                    .map_err(|error| format!("视频证据 JSON 无法解析：{error}"))?;
+                let rows = evidence
+                    .frames
+                    .into_iter()
+                    .filter(|frame| !frame.text.trim().is_empty())
+                    .map(|frame| (frame.seconds, frame.text))
+                    .collect::<Vec<_>>();
+                if rows.is_empty() {
+                    return Err("RapidOCR 没有读出文字".into());
+                }
+                return Ok(rows);
+            }
+            Ok(output) => {
+                last_error = String::from_utf8_lossy(&output.stderr).chars().take(240).collect::<String>();
+            }
+            Err(error) => last_error = error.to_string(),
+        }
+    }
+    Err(format!("本地视频证据工具不可用：{last_error}"))
+}
+
+/// Quick gate: only pay for scene detection/OCR when the transcript actually
+/// points at something visual. A generic technical talk does not need frames.
+pub fn needs_screen(text: &str) -> bool {
+    const CUES: &[&str] = &[
+        "这里", "这边", "这个界面", "这个按钮", "这个选项", "这个地方", "如图所示",
+        "画面", "界面上", "点一下", "点击", "勾选", "输入框", "字段", "菜单",
+        "二维码", "图标", "设置里", "下载页", "链接", "端口", "命令", "版本号",
+    ];
+    CUES.iter().any(|cue| text.contains(cue))
+}
+
+#[cfg(test)]
+mod cue_tests {
+    use super::*;
+
+    #[test]
+    fn screen_gate_requires_a_visual_cue() {
+        assert!(needs_screen("我们点这个按钮，进入设置界面"));
+        assert!(needs_screen("这里会显示二维码"));
+        assert!(!needs_screen("今天聊聊 Agent 的基本原理和发展历史"));
+    }
+}

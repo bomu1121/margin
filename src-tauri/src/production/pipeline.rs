@@ -404,6 +404,11 @@ pub async fn run(
     let mut screen_context = String::new();
     if let Some(index) = find_step(&job, "screen") {
         mark(store, app, id, index, "running", "正在读取画面", token)?;
+        if !items.iter().any(|item| super::screen::needs_screen(&item.text)) {
+            let _ = store.log(id, Some(index), "info", "转写稿没有指向画面的线索，跳过画面识别");
+            mark(store, app, id, index, "done", "未发现画面需求", token)?;
+            screen_context.clear();
+        } else {
         let ffmpeg = media::resolve_ffmpeg(&config.ffmpeg_path)?;
         let cookies = store
             .get_setting("production.bili.cookies")
@@ -447,48 +452,66 @@ pub async fn run(
                     continue;
                 }
             };
-            let frames = match super::screen::extract_frames(
-                &ffmpeg,
-                &video_path,
-                &temp.join(format!("screen-{item_index}")),
-                10,
-                60,
-            ) {
-                Ok(frames) => frames,
-                Err(error) => {
-                    let _ = store.log(id, Some(index), "warn", &format!("画面识别提取帧失败，已跳过：{error}"));
-                    continue;
-                }
-            };
-            if frames.is_empty() {
-                let _ = store.log(id, Some(index), "warn", "画面识别没有提取到任何帧，已跳过");
-                continue;
-            }
             let mut frame_rows = Vec::new();
             let mut ocr_chars = 0usize;
-            for (frame_index, (seconds, path)) in frames.iter().enumerate() {
-                if token.is_cancelled() {
-                    return Err("已取消".into());
+            match super::screen::rapid_evidence(
+                store,
+                &video_path,
+                &temp.join(format!("rapid-{item_index}")),
+                token,
+            ) {
+                Ok(rows) => {
+                    for (seconds, text) in rows {
+                        ocr_chars += text.chars().count();
+                        frame_rows.push(json!({"seconds": seconds, "text": text}));
+                    }
                 }
-                match super::screen::ocr_frame(path) {
-                    Ok(text) => {
-                        let text = text.trim().to_string();
-                        if !text.is_empty() {
-                            ocr_chars += text.chars().count();
-                            frame_rows.push(json!({"seconds": seconds, "text": text}));
+                Err(error) => {
+                    let _ = store.log(id, Some(index), "warn", &format!("RapidOCR/场景检测不可用，回退 Windows OCR：{error}"));
+                }
+            }
+            if frame_rows.is_empty() {
+                let frames = match super::screen::extract_frames(
+                    &ffmpeg,
+                    &video_path,
+                    &temp.join(format!("screen-{item_index}")),
+                    10,
+                    60,
+                ) {
+                    Ok(frames) => frames,
+                    Err(error) => {
+                        let _ = store.log(id, Some(index), "warn", &format!("画面识别提取帧失败，已跳过：{error}"));
+                        continue;
+                    }
+                };
+                if frames.is_empty() {
+                    let _ = store.log(id, Some(index), "warn", "画面识别没有提取到任何帧，已跳过");
+                    continue;
+                }
+                for (frame_index, (seconds, path)) in frames.iter().enumerate() {
+                    if token.is_cancelled() {
+                        return Err("已取消".into());
+                    }
+                    match super::screen::ocr_frame(path) {
+                        Ok(text) => {
+                            let text = text.trim().to_string();
+                            if !text.is_empty() {
+                                ocr_chars += text.chars().count();
+                                frame_rows.push(json!({"seconds": seconds, "text": text}));
+                            }
+                        }
+                        Err(error) => {
+                            let _ = store.log(id, Some(index), "warn", &format!("画面帧 {} OCR 失败：{error}", frame_index + 1));
                         }
                     }
-                    Err(error) => {
-                        let _ = store.log(id, Some(index), "warn", &format!("画面帧 {} OCR 失败：{error}", frame_index + 1));
+                    if frame_index % 10 == 0 {
+                        store.progress(
+                            id,
+                            progress_for_step(&job, index, frame_index, frames.len()),
+                            &format!("画面 {}/{}", frame_index + 1, frames.len()),
+                        )?;
+                        emit(app, store, id);
                     }
-                }
-                if frame_index % 10 == 0 {
-                    store.progress(
-                        id,
-                        progress_for_step(&job, index, frame_index, frames.len()),
-                        &format!("画面 {}/{}", frame_index + 1, frames.len()),
-                    )?;
-                    emit(app, store, id);
                 }
             }
             if frame_rows.is_empty() {
@@ -538,6 +561,7 @@ pub async fn run(
             "画面已读取"
         };
         mark(store, app, id, index, "done", detail, token)?;
+        }
     }
 
     if let Some(index) = find_step(&job, "terms") {
@@ -668,7 +692,7 @@ pub async fn run(
         if let Some(index) = find_step(&job, "prompt") {
             mark(store, app, id, index, "running", "正在生成笔记", token)?;
             let styles = styles_for(&template_id, &options, &config.default_prompt);
-            let source_context = if options.note_mode == "operation" {
+            let source_context = if options.note_mode == "operation" || options.screen_reader.trim() == "vision" {
                 let mut context = String::new();
                 if !job.source.description.trim().is_empty() {
                     context.push_str("视频简介（作者提供的链接/说明）：\n");
@@ -1039,6 +1063,45 @@ pub async fn run(
             &format!(
                 "操作稿校验通过：{} 步 / {} URL / {} 命令 / {} 字",
                 report.step_count, report.url_count, report.command_count, report.chars
+            ),
+        );
+    }
+
+    let technical_note = job.options.prompt.trim() == "技术笔记"
+        || (job.options.prompt.trim().is_empty() && config.default_prompt.trim() == "技术笔记");
+    if job.options.note_mode != "operation" && technical_note {
+        super::operation::align_source_url(&mut body, &job.source.url);
+        let material = format!(
+            "{}
+
+{}
+
+{}
+
+{}",
+            join_items(&items),
+            job.source.description,
+            job.options.source_notes,
+            screen_context
+        );
+        let report = super::operation::validate_technical(&body, &material, &job.source.url)?;
+        write_artifact(
+            root,
+            store,
+            id,
+            "prompt",
+            "technical-validate.json",
+            "json",
+            serde_json::to_string_pretty(&report).unwrap_or_default().as_bytes(),
+            "{}",
+        );
+        let _ = store.log(
+            id,
+            None,
+            "info",
+            &format!(
+                "技术笔记校验通过：{} URL / {} 命令 / {} 字",
+                report.url_count, report.command_count, report.chars
             ),
         );
     }
