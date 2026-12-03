@@ -865,6 +865,10 @@ export interface ProductionSettings {
   ragEmbeddingModel: string
   ragRerankModel: string
   hasRagKey: boolean
+  visualEnabled: boolean
+  visualBaseUrl: string
+  visualModel: string
+  hasVisualKey: boolean
   biliLoggedIn: boolean
   biliName: string
   biliMid: number
@@ -910,6 +914,10 @@ export interface ProductionSaveSettings {
   ragEmbeddingModel?: string
   ragRerankModel?: string
   ragKey?: string
+  visualEnabled?: boolean
+  visualBaseUrl?: string
+  visualModel?: string
+  visualKey?: string
   defaultTemplate?: string
   retries?: number
   notify?: boolean

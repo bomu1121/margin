@@ -100,6 +100,10 @@ const form = reactive({
   ragEmbeddingModel: 'BAAI/bge-m3',
   ragRerankModel: 'BAAI/bge-reranker-v2-m3',
   ragKey: '',
+  visualEnabled: true,
+  visualBaseUrl: '',
+  visualModel: '',
+  visualKey: '',
   defaultTemplate: 'ai-note',
   retries: 2,
   notify: true,
@@ -143,6 +147,7 @@ const groups = [
   { key: 'asr', label: '语音识别', section: '引擎能力' },
   { key: 'search', label: '联网检索', section: '引擎能力' },
   { key: 'rag', label: 'RAG 检索', section: '引擎能力' },
+  { key: 'visual', label: '视觉评审', section: '引擎能力' },
   { key: 'glossary', label: '术语校正', section: '引擎能力' },
   { key: 'make', label: '默认任务', section: '引擎默认' },
   { key: 'auto', label: '自动检查', section: '自动化' },
@@ -229,6 +234,9 @@ function fill(): void {
   form.ragBaseUrl = settings.ragBaseUrl || 'https://api.siliconflow.cn/v1'
   form.ragEmbeddingModel = settings.ragEmbeddingModel || 'BAAI/bge-m3'
   form.ragRerankModel = settings.ragRerankModel || 'BAAI/bge-reranker-v2-m3'
+  form.visualEnabled = settings.visualEnabled ?? true
+  form.visualBaseUrl = settings.visualBaseUrl || ''
+  form.visualModel = settings.visualModel || ''
   form.defaultTemplate = settings.defaultTemplate
   form.retries = settings.retries
   form.notify = settings.notify
@@ -268,6 +276,9 @@ async function save(): Promise<void> {
     ragBaseUrl: form.ragBaseUrl,
     ragEmbeddingModel: form.ragEmbeddingModel,
     ragRerankModel: form.ragRerankModel,
+    visualEnabled: form.visualEnabled,
+    visualBaseUrl: form.visualBaseUrl,
+    visualModel: form.visualModel,
     defaultTemplate: form.defaultTemplate,
     retries: form.retries,
     notify: form.notify,
@@ -282,6 +293,7 @@ async function save(): Promise<void> {
   if (form.searchKey.trim()) input.searchKey = form.searchKey.trim()
   if (form.ctextKey.trim()) input.ctextKey = form.ctextKey.trim()
   if (form.ragKey.trim()) input.ragKey = form.ragKey.trim()
+  if (form.visualKey.trim()) input.visualKey = form.visualKey.trim()
   try {
     production.settings = await api.productionSaveSettings(input)
     form.aiKey = ''
@@ -290,6 +302,7 @@ async function save(): Promise<void> {
     form.searchKey = ''
     form.ctextKey = ''
     form.ragKey = ''
+    form.visualKey = ''
     notice.value = '设置已保存'
     void loadUsageSummary()
     window.setTimeout(() => { notice.value = '' }, 2200)
@@ -1029,6 +1042,20 @@ onUnmounted(() => {
           <label class="prod-field"><span>Rerank 模型</span><input v-model="form.ragRerankModel" class="prod-input" placeholder="BAAI/bge-reranker-v2-m3" /></label>
         </div>
         <p class="prod-wizard-hint">推荐 SiliconFlow：<code>https://api.siliconflow.cn/v1</code> + <code>BAAI/bge-m3</code> + <code>BAAI/bge-reranker-v2-m3</code>；这两个基础模型有免费额度，Pro 版按量计费。启用后会把笔记 chunk 文本和查询发给该 API 做 embedding/rerank；向量缓存只存本机，Key 不参与同步。未启用时才使用本地 BM25，并在聊天里明确标注；启用后没有 Key、限流或网络失败会直接停止回答，不降级。不要把 DeepSeek 的 Key 填在这里，DeepSeek 不提供 embeddings。</p>
+        <div class="prod-inline-actions"><button type="button" class="prod-btn is-primary" :disabled="saving" @click="save">保存设置</button></div>
+      </section>
+
+      <section v-if="active === 'visual'" class="prod-settings-panel is-active">
+        <div class="prod-panel-head"><h2>视觉评审</h2><p>把真实渲染截图交给视觉模型做六维审美检查。几何验收只保证不溢出、不裁切；评审不合格的图会回到结构化视觉编辑重排，仍不合格就剔除，不阻断正文。</p></div>
+        <div class="prod-check-row" style="margin-bottom: 10px">
+          <label><input v-model="form.visualEnabled" type="checkbox" /> 启用截图审美评审（关闭后只做 1120/575/350 明暗几何验收）</label>
+        </div>
+        <div class="prod-form-grid">
+          <label class="prod-field is-wide"><span>Base URL</span><input v-model="form.visualBaseUrl" class="prod-input" placeholder="留空复用 RAG / 画面识别端点；例如 https://api.siliconflow.cn/v1" /></label>
+          <label class="prod-field is-wide"><span>视觉模型</span><input v-model="form.visualModel" class="prod-input" placeholder="留空自动使用 Qwen/Qwen3-VL-32B-Instruct" /></label>
+          <label class="prod-field is-wide"><span>API Key <em v-if="production.settings?.hasVisualKey" class="prod-field-state">已保存</em></span><input v-model="form.visualKey" type="password" class="prod-input" autocomplete="off" :placeholder="production.settings?.hasVisualKey ? '已保存，留空不修改' : '可留空复用 RAG / 画面识别 Key'" /></label>
+        </div>
+        <p class="prod-wizard-hint">每张图会渲染 1120px 浅色、575px 浅色、575px 深色三张截图，按层级、留白、焦点、密度、忠实度、完成度六项打分；评审只改 JSON 规格，不写 HTML/CSS/SVG，也不会补造正文没有的事实。推荐 SiliconFlow 的 <code>Qwen/Qwen3-VL-32B-Instruct</code>，需要 OpenAI 兼容的 <code>image_url</code> 输入；OCR 模型（如 DeepSeek-OCR）不适合判断构图。<br />边界：模型评审不等于人类盲评；接口失败或关闭时任务会明确标「审美未评审」，不会把几何通过说成审美通过。截图会发送到所填端点，Key 不参与云同步。</p>
         <div class="prod-inline-actions"><button type="button" class="prod-btn is-primary" :disabled="saving" @click="save">保存设置</button></div>
       </section>
 

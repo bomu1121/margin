@@ -1,15 +1,22 @@
 import DOMPurify from 'dompurify'
 
 import { onThemeChange } from './theme'
+import bricolage400Url from '../assets/fonts/bricolage-400.woff2?url'
+import bricolage500Url from '../assets/fonts/bricolage-500.woff2?url'
+import newsreader400Url from '../assets/fonts/newsreader-400.woff2?url'
+import notoSerif400Url from '../assets/fonts/noto-serif-sc-400.woff2?url'
+import notoSerif600Url from '../assets/fonts/noto-serif-sc-600.woff2?url'
+import sora400Url from '../assets/fonts/sora-400.woff2?url'
+import sora500Url from '../assets/fonts/sora-500.woff2?url'
 
 /**
  * Visual blocks are the successor to the old five figure templates.
  *
- * The model writes a self-contained HTML fragment; the app hosts it in a
- * sandboxed iframe at the note's content width. The app owns the environment
- * (width, theme tokens, no network, no app access) and the model owns the
- * layout. That keeps the note's Markdown prose annotatable/searchable while
- * letting the model design the visual part directly.
+ * The production renderer writes a self-contained HTML fragment from a
+ * structured visual spec; this file hosts it in a sandboxed iframe at the
+ * note's content width. The app owns the environment (width, theme tokens, no
+ * network, no app access), the Rust renderer owns layout/typography, and the
+ * note's Markdown prose stays annotatable/searchable.
  */
 
 const THEME_VARS = [
@@ -33,6 +40,23 @@ const THEME_VARS = [
 ]
 
 let sequence = 0
+
+const FONT_FACES: Array<[string, number, string]> = [
+  ['Sora', 400, sora400Url],
+  ['Sora', 500, sora500Url],
+  ['Newsreader', 400, newsreader400Url],
+  ['Bricolage Grotesque', 400, bricolage400Url],
+  ['Bricolage Grotesque', 500, bricolage500Url],
+  ['Noto Serif SC', 400, notoSerif400Url],
+  ['Noto Serif SC', 600, notoSerif600Url],
+]
+
+function fontFaceCss(): string {
+  return FONT_FACES.map(
+    ([family, weight, url]) =>
+      `@font-face{font-family:"${family}";font-style:normal;font-weight:${weight};font-display:swap;src:url("${new URL(url, window.location.href).href}") format("woff2")}`,
+  ).join('')
+}
 
 function nextId(): string {
   sequence += 1
@@ -89,6 +113,35 @@ function sanitizeFragment(raw: string): string {
 }
 
 /**
+ * DOMPurify deliberately drops <style> even when it is added to ADD_TAGS.
+ * The Rust renderer puts its design system there, so the old path rendered a
+ * completely unstyled DOM inside the frame. Keep the split explicit: styles
+ * are extracted and constrained here, while the remaining markup still goes
+ * through DOMPurify.
+ */
+function splitVisual(raw: string): { markup: string; css: string } {
+  const styles: string[] = []
+  const markup = raw.replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gi, (_match, css: string) => {
+    styles.push(css)
+    return ''
+  })
+  return { markup, css: sanitizeCss(styles.join('\n')) }
+}
+
+function sanitizeCss(raw: string): string {
+  return raw
+    .replace(/<\/?style\b[^>]*>/gi, '')
+    .replace(/@import[\s\S]*?(?:;|$)/gi, '')
+    .replace(/@namespace[\s\S]*?(?:;|$)/gi, '')
+    .replace(/url\s*\([^)]*\)/gi, 'none')
+    .replace(/expression\s*\(/gi, '')
+    .replace(/javascript\s*:/gi, '')
+    .replace(/behavior\s*:/gi, '')
+    .replace(/[<>]/g, '')
+    .slice(0, 200_000)
+}
+
+/**
  * Models often invent a light palette even when told to use tokens. Neutral
  * greys are the part that breaks dark mode, so map the common ones back to
  * the theme tokens; accent colours are left alone. This is deliberately a
@@ -133,7 +186,7 @@ export function visualText(raw: string): string {
 }
 
 /**
- * Render a model-written HTML fragment as a block-level iframe.
+ * Render a rendered visual fragment as a block-level iframe.
  *
  * The fragment is sanitized first, then embedded in a document we generate.
  * The sandbox allows only its own inline script (height reporting); network,
@@ -142,14 +195,15 @@ export function visualText(raw: string): string {
  * after DOMPurify has already cleaned the Markdown.
  */
 export function renderVisualBlock(raw: string): string {
-  const fragment = normalizeThemeColors(sanitizeFragment(raw).trim())
+  const split = splitVisual(raw)
+  const fragment = normalizeThemeColors(sanitizeFragment(split.markup).trim())
   if (!fragment) return ''
   const id = nextId()
   const vars = readThemeVars()
-  const doc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; script-src 'none'"><style>${themeBlock(vars)}
+  const doc = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'self' data:; script-src 'none'"><style>${fontFaceCss()}${themeBlock(vars)}${split.css}
 *,*::before,*::after{box-sizing:border-box}
 html,body{margin:0;padding:0;background:transparent;color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.65;overflow:hidden}
-body{padding:2px 0}
+body{padding:0}
 img,svg{max-width:100%}
 </style></head><body><div class="yb-visual">${fragment}</div></body></html>`
   return `<iframe class="yb-visual-frame" data-yb-visual="${id}" sandbox="allow-same-origin" scrolling="no" loading="eager" title="视觉块" style="width:100%;border:0;display:block;height:240px;background:transparent" srcdoc="${escapeAttribute(doc)}"></iframe>`
