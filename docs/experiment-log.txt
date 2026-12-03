@@ -6239,3 +6239,51 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **批次收口**：P331–P333 累计 15 个成功任务、10 篇唯一成功源笔记，成本约 **¥2.4963**；14 篇输出 + 1 篇荷兰复测副本。队列/批次产物 `docs/rerun-queue-p33*.json`、`docs/rerun-batch-p33*.json`，代表图在 `sample-vault/开发测试/assets/`。
 - **验证**：`cargo test --lib production::` **274/0/10 ignored**；`cargo test --lib` **409/0/12 ignored**；视觉画廊 10 块 × 1120/575/350 × 明暗通过并生成 30 张 1120/575 成图；`npm run build` main **749.69 kB / gzip 251.76 kB**、CSS **347.75 kB / gzip 53.07 kB**。
 - **边界**：P333 的 403 是源站/登录环境问题，不改视觉链路；仍未重打安装包；10 篇唯一稿不能外推成“所有长稿稳定”。
+
+2026-12-03 — P334 左侧笔记库文件侧栏重做
+
+- **范围**：用户截图红框实际是左侧「笔记库」文件树。新建 `LibrarySidebar.vue` 替换旧 `NoteList.vue`，宽度 216–400px；重做库头、当前位置、搜索、文件/UP 主视图、34px 虚拟树、收藏/未读、右键菜单、多选、拖拽、删除/移动确认和 8 秒撤销。
+- **文件操作**：新增 `Ctrl+C/X/V/D`、底部剪贴板条、完整右键菜单、资源管理器定位；Rust 新增 `duplicate_entry` / `copy_entry` / `reveal_entry`。跨文件夹复制保留原名，原地或同名冲突才生成「副本」；复制换新 id，剪切保留 id 并改写链接。
+- **验证**：CDP 临时验收库 **22/22**；`tools/verify-context-menu.mjs` 通过；`cargo test --lib` **412 passed / 0 failed / 12 ignored**；`cargo check --manifest-path src-tauri/Cargo.toml` 通过（原有 50 条 warning）；`npm run build` main **774.05 kB / gzip 258.12 kB**、CSS **356.73 kB / gzip 54.30 kB**。
+- **截图**：`shots/new-sidebar-1440-v4.png`、`new-sidebar-216-v3.png`、`new-sidebar-dark-1440.png`、`new-sidebar-menu-v2.png`、`new-sidebar-duplicate.png`、`new-sidebar-paste.png`、`new-sidebar-cut.png`、`new-sidebar-selection.png`。
+- **边界**：只验 dev WebView2，未重打安装包；应用内剪贴板不接资源管理器文件剪贴板；无外部文件拖入、永久删除、手动排序；文件夹复制不改内部标题/链接，不保留符号链接/权限/时间戳；≤980px 仍隐藏侧栏，未做真实触屏、125%/150% 缩放和 10k/50k 重压测。
+
+2026-12-03 — P335 Codex 式应用外壳重做
+
+- **范围**：不再只改左侧笔记栏，重做整个应用外壳。`App.vue` 改为 42px 标题栏 + 54px 左侧图标轨道 + 216–400px 文件侧栏 + 独立圆角内容卡；笔记/图谱/标签/史料/制作/插件进入轨道，设置/同步/白板/当前库固定在左下角；标题栏只保留侧栏开关、可点击面包屑、搜索、页边开关和更多菜单。新增 `src/styles/shell.css` 并在 `main.ts` 引入。
+- **交互**：`Ctrl+1..6` 切页、`Ctrl+B` 左栏、`Ctrl+Alt+R` 右侧页边、`Ctrl+K` 搜索、`Ctrl+,` 设置、`Ctrl+N` 新建、`Ctrl+Alt+B` 白板；面包屑点击后在文件树中展开并定位目录。右侧页边改为独立圆角浮卡，宽度/边距/透明度一起过渡，标题栏按钮与真实页边状态通过 `yb-rail-state` 双向同步。
+- **窄屏**：≤1180px 打开右侧页边时临时收起左栏，关闭页边只还原「确实由页边自动收起」的那一次；手动切换左栏会清除自动标记。1040×760 实测右栏 360px、正文 `.doc-scroll` 612px。
+- **文件操作回归**：修复移动后立即右键删除报「找不到这个条目」——`normalizeTargets()` 按稳定 `noteId` 从 `props.notes` 重新解析当前 `relPath`；修复长右键菜单视口夹取，先翻转再双向 clamp，实测 `top=235 / bottom=644`，视口 `1660×1202`；修掉外壳与侧栏 `Ctrl+N` 重复创建，全局 keydown 先检查 `defaultPrevented`。
+- **Codex 源码调查**：读取本机 Codex ASAR 的打包 CSS（无 sourcemap），取得 `--app-shell-titlebar-height`、`--app-shell-navigation-rail-width`、`--app-shell-left-panel-width`、`--app-shell-trailing-sidebar-width`、`--app-shell-main-surface-clip-radius` 等真实变量；只借鉴几何、层级、留白和动效，没有复制其专有 React 业务源码。
+- **验证**：`npm run build` 通过（main **783.48 kB / gzip 260.85 kB**、CSS **372.52 kB / gzip 57.06 kB**）；`cargo test --lib` **412 passed / 0 failed / 12 ignored**；`tools/verify-shell.mjs` **17/17**；`tools/verify-sidebar.mjs` **20/20**；`tools/verify-context-menu.mjs` 通过。已目检笔记、设置、图谱、标签、制作、插件、史料、深色、1440 与 1040 双侧栏。
+- **边界**：只验 dev WebView2，未重打安装包；1040px 为 CDP Emulation，不是系统 125%/150% 缩放或真实触屏；没有 Codex 的专有组件源码，只从 `app.asar` 读取打包后的 CSS 变量校准几何；≤760px 仍按既有响应式规则隐藏轨道，不做移动端全屏抽屉；没有多窗口同步、跨屏拖拽和 10k/50k 外壳重压测。
+
+2026-12-03 — P336 外壳交互收口：原生窗口拖拽、命令面板执行与最终几何
+
+- **几何收口**：P335 的 42/54/216–400px 是中间稿；最终对齐 Codex 打包变量与 MIT `codex-ui-kit` AppShell：标题栏 **46px**、导航轨 **52px**、文件侧栏 **240–520px（默认 270）**、右侧页边 **320–520px（默认 370）**、右栏 header **48px**、正文独立圆角卡与 8px 画布间距。≤1080px 右栏改覆盖层，左文件树保持展开；≤760px 文件侧栏改抽屉。
+- **窗口拖拽**：去掉 `data-tauri-drag-region` / `-webkit-app-region`，改用 pointer capture + 4px 阈值 + `requestAnimationFrame` 合并移动，再 `setPosition(LogicalPosition)`。最大化时首次拖动先 `unmaximize`，等两帧拿到还原后的窗口框，按抓取点横向比例重算位置并继续跟手；双击最大化/还原保留。所需权限新增 `core:window:allow-unmaximize`，删除未使用的 `start-dragging`。
+- **命令面板**：`Ctrl+K` 打开/关闭，支持命令 + 最近笔记 + FTS、`>` 只搜命令、方向键/Tab/Home/End、Enter 执行、Esc 关闭并恢复焦点。修掉结果重排时 `mouseenter` 被静止指针触发、抢走键盘高亮导致回车打开错项；改为 `pointermove`。`tools/verify-shell.mjs` 新增回车执行设置页与重开/关闭回归。
+- **最终验证**：`npm run build` 通过（main **798.71 kB / gzip 266.03 kB**、CSS **407.23 kB / gzip 62.44 kB**）；`tools/verify-shell.mjs` **36/36**；`tools/verify-sidebar.mjs` **20/20**；`tools/verify-context-menu.mjs` 通过；`cargo test --lib` **412 passed / 0 failed / 12 ignored**。原生窗口实测最大化拖动：合成位移 40/30px，窗口实际位移 40/30px；双击最大化/还原通过。目检 1660 浅/深色、1040 覆盖层、设置、图谱、标签、制作、插件、史料、账户菜单与命令面板。
+- **边界**：只验 dev WebView2，未重打安装包；1040 为 CDP Emulation；最大化拖动只在单显示器、100% 缩放下实测，多显示器/高 DPI 还原位置仍需真机复测；没有 Codex 专有组件源码，只借鉴打包几何与 MIT UI Kit 的交互模型。
+
+2026-12-03 — P341 滚动条颜色按当前 Codex 截图校准
+
+- **取证**：直接读当前安装的 Codex `26.1120.6357.0`（`OpenAI.Codex_26.1120.6357.0_x64`）打包 CSS，`--scrollbar-color: var(--alpha-30)`、`--alpha-30: light-dark(#0d0d0d4d, #ffffff4d)` 确实是 30%；但用户截图（2561×1389）里聊天区静止 thumb 的像素是 `rgb(228,228,229)`，即白色背景上约 10.6% 黑，对应 `.scrollbar-on-hover` 的 12% hover 档，而不是 30% 全局 token。参考不是旧版，差异在 Codex 实际使用的滚动条分层。
+- **改动**：`src/styles/shell.css` 的 `--scrollbar-thumb` 从 `0.22` 降到 `0.12`（浅色 `rgb(13 13 13 / .12)`、深色 `rgb(255 255 255 / .12)`），WebKit 回退的 hover 从 `.36` 收到 `.26`；保持 `scrollbar-width: thin`、透明轨道和 10px / 3px 透明边。复核发现 Chromium 一旦声明 `scrollbar-color` 就忽略 `::-webkit-scrollbar-thumb:hover`，WebView2 的 hover 实际由原生 overlay 处理（实测 `rgb(90,90,90)`），与 Codex 同一引擎行为。
+- **实测**：1660×1080 截图里文件树 thumb 列从 `202` 变为 `226`（Codex `228`），深色从背景 `24` 上的 `52` 得到 alpha 约 `0.121`；`verify-scrollbars` 通过并新增 0.10–0.14 断言；`verify-shell` **40/40**、`verify-sidebar` **20/20**；`npm run build` 通过（main **792.48 kB / gzip 263.91 kB**、CSS **413.56 kB / gzip 63.43 kB**）。
+- **边界**：截图取样只覆盖 100% 缩放的浅色聊天区和侧栏；未对 Codex 的 hover/fade 动效逐帧采样，WebView2 的 hover 加深交给 Chromium 原生 overlay，不是对 Codex 的逐像素复刻。
+
+2026-12-03 — P342 左侧轨道 tooltip 收展闪烁
+
+- **现象**：鼠标停在“插件”上显示 `插件 Ctrl 6` tooltip，收起/展开左侧文件侧栏时，红框区域（轨道图标 + tooltip）出现闪动。
+- **根因**：tooltip 背景是 `color-mix(in srgb, var(--shell-ink) 94%, transparent)`，仍有 6% 透明；侧栏 `.shell-sidebar-inner` 在 140ms 内淡出时，底下文件树文字从这 6% 的缝隙透出来。tooltip 位置本身没有移动（rAF 采样 x=54 / y=376.83 全程不变）。
+- **修复**：背景/边框改为等效实色 `color-mix(in srgb, var(--shell-ink) 94%, var(--shell-surface))`；tooltip 改用 `translate3d(…, -50%, 0)` + `will-change: opacity, transform` 独立合成层；`.shell-rail` 增加 `position: relative; z-index: 55`，让轨道整体在侧栏动画层之上。
+- **验证**：收起/展开 60/120/180/260ms 截图，tooltip 内部裁剪区（84,568–182,596）逐帧像素差为 0（仅 60ms 边缘 1px 抗锯齿差）；新增 `verify-shell` 的 `rail-tooltip-opaque`、`rail-tooltip-stable-during-sidebar-toggle`，**42/42**；`npm run build` 通过（main **792.48 kB / gzip 263.91 kB**、CSS **413.66 kB / gzip 63.47 kB**）。截图 `shots/p342-rail-tooltip-light.png`、`p342-rail-tooltip-collapsed.png`、`p342-rail-tooltip-dark.png`。
+- **边界**：只验 100% 缩放浅/深色；tooltip 仍覆盖侧栏内容，侧栏自身的淡出/滑动保留；未重打安装包。
+
+2026-12-03 — P343 移除不符业务的重复新建入口
+
+- **现象**：左侧轨道 `+` 和文件侧栏头部「+ 新建」都只创建空白笔记，与当前以制作/AI 成稿为主的工作流不符；用户截图用红框同时标出这两处。
+- **改动**：删除 `App.vue` 的 `.shell-new` 按钮与 `Plus` 引用，删除 `LibrarySidebar.vue` 的 `.side-new-btn` 与 `Plus` 引用，并清理 `shell.css` / `sidebar.css` 里对应的按钮、hover、焦点、窄栏和 reduced-motion 规则。新建能力仍保留在 `Ctrl+N`、`Ctrl+Shift+N`、侧栏「…」菜单、文件夹行内按钮、右键菜单和命令面板「新建笔记」。
+- **验证**：`verify-shell` 新增 `new-note-chrome-removed`（`.shell-new, .side-new-btn` 数量为 0），**43/43**；`verify-sidebar` **20/20**；`npm run build` 通过（main **792.13 kB / gzip 263.81 kB**、CSS **412.10 kB / gzip 63.26 kB**）。截图 `shots/p343-new-entry-removed-light.png`、`p343-new-entry-removed-dark.png`。
+- **边界**：没有替这两个位置放新动作；图谱/标签/设置等无侧栏页面要新建笔记仍用 `Ctrl+N` 或命令面板；未重打安装包。
