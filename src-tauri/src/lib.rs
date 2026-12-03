@@ -542,6 +542,89 @@ fn restore_entry(
     Ok(restored)
 }
 
+#[tauri::command(async)]
+fn duplicate_entry(
+    state: State<'_, AppState>,
+    rel_path: String,
+    new_parent: String,
+) -> Result<ops::CopyReport, String> {
+    let root = vault_root(&state)?;
+    let report = ops::duplicate_entry(&root, &rel_path, &new_parent)?;
+    if !report.files.is_empty() {
+        let copied: Vec<PathBuf> = report
+            .files
+            .iter()
+            .map(|rel| root.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR)))
+            .collect();
+        if let Err(error) = state.index.delta_wait(&root, copied) {
+            log::warn!("index after duplicate failed: {error}");
+        }
+    }
+    Ok(report)
+}
+
+#[tauri::command(async)]
+fn copy_entry(
+    state: State<'_, AppState>,
+    rel_path: String,
+    new_parent: String,
+) -> Result<ops::CopyReport, String> {
+    let root = vault_root(&state)?;
+    let report = ops::copy_entry(&root, &rel_path, &new_parent)?;
+    if !report.files.is_empty() {
+        let copied: Vec<PathBuf> = report
+            .files
+            .iter()
+            .map(|rel| root.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR)))
+            .collect();
+        if let Err(error) = state.index.delta_wait(&root, copied) {
+            log::warn!("index after copy failed: {error}");
+        }
+    }
+    Ok(report)
+}
+
+fn reveal_in_file_manager(path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer.exe")
+            // Explorer treats `/select,` and the path as one switch, so keep
+            // them in a single argument; this survives spaces in the path.
+            .arg(format!("/select,{}", path.display()))
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("无法打开资源管理器：{error}"))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg("-R")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("无法打开访达：{error}"))
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let parent = path.parent().unwrap_or(path);
+        std::process::Command::new("xdg-open")
+            .arg(parent)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("无法打开文件管理器：{error}"))
+    }
+}
+
+#[tauri::command(async)]
+fn reveal_entry(state: State<'_, AppState>, rel_path: String) -> Result<(), String> {
+    let root = vault_root(&state)?;
+    let target = ops::resolve_rel(&root, &rel_path)?;
+    if !target.exists() {
+        return Err("找不到这个条目".into());
+    }
+    reveal_in_file_manager(&target)
+}
+
 #[tauri::command]
 fn get_index_status(state: State<'_, AppState>) -> IndexStatus {
     state.index.status()
@@ -2383,6 +2466,9 @@ pub fn run() {
             move_entry,
             delete_entry,
             restore_entry,
+            duplicate_entry,
+            copy_entry,
+            reveal_entry,
             sync_status,
             sync_health,
             sync_configure,

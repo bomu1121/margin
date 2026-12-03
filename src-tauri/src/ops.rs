@@ -46,6 +46,14 @@ pub struct DeletedEntry {
     pub trash_path: String,
 }
 
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CopyReport {
+    pub rel_path: String,
+    /// Every copied note, for the indexer.
+    pub files: Vec<String>,
+}
+
 const RESERVED: &[&str] = &[
     "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
     "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
@@ -182,6 +190,81 @@ pub fn create_folder(root: &Path, parent_rel: &str, name: &str) -> Result<String
     Ok(join_rel(parent_rel.trim_matches('/'), &folder_name))
 }
 
+/// Copies a note or a folder into another folder. Every copied markdown file
+/// gets a fresh front-matter id, so the duplicate can live in the index next
+/// to the original instead of colliding with it.
+pub fn duplicate_entry(root: &Path, rel: &str, new_parent_rel: &str) -> Result<CopyReport, String> {
+    copy_entry_impl(root, rel, new_parent_rel, true)
+}
+
+/// Copies an entry into another folder, preserving its name when the target
+/// folder has no collision. This is the ordinary Explorer-style copy; use
+/// `duplicate_entry` for the explicit "create a copy here" action.
+pub fn copy_entry(root: &Path, rel: &str, new_parent_rel: &str) -> Result<CopyReport, String> {
+    copy_entry_impl(root, rel, new_parent_rel, false)
+}
+
+fn copy_entry_impl(
+    root: &Path,
+    rel: &str,
+    new_parent_rel: &str,
+    always_duplicate: bool,
+) -> Result<CopyReport, String> {
+    let src = resolve_rel(root, rel)?;
+    if !src.exists() {
+        return Err("找不到这个条目".into());
+    }
+    let rel = rel.trim_matches('/');
+    let parent_rel = new_parent_rel.trim_matches('/');
+    if src.is_dir() {
+        let prefix = format!("{rel}/");
+        if parent_rel == rel || parent_rel.starts_with(&prefix) {
+            return Err("不能把文件夹复制到自己里面".into());
+        }
+    }
+
+    let target_parent = resolve_rel(root, parent_rel)?;
+    ensure_dir(&target_parent)?;
+    let source_name = src
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .ok_or_else(|| "无法确定名称".to_string())?;
+    let (stem, ext) = if src.is_file() {
+        split_file_name(&source_name)
+    } else {
+        (source_name.clone(), String::new())
+    };
+    let keep_name = !always_duplicate && parent_rel != parent_rel_of(rel);
+    let copy_base = if keep_name && !target_parent.join(&source_name).exists() {
+        stem.clone()
+    } else {
+        format!("{stem} 副本")
+    };
+    let copy_name = unique_name(&target_parent, &copy_base, &ext);
+    let dst = target_parent.join(&copy_name);
+    let new_rel = join_rel(parent_rel, &copy_name);
+    if dst.exists() {
+        return Err("目标位置已经有同名条目了".into());
+    }
+
+    let mut files = Vec::new();
+    let result = if src.is_file() {
+        copy_file_into(&src, &dst, &new_rel, copy_name != source_name, &mut files)
+    } else {
+        copy_tree_into(&src, &dst, &new_rel, &mut files)
+    };
+    if let Err(error) = result {
+        let _ = if dst.is_dir() {
+            fs::remove_dir_all(&dst)
+        } else {
+            fs::remove_file(&dst)
+        };
+        return Err(error);
+    }
+
+    Ok(CopyReport { rel_path: new_rel, files })
+}
+
 /// Renames the last path segment, keeping the entry in place.
 pub fn rename_entry(
     root: &Path,
@@ -261,6 +344,122 @@ pub fn move_entry(
         return Err("目标文件夹里已经有同名条目了".into());
     }
     perform_move(root, store, rel, &new_rel)
+}
+
+fn split_file_name(name: &str) -> (String, String) {
+    match name.rfind('.') {
+        Some(index) if index > 0 => (name[..index].to_string(), name[index..].to_string()),
+        _ => (name.to_string(), String::new()),
+    }
+}
+
+fn copy_file_into(
+    src: &Path,
+    dst: &Path,
+    dst_rel: &str,
+    rename_headings: bool,
+    files: &mut Vec<String>,
+) -> Result<(), String> {
+    if !is_markdown(dst_rel) {
+        fs::copy(src, dst).map_err(|error| format!("复制失败：{error}"))?;
+        return Ok(());
+    }
+
+    let raw = fs::read_to_string(src).map_err(|error| format!("读取失败：{error}"))?;
+    let text = if rename_headings {
+        let old_stem = src
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let new_stem = dst
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().to_string())
+            .unwrap_or_default();
+        rename_note_text(&raw, &old_stem, &new_stem).unwrap_or(raw)
+    } else {
+        raw
+    };
+    let id = Uuid::new_v4().to_string();
+    let text = match replace_front_id(&text, &id) {
+        Some(updated) => updated,
+        None => {
+            fs::write(dst, &text).map_err(|error| format!("写入失败：{error}"))?;
+            vault::ensure_id(dst, &id)?;
+            files.push(dst_rel.to_string());
+            return Ok(());
+        }
+    };
+    fs::write(dst, text).map_err(|error| format!("写入失败：{error}"))?;
+    files.push(dst_rel.to_string());
+    Ok(())
+}
+
+fn copy_tree_into(
+    src: &Path,
+    dst: &Path,
+    dst_rel: &str,
+    files: &mut Vec<String>,
+) -> Result<(), String> {
+    fs::create_dir_all(dst).map_err(|error| format!("创建失败：{error}"))?;
+    let entries = fs::read_dir(src).map_err(|error| format!("读取失败：{error}"))?;
+    for entry in entries {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        if matches!(name.as_str(), ".trash" | ".yebian" | ".git") {
+            continue;
+        }
+        let kind = entry.file_type().map_err(|error| error.to_string())?;
+        let from = entry.path();
+        let to = dst.join(&name);
+        let child_rel = join_rel(dst_rel, &name);
+        if kind.is_dir() {
+            copy_tree_into(&from, &to, &child_rel, files)?;
+        } else if kind.is_file() {
+            copy_file_into(&from, &to, &child_rel, false, files)?;
+        }
+    }
+    Ok(())
+}
+
+/// Replaces the `id:` line inside existing front matter. Returns `None` when
+/// the note has no front matter or no id, so the caller can let
+/// `vault::ensure_id` insert one without guessing about line endings.
+fn replace_front_id(text: &str, id: &str) -> Option<String> {
+    let mut out = String::with_capacity(text.len() + 32);
+    let mut seen_open = false;
+    let mut in_front = false;
+    let mut replaced = false;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("---") {
+            if !seen_open {
+                seen_open = true;
+                in_front = true;
+            } else if in_front {
+                in_front = false;
+            }
+            out.push_str(line);
+            continue;
+        }
+        if in_front {
+            if let Some((key, _)) = line.split_once(':') {
+                if key.trim() == "id" {
+                    let eol = if line.ends_with("\r\n") {
+                        "\r\n"
+                    } else if line.ends_with('\n') {
+                        "\n"
+                    } else {
+                        ""
+                    };
+                    out.push_str(&format!("id: {id}{eol}"));
+                    replaced = true;
+                    continue;
+                }
+            }
+        }
+        out.push_str(line);
+    }
+    replaced.then_some(out)
 }
 
 
@@ -694,6 +893,70 @@ mod integration {
         let text = fs::read_to_string(fx.root.join(&first.rel_path)).unwrap();
         assert!(text.contains(&format!("id: {}", first.id)));
         assert!(text.contains("# 新想法"));
+    }
+
+    #[test]
+    fn duplicate_note_gets_a_new_id_and_copy_name() {
+        let fx = fixture(&[(
+            "甲.md",
+            "---\nid: original-id\n标题: 甲\n---\n\n# 甲\n\n正文\n",
+        )]);
+        let report = duplicate_entry(&fx.root, "甲.md", "").unwrap();
+        assert_eq!(report.rel_path, "甲 副本.md");
+        assert_eq!(report.files, vec!["甲 副本.md".to_string()]);
+
+        let text = fs::read_to_string(fx.root.join("甲 副本.md")).unwrap();
+        assert!(text.contains("标题: 甲 副本"), "{text}");
+        assert!(text.contains("# 甲 副本"), "{text}");
+        assert!(!text.contains("original-id"), "{text}");
+        assert!(text.contains("id: "), "{text}");
+
+        fx.store.index_vault(&fx.root, false).unwrap();
+        let notes = fx.store.list_notes().unwrap();
+        assert_eq!(notes.len(), 2);
+        let ids: Vec<_> = notes.iter().map(|note| note.id.as_str()).collect();
+        assert_ne!(ids[0], ids[1]);
+    }
+
+    #[test]
+    fn copy_note_keeps_name_until_the_target_has_a_collision() {
+        let fx = fixture(&[(
+            "甲.md",
+            "---\nid: original-id\n标题: 甲\n---\n\n# 甲\n\n正文\n",
+        )]);
+        fs::create_dir_all(fx.root.join("归档")).unwrap();
+
+        let report = copy_entry(&fx.root, "甲.md", "归档").unwrap();
+        assert_eq!(report.rel_path, "归档/甲.md");
+        assert_eq!(report.files, vec!["归档/甲.md".to_string()]);
+        let text = fs::read_to_string(fx.root.join("归档/甲.md")).unwrap();
+        assert!(text.contains("标题: 甲"), "{text}");
+        assert!(text.contains("# 甲"), "{text}");
+        assert!(!text.contains("original-id"), "{text}");
+
+        let second = copy_entry(&fx.root, "甲.md", "归档").unwrap();
+        assert_eq!(second.rel_path, "归档/甲 副本.md");
+        let copied = fs::read_to_string(fx.root.join("归档/甲 副本.md")).unwrap();
+        assert!(copied.contains("# 甲 副本"), "{copied}");
+    }
+
+    #[test]
+    fn duplicate_folder_copies_nested_files_and_rejects_itself() {
+        let fx = fixture(&[
+            (
+                "资料/一.md",
+                "---\nid: id-one\n标题: 一\n---\n\n# 一\n\n![图](img/p.png)\n",
+            ),
+            ("资料/img/p.png", "png"),
+        ]);
+        let report = duplicate_entry(&fx.root, "资料", "").unwrap();
+        assert_eq!(report.rel_path, "资料 副本");
+        assert_eq!(report.files, vec!["资料 副本/一.md".to_string()]);
+        assert!(fx.root.join("资料 副本/img/p.png").exists());
+        let copied = fs::read_to_string(fx.root.join("资料 副本/一.md")).unwrap();
+        assert!(!copied.contains("id-one"), "{copied}");
+        assert!(copied.contains("# 一"), "{copied}");
+        assert!(duplicate_entry(&fx.root, "资料", "资料").is_err());
     }
 }
 
