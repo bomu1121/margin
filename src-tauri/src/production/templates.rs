@@ -64,7 +64,15 @@ pub fn builtin_templates() -> Vec<TemplateInfo> {
             "基础",
             "基础",
             "有画面时先读 OCR，再校正术语，然后把原始素材交给同一个 Agent；文本源跳过转写和画面，只做术语校正。",
-            &["来源", "转写", "画面", "术语", "AI 成稿", "入库"],
+            &[
+                "来源",
+                "转写",
+                "画面",
+                "术语",
+                "AI 成稿",
+                "视觉排版",
+                "入库",
+            ],
             &["bili", "favorites", "file", "text"],
             vec![
                 step("source", "读取来源"),
@@ -72,6 +80,7 @@ pub fn builtin_templates() -> Vec<TemplateInfo> {
                 step("screen", "画面识别"),
                 step("terms", "术语校正"),
                 step("agent_note", "AI 成稿（Agent）"),
+                step("visual", "视觉排版"),
                 step("publish", "保存笔记"),
             ],
         ),
@@ -91,12 +100,13 @@ pub fn builtin_templates() -> Vec<TemplateInfo> {
             "基础",
             "基础",
             "素材直接进引擎：Rust Agent 循环自己读素材、整理证据、写整篇笔记；一次任务，不需要窗口常开。",
-            &["来源", "转写", "AI 成稿", "入库", "出处"],
+            &["来源", "转写", "AI 成稿", "视觉排版", "入库", "出处"],
             &["bili", "favorites", "file", "text"],
             vec![
                 step("source", "读取来源"),
                 step("transcribe", "转写"),
                 step("agent_note", "AI 成稿"),
+                step("visual", "视觉排版"),
                 step("publish", "保存笔记"),
                 step("cites", "生成出处"),
             ],
@@ -187,11 +197,12 @@ pub fn builtin_templates() -> Vec<TemplateInfo> {
             "隐藏",
             "内部",
             "从白板选中的卡片出发，读素材、抓链接、按需检索，生成一篇研究笔记。",
-            &["白板素材", "AI 研究", "入库"],
+            &["白板素材", "AI 研究", "视觉排版", "入库"],
             &["text"],
             vec![
                 step("source", "读取白板素材"),
                 step("agent_note", "研究 Agent"),
+                step("visual", "视觉排版"),
                 step("publish", "保存笔记"),
             ],
         ),
@@ -286,14 +297,14 @@ mod tests {
     fn tech_note_text_source_skips_screen_but_keeps_terms() {
         let steps = steps_for("tech-note", "text", false);
         let keys: Vec<&str> = steps.iter().map(|step| step.key.as_str()).collect();
-        assert_eq!(keys, ["source", "terms", "agent_note", "publish"]);
+        assert_eq!(keys, ["source", "terms", "agent_note", "visual", "publish"]);
     }
 
     #[test]
     fn tech_note_has_its_own_visual_pipeline() {
         let template = template("tech-note").unwrap();
         let keys: Vec<&str> = template.steps.iter().map(|step| step.key.as_str()).collect();
-        assert_eq!(keys, ["source", "transcribe", "screen", "terms", "agent_note", "publish"]);
+        assert_eq!(keys, ["source", "transcribe", "screen", "terms", "agent_note", "visual", "publish"]);
         assert!(template.sources.contains(&"bili".to_string()));
         assert!(template.sources.contains(&"text".to_string()));
     }
@@ -303,6 +314,15 @@ mod tests {
         for template in builtin_templates() {
             let last = template.steps.last().map(|step| step.key.as_str());
             assert!(matches!(last, Some("publish") | Some("cites")), "{}", template.id);
+        }
+    }
+
+    #[test]
+    fn engine_modes_expose_the_visual_step() {
+        for id in ["ai-note", "tech-note", "whiteboard-research"] {
+            let steps = steps_for(id, "text", false);
+            let keys: Vec<&str> = steps.iter().map(|step| step.key.as_str()).collect();
+            assert!(keys.contains(&"visual"), "{id} missing visual step");
         }
     }
 }

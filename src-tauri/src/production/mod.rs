@@ -30,6 +30,11 @@ mod templates;
 mod terms;
 mod trace;
 pub(crate) mod trace_agent;
+mod visual;
+mod visual_judge;
+mod visual_qa;
+mod visual_render;
+mod visual_style;
 pub(crate) mod web_fetch;
 
 use std::collections::HashMap;
@@ -656,6 +661,14 @@ pub struct ProductionSettings {
     pub rag_rerank_model: String,
     #[serde(default)]
     pub has_rag_key: bool,
+    #[serde(default)]
+    pub visual_enabled: bool,
+    #[serde(default)]
+    pub visual_base_url: String,
+    #[serde(default)]
+    pub visual_model: String,
+    #[serde(default)]
+    pub has_visual_key: bool,
     pub bili_logged_in: bool,
     pub bili_name: String,
     pub bili_mid: i64,
@@ -697,6 +710,10 @@ pub struct SaveSettings {
     pub rag_embedding_model: Option<String>,
     pub rag_rerank_model: Option<String>,
     pub rag_key: Option<String>,
+    pub visual_enabled: Option<bool>,
+    pub visual_base_url: Option<String>,
+    pub visual_model: Option<String>,
+    pub visual_key: Option<String>,
     pub default_template: Option<String>,
     pub retries: Option<u32>,
     pub notify: Option<bool>,

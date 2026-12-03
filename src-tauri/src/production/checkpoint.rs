@@ -117,17 +117,27 @@ where
         if row.input_hash == input_hash {
             let value = serde_json::from_str::<T>(&row.payload_json)
                 .map_err(|error| format!("检查点 {unit_key} 无法解析：{error}"))?;
-            let delta = serde_json::from_str::<Usage>(&row.usage_json).unwrap_or_default();
+            let mut delta = serde_json::from_str::<Usage>(&row.usage_json).unwrap_or_default();
+            // Older checkpoints stored the raw token delta without a price.
+            // Price the delta (never the cumulative total) so mixing a visual
+            // judge model with the main writing model cannot overwrite the
+            // whole job's cost.
+            if delta.estimated_cost == 0.0
+                && (delta.prompt_tokens > 0
+                    || delta.completion_tokens > 0
+                    || delta.audio_seconds > 0.0)
+            {
+                cost.apply(&mut delta);
+            }
             add_usage(usage, &delta);
-            cost.apply(usage);
             store.set_usage(job_id, usage)?;
             return Ok(value);
         }
     }
 
-    let (value, delta) = compute().await?;
+    let (value, mut delta) = compute().await?;
+    cost.apply(&mut delta);
     add_usage(usage, &delta);
-    cost.apply(usage);
     let payload = serde_json::to_string(&value).map_err(|error| error.to_string())?;
     let usage_json = serde_json::to_string(&delta).map_err(|error| error.to_string())?;
     store.save_checkpoint(
@@ -170,6 +180,55 @@ pub async fn cached_chat(
         let delta = usage_from_chat(&result);
         Ok((result, delta))
     })
+    .await
+}
+
+/// Vision variant of `cached_chat`. The image itself is part of the input hash
+/// (not just its URL or filename), so a repaired layout always costs a fresh
+/// review while an unchanged screenshot is reused on retry/resume.
+pub async fn cached_vision(
+    store: &ProductionStore,
+    job_id: &str,
+    step_key: &str,
+    unit_key: &str,
+    system: &str,
+    user: &str,
+    images: &[String],
+    ai: &AiConfig,
+    usage: &mut Usage,
+    cost: &CostModel,
+    token: &CancellationToken,
+) -> Result<ChatResult, String> {
+    let image_hashes: Vec<String> = images
+        .iter()
+        .map(|image| sha256_bytes(image.as_bytes()))
+        .collect();
+    let input_hash = hash_json(&json!({
+        "pipelineVersion": PIPELINE_VERSION,
+        "system": system,
+        "user": user,
+        "images": image_hashes,
+        "provider": ai.provider,
+        "protocol": ai.protocol,
+        "baseUrl": ai.base_url,
+        "model": ai.model,
+    }))?;
+    let images = images.to_vec();
+    memo(
+        store,
+        job_id,
+        step_key,
+        unit_key,
+        "vision",
+        &input_hash,
+        usage,
+        cost,
+        || async {
+            let result = clients::chat_vision(ai, system, user, &images, token).await?;
+            let delta = usage_from_chat(&result);
+            Ok((result, delta))
+        },
+    )
     .await
 }
 

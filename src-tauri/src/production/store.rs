@@ -402,6 +402,23 @@ impl ProductionStore {
                 .flatten()
                 .unwrap_or_default()
                 .is_empty(),
+            visual_enabled: self.setting_bool("production.visual.judge.enabled", true),
+            visual_base_url: self.setting_or("production.visual.judge.base_url", ""),
+            visual_model: self.setting_or("production.visual.judge.model", ""),
+            has_visual_key: [
+                "production.visual.judge.api_key",
+                "production.screen.api_key",
+                "production.rag.api_key",
+            ]
+            .iter()
+            .any(|key| {
+                !self
+                    .get_setting(key)
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default()
+                    .is_empty()
+            }),
             bili_logged_in: !cookies.is_empty(),
             bili_name: account.as_ref().map(|item| item.name.clone()).unwrap_or_default(),
             bili_mid: account.as_ref().map(|item| item.mid).unwrap_or(0),
@@ -422,7 +439,7 @@ impl ProductionStore {
     }
 
     pub fn save_settings(&self, input: &SaveSettings) -> Result<(), String> {
-        let pairs: [(&str, Option<String>); 23] = [
+        let pairs: Vec<(&str, Option<String>)> = vec![
             ("production.ai.provider", input.ai_provider.clone()),
             ("production.ai.protocol", input.ai_protocol.clone()),
             ("production.ai.base_url", input.ai_base_url.clone()),
@@ -446,6 +463,11 @@ impl ProductionStore {
             ("production.rag.base_url", input.rag_base_url.clone()),
             ("production.rag.embedding_model", input.rag_embedding_model.clone()),
             ("production.rag.rerank_model", input.rag_rerank_model.clone()),
+            (
+                "production.visual.judge.base_url",
+                input.visual_base_url.clone(),
+            ),
+            ("production.visual.judge.model", input.visual_model.clone()),
         ];
         for (key, value) in pairs {
             if let Some(value) = value {
@@ -473,6 +495,19 @@ impl ProductionStore {
         }
         if let Some(key) = input.rag_key.as_ref().filter(|value| !value.trim().is_empty()) {
             self.set_setting("production.rag.api_key", key.trim())?;
+        }
+        if let Some(value) = input.visual_enabled {
+            self.set_setting(
+                "production.visual.judge.enabled",
+                if value { "1" } else { "0" },
+            )?;
+        }
+        if let Some(key) = input
+            .visual_key
+            .as_ref()
+            .filter(|value| !value.trim().is_empty())
+        {
+            self.set_setting("production.visual.judge.api_key", key.trim())?;
         }
         if let Some(fields) = &input.default_fields {
             self.set_setting("production.default_fields", &serde_json::to_string(fields).map_err(|e| e.to_string())?)?;
@@ -3047,14 +3082,24 @@ mod tests {
         let settings = store.settings();
         assert_eq!(settings.ai_model, DEFAULT_AI_MODEL);
         assert_eq!(settings.default_fields, vec!["人物", "事件"]);
+        assert!(settings.visual_enabled);
+        assert!(!settings.has_visual_key);
         store.save_settings(&SaveSettings {
             ai_key: Some("sk-test".into()),
             default_fields: Some(vec!["人物".into(), "公司".into()]),
+            visual_enabled: Some(false),
+            visual_base_url: Some("https://vision.example/v1".into()),
+            visual_model: Some("Qwen/Qwen3-VL-32B-Instruct".into()),
+            visual_key: Some("vk-test".into()),
             ..SaveSettings::default()
         }).unwrap();
         let updated = store.settings();
         assert!(updated.has_ai_key);
         assert_eq!(updated.default_fields, vec!["人物", "公司"]);
+        assert!(!updated.visual_enabled);
+        assert_eq!(updated.visual_base_url, "https://vision.example/v1");
+        assert_eq!(updated.visual_model, "Qwen/Qwen3-VL-32B-Instruct");
+        assert!(updated.has_visual_key);
         let saved = store.save_prompt(&PromptEntry {
             id: String::new(),
             name: "自定义".into(),
@@ -3442,7 +3487,7 @@ mod tests {
             .into_iter()
             .map(|step| step.key)
             .collect();
-        assert_eq!(keys, ["source", "transcribe", "screen", "terms", "agent_note", "publish"]);
+        assert_eq!(keys, ["source", "transcribe", "screen", "terms", "agent_note", "visual", "publish"]);
     }
 
     #[test]
@@ -3453,14 +3498,24 @@ mod tests {
             .into_iter()
             .map(|step| step.key)
             .collect();
-        assert_eq!(keys, ["source", "transcribe", "terms", "agent_note", "publish", "cites"]);
+        assert_eq!(keys, ["source", "transcribe", "terms", "agent_note", "visual", "publish", "cites"]);
 
         let text = SourceSpec { kind: "text".into(), ..SourceSpec::default() };
         let keys: Vec<String> = steps_for(&template, &text, &JobOptions::default())
             .into_iter()
             .map(|step| step.key)
             .collect();
-        assert_eq!(keys, ["source", "terms", "agent_note", "publish", "cites"]);
+        assert_eq!(
+            keys,
+            [
+                "source",
+                "terms",
+                "agent_note",
+                "visual",
+                "publish",
+                "cites"
+            ]
+        );
     }
 
     #[test]

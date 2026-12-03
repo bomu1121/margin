@@ -16,6 +16,7 @@ use super::note_engine;
 use super::prompts;
 use super::publish::{self, PublishInput};
 use super::store::ProductionStore;
+use super::visual;
 use super::{
     BiliVideoRef, DrillItem, Job, JobConfig, JobOptions, JobResult, JobVariant, TraceItem, Usage,
 };
@@ -1227,8 +1228,147 @@ pub async fn run(
     for variant in &mut variants {
         variant.body = strip_unheard_markers(&variant.body);
     }
-    let body = strip_unheard_markers(&body);
-    let summary = format!("{} 字 · {} tokens", body.chars().count(), usage.prompt_tokens + usage.completion_tokens);
+    let mut body = strip_unheard_markers(&body);
+    if engine_mode::resolve(&job.template_id).is_some() {
+        if let Some(index) = find_step(&job, "visual") {
+            if token.is_cancelled() {
+                return Err("已取消".into());
+            }
+            mark(
+                store,
+                app,
+                id,
+                index,
+                "running",
+                "正在设计并验收配图",
+                token,
+            )?;
+            store.progress(id, 94, "视觉排版")?;
+            let log = |message: &str| {
+                let _ = store.log(id, Some(index), "info", message);
+            };
+            match visual::apply(
+                store,
+                id,
+                cache_dir,
+                &body,
+                &job.options.note_task,
+                &ai,
+                &mut usage,
+                &cost,
+                token,
+                &log,
+            )
+            .await
+            {
+                Ok(outcome) => {
+                    body = outcome.body;
+                    store.set_usage(id, &usage)?;
+                    let count = outcome.plan.visuals.len();
+                    if count == 0 {
+                        let reason = if outcome.skipped_reason.trim().is_empty() {
+                            "没有安排配图"
+                        } else {
+                            outcome.skipped_reason.trim()
+                        };
+                        let _ = mark(store, app, id, index, "skipped", reason, token);
+                    } else {
+                        let plan = serde_json::to_string_pretty(&outcome.plan).unwrap_or_default();
+                        write_artifact(
+                            root,
+                            store,
+                            id,
+                            "visual",
+                            "plan.json",
+                            "json",
+                            plan.as_bytes(),
+                            &json!({ "visuals": count }).to_string(),
+                        );
+                        write_artifact(
+                            root,
+                            store,
+                            id,
+                            "visual",
+                            "render.html",
+                            "html",
+                            outcome.render_html.as_bytes(),
+                            &json!({ "visuals": count }).to_string(),
+                        );
+                        let qa = serde_json::to_string_pretty(&outcome.checks).unwrap_or_default();
+                        write_artifact(
+                            root,
+                            store,
+                            id,
+                            "visual",
+                            "qa.json",
+                            "json",
+                            qa.as_bytes(),
+                            &json!({ "checks": outcome.checks.len(), "warning": &outcome.warning })
+                                .to_string(),
+                        );
+                        if let Some(report) = &outcome.judge {
+                            let judge = serde_json::to_string_pretty(report).unwrap_or_default();
+                            write_artifact(root, store, id, "visual", "judge.json", "json", judge.as_bytes(), &json!({ "model": report.model, "judged": report.judgements.len(), "dropped": report.dropped.len() }).to_string());
+                        }
+                        if !outcome.warning.trim().is_empty() {
+                            let _ = store.log(id, Some(index), "info", &outcome.warning);
+                        }
+                        let judge_detail = if let Some(report) = &outcome.judge {
+                            let scored: Vec<f64> = report
+                                .judgements
+                                .iter()
+                                .filter(|judgement| !report.dropped.contains(&judgement.index))
+                                .map(|judgement| judgement.overall)
+                                .collect();
+                            if scored.is_empty() {
+                                String::new()
+                            } else {
+                                let average = scored.iter().sum::<f64>() / scored.len() as f64;
+                                if report.dropped.is_empty() {
+                                    format!(" · 审美 {average:.1}/5")
+                                } else {
+                                    format!(
+                                        " · 审美 {average:.1}/5，剔除 {} 张",
+                                        report.dropped.len()
+                                    )
+                                }
+                            }
+                        } else {
+                            " · 审美未评审".to_string()
+                        };
+                        let detail = if outcome.checks.is_empty() {
+                            format!("{count} 张图 · 未做真实渲染验收")
+                        } else {
+                            format!("{count} 张图 · 1120/575/350 明暗通过{judge_detail}")
+                        };
+                        let _ =
+                            store.log(id, Some(index), "info", &format!("视觉排版完成：{detail}"));
+                        let _ = mark(store, app, id, index, "done", &detail, token);
+                    }
+                }
+                Err(error) => {
+                    if token.is_cancelled() {
+                        return Err("已取消".into());
+                    }
+                    let _ = store.log(id, Some(index), "info", &format!("视觉排版已降级：{error}"));
+                    let _ = mark(
+                        store,
+                        app,
+                        id,
+                        index,
+                        "skipped",
+                        "视觉不可用，保留正文",
+                        token,
+                    );
+                }
+            }
+        }
+    }
+    let summary = format!(
+        "{} 字 · {} tokens",
+        body.chars().count(),
+        usage.prompt_tokens + usage.completion_tokens
+    );
     let mut result = JobResult {
         body: body.clone(),
         summary,

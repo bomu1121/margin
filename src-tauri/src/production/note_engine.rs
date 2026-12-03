@@ -48,19 +48,10 @@ const NOTE_OUTPUT_CONTRACT: &str = r#"## 任务产出
 本次任务的交付物是工作区里的 note.md。这条产出规则优先于基座里“不要主动创建文件”的通用建议：note.md 是本任务明确要求的例外。用 write_file/edit_file 写它；完成前读回确认没有截断、没有未闭合的代码块。不要在对话里粘贴整篇笔记代替文件。
 
 ## 输出格式
-笔记是 Markdown。需要图表、卡片、时间线或对比时，写一个自包含的 ```html 代码块；App 会在正文列宽里原样渲染：笔记约 575px，任务弹窗约 680px，窄屏约 350px；按 575px 设计，用相对单位和自动换行，不要按 720px 画死。
-可以用任意布局和强调色；中性色优先用 CSS 变量（--surface/--paper/--line/--ink/--ink-3），保证明暗主题都清楚。
-不要 <script>、<html>/<body>、外链、外部图片、表单；图片用 inline SVG；文字不要溢出；高度自适应；不要为了配图而配图。
-每个 ```html 代码块必须有结尾 ```，不能留下未闭合代码块。视觉块里的正文/说明字号不得小于 15px，标签不得小于 13px；两三行流程或列表优先用 Markdown 列表，不要做成小字卡片。
-示例只示意写法，布局按内容决定：
-```html
-<div style='display:grid;gap:10px'>
-  <div style='padding:12px;border:1px solid var(--line);border-radius:8px'>
-    <b style='color:var(--ink)'>读取</b>
-    <p style='margin:4px 0 0;color:var(--ink-3);font-size:13px'>先把素材读进来。</p>
-  </div>
-</div>
-```"#;
+笔记是 Markdown，你只负责可阅读的正文。不要自己写 ```html、SVG、CSS 或视觉卡片；需要对照时用 Markdown 表格，需要列举时用列表，代码示例用普通代码围栏。
+配图由后续独立的视觉编辑读取这篇成稿后统一生成。你写进正文的装饰性 HTML 会被移除，而且会浪费回合，所以不要尝试控制配色、字号、卡片列数或页面宽度。
+所有代码围栏都必须有结尾 ```，不能留下未闭合代码块。
+"#;
 
 const ENVIRONMENT_NOTE: &str = r#"## 本机环境
 工具运行在本机 Windows。`bash` 实际调用 cmd.exe，不是 bash、PowerShell 或 Unix shell。
@@ -90,7 +81,7 @@ pub(crate) const CLAIMS_PROMPT: &str = r#"## 史源清单
 <!-- yebian-claims
 [{"quote":"正文原句","kind":"史载","work":"书名","section":"篇名/卷次","original":"史书原文","url":""}]
 -->
-规则：quote 必须逐字来自正文；只列史载/转述，判断不要列；最多 8 条。quote 里不要带“（转写如此）”这类编辑括注，换一句干净的正文。不要检索、不要补写素材里没有的书名或原文。史载是正文直接引用史书原文，work 和 original 都要有；转述是正文明确写出“某书/某文献记载”的概括，work 用正文写出的书名，original 留空；正文没有写出书名的，一律 kind:"待查"，work/original 留空。original 只能是史书原文，不能填素材的现代转述。没有史实就写 []。视觉块不要写新的史实。"#;
+规则：quote 必须逐字来自正文；只列史载/转述，判断不要列；最多 8 条。quote 里不要带“（转写如此）”这类编辑括注，换一句干净的正文。不要检索、不要补写素材里没有的书名或原文。史载是正文直接引用史书原文，work 和 original 都要有；转述是正文明确写出“某书/某文献记载”的概括，work 用正文写出的书名，original 留空；正文没有写出书名的，一律 kind:"待查"，work/original 留空。original 只能是史书原文，不能填素材的现代转述。没有史实就写 []。史源清单不要写新的史实。"#;
 
 #[derive(Clone)]
 pub struct NoteEngineOptions {
@@ -1179,6 +1170,8 @@ mod tests {
         assert!(!system.contains("技术笔记"));
         assert!(!system.contains("素材覆盖"));
         assert!(!system.contains("yebian-claims"));
+        assert!(system.contains("不要自己写"));
+        assert!(!system.contains("575px"));
     }
 
     #[test]

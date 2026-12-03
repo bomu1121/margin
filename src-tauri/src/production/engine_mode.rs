@@ -109,6 +109,7 @@ pub fn modes() -> &'static [EngineMode] {
                         "素材写入 material.md（文本源直入）",
                         "引擎读 material.md",
                         "写 note.md",
+                        "视觉导演 → 真实渲染验收",
                         "出处（历史类）",
                     ],
                     defaults: EngineModeDefaults::default(),
@@ -131,6 +132,7 @@ pub fn modes() -> &'static [EngineMode] {
                         "术语校正",
                         "引擎读 material.md",
                         "写 note.md",
+                        "视觉导演 → 真实渲染验收",
                     ],
                     defaults: EngineModeDefaults {
                         note_mode: Some("analysis"),
@@ -150,7 +152,12 @@ pub fn modes() -> &'static [EngineMode] {
                         mcp: true,
                         writing_recipe: false,
                     },
-                    material_plan: vec!["白板卡片写入 material.md", "抓链接/检索", "写 note.md"],
+                    material_plan: vec![
+                        "白板卡片写入 material.md",
+                        "抓链接/检索",
+                        "写 note.md",
+                        "视觉导演 → 真实渲染验收",
+                    ],
                     defaults: EngineModeDefaults::default(),
                 },
             ]

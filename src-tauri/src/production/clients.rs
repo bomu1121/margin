@@ -1298,10 +1298,7 @@ pub async fn chat(config: &AiConfig, system: &str, user: &str, token: &Cancellat
             Ok(value) => return Ok(value),
             Err(error) => {
                 last_error = error;
-                if !last_error.contains("HTTP 5")
-                    && !last_error.contains("HTTP 429")
-                    && !last_error.contains("AI 请求失败")
-                {
+                if !retryable_ai_error(&last_error) {
                     return Err(last_error);
                 }
             }
@@ -1314,6 +1311,20 @@ pub async fn chat(config: &AiConfig, system: &str, user: &str, token: &Cancellat
         }
     }
     Err(last_error)
+}
+
+fn retryable_ai_error(error: &str) -> bool {
+    error.contains("HTTP 5")
+        || error.contains("HTTP 429")
+        || error.contains("AI 接口 5")
+        || error.contains("AI 接口 429")
+        || error.contains("AI 请求失败")
+        || error.contains("AI 返回无法解析")
+        || error.contains("timed out")
+        || error.contains("timeout")
+        || error.contains("connection reset")
+        || error.contains("connection closed")
+        || error.contains("broken pipe")
 }
 
 async fn send_chat_request(
@@ -2561,6 +2572,23 @@ mod tests {
         assert_eq!(body["tools"][0]["function"]["name"], "read_file");
         assert_eq!(body["max_tokens"], 384_000);
         assert!(body.get("temperature").is_none());
+    }
+
+    #[test]
+    fn retries_transient_ai_errors_but_not_auth_or_bad_requests() {
+        assert!(retryable_ai_error(
+            "AI 接口 500 Internal Server Error：Request failed"
+        ));
+        assert!(retryable_ai_error("AI 接口 429 Too Many Requests：slow down"));
+        assert!(retryable_ai_error(
+            "AI 请求失败：error sending request for url (https://api.example/v1/chat/completions)"
+        ));
+        assert!(retryable_ai_error("AI 返回无法解析：EOF while parsing"));
+        assert!(!retryable_ai_error(
+            "AI 接口 400 Bad Request：invalid request"
+        ));
+        assert!(!retryable_ai_error("AI 接口 401 Unauthorized：bad key"));
+        assert!(!retryable_ai_error("AI 接口 403 Forbidden：quota"));
     }
 
     #[test]
