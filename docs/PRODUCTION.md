@@ -54,8 +54,9 @@ Vue 制作台（页边笔记主窗口）
 - **向导几何审计**：`npm run audit:wizard` 自动走 7 个状态（四步 + 三种视口下的 98 条收藏列表），检查固定文字盒中心（0.75px 容差）、徽标高度/行高、文本溢出和 footer 是否在视口内；当前 0 失败，结果写入 `docs/wizard-audit.json`。
 - 新建向导四步：来源 → 引擎 → 选项 → 确认。AI 成稿在选项步选「主配方」，默认跟随设置里的默认写作配方，额外要求追加在后面；快捷制作、手动向导、自动订阅因此走同一份写作 brief。
 - 引擎模式共用同一个 Rust Agent 循环（模型 → tool_calls → 工具执行 → 观察 → 回到模型），不是固定流水线；旧式流水线仍是固定链路。没有画布、工程文件夹或节点编辑器。
-- **引擎模式的边界（2026-12-02 P0）**：所有引擎模式的 system 固定为 ZCode `general-purpose` 基座 + `note.md`/视觉块输出契约；体裁 brief（AI 成稿的写作配方、技术笔记的技术要求、白板研究的研究姿态）只进 user 消息，不再替换 system。模式差异由 `production/engine_mode.rs` 注册表声明：`claims`、`material_coverage`、`search`、`mcp`、`writing_recipe`；pipeline 不再按 template id 拼提示词。
+- **引擎模式的边界（2026-12-02 P0）**：所有引擎模式的 system 固定为 ZCode `general-purpose` 基座 + `note.md` Markdown 输出契约；体裁 brief（AI 成稿的写作配方、技术笔记的技术要求、白板研究的研究姿态）只进 user 消息，不再替换 system。模式差异由 `production/engine_mode.rs` 注册表声明：`claims`、`material_coverage`、`search`、`mcp`、`writing_recipe`；pipeline 不再按 template id 拼提示词。
 - **预处理边界（2026-12-02 P313）**：`ai-note` 与 `tech-note` 已移除 `refine`；Agent 直接读原始转写，技术笔记另加画面 OCR 与术语校正。`refine` 只保留在旧式流水线里。`tech-note` 现在也支持文本源：文本源跳过画面识别，只做术语校正。预处理只允许 ASR、OCR、词表匹配等确定性步骤，不在 Agent 前再跑一次 LLM。
+- **视觉后处理（P332，2026-12-03）**：正文 Agent 不再写 HTML。`agent_note` 完成后，独立的视觉导演读取成稿，输出 0–3 个结构化 JSON spec；Rust 渲染 8 种图型；Edge 在 1120/575/350 × 明暗下验收；VL 模型再对 1120 桌面浅色、575 阅读栏浅色/深色三张真实截图做六维评审。P330 把版式收成编辑级：时间线/流程横排、对照表同栅格列头、矩阵轴移出竖排、3/4 项指标主数字跨行 + 右侧纵向堆叠（2 项左右分栏）、整块补 4px 内侧安全边、条形图数值留边；bars 归一同量纲，compare 拒绝空表，`final_keep` 不再让 3.2 分 revise 图入库，评审重排按方案分数组回滚。P331/P332 用真实旧稿补了 subtitle 孤行、时间线日期断行、metric 单位换行 / `327亿欧元` 整体巨号、575px layers 正文贴装饰序号，以及 `AI 接口 500` 等瞬时错误重试。锚点按标题文本匹配、同名标题取第一个小节；找不到锚点直接跳过并记警告，不再静默塞到文末；旧 HTML 图只清理带本系统签名的块，普通 HTML 示例不误删。QA/截图页与应用 iframe 同用 `border-box`，并在本地字体就绪后测量。几何与审美各最多两轮，仍失败就剔除单图。视觉步骤只作用于引擎模式，失败只标记 `skipped`，不阻断正文入库。详见 [`VISUAL_SYSTEM.md`](VISUAL_SYSTEM.md)。
 - 任务状态：排队中 / 进行中 / 已完成 / 失败 / 已取消 / 已中断。
 - 取消会中止在途 HTTP、ffmpeg 和下载；重试会**重新执行整条模板**，保留步骤日志。
 - 应用重启会把遗留的 running/queued 标记为 interrupted。
@@ -110,6 +111,8 @@ Vue 制作台（页边笔记主窗口）
 - AI Key 按 provider 分开存；切换 provider 不会把上一家的 key 发给下一家。
 - ASR：engine/baseUrl/model/key、每分钟单价。
 - 检索：渠道（DeepSeek Search / 智谱 / Tavily）/key/每次结果数；DeepSeek Search 的 Key 留空时复用 DeepSeek 模型 Key。
+- RAG：OpenAI 兼容 embedding + rerank 端点、模型与 Key；关闭时只走本地 BM25。
+- 视觉评审：启用开关、OpenAI 兼容视觉端点/模型/Key；端点与 Key 留空时复用 RAG 或画面识别配置，SiliconFlow 默认 `Qwen/Qwen3-VL-32B-Instruct`。关闭后只做几何验收，任务详情明确显示“审美未评审”。
 - 默认任务：默认模式、默认写作配方、重试次数。配方对 AI 成稿是 user 消息里的写作 brief，对旧式流水线仍是 system prompt。ffmpeg 并入语音识别；术语表独立到「引擎能力 → 术语校正」；通知独立到「自动化 → 通知」。
 - B站：扫码登录/退出、收藏夹同步。
 - 提示词：内置 11 个（界面暂只显示「速览版」）+ 自定义（新建/编辑/删除/设为默认）；每次保存生成版本，版本页可看当前草稿 vs 任意版本的逐行 diff、恢复旧版（恢复会生成新版本）；同名自定义会提示覆盖内置。

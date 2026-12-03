@@ -6158,3 +6158,84 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **技术笔记边界**：ClaudeVPS 教程正确保留“演示值，不要照用”、公网访问风险、页面 OCR 待确认；没有把作者“养号防红”经验写成平台规则。Office 365 故障笔记把“作者猜测”和“官方通报”分开，素材没给年份也写明。
 - **验证**：`cargo test --lib production::` **241 passed / 0 failed / 6 ignored**；P326 表格/缩写/标题三项均用真实视频复跑验证。
 - **边界**：王安石“苏轼上表”没有书名，仍不出处；高市/蒋方舟的现代政治事实仍是本地精确匹配、不联网补源；`更新待审/` 继续保留多份副本供对比；未重打安装包。
+
+2026-12-03 — P328: 笔记配图从自由 HTML 改为结构化视觉闭环
+
+- **原因**：用户认为此前配图“过于简单，不像成熟 Skill 的图”。根因不是提示词不够长，而是正文模型每次现场写 HTML/CSS：版式不稳定，生成后也没有真实浏览器验收，且一张图坏了只能整篇重跑。
+- **改法**：正文 Agent 只写 Markdown；独立视觉导演读完成稿后输出 0–3 个 JSON spec；Rust 确定性渲染 `timeline / compare / process / layers / matrix / bars / metrics / quote` 八种图型；Edge 在 1120/575/350px × 明暗下量溢出、裁切、字号；最多修 2 轮，仍失败的图剔除。流水线为 `source → terms → agent_note → visual → publish → cites`（视频源多 transcribe），视觉失败只 `skipped`，不阻断入库。产物写 `visual/plan.json / render.html / qa.json`。
+- **修掉的假通过**：应用内首图明明 1120px 宽却高 882px，iframe 里只有主题变量、没有视觉 CSS。根因是 DOMPurify 3.4.17 会丢弃 `<style>`，即使 `ADD_TAGS` 声明也无效；QA 页直接吃 HTML，所以 48 项全过。现在前端先从片段抽 CSS、清理 `@import/url()/javascript:` 后注入 iframe head，结构仍走 DOMPurify。修复后同图 882→437px，`.ybv-body` 恢复 `grid`。
+- **字数口径**：`JobResult.summary` 从 `body.chars().count()` 改为 `visible_char_count()`，跳过 `<style>/<script>`、HTML 注释和标签。旧口径会把每图约 10KB CSS 算进“字数”，把 3,392 字显示成数万字；新增单测。
+- **画廊 QA**：8 图型 × 1120/575/350 × 明暗 = **48/48 pass**，0 溢出、0 裁切；575px 正文最小 13px，标签最小 10.5px。
+- **真实 AI 复跑**：旧转写 `run_b0f060af24e24ff185b0597370036e9b/transcribe/transcript-01.md`，任务 `run_1d99f9eb2ed44339aed2002deb1cf801`，**success / 69.9s / 2,843 CJK / 3 图 / ¥0.0555188256**；视觉节点 5,496 tokens / ¥0.0140348592。三张图为 `compare / timeline / metrics`，未同型堆叠。真实任务 18 项 QA（3 图 × 3 宽 × 明暗）全部 0 溢出、0 裁切。
+- **验证**：`cargo test --lib production::` **255 passed / 0 failed / 7 ignored**；`npm run build` main **745.93 kB / gzip 250.48 kB**、CSS **347.75 kB / gzip 53.07 kB**。
+- **截图**：`shots/visual/light-1120.png`、`light-575.png`、`light-350.png`、`dark-575.png`、`p328b-frame1-1440.png`、`p328b-frame3b-1440.png`。
+- **边界**：Edge QA 只量几何，不判断审美；没有独立 visual-judge；不是每篇都出图；不支持自由插画/复杂 SVG；Edge 缺失时保留 spec/HTML 并跳过验收；未重打安装包。
+
+2026-12-03 — P329: 截图审美评审与编辑级宽屏版式
+
+- **原因**：P328 只证明图不溢出、不裁切，不能证明它“好看”。用户要的是接近成熟 Skill 的成图，而旧版式在 1120px 下仍是左半边小卡片：标题 21px、内容只占约 60% 宽度。
+- **评审层**：每张通过几何的图重新渲染 1120 桌面浅色 / 575 阅读栏浅色 / 575 阅读栏深色三张截图，交给 OpenAI 兼容 VL 模型；六维 `hierarchy / breathing / focus / density / fidelity / polish`，输出 `keep / revise / drop` 与可执行 fix。`revise` 回到视觉编辑，只改 JSON spec，最多两轮；最后按几何 + 审美共同剔除；截图不完整按 `drop`，不会静默放行。
+- **修掉评审锚点**：第一版提示词示例写 `overall: 4.1`，Qwen3-VL-32B 对三张不同图全部返回 4.1、四维全 4；现在示例改成 `"1-5"` 占位并加 2/3/4/5 分标尺，复测单图得到 4.2（hierarchy 5 / fidelity 5，issues 为空）。仍保留“模型评审不等于人类盲评”的边界。
+- **版式**：CSS 移到 `visual_style.rs`；标题 `clamp(22px,2.5cqw,32px)`，1120px 下时间线与流程切横排轨道，标题/留白随容器缩放，窄栏保持竖排；新增右上角细斜线、等宽 kicker 和更克制的强调色。8 图型画廊仍 **48/48 pass**。
+- **真实联调**：同一份 `shots/visual/run-p328b/note.md`，DeepSeek 导演 + `Qwen/Qwen3-VL-32B-Instruct` 评审；**3 图全 keep**，评审 20,356 prompt / 5,260 completion tokens，**¥0.027076**，端到端 **115.7s**（含 9 张截图与重渲染）。产物：`shots/visual/p329-live/{plan.json,render.html,judge.json,note-with-visuals.md,preview-1120.png}`。
+- **设置**：新增「引擎能力 → 视觉评审」；Base URL / Key 留空复用 RAG 或画面识别，SiliconFlow 默认 `Qwen/Qwen3-VL-32B-Instruct`，DashScope 默认 `qwen-vl-max`，OpenAI 默认 `gpt-4.1-mini`。关闭时只做几何验收，任务详情显示“审美未评审”。
+- **验证**：`cargo test --lib` **394 passed / 0 failed / 11 ignored**；`npm run build` main **748.98 kB / gzip 251.40 kB**、CSS **347.75 kB / gzip 53.07 kB**。
+- **边界**：VL 评审会漏看/误看，也对暗色对比度偏敏感；评审不能改 CSS，只能换结构、减字或删图；截图与正文片段会发往所配端点；未重打安装包。
+
+2026-12-03 — P330: 配图编辑级版式、数据归一与评审回滚
+
+- **原因**：P329 的评审能拦住一部分差的图，但真实成图仍有编辑部一眼能看出的问题：矩阵竖排轴在窄栏被裁、对照表头和数据行错位、3 项指标卡只铺三分之二、bars 把亿/万/百分比画在同一根轴上，且 3.2 分的 revise 图仍可能入库。
+- **版式**：`visual_style.rs` 去掉卡片外框，改成出版物信息图骨架；1120px 时间线/流程横排；对照表头与数据行共用 `110px + N × 列宽`；矩阵改为顶部横轴 + 2×2 + 底部横轴；指标卡 2/3/4 项分别明确列数；bars 数值列补 10px 安全留白。强调文字统一用 `accent 70% + ink`，不再在深色主题下直接拿高饱和强调色写字。
+- **QA 假通过**：新增 `Range.getBoundingClientRect()` 文本实际范围检测。矩阵竖排文字此前“元素盒在边界内、字形已裁掉”，48 项几何 QA 仍全过；修复后能抓到这类问题。
+- **数据归一**：bars 支持 `万亿/亿/万/千/KB/MB/GB/TB/K/M/B`，按单位族分组，混量纲时只保留多数族；刻度按展示单位生成（如 `1.2亿部 / 2.4亿部`），不再出现 `12000亿部`。bars/metrics 的 body 与 display/value 相同即清空；compare 只有列名没有内容时丢列、可从唯一 items 重建，仍为空则整图丢弃。
+- **评审门槛**：`final_keep` 收紧为不触发 `must_drop/needs_revision`；`review_score = 最低 overall × 100 + 平均 overall`，重排后分数下降或失去评审结论就回滚到上一版 plan/HTML/QA/report，不再用轮次猜测。对应的两份单测覆盖“最低分优先”和“同等分不误回滚”。
+- **真实联调**：`shots/visual/run-p328b/note.md`，DeepSeek 导演 + `Qwen/Qwen3-VL-32B-Instruct` 评审。首轮 `4.2 keep / 4.2 keep / 3.7 revise`，只重排一张；第二轮 `4.2 / 4.2 / 4.2`，**3/3 keep**。视觉节点 50,571 prompt / 5,652 completion tokens，**¥0.076830**，端到端 **314.4s**；产物在 `shots/visual/p330-live-final5/`。
+- **画廊与构建**：`shots/visual/p330-gallery-v8-shots/` 24 张成图，8 图型 × 1120/575 × 浅/深，几何 QA **48/48 pass**。`cargo test --lib production::` **266 / 0 / 9 ignored**；`cargo test --lib` **401 / 0 / 11 ignored**；`npm run build` main **749.69 kB / gzip 251.76 kB**、CSS **347.75 kB / gzip 53.07 kB**。
+- **边界**：这仍是信息结构图系统，不是自由插画/海报生成器；VL 评审仍会漏看/误看，不等于人类盲评；评审只改 JSON spec，不改 CSS；截图与正文片段会发往所配视觉端点；未重打安装包。
+
+2026-12-03 — P330 收口：内边距、指标卡构图与 QA 保真
+
+- **原因**：逐张目检仍有四个问题：① 时间线 `1901`、条形图“事实与出处”在 0px 起排，iframe 把 CJK/数字字面外沿削掉；② 3/4 项指标首项通栏、右侧大片空白；③ QA/截图页没有 `box-sizing:border-box`，矩阵 `min-height + padding` 和网格项 padding 与应用 iframe 不是一套；④ QA 在 `document.fonts.ready` 前取高度，575px 流程记录 513px、字体就绪后实际 402px，截图按 513px 裁，底部多出 111px。
+- **版式**：`.ybv` 补 4px 内侧安全边，去掉标题/引文的 `0.3em` 缩进；3 项指标改为主数字跨行 + 右侧 2 行，4 项为跨 3 行 + 右侧 3 行，2 项保持左右分栏；≤719px 回落为首项通栏 + 下方并列（4 项为三列），≤430px 单列；对照左上“对照”改到顶部，与“路线 A”同基线。
+- **QA**：`build_page` / `build_shot_page` 加 `box-sizing:border-box`；测量脚本包在 `document.fonts.ready`（1.5s 兜底）之后；新增文字 Range 距左右 <1px 的硬错误；新增两条单测锁住盒模型/字体等待和旧 payload 的 `edge` 默认值。
+- **画廊**：新增 2 项、4 项指标变体，10 块 × 1120/575 × 浅/深 = 30 张，几何 QA **60/60 pass**；产物 `shots/visual/p330-gallery-v13-shots/`。
+- **验证**：`cargo test --lib production::visual` **26 / 0 / 3 ignored**；`production::` **268 / 0 / 9 ignored**；`cargo test --lib` **403 / 0 / 11 ignored**；`npm run build` main **749.69 kB / gzip 251.76 kB**、CSS **347.75 kB / gzip 53.07 kB**。
+- **边界**：该轮未重跑真实 VL 联调；final6/final7 已在后续收口补跑（见下条）；仍未支持自由插画；未重打安装包。
+
+2026-12-03 — P330 保真加固：final6/final7 复跑与锚点/旧图清理
+
+- **原因**：final5 的版式已过几何验收，但真实链路仍有两个保真风险：导演给错/给重锚点时，旧实现会静默把图塞到 `<!-- yebian-claims` 前；旧图清理把所有含 `<div>` 的 ```html 块都当成本系统产物，可能误删正文里的普通 HTML 示例。final6 逐张目检后确认三张图的章节落点正确，但需要把这两类错误变成确定性行为。
+- **锚点**：`find_anchor` 改为按标题文本匹配，忽略 `##`/`###` 级别差异；同名标题只取第一个小节，避免重复标题把图插到最后一段。`prune_unplaceable` 在规划、几何修正、审美重排三个入口过滤找不到的锚点，写警告并跳过；`insert_visuals` 不再有 `unwrap_or(claims)` 的文末兜底。导演提示词补上“anchor 必须是论点所在小节、同一小节只放一张图、不要拿代码块标题当 anchor”。
+- **旧图清理**：`looks_like_visual_html` 只认 `class="ybv/ybw/yb-visual"`、`data-yebian-visual` 和 `.ybv{/.ybw{` 等本系统签名，不再因为块里出现 `<div>` 就删除。新增单测锁住“普通 `<div>` 示例保留、旧视觉块删除”。
+- **暗色对照**：对照列头和窄栏卡片边框从直接使用 `--gold` 改为 `accent 72% + ink`，暗色主题下金边提亮，浅色主题下仍保持克制的深金；画廊 v14 的 575 深色样张已目检。
+- **真实联调**：`shots/visual/p330-live-final6/` 使用 DeepSeek 导演 + `Qwen/Qwen3-VL-32B-Instruct` 评审，**3/3 keep、全部 4.2**；视觉节点 23,936 prompt / 4,595 completion tokens / **¥0.031671**；visual apply 测试 **153.88s**（不是整篇端到端）。收口复跑 `p330-live-final7/`：导演选 `process / bars / metrics`，metrics 评审 3.7、重排后仍未过 keep，按规则剔除，最终保留 2 张；47,035 / 6,667 / **¥0.072020**，测试 **286.16s**。
+- **画廊与构建**：10 块 × 3 宽 × 明暗 **60/60 pass**，30 张 1120/575 成图在 `shots/visual/p330-gallery-v14-shots/`；`cargo test --lib production::` **270 / 0 / 9 ignored**；`cargo test --lib` **405 / 0 / 11 ignored**；`npm run build` main **749.69 kB / gzip 251.76 kB**、CSS **347.75 kB / gzip 53.07 kB**。
+- **边界**：锚点校验只能证明标题存在，不能证明导演选对了论点；VL 评审仍会漏看/误看，也会把窄栏密度问题说得比实际严重；评审只改 JSON spec，不改 CSS；这张 final7 的 metrics 被剔除是规则结果，不代表 metrics 图型本身不可用（final6 的 metrics 为 4.2 keep）；未重打安装包。
+
+2026-12-03 — P331 非测试笔记首批重跑：真实长稿暴露版式缺陷
+
+- **样本**：7 篇旧稿（自污、贞观民生、十人离皇位、欧洲顺差、Agent 选择、Hermes、荷兰光刻机），**7/7 success**，成本 **¥1.2271**；产物在 `sample-vault/更新待审/`，队列 `docs/rerun-queue-p331.json`、`docs/rerun-batch-p331.json`。
+- **发现 1（导语孤行）**：1120px 右侧 subtitle 出现单字孤行。标题/导语改 `text-wrap:balance`，正文 `pretty`；导演提示把 subtitle 限制在 42 字，只写一句口径/边界。
+- **发现 2（时间线日期断行）**：575px 下日期列被正文挤压，`贞观3年` 会被拆行。日期列改 `max-content` + `nowrap`。
+- **发现 3（指标单位掉行）**：`%` 等短单位会单独落到数字下一行。metric value 改 flex 基线布局，数字与 `.ybv-metric-unit` 单位同行。
+- **验证**：7 篇产物逐张截图目检；任务详情均为 `1120/575/350 明暗通过`，Agent/荷兰各有瞬时审美重排失败并剔除单图，后续 P332 修复重试逻辑。
+- **边界**：P331 只覆盖这批题材；VL 评审对暗色金边仍偏敏感；visual judge 的截图会发往所配视觉端点。
+
+2026-12-03 — P332 版式复测：单位拆分、窄栏安全区与 5xx 重试
+
+- **样本**：复测贞观、十人、Agent 选择、荷兰四篇，成本 **¥0.7399**；荷兰另做一次整篇复测，成本 **¥0.1520**；产物在 `更新待审/P332/` 与 `更新待审/P332-recheck/`。
+- **指标单位**：新增 `split_embedded_metric_unit`，把 `327亿欧元` 拆成 `327` + `亿欧元`、`33%` 拆成 `33` + `%`；`title` 作为指标说明，不再被单位 label 覆盖；货币符号不误拆。新增 3 条单测。
+- **窄栏层级**：575px 下 layers 正文会贴住右侧大号装饰序号，`.ybv-layer-title/.ybv-layer-text` 补 `padding-right:44px`。
+- **重试**：旧 `chat()` 只匹配 `"HTTP 5"`，真实错误是 `AI 接口 500`，5xx 实际从不重试。新增 `retryable_ai_error`，覆盖 AI 接口 5xx/429、超时、连接重置、响应解析失败；400/401/403 不重试。视觉评审尝试数改为 2。
+- **评审提示**：575px 下 compare 纵向堆叠、timeline/process 纵向排列是预期降级；重排不得强行压回多列。深色主题色已校准，不凭“暗背景上的金色/蓝色”直接判失败。
+- **复测结果**：荷兰最终 2 图、审美 4.1/5；手工重测最终 metrics 在 2 图 × 1120/575/350 × 明暗共 12 项几何检查 **0 失败**，`327` 与 `亿欧元` 分层。P333 又用真实任务验证该修复没有回退。
+- **验证**：P332 四篇均为 `1120/575/350 明暗通过`；Agent 3 图重排后全 4.2 keep；十人重排后 2 图 4.2 keep。
+- **边界**：`327` 主数字仍刻意远大于右侧 33%/20%，这是主指标层级，不是字号 bug；VL 评审仍可能误读“标题与副标题重叠”。
+
+2026-12-03 — P333 非测试笔记补跑：对照/流程/量化三题材
+
+- **样本**：蒙古灭金/金灭辽、中国化工 18 倍、简历筛选，**3/3 success**，成本 **¥0.3772**；第 4 篇《六天时间，航空谷歌银行全崩》读取来源时 B 站音轨 `HTTP 403 Forbidden`，单独重试仍 403，成本 0。
+- **配图**：三篇各 2 图，任务详情均为 `1120/575/350 明暗通过`，审美 4.1–4.2；逐篇重测 12 项，三篇共 **36 项 0 失败**。对照、流程两种图型在 575/350 下均保持可读，未复现 P332 的日期断行、单位掉行和 layers 贴边。
+- **批次收口**：P331–P333 累计 15 个成功任务、10 篇唯一成功源笔记，成本约 **¥2.4963**；14 篇输出 + 1 篇荷兰复测副本。队列/批次产物 `docs/rerun-queue-p33*.json`、`docs/rerun-batch-p33*.json`，代表图在 `sample-vault/开发测试/assets/`。
+- **验证**：`cargo test --lib production::` **274/0/10 ignored**；`cargo test --lib` **409/0/12 ignored**；视觉画廊 10 块 × 1120/575/350 × 明暗通过并生成 30 张 1120/575 成图；`npm run build` main **749.69 kB / gzip 251.76 kB**、CSS **347.75 kB / gzip 53.07 kB**。
+- **边界**：P333 的 403 是源站/登录环境问题，不改视觉链路；仍未重打安装包；10 篇唯一稿不能外推成“所有长稿稳定”。

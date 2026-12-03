@@ -1,0 +1,24 @@
+{
+  "updatedAt": "2026-12-03T06:15:04.537Z",
+  "note": "P332 荷兰 metrics 单位拆分复测",
+  "pending": [],
+  "completed": [
+    {
+      "title": "父子反目？荷兰硬刚美国禁运光刻机法案。",
+      "author": "小丑朱迪",
+      "url": "https://www.bilibili.com/video/BV1Ne1tzXEqa",
+      "oldRel": "时事/父子反目？荷兰硬刚美国禁运光刻机法案。.md",
+      "jobId": "run_577f2907c1ea4f08b9557b21e767823b",
+      "status": "success",
+      "noteId": "yn-0326a9c87f26239ea630959b",
+      "notePath": "更新待审/P332-recheck/父子反目？荷兰硬刚美国禁运光刻机法案。.md",
+      "tags": [],
+      "people": [],
+      "periods": [],
+      "claims": 0,
+      "citations": 0,
+      "cost": 0.15201377884444445,
+      "durationMs": 197797
+    }
+  ]
+}

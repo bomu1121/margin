@@ -1,0 +1,15 @@
+{
+  "updatedAt": "2026-12-03T06:27:29.4793598Z",
+  "note": "P333 单条 403 重试",
+  "pending": [
+    {
+      "title": "六天时间，航空谷歌银行全崩，美国怎么了？",
+      "author": "小丑朱迪",
+      "url": "https://www.bilibili.com/video/BV1fksU6NEmC",
+      "oldRel": "科技/六天时间，航空谷歌银行全崩，美国怎么了？.md",
+      "lastError": "下载 B站音轨失败：HTTP 403 Forbidden",
+      "lastTriedAt": "2026-12-03T06:17:59.564Z"
+    }
+  ],
+  "completed": []
+}

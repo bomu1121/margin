@@ -1,0 +1,85 @@
+{
+  "updatedAt": "2026-12-03T06:24:37.416Z",
+  "note": "P333 非测试笔记重跑：覆盖对照、流程、量化与层级图型。",
+  "pending": [
+    {
+      "title": "六天时间，航空谷歌银行全崩，美国怎么了？",
+      "author": "小丑朱迪",
+      "url": "https://www.bilibili.com/video/BV1fksU6NEmC",
+      "oldRel": "科技/六天时间，航空谷歌银行全崩，美国怎么了？.md",
+      "lastError": "下载 B站音轨失败：HTTP 403 Forbidden",
+      "lastTriedAt": "2026-12-03T06:17:59.564Z"
+    }
+  ],
+  "completed": [
+    {
+      "title": "蒙古灭金和金灭辽，哪个更困难一些？",
+      "author": "王山水读通鉴",
+      "url": "https://www.bilibili.com/video/BV1ncn56hEQB",
+      "oldRel": "历史/蒙古灭金和金灭辽，哪个更困难一些？.md",
+      "jobId": "run_8062a8efc21a4364b5368eea1c931b4e",
+      "status": "success",
+      "noteId": "yn-8275830e2a7739607501f620",
+      "notePath": "更新待审/P333/蒙古灭金和金灭辽，哪个更困难一些？.md",
+      "tags": [
+        "领域/历史",
+        "主题/蒙古灭金",
+        "主题/金灭辽"
+      ],
+      "people": [
+        "成吉思汗",
+        "辽天祚帝",
+        "耶律大石"
+      ],
+      "periods": [
+        "金末"
+      ],
+      "claims": 5,
+      "citations": 0,
+      "cost": 0.0670512176,
+      "durationMs": 110486
+    },
+    {
+      "title": "中国化工把产量翻了18倍之后，必须得过段苦日子了",
+      "author": "院里新来了个杨主任",
+      "url": "https://www.bilibili.com/video/BV1gK17zwE2j",
+      "oldRel": "时事/中国化工把产量翻了18倍之后，必须得过段苦日子了.md",
+      "jobId": "run_76d7418d13df4874af35edc24102db85",
+      "status": "success",
+      "noteId": "yn-a9f6dd1b249bc9ffbdbb77d1",
+      "notePath": "更新待审/P333/中国化工把产量翻了18倍之后，必须得过段苦日子了.md",
+      "tags": [
+        "领域/化工",
+        "主题/反内卷",
+        "主题/产能过剩"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 3,
+      "citations": 0,
+      "cost": 0.1680829681777778,
+      "durationMs": 190572
+    },
+    {
+      "title": "大厂面试官怎么筛简历，这个视频一定要认真看！",
+      "author": "极海Channel",
+      "url": "https://www.bilibili.com/video/BV1YbyUzXEsZ",
+      "oldRel": "社会/大厂面试官怎么筛简历，这个视频一定要认真看！.md",
+      "jobId": "run_bff31fde59eb4cf497a5d510960fd404",
+      "status": "success",
+      "noteId": "yn-4809900cde1bcdc1ab19db15",
+      "notePath": "更新待审/P333/大厂面试官怎么筛简历，这个视频一定要认真看！.md",
+      "tags": [
+        "领域/技术",
+        "主题/简历优化",
+        "主题/招聘筛选"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 0,
+      "citations": 0,
+      "cost": 0.14211379733333332,
+      "durationMs": 204596
+    }
+  ]
+}

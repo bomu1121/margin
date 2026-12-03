@@ -1,0 +1,31 @@
+{
+  "measuredAt": "2026-12-03T06:06:20.511Z",
+  "queue": "D:\\Develop\\yebian\\docs\\rerun-queue-p332.json",
+  "rows": [
+    {
+      "title": "父子反目？荷兰硬刚美国禁运光刻机法案。",
+      "author": "小丑朱迪",
+      "url": "https://www.bilibili.com/video/BV1Ne1tzXEqa",
+      "oldRel": "时事/父子反目？荷兰硬刚美国禁运光刻机法案。.md",
+      "jobId": "run_f0734b9f72e042f1810fdc8b3b0f8f91",
+      "status": "success",
+      "noteId": "yn-9c08d56c1d6c0abd899f0d51",
+      "notePath": "更新待审/P332/父子反目？荷兰硬刚美国禁运光刻机法案。.md",
+      "tags": [
+        "领域/半导体",
+        "主题/光刻机出口管制",
+        "主题/ASML"
+      ],
+      "people": [
+        "施尔兹马"
+      ],
+      "periods": [
+        "2025-10"
+      ],
+      "claims": 0,
+      "citations": 0,
+      "cost": 0.18473546044444444,
+      "durationMs": 338434
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "measuredAt": "2026-12-03T06:27:32.627Z",
+  "queue": "D:\\Develop\\yebian\\docs\\rerun-queue-p333-retry.json",
+  "rows": [
+    {
+      "title": "六天时间，航空谷歌银行全崩，美国怎么了？",
+      "author": "小丑朱迪",
+      "url": "https://www.bilibili.com/video/BV1fksU6NEmC",
+      "oldRel": "科技/六天时间，航空谷歌银行全崩，美国怎么了？.md",
+      "lastError": "下载 B站音轨失败：HTTP 403 Forbidden",
+      "lastTriedAt": "2026-12-03T06:27:32.626Z",
+      "jobId": "run_2a037bbaa2bd4a3ab928b1ca18180fed",
+      "status": "error",
+      "error": "下载 B站音轨失败：HTTP 403 Forbidden"
+    }
+  ]
+}

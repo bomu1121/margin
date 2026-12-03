@@ -1,0 +1,169 @@
+{
+  "updatedAt": "2026-12-03T05:24:16.693Z",
+  "note": "P331 非测试笔记重跑批次；输出到 更新待审，旧稿不覆盖。",
+  "pending": [],
+  "completed": [
+    {
+      "title": "历史上有哪些人明显在自污？",
+      "author": "王山水读通鉴",
+      "url": "https://www.bilibili.com/video/BV1BGy2zdEQD",
+      "oldRel": "历史/历史上有哪些人明显在自污？.md",
+      "jobId": "run_9ac7f14579a74d709ec07dcbe9b35798",
+      "status": "success",
+      "noteId": "yn-625fc7fd5eeab21c90f5b9a9",
+      "notePath": "更新待审/历史上有哪些人明显在自污？.md",
+      "tags": [
+        "领域/历史",
+        "主题/自污",
+        "主题/君臣关系"
+      ],
+      "people": [
+        "萧何",
+        "郭子仪",
+        "高长恭"
+      ],
+      "periods": [],
+      "claims": 6,
+      "citations": 0,
+      "cost": 0.08123528391111111,
+      "durationMs": 135766
+    },
+    {
+      "title": "在李世民的贞观之治，老百姓的生活真的好吗？",
+      "author": "王山水读通鉴",
+      "url": "https://www.bilibili.com/video/BV1joyZzxEkC",
+      "oldRel": "历史/在李世民的贞观之治，老百姓的生活真的好吗？.md",
+      "jobId": "run_a04de8ed4e5c4940b11a59330e56c963",
+      "status": "success",
+      "noteId": "yn-ca9da5c6f9c4c546c52992b3",
+      "notePath": "更新待审/在李世民的贞观之治，老百姓的生活真的好吗？.md",
+      "tags": [
+        "领域/历史",
+        "主题/贞观之治",
+        "主题/民生"
+      ],
+      "people": [
+        "李世民",
+        "唐宣宗"
+      ],
+      "periods": [
+        "贞观"
+      ],
+      "claims": 3,
+      "citations": 3,
+      "cost": 0.09758524551111113,
+      "durationMs": 119622
+    },
+    {
+      "title": "这十个人离皇位只有一步之遥",
+      "author": "王山水读通鉴",
+      "url": "https://www.bilibili.com/video/BV1PY1xz1EEB",
+      "oldRel": "历史/这十个人离皇位只有一步之遥.md",
+      "jobId": "run_e03e615876114915ad6cd097d85cff39",
+      "status": "success",
+      "noteId": "yn-7192434a78cbc26a0d4dd295",
+      "notePath": "更新待审/这十个人离皇位只有一步之遥.md",
+      "tags": [
+        "领域/历史",
+        "主题/皇位继承",
+        "主题/权臣篡位"
+      ],
+      "people": [
+        "曹操",
+        "高欢",
+        "宇文泰"
+      ],
+      "periods": [],
+      "claims": 4,
+      "citations": 0,
+      "cost": 0.17164013973333336,
+      "durationMs": 314663
+    },
+    {
+      "title": "欧洲人纳闷：中国进口增速更快，但贸易顺差怎么又要破纪录",
+      "author": "院里新来了个杨主任",
+      "url": "https://www.bilibili.com/video/BV1cQyZzfE4x",
+      "oldRel": "时事/欧洲人纳闷：中国进口增速更快，但贸易顺差怎么又要破纪录.md",
+      "jobId": "run_90855d70220c4c80835da9ddf1933cd1",
+      "status": "success",
+      "noteId": "yn-1bc8af683c1c03bbffa3b56e",
+      "notePath": "更新待审/欧洲人纳闷：中国进口增速更快，但贸易顺差怎么又要破纪录.md",
+      "tags": [
+        "领域/经济",
+        "主题/贸易顺差",
+        "主题/AI产业链"
+      ],
+      "people": [],
+      "periods": [
+        "2025-09"
+      ],
+      "claims": 0,
+      "citations": 0,
+      "cost": 0.2109417809777778,
+      "durationMs": 332139
+    },
+    {
+      "title": "Agent到底怎么选？Codex、Claude Code、Hermes、WorkBuddy一个视频讲清楚",
+      "author": "乔巴大战Comfyui",
+      "url": "https://www.bilibili.com/video/BV16yWy6sEhU/?share_source=copy_web&vd_source=5e0d55e45a9f0e44256b7ca35bc7a934",
+      "oldRel": "科技/Agent到底怎么选？Codex、Claude Code、Hermes、WorkBuddy一个视频讲清楚.md",
+      "jobId": "run_6c2b0536f2c44907b20b13192ec6aeff",
+      "status": "success",
+      "noteId": "yn-8e5a4d1547acca838c7527b1",
+      "notePath": "更新待审/Agent到底怎么选？Codex、Claude Code、Hermes、WorkBuddy一个视频讲清楚.md",
+      "tags": [
+        "领域/技术",
+        "主题/AI Agent",
+        "主题/工具选型"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 0,
+      "citations": 0,
+      "cost": 0.2109879856,
+      "durationMs": 368618
+    },
+    {
+      "title": "从重度使用到完全删除，我经历了什么？Hermes Agent 为何不再适合我？",
+      "author": "云八云",
+      "url": "https://www.bilibili.com/video/BV1BJyDzqEdX/?share_source=copy_web&vd_source=5e0d55e45a9f0e44256b7ca35bc7a934",
+      "oldRel": "科技/从重度使用到完全删除，我经历了什么？Hermes Agent 为何不再适合我？.md",
+      "jobId": "run_05b12d3aa9454a4f8927dc057d6af2ee",
+      "status": "success",
+      "noteId": "yn-f111e3036fb607f2ee644312",
+      "notePath": "更新待审/从重度使用到完全删除，我经历了什么？Hermes Agent 为何不再适合我？.md",
+      "tags": [
+        "领域/技术",
+        "主题/AI Agent",
+        "主题/工作流自动化"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 0,
+      "citations": 0,
+      "cost": 0.2835611646222222,
+      "durationMs": 325198
+    },
+    {
+      "title": "父子反目？荷兰硬刚美国禁运光刻机法案。",
+      "author": "小丑朱迪",
+      "url": "https://www.bilibili.com/video/BV1Ne1tzXEqa",
+      "oldRel": "时事/父子反目？荷兰硬刚美国禁运光刻机法案。.md",
+      "jobId": "run_351f511644e0451ba434365427482333",
+      "status": "success",
+      "noteId": "yn-9c47faa14d801b53cf73d35a",
+      "notePath": "更新待审/父子反目？荷兰硬刚美国禁运光刻机法案。.md",
+      "tags": [
+        "领域/国际政治",
+        "主题/光刻机出口管制",
+        "主题/美欧贸易"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 6,
+      "citations": 1,
+      "cost": 0.17114188924444448,
+      "durationMs": 301345
+    }
+  ]
+}
