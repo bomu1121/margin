@@ -478,7 +478,7 @@ watch(
       </div>
     </div>
 
-    <div ref="bodyEl" class="chat-body chat-scroll yb-scroll" aria-live="polite">
+    <div ref="bodyEl" class="chat-body chat-scroll" aria-live="polite">
       <div v-if="empty" class="chat-empty">
         <span class="chat-empty-mark"><MessageCircle :size="18" /></span>
         <h3>问你的笔记库</h3>

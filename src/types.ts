@@ -151,6 +151,11 @@ export interface DeletedEntry {
   trashPath: string
 }
 
+export interface CopyReport {
+  relPath: string
+  files: string[]
+}
+
 export interface ProductionTemplateStep {
   key: string
   label: string

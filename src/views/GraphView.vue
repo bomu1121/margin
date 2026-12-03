@@ -1289,11 +1289,6 @@ function onResize(): void {
   if (!state.focus) fit(false)
 }
 
-function goBack(): void {
-  const first = library.notes[0]?.id
-  void router.push(first ? `/note/${first}` : '/note')
-}
-
 function goTags(): void {
   void router.push('/tags')
 }
@@ -1344,11 +1339,10 @@ onBeforeUnmount(() => {
 <template>
   <div class="force-view">
     <header class="force-hud">
-      <button type="button" class="force-brand" @click="goBack">
-        <span class="force-mark">✦</span>
-        <b>页边</b><span>图谱</span>
-      </button>
-      <span ref="statsRef" class="force-stats">正在读取…</span>
+      <div class="force-page-title">
+        <b>图谱</b>
+        <span ref="statsRef" class="force-stats">正在读取…</span>
+      </div>
       <span class="force-scope-group" role="group" aria-label="图谱范围">
         <button type="button" :aria-pressed="!scopeAll" @click="setScope(false)">最近 {{ MAX_NOTES }}</button>
         <button type="button" :aria-pressed="scopeAll" @click="setScope(true)">全部 {{ totalNotesRef }}</button>
@@ -1370,7 +1364,6 @@ onBeforeUnmount(() => {
         找路径
       </button>
       <button type="button" class="force-tool" @click="fit(true)">适配</button>
-      <button type="button" class="force-back" @click="goBack">← 笔记</button>
     </header>
 
     <div ref="canvasRef" class="force-canvas">

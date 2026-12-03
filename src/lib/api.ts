@@ -22,6 +22,7 @@ import type {
   AnnotationSegment,
   AnnotationRelocation,
   AppStats,
+  CopyReport,
   CreatedNote,
   DeletedEntry,
   IndexStats,
@@ -172,6 +173,18 @@ export function deleteEntry(relPath: string): Promise<DeletedEntry> {
 
 export function restoreEntry(trashPath: string, relPath: string): Promise<string> {
   return invoke<string>('restore_entry', { trashPath, relPath })
+}
+
+export function duplicateEntry(relPath: string, newParent: string): Promise<CopyReport> {
+  return invoke<CopyReport>('duplicate_entry', { relPath, newParent })
+}
+
+export function copyEntry(relPath: string, newParent: string): Promise<CopyReport> {
+  return invoke<CopyReport>('copy_entry', { relPath, newParent })
+}
+
+export function revealEntry(relPath: string): Promise<void> {
+  return invoke<void>('reveal_entry', { relPath })
 }
 
 export function listArtifacts(): Promise<StudioArtifact[]> {

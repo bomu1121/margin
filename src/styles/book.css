@@ -247,8 +247,7 @@
   .rail,
   .rail-resizer,
   .rail-expand-edge,
-  .toast,
-  .yb-scrollbar {
+  .toast {
     display: none !important;
   }
 

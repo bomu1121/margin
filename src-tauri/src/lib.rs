@@ -2282,6 +2282,11 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            // Keep the main window frameless even when Tauri dev reuses a
+            // previously generated context after a config-only change.
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_decorations(false);
+            }
             let data_dir = app
                 .path()
                 .app_data_dir()

@@ -253,6 +253,12 @@ watch(
     </aside>
 
     <main class="tag-main">
+      <header class="surface-page-head tag-page-head">
+        <div>
+          <h1>标签台</h1>
+          <p>按标签组合筛选笔记；点左侧标签做交集或并集。</p>
+        </div>
+      </header>
       <div class="querybar">
         <template v-if="selected.length">
           <span v-for="id in selected" :key="id" class="q-chip">

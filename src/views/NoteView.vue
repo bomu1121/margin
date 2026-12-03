@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRoute, useRouter } from 'vue-router'
 
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
-import { ArrowUpRight, BookOpen, Check, ChevronRight, Copy, Crosshair, ExternalLink, GripVertical, Info, Link2, List, LoaderCircle, MessageCircle, MessageSquareText, PanelRightClose, PanelRightOpen, Play, Quote, RectangleHorizontal, RectangleVertical, Sparkles, Volume2, VolumeX, X } from 'lucide-vue-next'
+import { ArrowUpRight, BookOpen, Check, ChevronRight, Copy, Crosshair, ExternalLink, GripVertical, Info, Link2, List, LoaderCircle, MessageCircle, MessageSquareText, PanelRightClose, Play, Quote, RectangleHorizontal, RectangleVertical, Sparkles, Volume2, VolumeX, X } from 'lucide-vue-next'
 
 import AnnotationCard from '../components/AnnotationCard.vue'
 import AnnotationComposer from '../components/AnnotationComposer.vue'
@@ -68,25 +68,33 @@ const noteCitations = ref<NoteCitation[]>([])
 const citeRunning = ref(false)
 const citeError = ref('')
 const factFilter = ref<'all' | 'attention'>('all')
-const RAIL_MIN = 360
+const RAIL_MIN = 320
 const RAIL_MAX = 560
 const viewportWidth = ref(window.innerWidth)
 const railBody = ref<HTMLElement | null>(null)
 const railAnnoLayer = ref<HTMLElement | null>(null)
 function railMaxWidth(): number {
-  if (viewportWidth.value <= 1180) return 380
-  if (viewportWidth.value <= 1500) return 440
   return RAIL_MAX
 }
 function storedRailNumber(): number {
-  const value = Number(window.localStorage.getItem('yebian.rail.width.v3'))
-  const fallback = window.innerWidth <= 1180 ? 380 : window.innerWidth <= 1500 ? 420 : 440
+  const value = Number(window.localStorage.getItem('yebian.rail.width.v4'))
+  const fallback = 400
   return Number.isFinite(value) && value >= RAIL_MIN && value <= RAIL_MAX ? value : fallback
 }
 const railPreferredWidth = ref(storedRailNumber())
 const railWidth = computed(() => Math.min(railPreferredWidth.value, railMaxWidth()))
 const railCollapsed = ref(true)
 const railUserCollapsed = ref(window.localStorage.getItem('yebian.rail.collapsed.v2') === '1')
+// Codex switches its trailing panel to an overlay before the reading column
+// drops below 352px. The file tree stays put; the panel floats above the page.
+const isRailOverlay = computed(() => viewportWidth.value <= 1080)
+
+function broadcastRailState(): void {
+  window.dispatchEvent(new CustomEvent('yb-rail-state', { detail: { open: !railCollapsed.value } }))
+}
+
+watch(railCollapsed, () => broadcastRailState())
+
 const videoOpen = ref(false)
 const videoPortrait = ref(false)
 const VIDEO_RECT_KEY = 'yebian.video.rect.v1'
@@ -1382,13 +1390,12 @@ function locateFact(fact: Fact): void {
 }
 
 function persistRail(): void {
-  window.localStorage.setItem('yebian.rail.width.v3', String(railPreferredWidth.value))
+  window.localStorage.setItem('yebian.rail.width.v4', String(railPreferredWidth.value))
   window.localStorage.setItem('yebian.rail.collapsed.v2', railCollapsed.value ? '1' : '0')
 }
 
 function applyRailWidth(value: number): void {
   railPreferredWidth.value = Math.max(RAIL_MIN, Math.min(railMaxWidth(), Math.round(value)))
-  window.dispatchEvent(new Event('yb-scroll-rescan'))
 }
 
 function toggleRail(): void {
@@ -1396,7 +1403,6 @@ function toggleRail(): void {
   railCollapsed.value = !railCollapsed.value
   railUserCollapsed.value = railCollapsed.value
   persistRail()
-  window.dispatchEvent(new Event('yb-scroll-rescan'))
 }
 
 function selectRailTab(tab: RailTab): void {
@@ -1414,8 +1420,23 @@ function selectRailTab(tab: RailTab): void {
   })
 }
 
+function onRailTabsKeydown(event: KeyboardEvent): void {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+  const tabs = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+  if (!tabs.length) return
+  const current = tabs.indexOf(document.activeElement as HTMLButtonElement)
+  const next = event.key === 'Home'
+    ? 0
+    : event.key === 'End'
+      ? tabs.length - 1
+      : (current + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length
+  event.preventDefault()
+  tabs[next]?.focus()
+  tabs[next]?.click()
+}
+
 function resetRailWidth(): void {
-  applyRailWidth(window.innerWidth <= 1180 ? 380 : window.innerWidth <= 1500 ? 420 : 440)
+  applyRailWidth(400)
   persistRail()
 }
 
@@ -1443,12 +1464,12 @@ function onRailUp(): void {
   window.removeEventListener('pointermove', onRailMove)
   window.removeEventListener('pointercancel', onRailUp)
   persistRail()
-  window.dispatchEvent(new Event('yb-scroll-rescan'))
 }
 
-function nudgeRail(delta: number): void {
+function nudgeRail(event: KeyboardEvent, direction: number): void {
   if (railCollapsed.value) return
-  applyRailWidth(railWidth.value + delta)
+  const step = event.shiftKey ? 32 : 8
+  applyRailWidth(railWidth.value + direction * step)
   persistRail()
 }
 
@@ -1488,11 +1509,17 @@ async function load(id: string): Promise<void> {
     factLocateError.value = ''
     await Promise.all([loadAnnotations(id), loadFacts(id), loadCitations(id)])
     void restoreActiveTrace(id)
-    if (annotations.value.length && railTab.value !== 'chat') railTab.value = 'notes'
+    if (annotations.value.length && railTab.value !== 'chat') {
+      railTab.value = 'notes'
+    } else if (!annotations.value.length && railTab.value === 'notes') {
+      // A pristine note should not open onto an empty annotation tray.
+      railTab.value = tocItems.value.length ? 'toc' : 'info'
+    }
     await nextTick()
-    // Notes without margin notes get the full reading width by default. The
-    // margin only opens itself when there is an actual annotation to show.
-    if (noteCards.value.length && railCollapsed.value && !railUserCollapsed.value) {
+    // Match Codex's trailing panel: open by default on a wide canvas, stay
+    // closed after the reader explicitly collapses it, and never auto-cover
+    // the document in overlay mode.
+    if (railCollapsed.value && !railUserCollapsed.value && window.innerWidth > 1080) {
       railCollapsed.value = false
       railAutoOpened.value = true
       // Do not persist an automatic open: a later visit to a note without
@@ -1576,16 +1603,6 @@ watch(
   (id) => {
     if (id) {
       void load(String(id))
-    }
-  },
-  { immediate: true },
-)
-
-watch(
-  () => library.notes.length,
-  () => {
-    if (!route.params.id && library.notes.length) {
-      void router.replace(`/note/${library.notes[0].id}`)
     }
   },
   { immediate: true },
@@ -2129,7 +2146,6 @@ function revealRailForAnnotation(auto = false): void {
   if (!railCollapsed.value) return
   railCollapsed.value = false
   if (!auto) persistRail()
-  window.dispatchEvent(new Event('yb-scroll-rescan'))
 }
 
 function paintFloatingAnchor(el: Element | null): void {
@@ -2381,7 +2397,6 @@ let railObserver: ResizeObserver | null = null
 function onViewportResize(): void {
   viewportWidth.value = window.innerWidth
   if (videoRect.value) videoRect.value = clampVideoRect(videoRect.value)
-  window.dispatchEvent(new Event('yb-scroll-rescan'))
   void nextTick(() => {
     layoutRailNotes()
     refreshFloatingAnchor()
@@ -2405,6 +2420,9 @@ onMounted(() => {
   window.addEventListener('resize', onViewportResize)
   document.addEventListener('pointerdown', onFloatingPointerDown)
   window.addEventListener('keydown', onFloatingKeydown)
+  window.addEventListener('yb-toggle-rail', toggleRail)
+  window.addEventListener('yb-request-rail-state', broadcastRailState)
+  void nextTick(broadcastRailState)
 })
 
 onBeforeUnmount(() => {
@@ -2425,6 +2443,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', onViewportResize)
   window.removeEventListener('pointermove', onRailMove)
   window.removeEventListener('pointercancel', onRailUp)
+  window.removeEventListener('yb-toggle-rail', toggleRail)
+  window.removeEventListener('yb-request-rail-state', broadcastRailState)
   document.body.classList.remove('is-resizing-panel')
 })
 </script>
@@ -2432,7 +2452,12 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="note-layout"
-    :class="{ 'rail-collapsed': railCollapsed, 'is-resizing': railResizing, 'html-note-mode': htmlNote }"
+    :class="{
+      'rail-collapsed': railCollapsed,
+      'is-rail-overlay': isRailOverlay,
+      'is-resizing': railResizing,
+      'html-note-mode': htmlNote,
+    }"
     :style="railStyle"
   >
     <div
@@ -2654,44 +2679,44 @@ onBeforeUnmount(() => {
       role="separator"
       aria-orientation="vertical"
       aria-label="调整右栏宽度"
+      aria-valuemin="320"
+      :aria-valuemax="railMaxWidth()"
+      :aria-valuenow="Math.round(railWidth)"
       tabindex="0"
       title="拖动调整宽度，双击复位"
       @pointerdown="startRailResize"
       @dblclick="resetRailWidth"
-      @keydown.left.prevent="nudgeRail(16)"
-      @keydown.right.prevent="nudgeRail(-16)"
+      @keydown.left.prevent="nudgeRail($event, 1)"
+      @keydown.right.prevent="nudgeRail($event, -1)"
       @keydown.home.prevent="resetRailWidth"
     />
 
     <aside class="rail" :class="`rail--${railTab}`">
+      <div class="rail-inner">
       <div class="rail-top">
-        <div class="rail-title">
-          <span class="rail-kicker">{{ railTab === 'chat' ? '问笔记' : '页边' }}</span>
-          <span v-if="railTab === 'notes'" class="rail-meta">{{ annotations.length }} 标注</span>
-          <button type="button" class="rail-collapse" aria-label="收起右栏" title="收起右栏" @click="toggleRail">
-            <PanelRightClose :size="14" />
-          </button>
-        </div>
-        <div class="rail-tabs" role="tablist" aria-label="笔记页边">
+        <div class="rail-tabs" role="tablist" aria-label="笔记页边" @keydown="onRailTabsKeydown">
           <button type="button" role="tab" aria-label="问笔记" title="问笔记" :aria-selected="railTab === 'chat'" :class="{ 'is-active': railTab === 'chat' }" @click="selectRailTab('chat')">
-            <MessageCircle :size="13" /><span class="rail-tab-text">问</span>
+            <MessageCircle :size="13" /><span class="rail-tab-text">问笔记</span>
           </button>
           <button type="button" role="tab" aria-label="标注" title="标注" :aria-selected="railTab === 'notes'" :class="{ 'is-active': railTab === 'notes' }" @click="selectRailTab('notes')">
-            <MessageSquareText :size="13" /><span>{{ annotations.length }}</span>
+            <MessageSquareText :size="13" /><span class="rail-tab-text">标注</span><span v-if="annotations.length" class="rail-tab-count">{{ annotations.length }}</span>
           </button>
           <button type="button" role="tab" aria-label="出处" title="出处" :aria-selected="railTab === 'citations'" :class="{ 'is-active': railTab === 'citations' }" @click="selectRailTab('citations')">
-            <Quote :size="13" /><span>{{ noteCitations.length }}</span>
+            <Quote :size="13" /><span class="rail-tab-text">出处</span><span v-if="noteCitations.length" class="rail-tab-count">{{ noteCitations.length }}</span>
           </button>
           <button type="button" role="tab" aria-label="关联" title="关联" :aria-selected="railTab === 'links'" :class="{ 'is-active': railTab === 'links' }" @click="selectRailTab('links')">
-            <Link2 :size="13" />
+            <Link2 :size="13" /><span class="rail-tab-text">关联</span>
           </button>
           <button v-if="tocItems.length" type="button" role="tab" aria-label="目录" title="目录" :aria-selected="railTab === 'toc'" :class="{ 'is-active': railTab === 'toc' }" @click="selectRailTab('toc')">
-            <List :size="13" /><span>{{ tocItems.length }}</span>
+            <List :size="13" /><span class="rail-tab-text">目录</span><span class="rail-tab-count">{{ tocItems.length }}</span>
           </button>
           <button type="button" role="tab" aria-label="信息" title="信息" :aria-selected="railTab === 'info'" :class="{ 'is-active': railTab === 'info' }" @click="selectRailTab('info')">
-            <Info :size="13" />
+            <Info :size="13" /><span class="rail-tab-text">信息</span>
           </button>
         </div>
+        <button type="button" class="rail-collapse" aria-label="收起右栏" title="收起右栏 (Esc)" @click="toggleRail">
+          <PanelRightClose :size="14" />
+        </button>
       </div>
 
       <div
@@ -3127,7 +3152,15 @@ onBeforeUnmount(() => {
           <p v-if="!artifact" class="rail-panel-hint">这篇笔记没有关联的制作来源。</p>
         </section>
       </div>
+      </div>
     </aside>
+
+    <div
+      v-if="isRailOverlay && !railCollapsed"
+      class="rail-scrim"
+      aria-hidden="true"
+      @click="toggleRail"
+    />
 
     <div
       v-if="floatingAnno"
@@ -3197,15 +3230,5 @@ onBeforeUnmount(() => {
       </template>
     </div>
 
-    <button
-      v-if="railCollapsed"
-      type="button"
-      class="rail-reopen"
-      aria-label="展开页边"
-      title="展开页边"
-      @click="toggleRail"
-    >
-      <PanelRightOpen :size="13" /><span>页边</span><em v-if="annotations.length">{{ annotations.length }}</em>
-    </button>
   </div>
 </template>

@@ -1,7 +1,4 @@
-/* Resizable shell panels + overlay scrollbars.
- * The native thumb is hidden only on vertical-only scroll containers; the
- * reading/content scroll surface stays otherwise untouched.
- */
+/* Resizable shell panels. Scrollbars use the native Codex-style treatment. */
 
 /* The large sidebars are a frame, not a third paper tone. In light they share
  * the paper/canvas tone (the reading --surface stays the brightest); the dark
@@ -157,7 +154,7 @@ body.is-resizing-panel .rail-resizer::after { background: var(--blue-line); }
 .rail-title .rail-collapse:hover { border-color: var(--line); color: var(--ink); }
 
 body.is-resizing-panel { cursor: col-resize; }
-body.is-resizing-panel * { user-select: none !important; }
+body.is-resizing-panel * { user-select: none !important; cursor: col-resize !important; }
 body.is-resizing-panel .body,
 body.is-resizing-panel .note-layout { transition: none; }
 
@@ -328,64 +325,6 @@ body.is-resizing-panel .note-layout { transition: none; }
   .doc .note-title-row { flex-wrap: wrap; gap: 4px; }
   .doc .note-title-row > .plugin-command-root { width: 100%; padding-top: 0; }
 }
-/* Overlay scrollbar: only shown after a short hover on the edge. */
-.yb-scroll {
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-.yb-scroll::-webkit-scrollbar { width: 0 !important; height: 0 !important; }
-
-.yb-scrollbar {
-  position: fixed;
-  /* Below the annotation popover (120) and menus/modals (200/400), above
-     ordinary page content. Otherwise the bar paints across the comment box. */
-  z-index: 110;
-  width: 8px;
-  border-radius: 999px;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity .18s ease;
-}
-/* The custom bar is fixed and above the relation-graph dialog. A thumb left
-   over from the sidebar/doc would otherwise float inside the graph. */
-body:has(.graph-overlay) .yb-scrollbar {
-  opacity: 0 !important;
-  pointer-events: none !important;
-}
-.yb-scrollbar.is-visible { opacity: 1; }
-.yb-scrollbar::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--ink) 7%, transparent);
-  opacity: 0;
-  transition: opacity .18s ease;
-}
-.yb-scrollbar.is-visible:hover::before,
-.yb-scrollbar.is-dragging::before { opacity: .65; }
-.yb-scrollbar-thumb {
-  position: absolute;
-  top: 0;
-  left: 2px;
-  right: 2px;
-  min-height: 28px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--ink-3) 28%, transparent);
-  pointer-events: none;
-  transition: background .15s ease;
-}
-.yb-scrollbar.is-visible .yb-scrollbar-thumb { pointer-events: auto; }
-.yb-scrollbar-thumb:hover { background: color-mix(in srgb, var(--ink-3) 42%, transparent); }
-.yb-scrollbar.is-dragging .yb-scrollbar-thumb { background: color-mix(in srgb, var(--ink-3) 58%, transparent); }
-
-@media (prefers-reduced-motion: reduce) {
-  .body,
-  .note-layout,
-  .yb-scrollbar,
-  .yb-scrollbar::before { transition: none; }
-}
-
 /* Note info: provenance first, file second; technical ids stay out of the rail. */
 .rail-info-block {
   margin: 0 0 18px;
@@ -1825,3 +1764,189 @@ body.is-video-resizing * { cursor: nwse-resize !important; }
 .rail-top { padding: 12px 14px 0; }
 .rail-body { padding: 10px 14px 22px; }
 .rail-body.is-anno-margin { padding: 0; }
+
+/* P334: the page-margin rail is a floating card, not a second page column.
+ * It keeps the reading surface visually in front, collapses with one motion,
+ * and leaves a single restore affordance behind. */
+.note-layout {
+  display: flex;
+  gap: 0;
+  min-width: 0;
+  background: transparent;
+}
+.doc-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.note-layout .rail {
+  display: flex;
+  flex: 0 0 var(--rail-width, 420px);
+  flex-direction: column;
+  width: var(--rail-width, 420px);
+  min-width: 0;
+  margin: 8px 8px 8px 0;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 96%, var(--paper));
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.03), 0 8px 26px rgb(0 0 0 / 0.035);
+  transition:
+    flex-basis 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    margin 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    border-width 0.18s ease,
+    opacity 0.16s ease,
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.note-layout .rail-top {
+  flex: none;
+  padding: 11px 12px 9px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 56%, transparent);
+  background: transparent;
+}
+.note-layout .rail-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 0 0 8px;
+}
+.note-layout .rail-kicker {
+  color: var(--ink);
+  font: 600 9.5px/1 var(--sans);
+  letter-spacing: 0.12em;
+}
+.note-layout .rail-meta {
+  color: var(--ink-3);
+  font: 400 10px/1 var(--mono);
+}
+.note-layout .rail-title .rail-collapse {
+  width: 24px;
+  height: 24px;
+  margin-left: auto;
+  border-radius: 6px;
+  color: var(--ink-3);
+  opacity: 0.55;
+}
+.note-layout .rail-title:hover .rail-collapse,
+.note-layout .rail-title .rail-collapse:focus-visible {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--ink);
+  opacity: 1;
+}
+.note-layout .rail-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.note-layout .rail-tabs::-webkit-scrollbar { display: none; }
+.note-layout .rail-tabs button {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-3);
+  font: 400 10.5px/1 var(--sans);
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.note-layout .rail-tabs button:hover {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  color: var(--ink-2);
+}
+.note-layout .rail-tabs button.is-active {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--ink);
+}
+.note-layout .rail-tabs button.is-active svg,
+.note-layout .rail-tabs button.is-active span {
+  color: var(--ink);
+  opacity: 1;
+}
+.note-layout .rail-tabs button span {
+  color: inherit;
+  font: 500 9px/1 var(--mono);
+  opacity: 0.65;
+}
+.note-layout .rail-tabs button .rail-tab-text {
+  font: 500 10px/1 var(--sans);
+}
+.note-layout .rail-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 10px 12px 22px;
+  overflow: auto;
+  background: transparent;
+}
+.note-layout .rail-body.is-anno-margin { padding: 0; }
+
+.note-layout .rail-resizer {
+  right: calc(var(--rail-width, 420px) + 8px);
+}
+
+.note-layout.rail-collapsed {
+  display: flex;
+}
+.note-layout.rail-collapsed .rail {
+  display: flex;
+  flex-basis: 0;
+  width: 0;
+  margin: 8px 0;
+  border-width: 0;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(10px);
+}
+.note-layout.rail-collapsed .rail-top,
+.note-layout.rail-collapsed .rail-body {
+  display: block;
+  opacity: 0;
+}
+.note-layout.rail-collapsed .rail-body { display: block; }
+.note-layout.rail-collapsed .rail-resizer { display: none; }
+
+.note-layout .rail-reopen {
+  top: 10px;
+  right: 12px;
+  z-index: 38;
+  height: 30px;
+  padding: 0 10px 0 9px;
+  border: 1px solid color-mix(in srgb, var(--line-2) 60%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  color: var(--ink-2);
+  font: 500 10.5px/1 var(--sans);
+  opacity: 0.82;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.06);
+  backdrop-filter: blur(10px);
+  transition: opacity 0.14s ease, background-color 0.14s ease, color 0.14s ease, transform 0.14s ease;
+}
+.note-layout .rail-reopen:hover {
+  background: var(--surface);
+  color: var(--ink);
+  opacity: 1;
+  transform: translateY(-1px);
+}
+.note-layout .rail-reopen em {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--ink-2);
+  font: 500 9px/1 var(--mono);
+}
+
+@media (width <= 760px) {
+  .note-layout .rail { display: none; }
+  .note-layout .rail-reopen { display: none; }
+}
