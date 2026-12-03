@@ -1,4 +1,4 @@
-// Interaction test for resizable shell panels + overlay scrollbars.
+// Interaction test for resizable shell panels + native scrollbars.
 import fs from 'node:fs'
 const targets = await (await fetch('http://127.0.0.1:9222/json/list')).json()
 const page = targets.find((item) => item.type === 'page')
@@ -81,23 +81,10 @@ await evaluate(`document.querySelector('.rail-expand-edge').click()`)
 await sleep(350)
 console.log('rail expanded', JSON.stringify(await evaluate(`document.querySelector('.note-layout').classList.contains('rail-collapsed')`)))
 
-// Overlay scrollbar: hover near the tree scrollbar edge, wait for reveal.
-const tree = await evaluate(`(() => { const el=document.querySelector('.tree-scroll'); const b=el.getBoundingClientRect(); return {right:b.right, top:b.top, height:b.height, scrollable:el.scrollHeight>el.clientHeight, cls:el.className}; })()`)
-await mouse('mouseMoved', tree.right - 8, tree.top + Math.min(200, tree.height / 2))
-await sleep(180)
-const visible = await evaluate(`({cls:document.querySelector('.yb-scrollbar').className, thumb:document.querySelector('.yb-scrollbar-thumb').getBoundingClientRect().height})`)
-console.log('scrollbar hover', JSON.stringify(visible))
-await sleep(1100)
-const faded = await evaluate(`document.querySelector('.yb-scrollbar').className`)
-console.log('scrollbar after idle', faded)
-
-// Quick pass should not reveal.
-await mouse('mouseMoved', tree.right - 8, tree.top + 100)
-await sleep(20)
-await mouse('mouseMoved', tree.right - 200, tree.top + 100)
-await sleep(140)
-const quick = await evaluate(`document.querySelector('.yb-scrollbar').className`)
-console.log('scrollbar quick pass', quick)
+// Scrollbars are native and always present; the old custom overlay must be gone.
+const scrollbar = await evaluate(`(() => { const el=document.querySelector('.tree-scroll'); const cs=getComputedStyle(el); return {width:cs.scrollbarWidth,color:cs.scrollbarColor,custom:!!document.querySelector('.yb-scrollbar'),cls:el.className}; })()`)
+console.log('native scrollbar', JSON.stringify(scrollbar))
+if (scrollbar.custom || scrollbar.width !== 'thin' || scrollbar.cls.includes('yb-scroll')) throw new Error(`scrollbar regression: ${JSON.stringify(scrollbar)}`)
 
 // Restore defaults and persisted state.
 await evaluate(`localStorage.setItem('yebian.shell.sidebar.width','240'); localStorage.setItem('yebian.shell.sidebar.collapsed','0'); localStorage.setItem('yebian.rail.width','380'); localStorage.setItem('yebian.rail.collapsed','0'); location.reload(); 'restored'`)

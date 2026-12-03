@@ -3,7 +3,12 @@
 
 export async function connectCdp(port = 9222) {
   const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
-  const page = list.find((item) => item.type === 'page')
+  const pages = list.filter((item) => item.type === 'page')
+  const appPages = pages.filter((item) => !item.url.includes('whiteboard.html'))
+  const page =
+    appPages.find((item) => item.url.includes(process.env.CDP_TARGET || 'localhost:1420')) ||
+    appPages[0] ||
+    pages[0]
   if (!page) throw new Error(`no CDP page target on ${port}`)
   const ws = new WebSocket(page.webSocketDebuggerUrl)
   await new Promise((resolve, reject) => {

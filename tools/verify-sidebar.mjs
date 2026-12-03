@@ -94,7 +94,12 @@ console.log(`fixture rebuilt at ${vault}`)
 // ---------- CDP ----------
 
 const targets = await (await fetch('http://127.0.0.1:9222/json/list')).json()
-const page = targets.find((item) => item.type === 'page')
+const pages = targets.filter((item) => item.type === 'page')
+const appPages = pages.filter((item) => !item.url.includes('whiteboard.html'))
+const page =
+  appPages.find((item) => item.url.includes(process.env.CDP_TARGET || 'localhost:1420')) ||
+  appPages[0] ||
+  pages[0]
 if (!page) throw new Error('no CDP page target')
 
 const ws = new WebSocket(page.webSocketDebuggerUrl)
@@ -156,6 +161,9 @@ async function screenshot(name) {
 
 const previousVault = await evaluate(`window.__TAURI_INTERNALS__.invoke('get_vault')`)
 await evaluate(`window.__TAURI_INTERNALS__.invoke('set_vault', { path: ${JSON.stringify(vault)} })`)
+// This suite drives folder rows; make the precondition explicit instead of
+// inheriting whichever view (folder/UP) the previous session left behind.
+await evaluate(`localStorage.setItem('yebian.sidebar.grouping', '"folder"'); localStorage.removeItem('yebian.sidebar.contextFolder')`)
 await evaluate(`location.hash = '#/note'`)
 await send('Page.reload', { ignoreCache: true })
 await waitFor(`document.readyState === 'complete'`, 'page reload', 15000)
@@ -317,15 +325,28 @@ const annotated = await evaluate(`(() => {
   const prose = [...document.querySelectorAll('.doc .prose')]
     .find((node) => node.textContent.includes('这段文字用来验证'))
   if (!prose) return false
-  prose.closest('.unit').querySelector('button.add').click()
+  const textNode = document.createTreeWalker(prose, NodeFilter.SHOW_TEXT).nextNode()
+  if (!textNode) return false
+  const range = document.createRange()
+  range.setStart(textNode, 0)
+  range.setEnd(textNode, textNode.textContent.length)
+  const selection = window.getSelection()
+  if (!selection) return false
+  selection.removeAllRanges()
+  selection.addRange(range)
+  prose.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
   return true
 })()`)
-await waitFor(`!!document.querySelector('.composer textarea')`, 'annotation composer')
+await waitFor(`!!document.querySelector('.anno-selection-note')`, 'selection toolbar')
+await evaluate(`document.querySelector('.anno-selection-note').click()`)
+await waitFor(`!!document.querySelector('.anno-floating .anno-input')`, 'annotation composer')
 await evaluate(`(() => {
-  const input = document.querySelector('.composer textarea')
+  const input = document.querySelector('.anno-floating .anno-input')
   window.__v.setInput(input, '移动验收：标注应跟随笔记')
-  document.querySelector('.composer button.save').click()
+  return true
 })()`)
+await sleep(700)
+await evaluate(`document.querySelector('.anno-composer-close')?.click()`)
 await waitFor(`!!document.querySelector('.rail .anno:not(.is-orphan)')`, 'annotation card')
 const quote = await evaluate(`document.querySelector('.rail .anno .anno-q')?.textContent.trim()`)
 check('annotation-added', opened && annotated && !!quote, quote ?? '')
@@ -447,8 +468,15 @@ await evaluate(`(() => {
 await waitFor(`!!window.__v.menuItem('删除')`, 'delete menu item')
 await evaluate(`window.__v.menuItem('删除').click()`)
 await waitFor(`!!document.querySelector('.confirm')`, 'delete confirm')
+console.log('delete confirm', await evaluate(`document.querySelector('.confirm-title')?.textContent?.trim() || ''`))
 await evaluate(`document.querySelector('.confirm button.danger').click()`)
 await waitFor(`!document.querySelector('.confirm')`, 'confirm closed')
+await sleep(600)
+console.log('delete state', await evaluate(`({
+  toast: document.querySelector('.toast')?.textContent?.trim() || '',
+  confirm: !!document.querySelector('.confirm'),
+  titles: [...document.querySelectorAll('.side-nav .tree-title')].map((t) => t.textContent.trim()),
+})`))
 try {
   await waitFor(
     `![...document.querySelectorAll('.side-nav .tree-title')].some((t) => t.textContent.includes('验收新笔记'))`,
@@ -502,7 +530,13 @@ await screenshot('05-final')
 
 if (previousVault) {
   await evaluate(`window.__TAURI_INTERNALS__.invoke('set_vault', { path: ${JSON.stringify(previousVault)} })`)
-  console.log(`vault restored to ${previousVault}`)
+  // Switching back can leave the indexer holding the fixture scan, which shows
+  // only the three fixture notes in the real vault until something forces a
+  // rebuild. Reindex explicitly so a verification run never mutates what the
+  // user sees on next launch.
+  const restored = await evaluate(`window.__TAURI_INTERNALS__.invoke('reindex')`)
+  await sleep(600)
+  console.log(`vault restored to ${previousVault} (${restored?.notes ?? '?'} notes indexed)`)
 }
 
 ws.close()

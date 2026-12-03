@@ -9,7 +9,12 @@ const width = Number(process.argv[3] || 0)
 const height = Number(process.argv[4] || 0)
 const port = process.env.CDP_PORT || '9222'
 const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
-const page = targets.find((item) => item.type === 'page' && (!process.env.CDP_TARGET || item.url.includes(process.env.CDP_TARGET)))
+const pages = targets.filter((item) => item.type === 'page')
+const appPages = pages.filter((item) => !item.url.includes('whiteboard.html'))
+const page =
+  appPages.find((item) => !process.env.CDP_TARGET || item.url.includes(process.env.CDP_TARGET)) ||
+  appPages[0] ||
+  pages[0]
 if (!page) throw new Error('no CDP page target')
 
 const ws = new WebSocket(page.webSocketDebuggerUrl)
