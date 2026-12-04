@@ -841,6 +841,49 @@ impl Store {
         self.set_setting("vault_path", path)
     }
 
+    /// Rewrite legacy vault paths (`D:\a\b`) to the canonical key (`D:/a/b`).
+    /// Rows are matched by exact string, so mixing separators used to hide a
+    /// whole vault worth of jobs, subscriptions and seen videos.
+    pub fn normalize_vault_paths(&self) -> Result<usize, String> {
+        let guard = self.conn.lock().map_err(lock_err)?;
+        let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
+        let mut changed = 0usize;
+        for table in ["production_jobs", "production_subscriptions", "production_seen_videos"] {
+            let exists: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+                    params![table],
+                    |row| row.get(0),
+                )
+                .unwrap_or(false);
+            if !exists {
+                continue;
+            }
+            let paths = {
+                let mut statement = conn
+                    .prepare(&format!("SELECT DISTINCT vault_path FROM {table}"))
+                    .map_err(err)?;
+                let rows = statement
+                    .query_map([], |row| row.get::<_, String>(0))
+                    .map_err(err)?;
+                rows.collect::<Result<Vec<_>, _>>().map_err(err)?
+            };
+            for old in paths {
+                let new = vault::vault_key(&old);
+                if new == old {
+                    continue;
+                }
+                changed += conn
+                    .execute(
+                        &format!("UPDATE {table} SET vault_path = ?1 WHERE vault_path = ?2"),
+                        params![new, old],
+                    )
+                    .map_err(err)?;
+            }
+        }
+        Ok(changed)
+    }
+
     pub fn stats(&self, vault: Option<String>) -> Result<AppStats, String> {
         let guard = self.conn.lock().map_err(lock_err)?;
         let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;

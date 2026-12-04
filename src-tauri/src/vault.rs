@@ -320,6 +320,24 @@ pub fn display_path(path: &Path) -> String {
     text.strip_prefix("\\\\?\\").unwrap_or(&text).to_string()
 }
 
+/// Stable identity for a vault across the settings row, production tables and
+/// command arguments. Windows accepts both `\` and `/`, and callers mix them
+/// (folder picker vs. tooling), so every persisted or compared vault path goes
+/// through here.
+pub fn vault_key(path: &str) -> String {
+    let mut key = display_path(Path::new(path)).replace('\\', "/");
+    let bytes = key.as_bytes();
+    if bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_lowercase() {
+        let drive = (bytes[0] as char).to_ascii_uppercase();
+        key = format!("{drive}{}", &key[1..]);
+    }
+    // Drop trailing separators, but keep a drive root such as `D:/`.
+    while key.len() > 3 && key.ends_with('/') {
+        key.pop();
+    }
+    key
+}
+
 fn first_h1(body: &str) -> Option<String> {
     for line in body.lines() {
         let line = line.trim();
@@ -897,6 +915,13 @@ pub fn write_map_fields(path: &Path, fields: &MapFields) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vault_key_treats_both_separators_as_one_vault() {
+        assert_eq!(vault_key("D:\\Develop\\yebian\\sample-vault"), "D:/Develop/yebian/sample-vault");
+        assert_eq!(vault_key("d:/Develop/yebian/sample-vault/"), "D:/Develop/yebian/sample-vault");
+        assert_eq!(vault_key("D:\\"), "D:/");
+    }
 
     fn note_file(front: &str) -> (std::path::PathBuf, std::path::PathBuf) {
         let root = std::env::temp_dir().join(format!("yebian-vault-tags-{}", uuid::Uuid::new_v4().simple()));

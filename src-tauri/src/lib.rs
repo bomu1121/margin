@@ -1,5 +1,6 @@
 mod artifact;
 mod audio;
+mod browser;
 mod db;
 mod image_lookup;
 mod indexer;
@@ -219,7 +220,7 @@ fn ensure_vault_marker(root: &Path) {
 
 #[tauri::command(async)]
 fn set_vault(app: AppHandle, state: State<'_, AppState>, path: String) -> Result<IndexStats, String> {
-    let path = vault::display_path(Path::new(&path));
+    let path = vault::vault_key(&path);
     let path_buf = PathBuf::from(&path);
     if !path_buf.is_dir() {
         return Err(format!("不是目录：{path}"));
@@ -2295,6 +2296,7 @@ pub fn run() {
             let db_path = data_dir.join("yebian.sqlite");
             let index_path = data_dir.join("yebian-index.sqlite");
             let store = Arc::new(Store::open(&db_path).map_err(std::io::Error::other)?);
+            let _ = store.normalize_vault_paths();
             let sink_handle = app.handle().clone();
             let status_sink: indexer::StatusSink = Arc::new(move |status| {
                 let _ = sink_handle.emit("index-status", status);
@@ -2307,7 +2309,7 @@ pub fn run() {
             let stored_vault = store
                 .get_vault()
                 .unwrap_or(None)
-                .map(|path| vault::display_path(Path::new(&path)));
+                .map(|path| vault::vault_key(&path));
             if let Some(path) = &stored_vault {
                 if !Path::new(path).is_dir() {
                     log::warn!("saved vault is missing, falling back: {path}");
@@ -2498,6 +2500,14 @@ pub fn run() {
             get_stats,
             get_index_status,
             open_external_url,
+            browser::browser_open,
+            browser::browser_set_bounds,
+            browser::browser_set_visible,
+            browser::browser_navigate,
+            browser::browser_reload,
+            browser::browser_go,
+            browser::browser_url,
+            browser::browser_close,
             production_providers,
             production_models,
             production_price,
