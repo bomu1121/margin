@@ -4453,6 +4453,21 @@
       "production engine forms still expose provider/model internals; they were regrouped, not removed",
       "no installer rebuild in this round"
     ]
+  },
+  "vaultPathIdentity20261204": {
+    "symptom": "automation showed 0 subscriptions while 9 rows existed",
+    "rootCause": "settings.vault_path used backslashes; production tables matched forward slashes exactly",
+    "fix": "vault_key normalization on set_vault + startup migration of jobs/subscriptions/seen videos",
+    "verification": {
+      "subscriptions": 9,
+      "jobs": 420,
+      "seenVideos": 561,
+      "reproWithBackslashPath": "still 9 subscriptions / 100 listed jobs",
+      "cargoTest": "413 passed / 0 failed / 12 ignored",
+      "verifySettings": "33/33",
+      "verifyShell": "55/55",
+      "verifySidebar": "48/48"
+    },
+    "screenshot": "shots/p358-subscriptions-restored.png"
   }
-
 }

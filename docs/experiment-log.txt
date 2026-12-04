@@ -6307,3 +6307,11 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **验证**：`verify-settings.mjs` **33/33**（新增 `settings-switch-resets-scroll`，120 → 0）；`verify-shell.mjs` **55/55**；`verify-panels.mjs` **27/27**（需先打开有对话历史的笔记）；`verify-sidebar.mjs` **48/48**；`verify-scrollbars.mjs` 通过；`probe-codex-shell.mjs --diff docs/codex-shell-baseline.json` 无差异；`cargo check --manifest-path src-tauri/Cargo.toml --no-default-features` 通过（50 条既有 warning）；`cargo test --manifest-path src-tauri/Cargo.toml --lib --no-default-features` **412 passed / 0 failed / 12 ignored**；`npm run build` main **845.99 kB / gzip 279.54 kB**、CSS **452.25 kB / gzip 69.77 kB**。
 - **截图**：`shots/p357f-appearance.png`、`p357f-automation.png`、`p357f-notify.png`、`p357f-bili.png`、`p357f-sync.png`、`p357f-glossary.png`、`p357f-mcp.png`、`p357f-about.png`、`p357f-dark-automation.png`、`p357g-narrow-automation.png`；补补 `p357h-appearance.png`、`p357h-1040.png`。
 - **边界**：设置只在本机；云同步没有账号/扫码登录，仍是服务器地址 + 笔记库 ID + Token；通知没有「发送测试通知」；MCP 不是沙箱，页面只说明风险；制作引擎的服务商/模型/价格字段仍在，本轮做重组、降噪、统一控件，不删除引擎能力；未重打安装包，本轮验收是 dev WebView2 + CDP。
+
+2026-12-04 — P358 笔记库路径分隔符统一
+
+- **现象**：制作台「自动化」显示 `订阅的 UP 主 共 0 个`，右栏累计用量 `—`，任务列表为空；用户以为数据被设置页改造清空。
+- **排查**：直接查 `yebian.sqlite`，`production_subscriptions` 9 条、`production_jobs` 420 条、`production_seen_videos` 561 条都在，vault_path 全是 `D:/Develop/yebian/sample-vault`；`settings.vault_path` 却是 `D:\Develop\yebian\sample-vault`。`list_subscriptions` / `list_jobs_for_vault` / seen 查询都按原始字符串 `=` 匹配，于是整库数据被隐藏。
+- **修复**：新增 `vault::vault_key`（反斜杠转正斜杠、盘符大写、去尾斜杠、保留 `D:/` 根）；`set_vault` 入库与状态写入前归一化；启动时 `Store::normalize_vault_paths()` 迁移 `production_jobs` / `production_subscriptions` / `production_seen_videos`。
+- **验证**：用 `D:\Develop\yebian\sample-vault` 重新 `set_vault` 后 `get_vault()` 返回 `D:/...`，`production_subscriptions` 仍 9 条、`production_list` 100 条；`cargo test --lib` **413 passed / 0 failed / 12 ignored**；`verify-settings` **33/33**（滚动复位检查改为固定容器高度制造溢出）；`verify-shell` **55/55**；`verify-sidebar` **48/48**。截图 `shots/p358-subscriptions-restored.png`。
+- **边界**：只规范化 Windows 路径分隔符与盘符大小写，不做符号链接/大小写全路径归一；Linux/macOS 路径只做尾斜杠处理。
