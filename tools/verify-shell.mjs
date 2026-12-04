@@ -43,6 +43,20 @@ try {
   await waitFor(`!!document.querySelector('.shell-app')`, 'shell after width reset', 8000)
   await cdp.evaluate(`location.hash = '#/note'`)
   await sleep(700)
+  // An HTML note renders without the right rail. The checks below need the
+  // standard markdown layout, so walk a few visible tree rows if the last
+  // opened note happens to be an HTML page.
+  if (await cdp.evaluate(`!!document.querySelector('.html-note-mode')`)) {
+    await cdp.evaluate(`(async () => {
+      const rows = [...document.querySelectorAll('.tree-scroll .note-row')].slice(0, 12)
+      for (const row of rows) {
+        row.click()
+        await new Promise((resolve) => setTimeout(resolve, 260))
+        if (!document.querySelector('.html-note-mode')) return
+      }
+    })()`)
+    await sleep(400)
+  }
 
   const structure = await cdp.evaluate(`(() => {
     const rail = document.querySelector('.shell-rail')
@@ -236,6 +250,48 @@ try {
   const sidebarResizerWidth = await cdp.evaluate(`Math.round(document.querySelector('.shell-sidebar-resizer')?.getBoundingClientRect().width || 0)`)
   check('sidebar-resizer-hit-area', sidebarResizerWidth === 16, `${sidebarResizerWidth}px`)
 
+  // The collapse animation must not leak into a live drag: the line is placed
+  // immediately, so an animated track leaves the surface edge behind it.
+  const resizeTrack = await cdp.evaluate(`(async () => {
+    const resizer = document.querySelector('.shell-sidebar-resizer')
+    const sidebar = document.querySelector('.shell-sidebar')
+    const inner = document.querySelector('.shell-sidebar-inner')
+    if (!resizer || !sidebar || !inner) return null
+    const start = inner.getBoundingClientRect().width
+    const rect = resizer.getBoundingClientRect()
+    const x = rect.left + rect.width / 2
+    const y = rect.top + 80
+    resizer.dispatchEvent(new PointerEvent('pointerdown', {
+      bubbles: true, clientX: x, clientY: y, pointerId: 7, button: 0,
+    }))
+    const samples = []
+    for (let step = 1; step <= 4; step += 1) {
+      window.dispatchEvent(new PointerEvent('pointermove', {
+        bubbles: true, clientX: x + step * 12, clientY: y, pointerId: 7,
+      }))
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      const sidebarRect = sidebar.getBoundingClientRect()
+      const resizerRect = resizer.getBoundingClientRect()
+      samples.push({
+        track: sidebarRect.width,
+        inner: inner.getBoundingClientRect().width,
+        gap: (resizerRect.left + resizerRect.width / 2) - sidebarRect.right,
+      })
+    }
+    window.dispatchEvent(new PointerEvent('pointerup', {
+      bubbles: true, clientX: x + 48, clientY: y, pointerId: 7,
+    }))
+    resizer.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    return { start, samples }
+  })()`)
+  check('sidebar-resize-tracks-divider',
+    Boolean(resizeTrack) && resizeTrack.samples.every((sample) =>
+      Math.abs(sample.track - sample.inner) <= 1 && Math.abs(sample.gap) <= 0.75),
+    resizeTrack
+      ? resizeTrack.samples.map((sample) => `${Math.round(sample.track)}/${Math.round(sample.inner)}/${sample.gap.toFixed(2)}`).join(' ')
+      : 'resizer missing')
+
   const railWasOpen = await cdp.evaluate(`!document.querySelector('.note-layout')?.classList.contains('rail-collapsed')`)
   if (railWasOpen) {
     await press('r', { ctrlKey: true, altKey: true })
@@ -256,6 +312,8 @@ try {
       headerHeight: document.querySelector('.rail-top')?.getBoundingClientRect().height || 0,
       activeLabel: document.querySelector('.rail-tabs [aria-selected="true"]')?.textContent.trim() || '',
       tabCount: document.querySelectorAll('.rail-tabs [role="tab"]').length,
+      topButtonCount: document.querySelectorAll('.rail-top button').length,
+      topCollapseCount: document.querySelectorAll('.rail-top .rail-collapse').length,
     }
   })()`)
   check('right-rail-default-width', Math.abs(railMotion.width - 400) <= 2, `${railMotion.width}px`)
@@ -265,12 +323,17 @@ try {
   check('right-rail-workspace-header',
     Math.abs(railMotion.headerHeight - 48) <= 1 && railMotion.tabCount >= 4 && railMotion.activeLabel.length > 0,
     `${railMotion.headerHeight}px / ${railMotion.tabCount} tabs / ${railMotion.activeLabel}`)
+  check('right-rail-single-collapse',
+    railMotion.topButtonCount === railMotion.tabCount && railMotion.topCollapseCount === 0,
+    `${railMotion.topButtonCount} buttons / ${railMotion.tabCount} tabs / ${railMotion.topCollapseCount} in-rail collapse`)
 
   const railWidthBeforeKey = railMotion.width
   await cdp.evaluate(`document.querySelector('.rail-resizer')?.dispatchEvent(new KeyboardEvent('keydown', {
     key: 'ArrowRight', code: 'ArrowRight', shiftKey: true, bubbles: true, cancelable: true,
   }))`)
-  await sleep(120)
+  // .note-layout transitions grid-template-columns over 180ms; sample after
+  // the transition instead of catching a half-resized 372px frame.
+  await sleep(320)
   const railWidthAfterKey = await cdp.evaluate(`Math.round(document.querySelector('.rail')?.getBoundingClientRect().width || 0)`)
   check('right-rail-keyboard-resize', Math.abs((railWidthBeforeKey - railWidthAfterKey) - 32) <= 2,
     `${railWidthBeforeKey}px -> ${railWidthAfterKey}px`)
@@ -340,8 +403,37 @@ try {
   if (crumb) {
     await cdp.evaluate(`[...document.querySelectorAll('.shell-crumbs button')].at(-1).click()`)
     await sleep(250)
-    const context = await cdp.evaluate(`document.querySelector('.side-context-path')?.textContent.replace(/\\s+/g, ' ').trim() || ''`)
-    check('breadcrumb-reveals-folder', context.includes(crumb.label), context)
+    // P348 removed the duplicate "当前位置" block. A shell breadcrumb now
+    // reveals the folder directly in the tree, so assert that the matching
+    // row exists and is scrolled into view instead of reading a sidebar copy.
+    const reveal = await cdp.evaluate(`(() => {
+      const wanted = ${JSON.stringify(crumb.label)}
+      const rows = [...document.querySelectorAll('.side-scroll .folder-row[data-folder]')]
+      // Prefer the row that received focus. Virtual rows can be swapped while
+      // the tree expands, so fall back to the row whose label matches the crumb.
+      const row = document.activeElement?.closest?.('.folder-row') ||
+        rows.find((r) => r.querySelector('.tree-name')?.textContent.trim() === wanted)
+      const sc = document.querySelector('.side-scroll')
+      if (!row || !sc) return { found: false }
+      const r = row.getBoundingClientRect()
+      const s = sc.getBoundingClientRect()
+      return {
+        found: true,
+        focused: document.activeElement === row,
+        // focus() can be undone when Vue swaps the virtual row node during the
+        // reveal; the durable contract is that this row is the tree tab stop.
+        tabstop: row.getAttribute('tabindex') === '0',
+        visible: r.top >= s.top - 1 && r.bottom <= s.bottom + 1,
+        label: row.querySelector('.tree-name')?.textContent.trim() || '',
+      }
+    })()`)
+    check(
+      'breadcrumb-reveals-folder',
+      reveal.found && reveal.visible && (reveal.focused || reveal.tabstop) && reveal.label.includes(crumb.label),
+      JSON.stringify(reveal),
+    )
+    const sideContexts = await cdp.evaluate(`document.querySelectorAll('.side-context').length`)
+    check('sidebar-context-removed', sideContexts === 0, `${sideContexts} blocks`)
   } else {
     check('breadcrumb-reveals-folder', false, 'no folder crumb on current note')
   }
@@ -386,12 +478,115 @@ try {
   await cdp.send('Emulation.clearDeviceMetricsOverride')
   await sleep(300)
 
+  // Clicking a note that is already on screen only changes the selection; it
+  // must not scroll/centre the tree (Codex keeps the list still).
+  const treeClick = await cdp.evaluate(`(async () => {
+    const scroller = document.querySelector('.tree-scroll')
+    const rows = [...document.querySelectorAll('.tree-scroll .note-row')]
+    if (!scroller || rows.length < 3) return null
+    const view = scroller.getBoundingClientRect()
+    const candidates = rows.filter((row) => {
+      const rect = row.getBoundingClientRect()
+      return rect.top >= view.top + 60 && rect.bottom <= view.bottom - 20
+    })
+    const target = candidates[Math.floor(candidates.length / 2)]
+    if (!target) return null
+    const hashBefore = location.hash
+    const scrollBefore = scroller.scrollTop
+    const topBefore = target.getBoundingClientRect().top
+    target.click()
+    await new Promise((resolve) => setTimeout(resolve, 450))
+    const active = document.querySelector('.tree-scroll .note-row.is-active')
+    const result = {
+      scrollBefore: Math.round(scrollBefore),
+      scrollAfter: Math.round(scroller.scrollTop),
+      topBefore: Math.round(topBefore),
+      topAfter: active ? Math.round(active.getBoundingClientRect().top) : null,
+      sameRow: active === target,
+    }
+    location.hash = hashBefore
+    await new Promise((resolve) => setTimeout(resolve, 450))
+    return result
+  })()`)
+  check('sidebar-click-keeps-scroll',
+    Boolean(treeClick)
+      && treeClick.sameRow
+      && Math.abs(treeClick.scrollAfter - treeClick.scrollBefore) <= 1
+      && treeClick.topAfter !== null
+      && Math.abs(treeClick.topAfter - treeClick.topBefore) <= 1,
+    treeClick ? JSON.stringify(treeClick) : 'no visible note rows')
+
   await press(',', { ctrlKey: true })
   await waitFor(`location.hash.startsWith('#/settings')`, 'Ctrl+, settings')
   check('ctrl-comma-settings', true)
+  const brand = await cdp.evaluate(`(() => {
+    const el = document.querySelector('.shell-brand')
+    return el ? { icon: !!el.querySelector('svg.brand-mark'), text: el.textContent.trim(), logoLeft: !!document.querySelector('.shell-rail .shell-logo') } : null
+  })()`)
+  check('brand-is-platform-icon', Boolean(brand?.icon) && brand?.text === '文溯', JSON.stringify(brand))
+  check('rail-logo-removed', brand?.logoLeft === false)
+  await cdp.evaluate(`document.querySelector('.shell-brand').click()`)
+  await waitFor(`location.hash.startsWith('#/note')`, 'brand returns to note')
+  check('brand-returns-to-note', true)
+  await press(',', { ctrlKey: true })
+  await waitFor(`location.hash.startsWith('#/settings')`, 'Ctrl+, settings again')
   await press('1', { ctrlKey: true })
   await waitFor(`location.hash.startsWith('#/note')`, 'return from settings')
   check('settings-keeps-shell', true)
+
+  // Rail buttons used to carry both a native title and the custom tooltip, so
+  // hovering produced two bubbles. The custom bubble is the only source now.
+  const duplicateRailTitles = await cdp.evaluate(`[
+    ...document.querySelectorAll('.shell-rail .shell-rail-item')
+  ].filter((element) => element.querySelector('.shell-rail-tip') && element.hasAttribute('title'))
+    .map((element) => element.getAttribute('aria-label'))`)
+  check('rail-tooltip-single-source', duplicateRailTitles.length === 0,
+    duplicateRailTitles.join(' / ') || 'no native titles')
+
+  await cdp.evaluate(`document.querySelector('.shell-rail-sync').click()`)
+  await waitFor(`!!document.querySelector('.shell-sync-popover')`, 'sync popover open')
+  await waitFor(`(() => {
+    const text = document.querySelector('.shell-sync-popover')?.innerText || ''
+    return text && !text.includes('读取中') && !text.includes('正在读取同步状态')
+  })()`, 'sync popover status loaded')
+  const syncPopover = await cdp.evaluate(`(() => {
+    const popover = document.querySelector('.shell-sync-popover')
+    const rect = popover.getBoundingClientRect()
+    return {
+      text: popover.innerText,
+      expanded: document.querySelector('.shell-rail-sync')?.getAttribute('aria-expanded'),
+      passwordInputs: popover.querySelectorAll('input[type="password"]').length,
+      withinViewport: rect.left >= 0 && rect.top >= 0 && rect.bottom <= window.innerHeight + 1,
+      primary: popover.querySelector('.shell-sync-primary')?.innerText || '',
+      secondary: [...popover.querySelectorAll('.shell-sync-secondary button')].map((button) => button.innerText),
+    }
+  })()`)
+  check('sync-popover-open', syncPopover.expanded === 'true', syncPopover.expanded || 'missing')
+  check('sync-popover-has-status-layers',
+    syncPopover.text.includes('已跟踪项')
+      && syncPopover.text.includes('自动拉取')
+      && syncPopover.text.includes('连接')
+      && syncPopover.text.includes('Token'),
+    syncPopover.text.replace(/\n+/g, ' | ').slice(0, 220))
+  check('sync-popover-has-actions',
+    (syncPopover.primary.includes('立即同步')
+      || syncPopover.primary.includes('正在同步')
+      || syncPopover.primary.includes('去配置'))
+      && syncPopover.secondary.some((label) => label.includes('重新体检'))
+      && syncPopover.secondary.some((label) => label.includes('同步设置')),
+    `${syncPopover.primary} / ${syncPopover.secondary.join(' / ')}`)
+  check('sync-popover-never-renders-token', syncPopover.passwordInputs === 0)
+  check('sync-popover-fits-viewport', syncPopover.withinViewport)
+
+  await press('Escape')
+  await waitFor(`!document.querySelector('.shell-sync-popover')`, 'sync popover escape')
+  check('sync-popover-escape', true)
+
+  await cdp.evaluate(`document.querySelector('.shell-rail-sync').click()`)
+  await waitFor(`!!document.querySelector('.shell-sync-popover')`, 'sync popover reopen')
+  await cdp.evaluate(`document.querySelector('.shell-main').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`)
+  await waitFor(`!document.querySelector('.shell-sync-popover')`, 'sync popover outside close')
+  check('sync-popover-outside-close', true)
 } finally {
   await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
   await cdp.evaluate(storedRailWidth === null

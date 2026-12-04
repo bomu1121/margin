@@ -38,7 +38,7 @@ if (!dryRun && dbFlag < 0) {
   try {
     const output = execSync('tasklist /FI "IMAGENAME eq yebian.exe"', { encoding: 'utf8' })
     if (/yebian\.exe/i.test(output)) {
-      fail('页边笔记正在运行。先完全退出应用，再运行这个命令。')
+      fail('文溯正在运行。先完全退出应用，再运行这个命令。')
     }
   } catch {
     // tasklist can fail on non-Windows; the DB write below will surface it.
@@ -70,5 +70,5 @@ console.log(`${dryRun ? '将标记' : '已标记'} ${changed} / ${before} 条同
 console.log(
   dryRun
     ? '这是 dry-run，没有修改数据库。'
-    : '现在打开页边笔记，等它完成一次同步；这台机器的本地内容会以新的 HLC 重推，另一台随后拉取，另一台多出来的旧路径也会被删除。',
+    : '现在打开文溯，等它完成一次同步；这台机器的本地内容会以新的 HLC 重推，另一台随后拉取，另一台多出来的旧路径也会被删除。',
 )

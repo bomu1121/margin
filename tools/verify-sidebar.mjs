@@ -37,6 +37,7 @@ const targetNote = `---
 标题: 目标笔记
 类型: 测试
 创建日期: 2026-11-05
+发布日期: 2026-11-05
 领域: 测试
 tags:
 - 领域/测试
@@ -63,6 +64,7 @@ const linkSource = `---
 标题: 链接源
 类型: 测试
 创建日期: 2026-11-05
+发布日期: 2026-10-01
 领域: 测试
 tags:
 - 领域/测试
@@ -313,6 +315,511 @@ const foldersVisible = await evaluate(`({
 check('empty-folders-visible', expandResearch && foldersVisible.archive && foldersVisible.empty,
   JSON.stringify(foldersVisible))
 
+// The file tree follows Codex's row grammar: folders keep one icon slot and
+// notes have no leading file glyph; a note title starts under its parent
+// folder's name, not under the folder glyph.
+const treeGeometry = await evaluate(`(() => {
+  const folder = window.__v.folder('研究')
+  const note = window.__v.noteRow('目标笔记')
+  if (!folder || !note) return null
+  const name = folder.querySelector('.tree-name')?.getBoundingClientRect()
+  const title = note.querySelector('.tree-title')?.getBoundingClientRect()
+  return {
+    nameLeft: name?.left ?? null,
+    titleLeft: title?.left ?? null,
+    hasNoteLead: !!note.querySelector('.tree-lead'),
+    hasFolderCount: !!folder.querySelector('.tree-count'),
+    hasFolderMeta: !!folder.querySelector('.tree-meta'),
+  }
+})()`)
+check('tree-note-aligns-folder-name',
+  !!treeGeometry && !treeGeometry.hasNoteLead &&
+    Math.abs(treeGeometry.nameLeft - treeGeometry.titleLeft) < 0.5,
+  JSON.stringify(treeGeometry))
+check('tree-folder-trailing-meta-removed',
+  !!treeGeometry && !treeGeometry.hasFolderCount && !treeGeometry.hasFolderMeta,
+  JSON.stringify(treeGeometry))
+
+// P348: the header is a single line; the count must share the title's
+// baseline, and the old duplicate "当前位置" block stays gone.
+const headerGeometry = await evaluate(`(() => {
+  const bottom = (el) => {
+    if (!el) return null
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    return range.getBoundingClientRect().bottom
+  }
+  return {
+    titleBottom: bottom(document.querySelector('.side-title')),
+    totalBottom: bottom(document.querySelector('.side-total')),
+    contexts: document.querySelectorAll('.side-context').length,
+  }
+})()`)
+check('side-title-total-aligned',
+  headerGeometry.titleBottom !== null &&
+    Math.abs(headerGeometry.titleBottom - headerGeometry.totalBottom) < 0.6,
+  JSON.stringify(headerGeometry))
+check('sidebar-context-removed', headerGeometry.contexts === 0, `${headerGeometry.contexts} blocks`)
+
+// Switching folder/UP must not move the toolbar or the first content row.
+const switchGeometry = await evaluate(`(async () => {
+  const sample = async (label) => {
+    const btn = [...document.querySelectorAll('.side-view-switch button')]
+      .find((b) => b.textContent.includes(label))
+    btn.click()
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    const sc = document.querySelector('.side-scroll')
+    const first = document.querySelector('.tree-body .tree-row, .up-head')
+    return {
+      bar: document.querySelector('.side-view-bar')?.getBoundingClientRect().height ?? null,
+      width: sc?.clientWidth ?? null,
+      firstTop: first?.getBoundingClientRect().top ?? null,
+    }
+  }
+  const up = await sample('UP')
+  const folder = await sample('文件')
+  return { up, folder }
+})()`)
+check('grouping-switch-no-layout-jump',
+  Math.abs(switchGeometry.up.bar - switchGeometry.folder.bar) < 0.5 &&
+    switchGeometry.up.width === switchGeometry.folder.width &&
+    Math.abs(switchGeometry.up.firstTop - switchGeometry.folder.firstTop) < 0.5,
+  JSON.stringify(switchGeometry))
+
+// UP groups use the same row grammar as folders: a real button, no repeated
+// file glyph on notes, and note titles start under the UP name.
+await evaluate(`[...document.querySelectorAll('.side-view-switch button')]
+  .find((b) => b.textContent.includes('UP')).click()`)
+await sleep(250)
+const upGeometry = await evaluate(`(() => {
+  const head = document.querySelector('.up-head')
+  const name = document.querySelector('.up-name')
+  const row = document.querySelector('.up-row')
+  const title = row?.querySelector('.tree-title')
+  return {
+    button: head?.tagName || '',
+    hasLead: !!row?.querySelector('.tree-lead'),
+    nameLeft: name?.getBoundingClientRect().left ?? null,
+    titleLeft: title?.getBoundingClientRect().left ?? null,
+  }
+})()`)
+check('up-groups-use-tree-rows',
+  upGeometry.button === 'BUTTON' && !upGeometry.hasLead &&
+    upGeometry.nameLeft !== null &&
+    Math.abs(upGeometry.nameLeft - upGeometry.titleLeft) < 0.5,
+  JSON.stringify(upGeometry))
+
+const upCollapse = await evaluate(`(async () => {
+  const group = document.querySelector('.up-group')
+  const head = group?.querySelector('.up-head')
+  if (!head) return null
+  const before = group.querySelectorAll('.up-row').length
+  head.click()
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  const collapsed = {
+    expanded: head.getAttribute('aria-expanded'),
+    rows: group.querySelectorAll('.up-row').length,
+    count: group.querySelector('.up-count')?.textContent.trim() || '',
+  }
+  head.click()
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  const restored = {
+    expanded: head.getAttribute('aria-expanded'),
+    rows: group.querySelectorAll('.up-row').length,
+  }
+  return { before, collapsed, restored }
+})()`)
+check('up-group-collapses',
+  !!upCollapse && upCollapse.collapsed.expanded === 'false' &&
+    upCollapse.collapsed.rows === 0 && upCollapse.collapsed.count.includes('篇') &&
+    upCollapse.restored.rows === upCollapse.before,
+  JSON.stringify(upCollapse))
+
+const upDates = await evaluate(`document.querySelectorAll('.up-date').length`)
+check('up-list-hides-video-date', upDates === 0, `${upDates} date cells`)
+
+// Search owns the toolbar while a query is active: the file/UP switch, sort
+// and refresh controls disappear, and results are grouped by folder so rows
+// only need a title. The old per-row path, "正文命中" prefix and map launcher
+// are gone.
+await evaluate(`(() => {
+  const input = document.querySelector('.side-filter')
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+  setter.call(input, '目标笔记')
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+})()`)
+await waitFor(`document.querySelectorAll('.search-row').length > 0`, 'search results')
+const searchState = await evaluate(`(() => {
+  const bar = document.querySelector('.side-search-bar')
+  return {
+    viewBar: !!document.querySelector('.side-view-bar'),
+    barHeight: bar ? bar.getBoundingClientRect().height : null,
+    barText: bar?.innerText.replace(/\\s+/g, ' ') || '',
+    groups: [...document.querySelectorAll('.search-group-head')].map((h) => h.innerText.replace(/\\s+/g, ' ')),
+    rows: document.querySelectorAll('.search-row').length,
+    maps: document.querySelectorAll('.side-search-map').length,
+    legacyCards: document.querySelectorAll('.side-search-row, .side-search-path').length,
+    leads: document.querySelectorAll('.search-row .tree-lead').length,
+  }
+})()`)
+check('search-replaces-view-toolbar',
+  !searchState.viewBar && Math.abs(searchState.barHeight - 34) < 0.5 &&
+    searchState.barText.includes('条结果'),
+  JSON.stringify(searchState))
+check('search-groups-by-folder',
+  searchState.groups.length > 0 && searchState.groups.some((g) => g.includes('研究')),
+  JSON.stringify(searchState.groups))
+check('search-rows-keep-one-job',
+  searchState.maps === 0 && searchState.legacyCards === 0 && searchState.leads === 0 &&
+    searchState.rows > 0,
+  JSON.stringify(searchState))
+
+const searchCollapse = await evaluate(`(async () => {
+  const head = document.querySelector('.search-group-head')
+  const group = head.closest('.search-group')
+  const before = document.querySelectorAll('.search-group .search-row').length
+  head.click()
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  const collapsed = {
+    expanded: head.getAttribute('aria-expanded'),
+    rows: group.querySelectorAll('.search-row').length,
+  }
+  head.click()
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  return { before, collapsed, restored: document.querySelectorAll('.search-group .search-row').length }
+})()`)
+check('search-group-collapses',
+  searchCollapse.collapsed.expanded === 'false' &&
+    searchCollapse.collapsed.rows === 0 &&
+    searchCollapse.restored === searchCollapse.before,
+  JSON.stringify(searchCollapse))
+
+const searchKeys = await evaluate(`(async () => {
+  const input = document.querySelector('.side-filter')
+  input.focus()
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+  await new Promise((r) => setTimeout(r, 40))
+  const first = document.querySelector('.search-row.is-search-active')?.id || ''
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+  await new Promise((r) => setTimeout(r, 40))
+  const second = document.querySelector('.search-row.is-search-active')?.id || ''
+  return { first, second }
+})()`)
+check('search-keyboard-navigates',
+  searchKeys.first.startsWith('side-search-') &&
+    searchKeys.second.startsWith('side-search-') &&
+    searchKeys.first !== searchKeys.second,
+  JSON.stringify(searchKeys))
+
+// Esc leaves search entirely: the query clears, result rows disappear and the
+// folder/UP toolbar comes back instead of leaving a half-active search shell.
+const searchEsc = await evaluate(`(async () => {
+  const input = document.querySelector('.side-filter')
+  input.focus()
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  await new Promise((r) => setTimeout(r, 220))
+  return {
+    value: input.value,
+    results: document.querySelectorAll('.search-row').length,
+    viewBar: !!document.querySelector('.side-view-bar'),
+  }
+})()`)
+check('search-esc-clears',
+  searchEsc.value === '' && searchEsc.results === 0 && searchEsc.viewBar,
+  JSON.stringify(searchEsc))
+
+await evaluate(`(() => {
+  const input = document.querySelector('.side-filter')
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+  setter.call(input, '不存在的词xyz')
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+})()`)
+await waitFor(`!!document.querySelector('.search-empty')`, 'search empty state')
+const emptyState = await evaluate(`document.querySelector('.search-empty')?.innerText.replace(/\\s+/g, ' ') || ''`)
+check('search-empty-state', emptyState.includes('不存在的词xyz'), emptyState)
+
+await evaluate(`(() => {
+  const input = document.querySelector('.side-filter')
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+  setter.call(input, '')
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+})()`)
+await sleep(200)
+
+await evaluate(`[...document.querySelectorAll('.side-view-switch button')]
+  .find((b) => b.textContent.includes('文件')).click()`)
+await sleep(250)
+
+// Hover keeps the folder glyph (open vs. closed is the only icon change) and
+// never paints a second disclosure glyph; hovered notes reserve the action
+// width instead of letting the title run underneath.
+// WebView2 does not update CSS :hover from synthesized mouseMoved events when
+// the native window is behind another app, so force the pseudo-class through
+// CDP. This still exercises the real selectors, transitions and computed styles.
+await send('DOM.enable')
+await send('CSS.enable')
+async function forceRowStates(key, states) {
+  const doc = await send('DOM.getDocument', { depth: 0 })
+  const node = await send('DOM.querySelector', {
+    nodeId: doc.root.nodeId,
+    selector: `[data-key="${key.replaceAll('"', '\\"')}"]`,
+  })
+  if (!node.nodeId) return false
+  await send('CSS.forcePseudoState', {
+    nodeId: node.nodeId,
+    forcedPseudoClasses: states,
+  })
+  return true
+}
+async function forceRowHover(key, hover) {
+  return forceRowStates(key, hover ? ['hover'] : [])
+}
+await send('Page.bringToFront')
+await evaluate(`window.focus()`)
+await sleep(120)
+const folderHoverKey = await evaluate(`window.__v.folder('研究')?.dataset.key ?? ''`)
+const folderHoverForced = await forceRowHover(folderHoverKey, true)
+await sleep(240)
+const folderHover = await evaluate(`(() => {
+  const row = window.__v.folder('研究')
+  if (!row) return null
+  return {
+    glyph: !!row.querySelector('.tree-folder-glyph'),
+    disclosure: !!row.querySelector('.tree-disclosure'),
+    background: getComputedStyle(row).backgroundColor,
+    selected: row.classList.contains('is-selected'),
+  }
+})()`)
+check('tree-folder-hover-keeps-folder-glyph',
+  folderHoverForced && !!folderHover &&
+    folderHover.glyph && !folderHover.disclosure && !folderHover.selected,
+  JSON.stringify(folderHover))
+
+// Pressing an already-hovered folder must not add a darker :active tint.
+// Codex keeps the same row surface from pointer-down through click.
+const folderPressForced = await forceRowStates(folderHoverKey, ['hover', 'active'])
+await sleep(180)
+const folderPressed = await evaluate(`(() => {
+  const row = window.__v.folder('研究')
+  if (!row) return null
+  return {
+    background: getComputedStyle(row).backgroundColor,
+    selected: row.classList.contains('is-selected'),
+    active: row.classList.contains('is-active'),
+  }
+})()`)
+check('tree-folder-press-keeps-tint',
+  folderPressForced && !!folderHover && !!folderPressed &&
+    folderPressed.background === folderHover.background &&
+    !folderPressed.selected && !folderPressed.active,
+  JSON.stringify({ hover: folderHover?.background, pressed: folderPressed?.background }))
+await forceRowStates(folderHoverKey, [])
+await sleep(200)
+
+const noteHoverKey = await evaluate(`window.__v.noteRow('目标笔记')?.dataset.key ?? ''`)
+const noteHoverForced = await forceRowHover(noteHoverKey, true)
+await sleep(220)
+const noteHover = await evaluate(`(() => {
+  const row = window.__v.noteRow('目标笔记')
+  if (!row) return null
+  const text = row.querySelector('.tree-text')
+  const meta = row.querySelector('.tree-meta')
+  const actions = row.querySelector('.tree-actions')
+  return {
+    meta: getComputedStyle(meta).opacity,
+    actions: getComputedStyle(actions).opacity,
+    reserve: getComputedStyle(text).paddingRight,
+  }
+})()`)
+check('tree-note-hover-reserves-actions',
+  noteHoverForced && !!noteHover &&
+    noteHover.meta === '0' && noteHover.actions === '1' && noteHover.reserve === '62px',
+  JSON.stringify(noteHover))
+await forceRowHover(noteHoverKey, false)
+await sleep(200)
+
+// The action bar is hover-only. Clicking a folder leaves DOM focus on the row,
+// which must not keep the buttons visible after the pointer leaves.
+const folderClickRect = await evaluate(`(() => {
+  const row = window.__v.folder('研究')
+  if (!row) return null
+  row.scrollIntoView({ block: 'center' })
+  const rect = row.getBoundingClientRect()
+  return { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+})()`)
+if (folderClickRect) {
+  await send('Input.dispatchMouseEvent', {
+    type: 'mousePressed', x: folderClickRect.x + 100, y: folderClickRect.y + folderClickRect.height / 2,
+    button: 'left', clickCount: 1, pointerType: 'mouse',
+  })
+  await send('Input.dispatchMouseEvent', {
+    type: 'mouseReleased', x: folderClickRect.x + 100, y: folderClickRect.y + folderClickRect.height / 2,
+    button: 'left', clickCount: 1, pointerType: 'mouse',
+  })
+  await sleep(350)
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 900, y: 700, button: 'none', pointerType: 'mouse' })
+  await sleep(350)
+}
+const hoverOnly = await evaluate(`(() => {
+  const row = window.__v.folder('研究')
+  if (!row) return null
+  const actions = row.querySelector('.tree-actions')
+  return {
+    opacity: getComputedStyle(actions).opacity,
+    selected: row.classList.contains('is-selected'),
+    aria: row.getAttribute('aria-selected'),
+    focusWithin: row.matches(':focus-within'),
+    focusVisible: row.matches(':focus-visible'),
+  }
+})()`)
+check('tree-actions-hover-only',
+  !!hoverOnly && hoverOnly.opacity === '0' && !hoverOnly.selected && hoverOnly.aria === 'false' &&
+    hoverOnly.focusWithin && !hoverOnly.focusVisible,
+  JSON.stringify(hoverOnly))
+// Restore the expanded state consumed by the click above.
+await evaluate(`(() => {
+  const row = window.__v.folder('研究')
+  if (row && row.getAttribute('aria-expanded') === 'false') row.click()
+})()`)
+await sleep(420)
+
+// The action buttons paint directly on the row background; a background on
+// the wrapper double-tints the row and produces a nested inner rounded box.
+const actionsShell = await evaluate(`(() => {
+  const row = window.__v.folder('研究')
+  if (!row) return null
+  const actions = row.querySelector('.tree-actions')
+  const rect = actions.getBoundingClientRect()
+  const buttons = [...actions.querySelectorAll('button')].map((button) => button.getBoundingClientRect())
+  return {
+    background: getComputedStyle(actions).backgroundImage,
+    width: rect.width,
+    height: rect.height,
+    firstLeft: buttons[0]?.left ?? null,
+    lastRight: buttons[buttons.length - 1]?.right ?? null,
+    innerWidth: buttons.reduce((sum, button) => sum + button.width, 0) + Math.max(0, buttons.length - 1) * 2,
+  }
+})()`)
+check('tree-actions-single-surface',
+  !!actionsShell && actionsShell.background === 'none' &&
+    Math.abs(actionsShell.width - actionsShell.innerWidth) < 0.5 &&
+    Math.abs(actionsShell.firstLeft - (actionsShell.lastRight - actionsShell.width)) < 0.5,
+  JSON.stringify(actionsShell))
+
+// Leaving a context menu clears the temporary target selection.
+await evaluate(`(() => {
+  const row = window.__v.folder('研究')
+  if (row) window.__v.menuOn(row)
+})()`)
+await waitFor(`!!window.__v.menuItem('重命名')`, 'folder context menu')
+await evaluate(`document.querySelector('.ctx button')?.dispatchEvent(
+  new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+)`)
+await sleep(250)
+const menuCleared = await evaluate(`(() => {
+  const row = window.__v.folder('研究')
+  return row ? { aria: row.getAttribute('aria-selected'), selected: row.classList.contains('is-selected') } : null
+})()`)
+check('tree-folder-menu-clears-selection',
+  !!menuCleared && menuCleared.aria === 'false' && !menuCleared.selected,
+  JSON.stringify(menuCleared))
+
+// Ctrl-click is an explicit multi-select and may highlight folders; a plain
+// click must clear it again instead of leaving a project row active.
+await evaluate(`(() => {
+  const rows = [...document.querySelectorAll('.tree-body .folder-row')].slice(0, 2)
+  for (const row of rows) {
+    row.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }))
+  }
+})()`)
+await sleep(200)
+const multiSelect = await evaluate(`[...document.querySelectorAll('.tree-body .folder-row')].slice(0, 2)
+  .map((row) => ({
+    path: row.dataset.folder,
+    selected: row.classList.contains('is-selected'),
+    aria: row.getAttribute('aria-selected'),
+  }))`)
+await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+await sleep(200)
+const multiCleared = await evaluate(`[...document.querySelectorAll('.tree-body .folder-row')].slice(0, 2)
+  .map((row) => ({
+    path: row.dataset.folder,
+    selected: row.classList.contains('is-selected'),
+    aria: row.getAttribute('aria-selected'),
+  }))`)
+check('tree-folder-modifier-selection',
+  multiSelect.length === 2 && multiSelect.every((row) => row.selected && row.aria === 'true') &&
+    multiCleared.length === 2 && multiCleared.every((row) => !row.selected && row.aria === 'false'),
+  JSON.stringify({ multiSelect, multiCleared }))
+await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 8, y: 8, button: 'none', pointerType: 'mouse' })
+
+// A drag that ends without a drop is a transient operation. It must not leave
+// the source row (or a folder target) visually selected for the next command.
+const dragCleared = await evaluate(`(async () => {
+  const row = window.__v.noteRow('目标笔记')
+  if (!row) return null
+  const dt = new DataTransfer()
+  row.dispatchEvent(new DragEvent('dragstart', {
+    bubbles: true, cancelable: true, dataTransfer: dt,
+  }))
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  const during = row.classList.contains('is-selected')
+  row.dispatchEvent(new DragEvent('dragend', {
+    bubbles: true, cancelable: true, dataTransfer: dt,
+  }))
+  await new Promise((resolve) => setTimeout(resolve, 140))
+  return {
+    during,
+    after: row.classList.contains('is-selected'),
+    selectedRows: document.querySelectorAll('.note-row.is-selected').length,
+  }
+})()`)
+check('tree-dragend-clears-single-selection',
+  !!dragCleared && dragCleared.during && !dragCleared.after && dragCleared.selectedRows === 0,
+  JSON.stringify(dragCleared))
+
+// Collapsing a folder keeps the old rows on screen long enough to animate
+// away, and never leaves the folder in a persistent selected state.
+const folderMotion = await evaluate(`(async () => {
+  const folder = window.__v.folder('研究')
+  if (!folder) return null
+  folder.click()
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  const mid = {
+    expanded: folder.getAttribute('aria-expanded'),
+    ghost: !!document.querySelector('.tree-ghost'),
+    selected: folder.classList.contains('is-selected'),
+    active: folder.classList.contains('is-active'),
+  }
+  await new Promise((resolve) => setTimeout(resolve, 400))
+  const settled = { ghost: !!document.querySelector('.tree-ghost') }
+  folder.click()
+  await new Promise((resolve) => setTimeout(resolve, 400))
+  return { mid, settled, reopened: folder.getAttribute('aria-expanded') }
+})()`)
+check('tree-folder-collapse-motion',
+  !!folderMotion && folderMotion.mid.expanded === 'false' && folderMotion.mid.ghost &&
+    !folderMotion.mid.selected && !folderMotion.mid.active &&
+    !folderMotion.settled.ghost && folderMotion.reopened === 'true',
+  JSON.stringify(folderMotion))
+
+const rapidToggle = await evaluate(`(async () => {
+  const folder = window.__v.folder('研究')
+  if (!folder) return null
+  folder.click()
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  const firstGhost = document.querySelectorAll('.tree-ghost').length
+  folder.click()
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  const secondGhost = document.querySelectorAll('.tree-ghost').length
+  await new Promise((resolve) => setTimeout(resolve, 350))
+  return { firstGhost, secondGhost, expanded: folder.getAttribute('aria-expanded') }
+})()`)
+check('tree-folder-rapid-toggle',
+  !!rapidToggle && rapidToggle.firstGhost === 1 && rapidToggle.secondGhost === 0 &&
+    rapidToggle.expanded === 'true',
+  JSON.stringify(rapidToggle))
+
 // Open the target note and add one annotation to it.
 const opened = await evaluate(`(() => {
   const row = window.__v.noteRow('目标笔记')
@@ -350,6 +857,35 @@ await evaluate(`document.querySelector('.anno-composer-close')?.click()`)
 await waitFor(`!!document.querySelector('.rail .anno:not(.is-orphan)')`, 'annotation card')
 const quote = await evaluate(`document.querySelector('.rail .anno .anno-q')?.textContent.trim()`)
 check('annotation-added', opened && annotated && !!quote, quote ?? '')
+await sleep(300)
+
+// The annotation count is chrome-light metadata: no capsule, no border, just
+// a small gold dot and tabular number pinned near the row's right edge.
+const annoTree = await evaluate(`(() => {
+  const row = window.__v.noteRow('目标笔记')
+  if (!row) return null
+  const anno = row.querySelector('.tree-anno')
+  if (!anno) return null
+  const style = getComputedStyle(anno)
+  const dot = getComputedStyle(anno, '::before')
+  const rowRect = row.getBoundingClientRect()
+  const annoRect = anno.getBoundingClientRect()
+  return {
+    text: anno.textContent.trim(),
+    border: style.borderTopWidth,
+    backgroundImage: style.backgroundImage,
+    fontSize: style.fontSize,
+    dot: dot.content,
+    dotWidth: dot.width,
+    rightGap: rowRect.right - annoRect.right,
+  }
+})()`)
+check('tree-anno-lightweight',
+  !!annoTree && Number(annoTree.text) >= 1 && annoTree.border === '0px' &&
+    annoTree.backgroundImage === 'none' && annoTree.fontSize === '9.5px' &&
+    annoTree.dot !== 'none' && annoTree.dotWidth === '4px' &&
+    annoTree.rightGap >= 6 && annoTree.rightGap <= 8.5,
+  JSON.stringify(annoTree))
 
 const beforeId = dbRows('select id, rel_path from notes where rel_path = ?', '研究/目标笔记.md')[0] ?? null
 const beforeAnno = userRows('select note_id from annotations where quote = ?', quote)[0] ?? null
@@ -526,6 +1062,49 @@ const cards = await evaluate(`({
 })`)
 check('annotation-still-anchored', openedMoved && cards.normal >= 1 && cards.orphan === 0 && cards.text === quote,
   JSON.stringify(cards))
+
+// The video date is folded into the note byline instead of occupying a
+// sidebar column. The fixture target carries 发布日期: 2026-11-05.
+const byline = await evaluate(`({
+  date: document.querySelector('.note-byline .byline-date')?.textContent.trim() || '',
+  listDates: document.querySelectorAll('.up-date').length,
+})`)
+check('note-byline-shows-video-date',
+  byline.date.includes('2026-11-05') && byline.listDates === 0,
+  JSON.stringify(byline))
+
+// Enter from the search field opens the keyboard-highlighted result. Move to a
+// different note first so the assertion proves navigation, not a no-op.
+await evaluate(`(() => {
+  const btn = window.__v.folder('研究')
+  if (btn && btn.getAttribute('aria-expanded') === 'false') btn.click()
+  return true
+})()`)
+await sleep(300)
+await evaluate(`window.__v.noteRow('链接源')?.click()`)
+await waitFor(`document.querySelector('.doc h1')?.textContent.includes('链接源')`, 'link source page')
+await evaluate(`(() => {
+  const input = document.querySelector('.side-filter')
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+  setter.call(input, '改名')
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+})()`)
+await waitFor(`document.querySelectorAll('.search-row').length > 0`, 'rename search results')
+await evaluate(`(() => {
+  const input = document.querySelector('.side-filter')
+  input.focus()
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+})()`)
+await waitFor(`document.querySelector('.doc h1')?.textContent.includes('目标笔记-改名')`, 'search Enter opens note')
+check('search-enter-opens-result', true)
+await evaluate(`(() => {
+  const input = document.querySelector('.side-filter')
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+  setter.call(input, '')
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+})()`)
+await sleep(200)
 await screenshot('05-final')
 
 if (previousVault) {

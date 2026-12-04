@@ -268,8 +268,7 @@ await evaluate(`(() => {
 await sleep(250)
 
 const emptyFolder = await evaluate(`(() => {
-  const buttons = [...document.querySelectorAll('[data-folder]')];
-  const empty = buttons.find((b) => b.querySelector('.tree-count')?.textContent.trim() === '空');
+  const empty = document.querySelector('[data-folder="02 研究/空文件夹"]');
   if (!empty) return false;
   if (empty.getAttribute('aria-expanded') === 'false') empty.click();
   return true;

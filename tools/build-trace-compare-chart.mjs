@@ -130,7 +130,7 @@ tr:last-child td{border-bottom:0}
 .foot p{margin:0;font-family:var(--serif);font-size:20px;line-height:1.4}.foot p em{font-style:normal;color:var(--blue)}
 .foot small{max-width:640px;text-align:right;color:var(--ink-2);font-size:12px;line-height:1.55}
 </style></head><body><div class="page">
-<div class="eyebrow"><i></i><b>页边笔记</b>溯源对照 · 同一篇笔记</div>
+<div class="eyebrow"><i></i><b>文溯</b>溯源对照 · 同一篇笔记</div>
 <div class="head">
   <div><h1>同一篇视频笔记，<em>旧流水线</em> 与 <em>hybrid agent</em></h1>
   <p class="sub">来源：BV1xfypzTEv3「幕僚倒台、内阁甩锅、航班停摆、连环清算开始，老特头不好过呀」· 14 分 34 秒 · 已入库笔记 6,070 字。两条链路使用同一份 10 条 claim 清单；hybrid 关闭了 find_facts，独立查证。</p></div>
