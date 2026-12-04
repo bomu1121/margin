@@ -197,7 +197,7 @@ powershell -NoProfile -ExecutionPolicy Bypass `
 
 1. 把服务器上的 `clientN.conf` 拷到对应设备，WireGuard 客户端导入；
 2. 服务器上的 client 配置拷走后删除；
-3. 页边笔记「云同步」服务器地址改为：
+3. 文溯「云同步」服务器地址改为：
 
 ```text
 http://10.88.0.1:8787

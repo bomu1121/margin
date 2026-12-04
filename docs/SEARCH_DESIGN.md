@@ -18,7 +18,7 @@
 
 - 删除顶栏 `.search-wrap` 和它的下拉结果。
 - 侧栏输入框改成 `搜索笔记…`，成为唯一的搜索入口。
-- `Ctrl+K` 不再聚焦顶栏，而是向 `NoteList` 派发 `yb-focus-search`，聚焦侧栏输入框并全选。
+- `Ctrl+K` 不再聚焦顶栏，而是向 `LibrarySidebar` 派发 `yb-focus-search`，聚焦侧栏输入框并全选。
 - 应用最小窗口宽度是 1040，侧栏在支持范围内始终可见；不存在“窄窗搜索入口消失”的回归。
 
 ### 2.2 搜索走现有 FTS，不再只过滤树
@@ -74,12 +74,12 @@
 - 没有大小写、正则、标签/路径过滤语法；没有搜索历史/保存查询。
 - 只测了约 30 篇笔记的样例库；没有测 5 万篇下的结果滚动性能。
 - 没有复检暗色、125%/150% 缩放、真实触屏。
-- `Ctrl+K` 只在 `NoteList` 挂载时有效（制作台侧栏不是 NoteList）；制作台内没有搜索。
+- `Ctrl+K` 只在 `LibrarySidebar` 挂载时有效（制作台侧栏不是它）；制作台内没有搜索。
 - 标题块内换行后不再保证每行都是完整语义；只保证不裁切、不出现单字孤行。
 
 ## 5. 相关文件
 
-- `src/components/NoteList.vue`：query 防抖、FTS 结果、结果面板、Ctrl+K。
+- `src/components/LibrarySidebar.vue`：query 防抖、FTS 结果、结果面板、Ctrl+K。
 - `src/App.vue`：删除顶栏搜索，`Ctrl+K` 派发 `yb-focus-search`。
 - `src/styles/sidebar.css`：输入框、focus、结果行、`正文命中`。
 - `src/styles/panels.css`：长标题块允许内部换行。

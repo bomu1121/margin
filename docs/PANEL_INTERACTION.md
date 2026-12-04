@@ -15,13 +15,14 @@
 - 持久化：`yebian.shell.sidebar.width`、`yebian.shell.sidebar.collapsed`。
 - 与 LibrarySidebar 的文件夹折叠状态分开存：`yebian.sidebar.collapsed` 仍归 LibrarySidebar；旧版本误写成 `"0"/"1"` 时启动修复成 `[]`。
 
-## 2. 右栏（本页：事实/标注/关联/信息）
+## 2. 右栏（本页：问笔记/标注/出处/关联/浏览/目录/信息）
 
 - 宽度范围 **320–560px**；默认 400px（存储键 `yebian.rail.width.v4`）。
 - 左侧分界可拖动；双击复位；键盘 ←/→ 每次 16px，Home 复位（左箭头加宽，右箭头收窄）。
 - 标题行「✕」或标题栏页边按钮收起；收起后正文占满，标题栏按钮保留恢复入口。
 - 持久化：`yebian.rail.width.v4`、`yebian.rail.collapsed.v2`。
 - ≤1080px 时右栏改为覆盖层，带 scrim；≤760px 仍保留同一覆盖层规则，不把正文再压成三列。
+- P350 起，「浏览」tab 里是真实 WebView2 子视图 `note-browser`；它不是 iframe，bounds 跟随 `.browser-host`，切 tab/折叠页边时隐藏，拖宽/覆盖层/窗口恢复时重新定位。见 [`BROWSER.md`](BROWSER.md)。
 
 ## 3. 原生滚动条（2026-12-03，P339；P341 颜色校准）
 
@@ -145,3 +146,50 @@
 - 页边窄于 350px 时隐藏标签、恢复 13px 图标；修掉了此前“标签和图标同时隐藏”导致的空白 tab 按钮。
 - `verify-sidebar` 在切回真实笔记库后显式 `reindex` 并等待 600ms；此前切回时索引器可能保留夹具扫描结果，让真实库只剩 3 篇测试笔记。
 - 边界：没有对官方 Codex 做真实动效采样，时长/曲线来自公开 CSS 变量与逐帧目检；320px 页边只验证了图标态，未做真实触屏。
+
+### 7.10 同步状态面板与提示去重（2026-12-04，P353）
+
+- 左栏同步图标现在打开 `src/components/SyncStatusPopover.vue`，不再直接跳设置。面板是 340px 宽的状态卡，定位在左栏右侧、云图标上方；`Esc`、点击外部、再次点云图标都能关闭。
+- 视觉分层按 Codex 菜单密度：32px 图标头、状态 pill、tinted hero、3 列统计、服务器行、ID 复制行、深色主按钮 + 两个次按钮、Token 状态 footer。浅色/暗色都使用 `--shell-*` token，不引入新的品牌色。
+- 信息层：上次同步相对时间；`sync_shadow` 已跟踪项；`sync_conflicts` 自动合并归档数；自动拉取分钟数；服务器 URL、可达性、延迟、错误/旧端口提示；本次手动同步的推送/拉取/应用/冲突/文件计数。`knownEntities / conflictRecords / running` 由后端 `sync_status` 新增返回。
+- 交互：打开时立即拉一次 `sync_status + sync_health`，之后状态 5 秒、探针 20 秒刷新；`立即同步` 调 `sync_now` 并在面板里显示报告，不跳页；`重新体检` 调 `sync_health`；`同步设置` 复用 `openSyncSettings()`，进入制作台设置并定位 `云同步`。
+- 安全：面板不渲染 Token、不生成密码框；只显示「已保存 / 未保存」。
+- 修掉 tooltip 双层：左栏所有带 `.shell-rail-tip` 的按钮和 logo 移除原生 `title`，只保留自定义提示；`aria-label` 继续承担可访问名称。`verify-shell` 新增 `rail-tooltip-single-source`，扫描所有 rail 按钮断言 `title` 为 `null`。
+- 验证：`verify-shell` **53/53**（新增同步面板打开、状态层、动作、无 Token、视口内、Esc、外部关闭）；`verify-sidebar` **48/48**；`verify-panels` **25/25**；`verify-scrollbars` 通过；`probe-codex-shell --diff` 无差异；`npm run build` main **818.04 kB / gzip 271.62 kB**、CSS **434.24 kB / gzip 67.18 kB**；`cargo test --lib` **412 passed / 0 failed / 12 ignored**；`cargo check --no-default-features` 通过（50 条既有 warning）。
+- 截图：`shots/p353-sync-popover-light.png`、`shots/p353-sync-popover-dark.png`。
+- 边界：这是状态面板，不是完整同步控制台；完整配置仍在制作台设置页。没有账号/扫码登录，服务端是 vault ID + token 模式。健康探针只打 `/v1/health`，不校验 token 权限；冲突归档数不代表待办数量。
+
+### 7.11 侧栏拖拽跟手（2026-12-04，P354）
+
+- 现象：快速拖动左栏分隔条时，1px 分隔线会跑到侧栏底色边缘前面，松手前两者才对上；Codex 没有这种“线先走、底色追”的分离感。
+- 根因：`.shell-body` 为折叠/展开保留了 `grid-template-columns 0.22s` 过渡，拖拽时 `--shell-sidebar-width` 每帧都变，轨道却仍在 220ms 内追目标；分隔线用内联 `left` 即时定位，于是线领先轨道。CDP 强制该过渡时，移动 -120px 后第 2 帧线在轨道右缘左侧 **82.2px**，把现象量化了。
+- 修复：`body.is-resizing-panel .shell-body { transition: none; }`。拖拽期间轨道、`.shell-sidebar-inner` 与线同帧更新，折叠/展开动画保持不变。右栏本来就有同一条规则（`panels.css`），实测左右两侧都逐帧贴合。
+- 验证：合成拖拽逐帧采样 4 帧 `track/inner/gap = 286/286/0.00、298/298/0.00、310/310/0.00、322/322/0.00`；`verify-shell` 新增 `sidebar-resize-tracks-divider`，**53/53**。
+- 边界：只消除布局过渡造成的延迟，不改指针采样频率；极低帧率环境下位置仍取决于当帧 pointermove 到达时间。
+
+### 7.12 点击可见项不滚动（2026-12-04，P354）
+
+- 现象：点击左栏已经可见的笔记，列表会把该行重新居中到约 38% 视口高度，视觉上像整屏内容换位；用户期望只切换选中态。
+- 根因：`revealActiveNote()` 对每次 `activeId` 变化都调用 `ensureRowVisible(key, true)`，没有区分“用户点击可见行”和“搜索/命令面板/深链外部导航”。
+- 修复：`LibrarySidebar.vue` 新增 `isRowVisible()`，按虚拟滚动的 `rowOffsets + displayRowHeight` 判断行是否已有任意部分落在视口内；只有不可见时才居中 reveal。可见行只切换选中态，外部导航保持原行为。
+- 验证：点击可视行 `scrollTop` 与行 `top` 变化均为 0；外部导航到屏外行仍居中到 38%。`verify-shell` 新增 `sidebar-click-keeps-scroll`，**54/54**。
+- 边界：可见性依赖固定行高常量，CSS 行高变化时必须同步；文件夹展开/收起会主动改变列表长度，不属于本规则。
+
+### 7.13 右栏收起入口去重与页内动作按钮（2026-12-04，P355）
+
+- 现象：右栏头部 tabs 右侧还有一个「收起」按钮，标题栏右侧已经有同一个 `Ctrl+Alt+R` 开关，收起状态下栏内按钮又不可见，属于重复入口；笔记署名行下方的「问笔记」「打开地图」仍是旧式描边胶囊，配金色/蓝色图标和蓝色 hover，和 Codex 外壳的安静动作层不一致。
+- 修复：删除 `rail-top` 里的 `.rail-collapse` 及全部对应 CSS（含 `panels.css` 旧 `.rail-title .rail-collapse` 与 `shell.css` 三段规则），保留标题栏开关、`Ctrl+Alt+R`、`Esc` 和命令面板；右栏头部只留 tabs，实测 `5 buttons / 5 tabs / 0 in-rail collapse`。
+- 按钮：`.note-chat-trigger`、`.plugin-action-btn`、`.plugin-command-trigger` 统一为 26px 高、7px 圆角、无边框、透明底、`--shell-ink-3` 文字与 `currentColor` 图标；hover 用 `--shell-hover` 背景 + `--shell-ink` 文字，激活用 `--shell-selected`，禁用降到 45% 不透明度；标签与动作之间的分隔线改用 `--shell-border`。浅色/暗色都走 shell token，不再出现金色图标或蓝色描边。
+- 署名行的「原视频」也是同一套：22px 高、6px 圆角、无边框、`--shell-ink-2` 文字、`currentColor` 图标；hover 只加 `--shell-hover` 底，不再变蓝加下划线；播放器展开时加 `.is-open` 用 `--shell-selected`。这一条覆盖 B 站内嵌播放与非 B 站外链两种来源。
+- 验证：`verify-shell` 新增 `right-rail-single-collapse`，**55/55**；`verify-panels` 新增 `note-meta-actions-are-quiet` 与 `byline-source-link-is-quiet`，**27/27**；`verify-sidebar` **48/48**；`verify-scrollbars` 通过；`probe-codex-shell --diff` 无差异；`npm run build` main **818.19 kB / gzip 271.66 kB**、CSS **433.80 kB / gzip 67.20 kB**。
+- 截图：`shots/p355-rail-header.png`、`shots/p355-meta-actions.png`、`shots/p355-meta-hover.png`、`shots/p356-byline-light.png`、`shots/p356-byline-dark.png`。
+- 边界：只做视觉与入口收敛，不给页内动作增加新功能；窄栏下 tabs 仍可能横向滚动，收起入口只在标题栏。
+
+## 8. 内置浏览器与问笔记（2026-12-04，P350–P352）
+
+- 正文里的 `http/https` 外链普通点击进右侧「浏览」tab；Ctrl/Meta/Shift 仍走系统浏览器。引用「打开来源」、非 B 站来源视频也走内置浏览器；B 站原视频仍走浮动播放器。
+- 浏览是 WebView2 子视图，不是 iframe：`browser_open` 创建 `note-browser`，`browser_set_bounds` / `browser_set_visible` 跟随 rail 的折叠、拖宽和覆盖层，`browser_navigate` / `browser_reload` / `browser_go` 管理页面，`browser_url` 用于识别 HMR 后的幽灵视图，`browser_close` 销毁。原生创建失败才降级 iframe。
+- 地址栏回车导航、Esc 还原、后退/前进、刷新、系统浏览器打开、关闭按钮都在 42px 工具条里；页面 URL/title 由 `browser-page` / `browser-title` 事件回写。`window.open` 被拒绝并在同一视图打开。
+- 问笔记按 Codex 的 turn 结构重做：38px 轻量头、历史弹层、空态建议、`fit-content` 右侧用户气泡（16px/20px、16px 圆角、8×12 内边距、max 456px/86%）、裸文本助手（16px/22px、字距 -0.01em，标题/列表/引用/表格/代码块按 Codex Markdown token 校准）、上标引用、可展开的「已检索 N 步」活动行与「依据 N 段」来源行、hover 复制、代码块复制、运行中步骤、22px 圆角贴底 composer、全库/本篇 pill、离开底部后的「回到最新」。回答内链接进内置浏览器。附件、模型选择、分支、编辑、重新生成未做；回答仍是完整结果后逐字 reveal。
+- 验证：`node --no-warnings tools/verify-panels.mjs` **25/25**；真实维基百科页在原生子视图渲染，地址栏输入第二条 URL 后回车、后退、前进均实测通过；`verify-sidebar` **48/48**、`verify-shell` **44/44**、`verify-scrollbars` 通过、`probe-codex-shell --diff` 无差异。
+- 边界：WebView2 子视图不是独立浏览器进程；无标签页、下载管理、登录态隔离；iframe 降级仍受 `X-Frame-Options` / `frame-ancestors` 限制；HTML 笔记 iframe 内的链接不被 `.doc-main` 拦截；只验 dev WebView2 100% 缩放，未重打安装包。完整说明见 [`BROWSER.md`](BROWSER.md)。

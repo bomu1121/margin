@@ -113,7 +113,7 @@
 
 ### 7.3 交互
 
-- `--sb-hover` 从“ink 5.5% + surface”改为“ink 4% + paper”，否则 paper 侧栏上的 hover 几乎不可见；`--sb-press` 同步改为 8% + paper。
+- `--sb-hover` 从“ink 5.5% + surface”改为“ink 4% + paper”，否则 paper 侧栏上的 hover 几乎不可见；`--sb-press` 同步改为 8% + paper（P347 已删除按下加深，`--sb-press` 不再存在）。
 - `.rail-copy:hover` 从 paper 改为 surface，避免在 paper 侧栏上不可见。
 - 标签板本身已经是 surface；这次改动影响左栏、右栏和标签页左栏，不改变正文。
 

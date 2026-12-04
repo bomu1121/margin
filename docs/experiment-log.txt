@@ -1187,7 +1187,7 @@ P19 最终包 installer 6,851,784 B（6.53 MiB）/ exe 15,133,184 B（14.43 MiB�
 检测：给已生成笔记追加手写段后，`production_conflict_check` 返回
 currentChars=1889、generatedChars=1864、revision=1；恢复文件后返回 null。
 保留两份：确认框选择后新任务使用新 noteId `yn-e27370...`，原笔记和手写段保留，
-新生成稿另存 `ScribeFlow/韩网热议 BLG 3_0 DK：一条比分标题，和一段没能留下的正文.md`。
+新生成稿补存 `ScribeFlow/韩网热议 BLG 3_0 DK：一条比分标题，和一段没能留下的正文.md`。
 覆盖并备份：同一原 noteId 重跑，`.yebian/versions/yn-ff2.../manual-20261106-140336-019.md`
 保存 2,170 字手改稿，当前笔记替换为新稿。
 测试：cargo test --lib → 62 passed（新增 outbox latest/snapshot、keep_both noteId 测试）。
@@ -1222,7 +1222,7 @@ P21 最终包 installer 6,863,528 B（6.55 MiB）/ exe 15,164,928 B（14.46 MiB�
 任务详情「版本」列出：
 - outbox 生成稿（生成 v1/v2…）；
 - `.yebian/versions/<noteId>/manual-*.md` 手改备份。
-选中版本可预览；「恢复此版本」先确认，再整篇替换当前笔记，并把当前稿自动另存为新的手改备份。
+选中版本可预览；「恢复此版本」先确认，再整篇替换当前笔记，并把当前稿自动补存为新的手改备份。
 实测 note yn-ff2...：5 个版本（3 个手改备份、2 个生成稿）；
 恢复手改备份 2170 字 → 再恢复 gen:2 1766 字，notePath 不变，两次恢复前都生成了新备份。
 任务详情版本页 219 个文字节点，明暗均 0 个 <12px、0 个低对比。截图 production-11-versions.png。
@@ -1508,7 +1508,7 @@ URL https://aspe.hhs.gov/reports/ccdf-eligibility-factsheet-fy22；
 制作台旧版失败原因（复现）：
 - 主张抽取只生成了中文查询，如“美国卫生部 2022 托育补贴 1180万儿童”；
   这条中文查询在 DeepSeek Search 返回的是教育支出 PDF、HHS 预算页等，没有 ASPE；
-- 同一主张的另一条中文变体“2022 美国 符合条件 托育补贴 1180万”才命中 ASPE；
+- 同一主张的补一条中文变体“2022 美国 符合条件 托育补贴 1180万”才命中 ASPE；
   查询语言和措辞对海外机构报告非常敏感，不能假设中文查询一定召回英文报告；
 - 旧版没有记录实际检索词，从 UI 只能看到“未找到”，无法区分是搜索没召回还是核查没引用；
 - 核查 prompt 没有要求引文保持证据语言，模型翻译成中文后，逐字 quote 校验会失败。
@@ -1747,7 +1747,7 @@ UI：
 - 史料详情 `/sources/:id`：书目、原文段落（卷/篇/页/定位/原文/今译/扫描）、引用它的事实、加原文段落、引用到事实（选事实 + 关系 + 引文子串校验）。
 - 事件库 `/events`、事件详情 `/events/:id`；事实详情「历史事件」「史料」「网络证据」「历史研究」四块；历史状态手动选择。
 - 返回上下文：笔记→事实→返回笔记；史料→事实→返回史料；事件→事实→返回事件；从事实进入史料库保留 from/factId。
-- 检索助手：自动查 Wikisource/Internet Archive，另给 ctext/NLC/书格/一史馆/全国报刊索引/HathiTrust 外部链接；结果不自动入库。
+- 检索助手：自动查 Wikisource/Internet Archive，补给 ctext/NLC/书格/一史馆/全国报刊索引/HathiTrust 外部链接；结果不自动入库。
 
 真机：
 - 迁移后 19 份网页 source、20 段 passage、20 条 citation；旧网页 source 的 work_title 从“claim 文本”修成域名，source_version=2；source_type 保持 web，不冒充一手史料。
@@ -1799,7 +1799,7 @@ UI：
 - 史料库只显示《明史》；事件库只显示嘉靖朝；
 - 嘉靖笔记右栏「有直接史料 · 1 条史料」；
 - cargo test 117 passed / 3 ignored；包 8,090,154 B（7.72 MiB）/ exe 19,805,184 B（18.89 MiB）。
-限制：source_type=web 的手工史料也会被 v3 清理；后续若需要网页史料，应另设“网络资料”类型并默认隐藏。
+限制：source_type=web 的手工史料也会被 v3 清理；后续若需要网页史料，应补设“网络资料”类型并默认隐藏。
 
 2026-11-08 — P51: 简化史料产品：去掉事件与状态矩阵
 
@@ -1963,7 +1963,7 @@ UI：
 
 实现：
 - 新路由 `/facts/curate`，事实库入口「整理事实」。
-- 重复候选：读取已有 `same_as` 关系，成对展示；选一条保留，另一条走现有 merge/undo。
+- 重复候选：读取已有 `same_as` 关系，成对展示；选一条保留，补一条走现有 merge/undo。
 - 冲突：读取已有 `contradicts` 关系，成对展示；新表 `fact_conflict_resolutions`，resolution 限 `needs_research/different_scope/keep_both/one_side_wrong`，可写备注；不改事实状态。
 - 复合事实：启发式（≥2 个逗号/分号 + 文本长度≥30 + 有 related 事实）；展示相关原子事实；新表 `fact_reviews`，状态 `reviewed/needs_split`，可清除。
 - 无来源：无 fact_evidence 且无 citations；可标 reviewed。
@@ -2043,11 +2043,11 @@ UI：
 - 规划是人工核对，不是标注集。
 - 2 个 ctext 缺口需要 provider 扩展或补录。
 - 补录成功率未在新样本测。
-- 长笔记 trace 卡住：另开 13 分钟视频《五胡归华录87》验证 limit=8，9 条主张；任务在 66% 停留 >15 分钟，日志停在抓取后，手动取消。已给 verify_claims 每批加 90s 超时 + 开始核查日志；最终构建未重跑这条长笔记。取消后清掉该任务留下的 9 条 orphan 事实/mention 和任务记录，库回到 50 事实（34 历史 + 16 通用）。
+- 长笔记 trace 卡住：补开 13 分钟视频《五胡归华录87》验证 limit=8，9 条主张；任务在 66% 停留 >15 分钟，日志停在抓取后，手动取消。已给 verify_claims 每批加 90s 超时 + 开始核查日志；最终构建未重跑这条长笔记。取消后清掉该任务留下的 9 条 orphan 事实/mention 和任务记录，库回到 50 事实（34 历史 + 16 通用）。
 
 2026-11-09 — P58: 待补录队列 + PDF 抓取稳定性
 
-背景：287 条候选、34 条历史事实、0 条自动 citation；逐条进事实详情补录太慢。另一次长笔记重跑仍卡在 66%，怀疑是 PDF 同步抽取阻塞。
+背景：287 条候选、34 条历史事实、0 条自动 citation；逐条进事实详情补录太慢。补一次长笔记重跑仍卡在 66%，怀疑是 PDF 同步抽取阻塞。
 
 实现：
 - 新增 `/sources/pending` 待补录队列：
@@ -2574,7 +2574,7 @@ DOM 实测：
 
 2026-11-10 — P77: 笔记库按话题整理为一级目录
 
-用户要求：现有笔记按话题整理，暂时只保留一级目录；另外建一个开发测试专用文件夹。
+用户要求：现有笔记按话题整理，暂时只保留一级目录；补外建一个开发测试专用文件夹。
 
 整理结果（sample-vault，29 篇）：
 - `历史` 10：五胡、孙权、嘉靖×2、李世民、王安石、盛唐、蒙古、陈寿、南北朝。
@@ -2978,9 +2978,9 @@ DOM 实测：
 2026-11-14 — P96: 订阅自动制作可靠性（ffmpeg 自愈、持久积压、自动重试、健康面板）
 
 事故（实测）：
-- 2026-11-14 01:01:28 本地 11 个自动任务在同一分钟内全部失败；错误为 `找不到 ffmpeg（C:/Users/<另一台机器的用户>/AppData/Local/Microsoft/WinGet/...）`。
+- 2026-11-14 01:01:28 本地 11 个自动任务在同一分钟内全部失败；错误为 `找不到 ffmpeg（C:/Users/<补一台机器的用户>/AppData/Local/Microsoft/WinGet/...）`。
 - 同一时段还有 5 个 interrupted（应用制作中退出）；seen 表 30 条 `queued`、0 条 `success`；每日上限 10；最后一次成功是 2026-11-11 11:39:52。
-- 根因：`production.ffmpeg_path` 被云同步从另一台机器覆盖；seen 只记已排、不反写成败；失败/中断不自动重试；没有依赖预检。
+- 根因：`production.ffmpeg_path` 被云同步从补一台机器覆盖；seen 只记已排、不反写成败；失败/中断不自动重试；没有依赖预检。
 
 实现：
 - `syncable_setting` 排除 `production.ffmpeg_path`、`production.auto.autostart`、`production.auto.daily_cap_v2`；ffmpeg 解析顺序 = 设置 → FFMPEG_PATH → PATH → WinGet/`C:\ffmpeg`/Chocolatey/Scoop；失效路径自动修正。
@@ -3010,7 +3010,7 @@ DOM 实测：
 - 未做双设备同时运行租约；可能重复处理同一视频。
 - 只读 UP 空间第一页 50 条；离线超过 50 条新视频可能漏。
 - 每日上限 50 是一次性产品决策，依据 9 订阅/13 条新视频/3 条积压的当日实测。
-- 修复过程中旧 dev 进程在 shadow 清理前推送过一次 `production.ffmpeg_path` 删除 op；新引擎在 diff 与 apply 两处过滤设备本地设置，并在启动时清理 stale shadow，后续不会再生成；另一台设备若已收到，会保留本地路径或由 ffmpeg 自动发现恢复。
+- 修复过程中旧 dev 进程在 shadow 清理前推送过一次 `production.ffmpeg_path` 删除 op；新引擎在 diff 与 apply 两处过滤设备本地设置，并在启动时清理 stale shadow，后续不会再生成；补一台设备若已收到，会保留本地路径或由 ffmpeg 自动发现恢复。
 
 2026-11-15 — P97: 关系图全屏弹层残留滚动条
 
@@ -3189,7 +3189,7 @@ DOM 实测（1632×900，dpr 1.5）：
 
 边界：
 - 改前截图 113/114 与改后 115/119 之间新增了 1 篇笔记（62→63，新 26→27），所以顶栏/左栏计数不是同一时刻的数据；右栏宽度两次都是 302。
-- 本笔记每节只有 1 个正文块，16px 段间距在这篇上看不出来；需要另找多段笔记复检。
+- 本笔记每节只有 1 个正文块，16px 段间距在这篇上看不出来；需要补找多段笔记复检。
 - ASCII “--” 属于笔记内容，不在样式层修；`--mono` 第一顺位仍是 Bricolage（比例字体），这次未改。
 - 只逐项看了笔记阅读页；顶栏改动会影响所有页面，事实/史料/制作台没有逐页复检；分类页的 tag 圆角 3→4 也未做。没有跑色彩盲模拟或真实屏幕校色。
 
@@ -3514,7 +3514,7 @@ DOM 实测（1632×900，dpr 1.5）：
 
 实测（同一篇生成的小册子，逐个注入缺陷）：
 - 注入一张 5 个长名称的 layers 图：第 1 轮 8 个问题（空框/重叠/溢出）→ patchFigure → 第 2 轮 0 个问题；改后一行 `第一个项目 | 第二个项目 | …`。
-- 注入两个 35 字节点链：第 1 轮 1 个问题（SVG 文字超出画布）→ patchFigure 缩短为 `节点名过长会撑出画布 -> 另一个长名也会超出` → 第 2 轮 0 个问题；导出 18 页 / 6 图 / 0 违规。
+- 注入两个 35 字节点链：第 1 轮 1 个问题（SVG 文字超出画布）→ patchFigure 缩短为 `节点名过长会撑出画布 -> 补一个长名也会超出` → 第 2 轮 0 个问题；导出 18 页 / 6 图 / 0 违规。
 - 过程中修掉：轮次号与问题数在面板上粘成「18 个问题」（第 1 轮 + 8 个问题）；写种子后立刻运行时读到旧索引、保存时把种子覆盖（改为等索引更新再跑）。
 - `cargo check --lib` 0 error；`npm run build` 通过。
 
@@ -3536,7 +3536,7 @@ DOM 实测（1632×900，dpr 1.5）：
 实测：
 - 应用内：`fig` 的 `data-kind="svg"`、viewBox 724×380、21 个 text、`marker` 存在、渲染高度 474px；浅/深色主题都跟随 token。
 - 导出：19 页、6 图、13 节，溢出 0 / 越界 0 / 小字 0 / 图裁切 0。
-- 另验证 Chromium 支持在 SVG 表现属性里用 `fill="var(--x)"`（computed 为 rgb），所以手写图可以直接跟随主题。
+- 补验证 Chromium 支持在 SVG 表现属性里用 `fill="var(--x)"`（computed 为 rgb），所以手写图可以直接跟随主题。
 
 边界：
 - svg 图是手工资产：图内文字不进搜索、改文案要改标记；智能体不会自动修。
@@ -3545,7 +3545,7 @@ DOM 实测（1632×900，dpr 1.5）：
 
 2026-11-18 — P118: compare 图型、图型推断与指标提取容错
 
-问题：参考册子的「前后对照」图（双面板、嵌套卡片、虚线容器、红色脚注）只能用 svg 手写；生成侧不会用。另外重跑导出时出现「渲染完成但没有拿到测量结果」。
+问题：参考册子的「前后对照」图（双面板、嵌套卡片、虚线容器、红色脚注）只能用 svg 手写；生成侧不会用。补外重跑导出时出现「渲染完成但没有拿到测量结果」。
 
 改：
 - `figures.mjs` 新增 `compare` 图型：`left/right` 面板标签与标题、`left-item/right-item`（标题 | 说明）、`left-foot/right-foot` 红色脚注；右侧面板虚线框。
@@ -3794,7 +3794,7 @@ Hold-out（没见过的校对稿：《当 AI 把提交 PR 变成流水线》，1
 
 归因（按命令行/启动时间/端口）：
 - 7.8→9.0 GB 的是 **yebian 的 Vite**（PID 25668），启动于 16:17:54，端口 1420，父进程是 `npm run dev`——这是我在原 Vite 掉线后手动补启的独立 dev server。
-- 其余 7–8 个 1.45 GB 是 **另一个项目** `D:\Develop\项目\教育算力共享服务平台\model-platform-web` 的 `vue-cli-service serve`，启动于 11-16，端口 8081–8088；不是这次 yebian 改动产生的。只有 PID 21956 在 8081，其余 7 个是同一项目的额外 profile。
+- 其余 7–8 个 1.45 GB 是 **补一个项目** `D:\Develop\项目\教育算力共享服务平台\model-platform-web` 的 `vue-cli-service serve`，启动于 11-16，端口 8081–8088；不是这次 yebian 改动产生的。只有 PID 21956 在 8081，其余 7 个是同一项目的额外 profile。
 
 触发条件：
 - 当时是 split-brain：Tauri dev supervisor 还在跑，我又单独起了一个 `npm run dev`；两个 dev 流程并存。
@@ -3805,7 +3805,7 @@ Hold-out（没见过的校对稿：《当 AI 把提交 PR 变成流水线》，1
 - 停掉并强杀 PID 25668；系统已用内存 43.1 → 34.0 GB，空闲 20.3 → 29.4 GB（释放约 9.1 GB）。
 - `vite.config.ts` 的 `server.watch.ignored` 增加 `sample-vault/`、`shots/`、`docs/`、`dist/`、`.yebian/`（`src-tauri/` 原本已忽略）。
 - 重起一个 Vite（PID 62280）：启动后 203 MB WS / 320 MB private，app reload 后 212 MB，稳定。
-- 没有动另一个项目的 8 个 dev server：它们属于另一个仓库，且 8081–8088 都在监听；只建议保留 8081（PID 21956），其余 8082–8088（PID 44092/40284/8484/52632/55468/8108/15096）如果不用可以手工停。
+- 没有动补一个项目的 8 个 dev server：它们属于补一个仓库，且 8081–8088 都在监听；只建议保留 8081（PID 21956），其余 8082–8088（PID 44092/40284/8484/52632/55468/8108/15096）如果不用可以手工停。
 
 预防：
 - 只保留一个 dev server；Tauri dev 在跑时不再单独 `npm run dev`。
@@ -3901,7 +3901,7 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - 实测抓到两个实现 bug：
   1) `renderTranscript` 把每条工具观察截到 320 字符，agent 的 reasoning 原话是"the material seems truncated—only one paragraph"；也就是说作者只看到素材前 320 字，后文靠脑补。
   2) 同一任务被 3 个 worker 并发领走（日志同一秒 3 条"智能体开始"、两次 write_note 分别为 3793/3252 字符），后两次运行的 token 没有入账。
-- 另一个结构问题：固定的 10 节"施工图"规格被硬套到一段学习路线口播稿上；agent 的 reasoning 明确写"这一节不匹配，但 audit 说通过"。
+- 补一个结构问题：固定的 10 节"施工图"规格被硬套到一段学习路线口播稿上；agent 的 reasoning 明确写"这一节不匹配，但 audit 说通过"。
 
 修复：
 - 素材改为进上下文 section（完整），不再只靠工具观察；note 模式移除 read_input。
@@ -4303,8 +4303,8 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 
 改动：
 - Rust conflict_check：只要同源笔记存在且能读到上次生成稿，就返回 ConflictInfo；新增 edited 字段区分「生成后手改过 / 未手改」。不再在正文一致时返回 None。
-- 向导冲突弹窗：未手改时标题改为「这个来源已经有笔记」，说明「保留两份」会另存新笔记、「更新原笔记」先备份再更新；默认推荐「保留两份」。手改冲突保留原文案。
-- 保留两份复用既有 keep_both：note_id = stable(template, source|keep_both|timestamp)，发布时因旧标题文件属于另一个 noteId，落到「标题 (2).md」，原笔记和标注不动。
+- 向导冲突弹窗：未手改时标题改为「这个来源已经有笔记」，说明「保留两份」会补存新笔记、「更新原笔记」先备份再更新；默认推荐「保留两份」。手改冲突保留原文案。
+- 保留两份复用既有 keep_both：note_id = stable(template, source|keep_both|timestamp)，发布时因旧标题文件属于补一个 noteId，落到「标题 (2).md」，原笔记和标注不动。
 - 更新原笔记复用 overwrite：publish 前 snapshot_note 到 .yebian/versions 再写回。
 
 验证（dev 窗口，真实后端）：用 run_59536b40 同一条 324 字文稿 + AI 成稿再次开始，弹窗出现：
@@ -4379,7 +4379,7 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - pending 态截图是把内存里的 job 字段改成未入库形状（noteRelPath/noteId 清空、finishedAt=0、usage 置 0）后拍的，不是真实运行；CSS/markup 是真实路径，但没跑一次真实 pending 任务。
 - 1024 及以下右栏仍会滚动（属性在折线下）；980 收窄到 260px，未逐页追加截图。
 - 只审计 neutral 明/暗 + warm/graphite/noblue 浅色各 1 张；其他主题的暗色未单独截图。
-- 未改任务弹窗主区（本轮主区里 AI 笔记的 figure 代码块原样显示，是另一个问题，未处理）。
+- 未改任务弹窗主区（本轮主区里 AI 笔记的 figure 代码块原样显示，是补一个问题，未处理）。
 - 未重打 tauri 包；安装版不含这批样式。
 - 新增截图：shots/audit/400-401（before）、414（pending）、415（dark）、416-417（最终版 1440/1024）。
 
@@ -4392,7 +4392,7 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - 结果页/版本页/AI 对话用的是 src/lib/richText.ts 的轻量渲染（marked + CJK 加粗），它不认识 ```figure；笔记页用的是 src/lib/markdown.ts 的 parseNote → renderFigure。两条链路不一致。
 - 结果面板 .prod-task-panel.is-active 是真正的滚动容器，但 overlayScrollbars 的 SCROLL_SELECTOR 只登记了 .prod-task-main（overflow:hidden）和 .prod-task-rail，所以结果区用的是原生滚动条；原生条位于面板右缘 937px，而右栏边界在 959px，看起来缩在内容里。
 - 结果正文末尾有一组“打开笔记 / 导出 Markdown”，与右栏“打开”和头部导出图标重复。
-- 另外 flow 图在节点自然宽度超过 724 viewBox 时会被裁掉最后一个节点（本篇 5 节点、内容宽 878，末尾 164px 在画布外）。
+- 补外 flow 图在节点自然宽度超过 724 viewBox 时会被裁掉最后一个节点（本篇 5 节点、内容宽 878，末尾 164px 在画布外）。
 
 改动：
 - markdown.ts 抽出 renderFigureBlock(raw, width=724)（parseFigure + renderFigure + sanitizeFigure），parseNote 改用它；richText.ts 在 marked 之前把 ```figure 围栏替换成同一段 HTML，DOMPurify 改用 html+svg+svgFilters 配置（FORBID_TAGS script/foreignObject）。笔记页、结果页、版本页、AI 对话四处同源。
@@ -4724,7 +4724,7 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
   - 带来源的小素材 AI 成稿：**29s / 265 CJK / 1 视觉块 / ¥0.0216**，claims 输出 1 条史载（三国志·武帝纪 + 原文）+ 1 条转述；`production_cite_note` **6ms / 0 token / 1 found + 1 candidate**。
   - 无来源小素材 AI 成稿：310 CJK，claims 4 条全部 `待查`；按设计不落出处。
   - 同一篇北魏长稿改后复跑：**84s / 3,088 CJK / 12 H2 / 2 视觉块 / ¥0.0574**；正文把“史事/解释/空白”拆开；claims 8 条全部 `待查`（素材没有书名/原文），`production_cite_note` **7ms / 0 token / no_sources / 0 citations**。校验加入“work 为空跳过”后，没有再出现把现代转述当 found。
-- 回归：`cargo test --lib` **223 passed / 7 ignored**（新增 2 条：claims 解析/判断过滤、claims 写入 found/candidate；另覆盖 work 为空跳过）；`npm run build` 通过。
+- 回归：`cargo test --lib` **223 passed / 7 ignored**（新增 2 条：claims 解析/判断过滤、claims 写入 found/candidate；补覆盖 work 为空跳过）；`npm run build` 通过。
 - 视觉：617/618 首轮 fail（提示承诺不存在的“打开来源”、found/candidate 不可辨）；加状态标签和条件提示后 619/620 两页 pass。
 - 边界：完整北魏长稿用第一版 claims prompt 时模型卡在回合、被取消；收紧后复跑成功，但 claims 全部 `待查`，没有可自动落的出处。claims 仍是模型自愿输出，可能漏/写错；`待查` 不落出处；安装包随后重打。
 
@@ -5151,7 +5151,7 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **查询面板**：`ImageLookupSheet` 在用户点开时才调 `whiteboard_image_queries(id, mode)`；加载时缩略图跑扫描线，结果展示画面描述、3–5 条可编辑检索词、复制检索词、`搜网页`/`搜图片`（Bing）。关闭即丢弃，不写回 `whiteboard_items.text` / `data_json`，也不占卡片空间。
 - **后端**：新增 `ImageLookup` + `parse_image_lookup`（容忍 ```json 围栏、取第一个 `{` 到最后一个 `}`、过滤空词/非字符串、每条最多 80 字、最多 6 条）；删除 `whiteboard_caption_image`、`set_text_and_data`、`CaptionResult/CaptionUsage` 和前端 `whiteboardCaptionImage`。旧卡片里的 `captionHeight`/`captionUsage` 保留但不再读写。
 - **研究素材**：图片的 `text` 只作为历史上下文出现一次（旧版识图或手填），修复之前“内容”和“图片说明”重复计入同一段文字的问题；新增测试断言只出现一次。
-- **实测**：`cargo test --lib` **257 passed / 0 failed / 7 ignored**；`npm run build` 通过（白板入口 JS 46.78 kB / CSS 17.25 kB）。520×760 下查询面板 `clientHeight == scrollHeight = 471px`（另一次 449px），无内部溢出；3 张评论/动漫/新闻截图分别返回 348+675、336+1115、828+1130 tokens，均为 5 条检索词；查询前后卡片 `w/h/text/dataJson` 未变；hover 时目标操作条 `opacity:1 / pointer-events:auto`，其余 `opacity:0 / pointer-events:none`。
+- **实测**：`cargo test --lib` **257 passed / 0 failed / 7 ignored**；`npm run build` 通过（白板入口 JS 46.78 kB / CSS 17.25 kB）。520×760 下查询面板 `clientHeight == scrollHeight = 471px`（补一次 449px），无内部溢出；3 张评论/动漫/新闻截图分别返回 348+675、336+1115、828+1130 tokens，均为 5 条检索词；查询前后卡片 `w/h/text/dataJson` 未变；hover 时目标操作条 `opacity:1 / pointer-events:auto`，其余 `opacity:0 / pointer-events:none`。
 - **用户数据**：3 张图片卡（340×291.72 / 340×445.43 / 340×232）+ 2 张便签（“大三大四的”、Bilibili 链接）保持；测试期间发现评论截图卡一度变成 798.72×160，已用 `whiteboard_item_save` 恢复为 340×232，未复现，保存/查询逻辑不写 `w/h`。
 - **限制**：这里是“模型读图 → 生成关键词 → Bing 关键词检索”，**不是以图搜图**，不会上传图片，也不能自动确认出处；真正的 reverse image search 需要搜索引擎 API 或公网图片 URL，v1 明确不做。查询结果不持久化，关闭面板后重开要重新调模型；识图成本只在面板和 run log 里显示，未并入 production 月度预算；模型输出有随机性（同一张评论截图一次写 LV5、一次写 LV6），不能把描述当事实。安装包 `9,229,021 B` / 主程序 `23,877,632 B`（installer SHA256 `4B28690C…`，安装后 exe `670D69CC…`）。
 
@@ -5250,7 +5250,7 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **修复**：`vault::unquote` 对双引号值改用 `serde_json::from_str::<String>` 还原（JSON 转义是 YAML 双引号转义的子集），单引号按 YAML `''` 规则处理，解析失败才退回剥外层引号；`artifact.rs` 的 frontmatter 读取也改用同一个 `pub(crate) unquote`。新增单测 `escaped_quotes_in_front_matter_title_are_unescaped`、`single_quoted_yaml_uses_doubled_quote_escape`。
 - **实测**：扫描 vault，5 篇标题含 `\"`：`开发测试/APEC 深圳峰会…雅尔塔 2.0…`、`待整理/贞观老百姓…小太宗…`、`待整理/黄仁勋辞职…`、`更新待审/陈寿…应变将略…`、`更新待审/青苗法…好心办坏事…`；`reindex` 后 `list_notes` 的标题全部不含反斜杠（ASCII 引号仍在），主窗笔记头/crumb 显示 `黄仁勋"辞职十一天"后…`；截图 `shots/whiteboard/65-note-title-fixed.png`。
 - **测试**：`cargo test --lib` **267 passed / 0 failed / 8 ignored**（+2）；`npm run build` 通过。
-- **边界**：只改解析，不重写文件里的 `\"`（YAML 合法）；另一台机器要装带这个修复的版本才会同样显示；正文里的 `\"` 由 Markdown 按转义处理，不在本次范围；5 篇是当时的扫描结果，后续生成稿同样会经过这个解析。
+- **边界**：只改解析，不重写文件里的 `\"`（YAML 合法）；补一台机器要装带这个修复的版本才会同样显示；正文里的 `\"` 由 Markdown 按转义处理，不在本次范围；5 篇是当时的扫描结果，后续生成稿同样会经过这个解析。
 
 
 2026-11-25 — P219: 订阅回到成稿 Agent 的默认提示词
@@ -5552,7 +5552,7 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **现象**：AI 成稿日志里 `#6 bash · exit 1` 后面是一串 `���`；不是 P249 样式改动引起的。
 - **根因**：`src-tauri/src/production/note_engine.rs::tool_bash` 用 `String::from_utf8_lossy(&output.stdout/stderr)`。Windows 中文环境下 `cmd /C` 调 Python/cmd 时，错误输出常是 CP936/GBK；这些字节不是合法 UTF-8，被 lossy 成 U+FFFD。
 - **改法**：新增 `decode_process_output()`，按顺序处理：UTF-8 BOM → UTF-16LE BOM → UTF-16BE BOM → 合法 UTF-8 → GB18030（GBK 超集）回退；stdout 和 stderr 都改用该函数，20,000 字符截断在解码之后。
-- **测试**：新增 `bash_output_decodes_windows_gbk_and_utf8`，覆盖 GBK「无法读取文件：权限不足」、`正常 UTF-8`、带 BOM 的 UTF-16LE「PowerShell 错误」；另加 Windows 实测 `bash_tool_decodes_cp936_output`，执行 `chcp 936 & echo 错误码` 并断言无 U+FFFD。`cargo test --lib` **295 passed / 0 failed / 8 ignored**（+2）；NSIS **18,453,778 B / 17.60 MiB**，主程序 24,995,328 B。
+- **测试**：新增 `bash_output_decodes_windows_gbk_and_utf8`，覆盖 GBK「无法读取文件：权限不足」、`正常 UTF-8`、带 BOM 的 UTF-16LE「PowerShell 错误」；补加 Windows 实测 `bash_tool_decodes_cp936_output`，执行 `chcp 936 & echo 错误码` 并断言无 U+FFFD。`cargo test --lib` **295 passed / 0 failed / 8 ignored**（+2）；NSIS **18,453,778 B / 17.60 MiB**，主程序 24,995,328 B。
 - **边界**：不改子进程代码页（`chcp` 会改变命令行为）；CP437、混合编码、无 BOM 的 UTF-16 仍可能乱码；只覆盖 bash 工具输出，模型/ASR 文本不经过这里；需要重打安装包。
 
 2026-11-27 — P251: 大屏笔记阅读区与右栏空状态
@@ -5602,7 +5602,7 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 2026-11-27 — P255: MCP 客户端与设置入口
 
 - **范围**：只做页边作为 MCP Host（调用外部 server）；页边自己的只读 MCP server 未实现。
-- **接入点**：`src-tauri/src/mcp.rs` 新增 `McpSession`；`production/pipeline.rs` 在任务开始时 `connect_from_app`；`note_engine` 的 `tool_specs()` 追加 MCP 工具，`execute_tool_async()` 路由 `mcp__` 前缀。没有 `mcp.json` 时返回 `None`，仍是原来的 6 个本地工具（白板另加 `search_web`）。
+- **接入点**：`src-tauri/src/mcp.rs` 新增 `McpSession`；`production/pipeline.rs` 在任务开始时 `connect_from_app`；`note_engine` 的 `tool_specs()` 追加 MCP 工具，`execute_tool_async()` 路由 `mcp__` 前缀。没有 `mcp.json` 时返回 `None`，仍是原来的 6 个本地工具（白板补加 `search_web`）。
 - **配置**：`%APPDATA%\com.yebian.notes\mcp.json`，`transport` 支持 `stdio` / `http`，`timeoutMs` 1–300s；`tools.allow` 为空不暴露任何工具，`"*"` 才全部放行；重复 id / 空 allow 项 / 非法 transport 在保存时拒绝。
 - **边界**：单 server 最多 20 个工具，描述 500 字符，结果 20,000 字符；图片/音频/资源只返回占位，不落盘；MCP 调用没有接 `CancellationToken`。
 - **测试**：`cargo test --lib` **302 passed / 0 failed / 8 ignored**；MCP 7 个单测（namespacing / allowlist / 配置校验 / schema / 截断 / 真实 node stub 连接与调用）。
@@ -5614,7 +5614,7 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 
 2026-11-28 — P258 收尾: 去掉手动报价，实报优先
 
-- **改法**：设置页删除 ASR 单价输入和 AI 手动价区域；`resolve_price` / `models()` 不再读取 `production_model_prices`；ASR 单价由 `known_asr_price_per_minute("mimo","mimo-v2.5-asr")` 自动带入 ¥0.5/小时。任务成本优先取服务商响应里的 `usage.cost`（非 CNY 按汇率折人民币），缺失才用 models.dev 目录价；「本月用量」同样按任务优先取实报，缺实报的任务和单次调用按目录价估算，ASR 另按官方单价补算。
+- **改法**：设置页删除 ASR 单价输入和 AI 手动价区域；`resolve_price` / `models()` 不再读取 `production_model_prices`；ASR 单价由 `known_asr_price_per_minute("mimo","mimo-v2.5-asr")` 自动带入 ¥0.5/小时。任务成本优先取服务商响应里的 `usage.cost`（非 CNY 按汇率折人民币），缺失才用 models.dev 目录价；「本月用量」同样按任务优先取实报，缺实报的任务和单次调用按目录价估算，ASR 补按官方单价补算。
 - **实测**：`cargo test --lib` **304 passed / 0 failed / 8 ignored**（新增本月用量实报优先单测：0.01 USD × 7.2 + 60s × ¥0.008333 = ¥0.0803）；`npm run build` main **639.76 kB / gzip 216.31 kB**、CSS 270.89 kB；NSIS **19,080,914 B / 18.20 MiB**，主程序 **27,545,600 B**，已静默安装并启动。
 - **安装版 CDP 复验**：AI 设置无“输入价/输出价”可编辑框，说明改为“价格优先用服务商返回值，缺失时按 models.dev 目录价折算；没有目录价就标未计价，不需要手动填写”；ASR 页无单价输入，只读显示“¥0.5 / 小时 · 约 ¥0.0083 / 分钟”，进入页面自动拉官方日账（本次 7 天 ¥5.73 / 725 次 / 688.1 分钟，日期 2026-11-22 → 2026-11-28）；任务用量显示“AI 目录估算 + ASR 估算”，AI 实报时切“服务商实报”。
 - **边界**：现有 213 个任务的 `usage_json` 里没有 `provider_cost`（当前 DeepSeek 不返回 `cost`），所以安装版只能看到目录估算；服务商实报分支只有单测覆盖，没有真实 OpenRouter 成稿账单。官方日账的金额和请求数会随日期窗口变化，文档里的 11-27 快照不是固定值。手动价的后端命令/表和同步表项仍未删除，只是不再参与计价；是否彻底清理留到下次。
@@ -5624,7 +5624,7 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **根因**：`refine_system()` 让校对模型“如果某处听不清或无法判断，用【听不清】标出”；`STRUCTURED_VIDEO_NOTE` 又要求“遇到【听不清】或转写缺口原样保留”。两处叠加，标记从转写层一路进入成稿正文。当前自定义提示词「成稿 Agent」也复制了后一条规则。
 - **改法**：校对提示词改成“不要插入任何转写标记；无法确定的词用「…」代替”；成稿、速览、合并提示词都禁止把“听不清/未听清”写进正文，缺口只允许写进「不确定与未展开」或改写为“原文未说明”。`prompt_system()` 对已保存自定义提示词做一次旧规则替换，不改用户保存的原文。成稿最后调用 `strip_unheard_markers()`，覆盖 `【听不清】`、`[听不清]`、`（听不清）`、`原文听不清`、`原文此处标注听不清` 等变体；`tools/lab-note-template.mjs` 与 `tools/rerun-old-notes.mjs` 的提示词同步更新。
 - **实测**：`cargo test --lib` **306 passed / 0 failed / 8 ignored**（新增 `strips_unheard_markers_from_finished_notes`、`stored_prompt_legacy_unheard_rule_is_rewritten`）；NSIS **19,082,131 B / 18.20 MiB**，主程序 **27,553,792 B**，已静默安装并启动；安装版打开笔记正常。
-- **旧稿清理**：可见旧稿 **9 篇 / 11 处**按上下文逐处改写，仓库 `sample-vault` 另 **2 篇 / 4 处**清理；备份在 `%TEMP%\yebian-unheard-clean-active-2026-11-28T04-28-48-602Z` 与 `%TEMP%\yebian-unheard-clean-20261128-122718`。重启后索引复查：可见笔记 `like '%听不清%'` 为 **0**，安装版打开其中一篇确认不再出现该词。**边界**：隐藏 `.trash`、`.yebian/outbox`、`.yebian/runs` 里的历史产物仍有该词，不在可见库内，未动。
+- **旧稿清理**：可见旧稿 **9 篇 / 11 处**按上下文逐处改写，仓库 `sample-vault` 补 **2 篇 / 4 处**清理；备份在 `%TEMP%\yebian-unheard-clean-active-2026-11-28T04-28-48-602Z` 与 `%TEMP%\yebian-unheard-clean-20261128-122718`。重启后索引复查：可见笔记 `like '%听不清%'` 为 **0**，安装版打开其中一篇确认不再出现该词。**边界**：隐藏 `.trash`、`.yebian/outbox`、`.yebian/runs` 里的历史产物仍有该词，不在可见库内，未动。
 
 2026-11-28 — P260: 可见视频归类 + 空目录清理
 
@@ -5717,7 +5717,7 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **现象**：`太香甜了，美军在爱荷华州，引爆叠氮化铅。` 的两条现代新闻句出现在右栏出处里：“十月二十五日…引爆六十八桶叠氮化铅”挂《资治通鉴》，“烧毁约一千二百栋建筑…”挂《宋书》。
 - **根因**：`history.local_candidates` 的模糊评分把纯日期/数字四元组（`十月二十五日`、`一万一千`）和常用短语（`史料记载`、`玄武门`）当成有效重合；`cite_agent::run_claims_block` 对 `待查` 直接取第一条命中，没有置信度门槛。
 - **修复**：① 新增 `is_number_or_date_gram`，分数和接受条件都排除纯数字/日期四元组；② `LocalPassageHit` 增加 `exact`，由 `normalized_text.contains(&normalized)` 计算；`待查` 只接受 `exact` 命中，其余 `pending_check += 1`，不写候选。`史载/转述` 路径不变。
-- **清理**：目标笔记 2 条 + 另外 4 篇 5 条，共 **7 条** `provider=local-search` 的误挂出处删除；`local-search` 总数 **0**。
+- **清理**：目标笔记 2 条 + 补外 4 篇 5 条，共 **7 条** `provider=local-search` 的误挂出处删除；`local-search` 总数 **0**。
 - **实测**：通过安装版 IPC 对目标笔记重新 `production_cite_note`：`status=no_sources`、`citations=[]`、摘要「AI 成稿史源清单没有可引用条目（8 条待查未命中）」；右栏 DOM 显示 0 条出处，截图 `shots/p270/citation-fix.png`。
 - **测试/构建**：新增 `date_only_overlap_does_not_attach_ancient_source`、`generic_phrase_overlap_does_not_attach_ancient_source`；`cargo test --lib` **314 passed / 0 failed / 8 ignored**；`npm run build` main **644.77 kB**、CSS **272.21 kB**、whiteboard **66.26 kB**；NSIS **19,088,995 B / 18.20 MiB**，主程序 **27,586,048 B**（安装后 SHA256 `7F4CE0D3…`）；已安装。
 - **边界**：逐字命中会降低改写句召回；只约束 `待查 → local-search`，`史载/转述` 仍按 claims 的书名/原文写入；本地库只有 6 部书，现代新闻大多会待查；已入库旧候选不自动重算。
@@ -5923,7 +5923,7 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 
 - **现象**：重新打开原视频会接着上次位置。
 - **根因**：B 站移动播放器把 `last_play_time_record` 写入 `www.bilibili.com` 的 localStorage（例如 8.92s）；父页面跨域无法删除。
-- **修复**：iframe URL 固定加 `t=0`；B 站仍会写记录，但每次加载从 0 开始。浮动窗位置/尺寸记忆是另一套 `yebian.video.rect.v1`，保留。
+- **修复**：iframe URL 固定加 `t=0`；B 站仍会写记录，但每次加载从 0 开始。浮动窗位置/尺寸记忆是补一套 `yebian.video.rect.v1`，保留。
 - **实测**：重开 1.2s 后 `currentTime=1.21s`，不是上次 8.9s；memory 记录仍存在但被 t=0 覆盖。`npm run build` main 661.85 kB / gzip 222.45 kB、CSS 288.20 kB。
 - **边界**：不能阻止 B 站写 localStorage；窗口位置/尺寸记忆仍在，双击标题栏可复位；未重打安装包。
 
@@ -5992,7 +5992,7 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 2026-12-01 — P306: 聊天对话跨设备同步
 
 - **改法**：把 `chat_threads` / `chat_messages` 加入 `SYNCED_TABLES`。线程按 id 整行 LWW；消息按 id 追加；删除走墓碑。`chat_chunk_embeddings` 和 API Key 仍不同步。
-- **实测**：单测 `chat_threads_and_messages_converge_and_delete`：A 建线程 + 2 消息 → B 收敛；B 追加第 3 条 → A 收敛；A 删线程 → B 线程和消息都被删，未复活。`cargo test --lib` **325 passed / 0 failed / 8 ignored**。本机 shadow 已有 3 个线程 / 9 条消息，`sync_conflicts` 0、`last_error` 空；同步服务器已接受（本机侧验证，另一台尚未 pull）。
+- **实测**：单测 `chat_threads_and_messages_converge_and_delete`：A 建线程 + 2 消息 → B 收敛；B 追加第 3 条 → A 收敛；A 删线程 → B 线程和消息都被删，未复活。`cargo test --lib` **325 passed / 0 failed / 8 ignored**。本机 shadow 已有 3 个线程 / 9 条消息，`sync_conflicts` 0、`last_error` 空；同步服务器已接受（本机侧验证，补一台尚未 pull）。
 - **边界**：现有本地对话会在下次同步时一起上传到同步服务器；API Key 和向量缓存仍需每台设备单独准备；没有导出/分享/重命名/删除撤销；同步表全量 diff，会话很大时 payload 会变重。
 
 2026-12-02 — P307: 操作稿形态（P0）
@@ -6002,7 +6002,7 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **操作稿契约**：强制 `一句话结论 / 操作前确认 / 步骤 / 验证 / 风险与限制 / 作者未验证 / 素材缺失 / 来源`；≥2 个编号步骤；URL/命令必须来自转写、简介或用户补充；拒绝「听不清/未听清」。发布写 `笔记形态: 操作稿` 和 `形态/操作稿`。
 - **实测（BV1x1sp6MEWg，491s）**：ASR 9/9 段、3041 字；术语校正 4 处变更、1 条待确认；最终操作稿 5316 字、13 步、3 URL、0 命令；187s / ¥0.1842；发布 `待整理/SafeCode 在 Windows 上配置 VPS Claude Code 环境.md`。首轮操作稿 4891 字 / 11 步 / 157s / ¥0.1648，但来源小节误写「链接未给出」，已由来源元数据注入修掉。
 - **失败尝试**：一次 5572 字稿在 URL 校验失败，原因是 B 站自动补 `?p=1`；成本 ¥0.1253，未入库。
-- **开发中抓到的 bug**：① `### 1.` 步骤被算 0；② `10.`/`11.` 被漏算（13 步报 9）；③ `?p=1` 被误判编造；④ 步骤子项 1 空格被 `marked` 渲染成独立列表。分别用标题前缀剥离、完整数字前缀、URL 归一化（只忽略分享参数和 `p=1`，`p=2` 仍拒绝）+ 来源 URL 回写、按编号宽度归一化缩进修掉，均有单测。阅读器另外修了有序列表编号和嵌套子列表。
+- **开发中抓到的 bug**：① `### 1.` 步骤被算 0；② `10.`/`11.` 被漏算（13 步报 9）；③ `?p=1` 被误判编造；④ 步骤子项 1 空格被 `marked` 渲染成独立列表。分别用标题前缀剥离、完整数字前缀、URL 归一化（只忽略分享参数和 `p=1`，`p=2` 仍拒绝）+ 来源 URL 回写、按编号宽度归一化缩进修掉，均有单测。阅读器补外修了有序列表编号和嵌套子列表。
 - **验证**：`cargo test --lib production::operation::tests` **9 passed / 0 failed**；`cargo test --lib` **339 passed / 0 failed / 8 ignored**；`npm run build` main **689.91 kB / gzip 232.09 kB**、CSS **302.29 kB / gzip 45.74 kB**。
 - **边界**：`screen_reader=vision` 未启用，画面里的按钮/链接/二维码仍拿不到；只跑 1 个视频、无 eval 集；validator 不保证步骤真实可执行；术语表很小，`ClaudeX` 等只能标待确认；最终稿 13 步未人工逐条核对；测试产生多篇同视频操作稿未删除；未重打安装包、未提交。
 
@@ -6038,7 +6038,7 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 2026-12-02 — P308: 技术笔记与本地画面证据
 
 - **背景**：操作卡虽可读，但仍不适配技术讲解/选型/原理类视频；用户要求回到自然技术文章，并在转写暗示需要画面时提取关键界面信息。
-- **技术笔记**：新增独立模板 `tech-note`（不是提示词下拉），固定链路 `source → transcribe → screen → terms → refine → agent_note → publish`；后端强制分析形态/技术提示词/画面识别，发布 `类型: 技术笔记`。`TECHNICAL_NOTE` 作为 agent system prompt，不继承 BASE 的“判断/依据”模板；成稿复用 `note_engine` 的文件工具循环。结构随内容决定，操作步骤只在需要时编号；最后用「限制」≤5 条收口，不另开“原文未说明/作者说法”审计节。长度目标按视频时长分档，3 分钟内 1,200–1,800 字。
+- **技术笔记**：新增独立模板 `tech-note`（不是提示词下拉），固定链路 `source → transcribe → screen → terms → refine → agent_note → publish`；后端强制分析形态/技术提示词/画面识别，发布 `类型: 技术笔记`。`TECHNICAL_NOTE` 作为 agent system prompt，不继承 BASE 的“判断/依据”模板；成稿复用 `note_engine` 的文件工具循环。结构随内容决定，操作步骤只在需要时编号；最后用「限制」≤5 条收口，不补开“原文未说明/作者说法”审计节。长度目标按视频时长分档，3 分钟内 1,200–1,800 字。
 - **画面证据**：`screen_reader=vision` 扩展到分析稿；`needs_screen()` 先检查“这里/按钮/二维码/链接/端口/命令”等线索，无线索直接跳过。本地链路 `B站 1080p → PySceneDetect 0.7.3（每场景 1 帧）→ RapidOCR（onnxruntime）`，脚本 `tools/video-evidence.py`，依赖 `tools/requirements-video.txt`；Python/依赖缺失或 403 时回退 Windows OCR。
 - **收藏夹实测**：Grok Bot 77s → 2,478 字 / 57s / ¥0.0396；Orca IDE 250s → 3,354 字 / 127s / ¥0.1149；reverse-skill 156s → 3,307 字 / 100s / ¥0.0661；10 个开源游戏工具 347s → 3,632 字 / 305s / ¥0.1148。前 3 篇用第一版技术提示词（仍带“判断：”），第 4 篇用独立 `TECHNICAL_NOTE`，已无强制的“判断/依据”标签。
 - **工具验证**：在 77s Grok Bot 视频上单独跑 `video-evidence.py`，PySceneDetect 出 24 个场景，RapidOCR 读出 GitHub 项目描述、侧栏、按钮和权限提示；比 Windows OCR 更完整。
@@ -6113,7 +6113,7 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 
 2026-12-03 — P313e: 引擎分区切换同轴
 
-- **问题**：框架 / 模式 / 配方 / 能力四个 tab 都隐藏右栏，但只有 `.is-architecture` 把主布局改成单列；模式 / 配方 / 能力仍保留 300px 空列，切 tab 时整页横移 150px，tab 条跟着跳。另有滚动残留：从滚到底的框架切到模式，新页继承旧 `scrollTop`，顶部被裁。
+- **问题**：框架 / 模式 / 配方 / 能力四个 tab 都隐藏右栏，但只有 `.is-architecture` 把主布局改成单列；模式 / 配方 / 能力仍保留 300px 空列，切 tab 时整页横移 150px，tab 条跟着跳。补有滚动残留：从滚到底的框架切到模式，新页继承旧 `scrollTop`，顶部被裁。
 - **改法**：`.prod-layout.is-engine` 统一单列；`.prod-main` 加 `scrollbar-gutter: stable`，避免分区有/无滚动条时再抖约 5px；`watch(productionUi.view)` 用 `flush: 'post'` 把主滚动区回顶。
 - **实测**：1720×900 四分区内容 x=411 / w=1120 / top=136.1 完全一致；1024 宽 x=232 / w=758；760 宽 x=232 / w=494；均无横向溢出。滚动：框架 `scrollTop 341.3` → 切模式后 `0`，页头回到 136.1。
 - **验证**：`npm run build` 通过，main **745.48 kB / gzip 250.32 kB**、CSS **347.75 kB / gzip 53.07 kB**。截图 `production-p313e-tabs-before-architecture.png`、`-before-templates.png`、`-after-architecture.png`、`-after-templates.png`。
@@ -6140,7 +6140,7 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 
 2026-12-03 — P322–P324: 多题材重跑与技术笔记归位
 
-- **样本**：3 条 AI 成稿（刘秀、胡塞 13.8 分钟、老吏视角 23.6 分钟）+ 2 条技术笔记（Photoshop、SafeCode），P322 5/5 success，成本约 **¥0.74**；P323/P324 两次验证另计 ¥0.16/¥0.07，合计约 **¥0.98**。
+- **样本**：3 条 AI 成稿（刘秀、胡塞 13.8 分钟、老吏视角 23.6 分钟）+ 2 条技术笔记（Photoshop、SafeCode），P322 5/5 success，成本约 **¥0.74**；P323/P324 两次验证补计 ¥0.16/¥0.07，合计约 **¥0.98**。
 - **发现 1（术语）**：刘秀里的“韦敖”应为“隗嚣”。新增带上下文的歧义词条（陇右/建武/西城/刘秀），P323/P324 的人物元数据与正文已变“隗嚣”。
 - **发现 2（技术笔记漂移）**：中文引号、全角标点、转写修正规则只写在 AI brief，技术笔记输出 ASCII 引号；技术笔记 engine brief 也没有 H1 契约。现在 `prompts::SHARED_STYLE` 由所有模式统一注入，技术 brief 补“标题写清对象和主题”。P323 技术笔记已用“”、标题为“用 Photoshop 帧动画把 PSD 图层导出成 GIF”。
 - **发现 3（校验耦合）**：技术笔记校验由 `prompt == "技术笔记"` 字符串触发，换配方就静默失效。新增 `uses_technical_contract()`，按 `tech-note` 模式判定；旧模板仍按 prompt 兼容。新增单测。
@@ -6223,7 +6223,7 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 
 2026-12-03 — P332 版式复测：单位拆分、窄栏安全区与 5xx 重试
 
-- **样本**：复测贞观、十人、Agent 选择、荷兰四篇，成本 **¥0.7399**；荷兰另做一次整篇复测，成本 **¥0.1520**；产物在 `更新待审/P332/` 与 `更新待审/P332-recheck/`。
+- **样本**：复测贞观、十人、Agent 选择、荷兰四篇，成本 **¥0.7399**；荷兰补做一次整篇复测，成本 **¥0.1520**；产物在 `更新待审/P332/` 与 `更新待审/P332-recheck/`。
 - **指标单位**：新增 `split_embedded_metric_unit`，把 `327亿欧元` 拆成 `327` + `亿欧元`、`33%` 拆成 `33` + `%`；`title` 作为指标说明，不再被单位 label 覆盖；货币符号不误拆。新增 3 条单测。
 - **窄栏层级**：575px 下 layers 正文会贴住右侧大号装饰序号，`.ybv-layer-title/.ybv-layer-text` 补 `padding-right:44px`。
 - **重试**：旧 `chat()` 只匹配 `"HTTP 5"`，真实错误是 `AI 接口 500`，5xx 实际从不重试。新增 `retryable_ai_error`，覆盖 AI 接口 5xx/429、超时、连接重置、响应解析失败；400/401/403 不重试。视觉评审尝试数改为 2。
@@ -6296,6 +6296,105 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **验证**：`node --check tools/probe-codex-shell.mjs` 通过；`node tools/probe-codex-shell.mjs --diff docs/codex-shell-baseline.json` 在本机零差异；`npm run probe:codex-shell` 通过。
 - **边界**：导航轨 52px 没有单一宽度变量，仍按安装版几何/截图目检；滚动条 token 是 30%，静止态实拍约 12%；macOS/Linux 的安装路径与 `app.asar` 结构未实机验证；方向键/高 DPI 仍需真机复核。
 
+2026-12-04 — P345 左侧文件树 Codex 式交互对齐
+
+- **参考**：本机 Codex `26.1120.6357.0` 用户截图 + `app.asar` CSS 变量。确认三点：项目行始终保留文件夹图标，hover 时才在**同一图标槽**换成 disclosure；子对话没有前置文件图标，文字与父项目图标左对齐；hover 行右侧动作有自己的留白，文字不会钻到按钮下面。
+- **改动**：`LibrarySidebar.vue` 删除文件夹的双槽 `.tree-twist + .tree-lead`，改为单 `.tree-icon` 槽，`Folder` 与 `ChevronRight` 叠放，hover/focus 时图标 `opacity 0`、箭头 `opacity 1`，展开旋转 90°；笔记行删除 `FileText`。`sidebar.css` 把笔记行左内边距改为 `4px + max(0, depth - 1) * 14px`，让子笔记与父文件夹图标同列。文件夹点击只切换 `collapsed` 和焦点，不再 `setSelection`；`Enter` 同样只切换展开。
+- **动效**：新增 `captureTreeRows()` + `animateTreeChange()`，已有行用 300ms `cubic-bezier(.19,1,.22,1)` FLIP 回位，展开新增行用 240ms `translateY(-4px) scale(.98)` 入场；收起时克隆将被移除的子行到 `.tree-ghost`，300ms 内高度 `full → 0`、透明度 `1 → 0`，结束移除；连续点击时取消上一轮行动画并移除旧幽灵层；`prefers-reduced-motion` 直接跳过。
+- **按钮避让**：hover/focus-within 时 `.tree-meta` 淡出，`.tree-text` 预留 `24px × 2 + 14px = 62px`，超长标题在按钮左侧截断；实测超长标题 `titleRight=340 / actionsLeft=347`，保留 7px 空隙。
+- **验证**：`npm run build` 通过（main **794.17 kB / gzip 264.75 kB**、CSS **413.26 kB / gzip 63.48 kB**）；`tools/verify-sidebar.mjs` 新增 `tree-note-iconless-align`、`tree-folder-hover-disclosure`、`tree-note-hover-reserves-actions`、`tree-folder-collapse-motion`、`tree-folder-rapid-toggle`，**25/25**；`tools/verify-shell.mjs` **43/43**；`git diff --check` 仅有 CRLF 警告。明暗截图 `shots/p345-tree-light.png`、`p345-folder-hover-light.png`、`p345-note-hover-light.png`、`p345-folder-hover-dark.png`、`p345-note-hover-dark.png`、`p345-collapse-ghost-dark.png`。
+- **边界**：Codex hover 的文字横向滚动未做；收藏 / UP 分组仍保留原前置图标；只验 dev WebView2 的 100% 缩放，未重打安装包；没有官方 React 组件源码，动画时长/曲线来自打包 CSS 变量与逐帧目检。
+
+2026-12-04 — P346 文件树操作栏与文件夹选中修正
+
+- **现象**：用户截图指出三点：文件夹行操作栏在鼠标移开后仍常驻；文件夹在点击/菜单/重命名/拖拽后出现异常持续选中高亮；操作栏容器比两个按钮的容器小，行 hover 上叠出一层内圆角包框。
+- **根因**：① 行内按钮的显示条件包含 `.tree-row:focus-within`，鼠标点击文件夹后 DOM 焦点留在行上，按钮一直可见；② 单点击、右键临时目标、重命名和拖拽都会把文件夹写进 `selectedKeys`，但只有部分路径会清掉；③ `.tree-actions` 自带渐变背景和 `padding-left`，在行 hover 背景上再画一层更小的圆角容器。
+- **修复**：`sidebar.css` 把按钮显示条件收窄为行 `:hover`、行 `:focus-visible`、动作按钮 `:focus-visible`；`.tree-actions` 去掉背景、padding 和 `--tree-actions-bg`，让按钮直接落在行 hover 上。`LibrarySidebar.vue` 增加 `modifierSelection`：文件夹只有显式 Ctrl/Shift 多选才画 `is-selected` 和 `aria-selected`；普通点击先 `clearSelection()` 再切换展开；关闭右键菜单清掉临时目标；拖拽结束清掉不可见单选中。
+- **验证**：`verify-sidebar` 新增 `tree-actions-hover-only`（点击后移开鼠标：按钮 opacity 0、行无 selected、`focusWithin=true` 但 `focusVisible=false`）、`tree-actions-single-surface`（容器背景 `none`、`50×24`、两按钮总宽 50）、`tree-folder-menu-clears-selection`、`tree-folder-modifier-selection`（Ctrl 多选两个文件夹均高亮且 `aria=true`，Esc 后均清空）、`tree-dragend-clears-single-selection`（拖拽中止后源行无 `is-selected`），**30/30**；`verify-shell` **43/43**；`npm run build` 通过（main **794.37 kB / gzip 264.82 kB**、CSS **413.35 kB / gzip 63.47 kB**）。截图 `shots/p346-folder-hover-light.png`、`p346-folder-click-away-light.png`、`p346-folder-hover-dark.png`、`p346-folder-click-away-dark.png`、`p346-actions-zoom-light.png`、`p346-actions-zoom-dark.png`。
+- **边界**：仍是 Codex 式 hover/focus-visible；触屏无 hover 时用键盘焦点或右键菜单；未移植标题横向滚动；只验 dev WebView2 100% 缩放，未重打安装包。
+
+2026-12-04 — P347 文件树行态与标注计数细化
+
+- **现象**：用户截图指出六处：已选中的文件夹按下时颜色变深再还原；文件夹 hover 时图标变成箭头；文件夹下笔记没有和文件夹名称对齐；标注需要右移；文件夹行尾的「空」/数字应移除；标注数量样式太丑。
+- **根因**：① `.tree-row:active` 使用比 hover 更深的 `--sb-press`；② P345 采用 hover 换 `ChevronRight` 的方案；③ 笔记行只按父文件夹图标对齐，少算了图标槽宽度；④ 文件夹行尾直接渲染 `row.folder.count || '空'`；⑤ 旧标注是带边框/底色的胶囊，右缘留白也偏大。
+- **修复**：`LibrarySidebar.vue` 文件夹图标改为展开 `FolderOpen` / 收起 `Folder`，删除 `.tree-disclosure` 与尾注；笔记标注增加 `title` 并保留计数。`sidebar.css` 删除 `:active` 和 `--sb-press`，笔记行左内边距改为 `4px + max(0, depth - 1) * indent + icon + 6px`，让标题与父文件夹名称对齐；`.tree-meta` 去掉右 padding，`.tree-anno` 改为 4px 金点 + 9.5px tabular 数字，无边框无底色。`shell.css` 同步删除深色 `:active` 与旧计数选择器。
+- **验证**：`verify-sidebar` 新增 `tree-note-aligns-folder-name`、`tree-folder-trailing-meta-removed`、`tree-folder-hover-keeps-folder-glyph`、`tree-folder-press-keeps-tint`、`tree-anno-lightweight`，**33/33**；实测 `nameLeft=94 / titleLeft=94`，hover+active 背景同为 `rgba(26, 28, 31, 0.055)`，标注右缘距行边 7px。`verify-shell` **43/43**；`npm run build` 通过（main **794.34 kB / gzip 264.77 kB**、CSS **412.43 kB / gzip 63.33 kB**）。截图 `shots/p347-sidebar-light.png`、`p347-sidebar-dark.png`、`p347-folder-hover-zoom-light.png`、`p347-folder-press-zoom-light.png`、`p347-anno-zoom-light.png`、`p347-dark-rows.png`；`tools/ui-shots.mjs` 找空文件夹从 `.tree-count === '空'` 改为 `[data-folder="02 研究/空文件夹"]`。
+- **边界**：只验 dev WebView2 100% 缩放；标题横向滚动未做；文件夹篇数只是从 UI 隐藏，`row.folder.count` 数据仍在；未重打安装包。
+
+2026-12-04 — P348 左侧栏头部、未读筛选与 UP 分组重做
+
+- **现象**：用户截图指出：① 「笔记库」右侧的篇数没和标题对齐；② 「当前位置」面包屑块要整块移除；③ 搜索/视图切换/未读/全部文件四层结构重复，下面部分要重新排版；④ 切到「UP 主」时明显抖动，UP 分组本身也很难看。
+- **根因**：① `.side-total` 还是带 `padding: 2px 5px` 的胶囊，flex `center` 只对齐盒子中心，baseline 仍偏；② `.side-context` 模板和 CSS 仍在，与 shell 面包屑重复；③ 未读是独立 pill 行 + 独立 section header；④ UP 工具栏高 `40.14px`、文件工具栏 `33px`，滚动条出现又让 `.side-scroll` 的 `clientWidth` 从 `375` 变 `365`，首行整体跳 3px；旧 UP 组头是裸文字 + 重复文件图标 + 日期挤压。
+- **修复**：`LibrarySidebar.vue` 删除 `LIBRARY` eyebrow、`.side-context` 模板、`Crosshair` import、`contextSegments/contextCount`；库头改为 `笔记库 + N 篇`。未读并进「全部文件」section header，右侧放轻量「未读 N / 显示全部」，未读列表改用 32px 树行。UP 顶部改为「全部 UP 主 + 组数」，组头复用树行语法：32px、24px 单图标槽、无重复文件图标、笔记标题与 UP 名同左缘；组间 10px，组头 `position: sticky` 吸顶；收起时显示「N 篇」+ 右向 chevron，展开时 chevron 只留 45% 透明。`setGrouping` 切到 UP 时清未读筛选、清选择并滚回顶部。`shell.css` 把 `.side-title-row` 改为 baseline，`.side-total` 去掉高度/内边距，`.side-view-bar` 固定 34px，`.side-scroll` 加 `scrollbar-gutter: stable`；删除全部 `.side-context*` 和 `.side-eyebrow` 规则。
+- **验证**：`verify-sidebar` 新增 `side-title-total-aligned`、`sidebar-context-removed`、`grouping-switch-no-layout-jump`、`up-groups-use-tree-rows`、`up-group-collapses`、`up-date-aligned`，**39/39**；实测标题/数字文字底边同为 `71.40625`，folder/UP 切换工具栏恒 `34px`、`clientWidth` 恒 `365`、首行 `top` 恒 `192.5`，UP 名与笔记标题左缘 `95/95`。`verify-shell` 把 `breadcrumb-reveals-folder` 改为断言树内目标文件夹行可见且成为 tab stop，并新增 `sidebar-context-removed`，**44/44**；`npm run build` 通过（main **794.88 kB / gzip 264.75 kB**、CSS **415.31 kB / gzip 63.90 kB**）。截图 `shots/p348-final-file.png`、`p348-final-up.png`、`p348-final-up-dark.png`、`p348-up-scrolled.png`、`p348-up-collapsed.png`、`p348-unread-after.png`。
+- **边界**：UP 分组是自行设计，Codex 没有对应结构；组头吸顶用 `--shell-sidebar-bg` 实色，没有毛玻璃；只验 dev WebView2 100% 缩放；未重打安装包。
+
+2026-12-04 — P349 搜索视图与 UP 视频日期收敛
+
+- **现象**：用户截图指出两点：① 「UP 主」列表里的视频日期应收回笔记，不该在列表占一列；② 使用搜索栏时不能和「文件 / UP 主」工具栏产生歧义，搜索结果列表职能混乱，连地图插件入口都混在里面。
+- **根因**：① UP 行把发布日期当第三列渲染，与标题争宽度，而日期本身是笔记元信息；② 搜索沿用旧工具栏下方的卡片列表，工具栏仍然可见，用户分不清当前是「筛文件」还是「搜索」；每行同时放路径、正文命中、地图入口和操作按钮，职责过载。
+- **修复**：`LibrarySidebar.vue` 删除 UP 行的 `.up-date` 和 `formatVideoDate()`；`NoteView.vue` 在署名行新增「视频 YYYY-MM-DD」（title 为「视频发布日期」）。搜索激活时 `side-view-bar` 整条隐藏，由 34px「N 条结果 / 含正文」栏接替；`searchGroups` 按父文件夹分组，组头可折叠；结果行复用 32px `.tree-row.note-row`，只保留标题、未读点、标注数和更多菜单；新增 4 行骨架、空态、↑/↓ 高亮、Enter 打开、Esc 清空，查询变化重置高亮与折叠。删除 `MapPanelLauncher`、`canOpenHistoricalMap`、`historyNote()`、`searchMatchLabel()` 及旧卡片样式。
+- **验证**：`verify-sidebar` 新增 `up-list-hides-video-date`、`search-replaces-view-toolbar`、`search-groups-by-folder`、`search-rows-keep-one-job`、`search-group-collapses`、`search-keyboard-navigates`、`search-empty-state`、`note-byline-shows-video-date`、`search-enter-opens-result`、`search-esc-clears`，**48/48**；`verify-shell` **44/44**；`verify-scrollbars` `sidebarGap=0`；`npm run build` 通过（main **796.94 kB / gzip 265.25 kB**、CSS **415.72 kB / gzip 63.99 kB**）。截图 `shots/p349-search-final.png`、`p349-search-final-dark.png`、`p349-up.png`、`p349-up-final.png`、`p349-up-byline.png`、`p349-up-light.png`、`p349-up-dark.png`。
+- **边界**：搜索仍返回整篇笔记，没有正文片段高亮；分组只按父文件夹，不按 UP/标签；文本笔记没有视频日期；只验 dev WebView2 100% 缩放；未重打安装包。
+
+2026-12-04 — P350 页边内置浏览器与问笔记 Codex 化
+
+- **需求**：文章外链改为在右侧内置浏览器打开；问笔记的样式与交互照搬 Codex 原生对话表面，不支持的附件/模型选择/分支/编辑可以不做。
+- **实现**：`src-tauri/src/browser.rs` 创建真实 WebView2 子视图 `note-browser`，`Cargo.toml` 打开 Tauri `unstable` feature；`lib.rs` 注册 `browser_open / browser_set_bounds / browser_set_visible / browser_navigate / browser_reload / browser_go / browser_url / browser_close`。前端 `BrowserPanel.vue` 提供 42px 工具条、地址栏、后退/前进、刷新、系统浏览器打开、关闭；`NoteView.vue` 把正文 `a[href]`、引用「打开来源」、非 B 站来源视频接进「浏览」tab，Ctrl/Meta/Shift 仍走系统浏览器；原生创建失败才降级 iframe。
+- **稳定性**：browser bounds 只在矩形位于 `.rail` 内且宽高大于 160×120 时采用；连续稳定帧后才创建/定位；切 tab 隐藏而非销毁；折叠、拖宽、≤1080px 覆盖层、窗口恢复都同步 bounds；HMR 后用 `browser_url()` 识别被外部关闭的视图并重建；`window.open` 被拒绝并在同一视图导航。
+- **问笔记**：`NoteChatPanel.vue` / `chat.css` 整文件重做。38px 轻量头、历史弹层、空态建议、70% 右侧用户气泡、裸文本助手、`[S#]` 引用 chip、检索/来源折叠、hover 纯图标复制、22px 圆角贴底 composer、全库/本篇 pill、离开底部后的「回到最新」。附件、模型选择、消息分支、编辑/重新生成未做。
+- **验证**：`verify-panels` **13/13**（P351 将会话主体改为 turn 结构后扩到 25/25，见下条）；`verify-sidebar` **48/48**；`verify-shell` **44/44**；`verify-scrollbars` `sidebarGap=0`；`probe-codex-shell --diff` 无差异；`npm run build` main **804.62 kB / gzip 267.86 kB**、CSS **421.22 kB / gzip 64.87 kB**；`cargo check --no-default-features` 通过。真实 `zh.wikipedia.org` 文章在原生视图渲染，地址栏输入第二条 URL 后回车、后退、前进均实测通过。截图 `shots/p350-browser-real-article.png`、`p350-verify-browser.png`、`p350-chat-answer.png`、`p350-chat-dark.png`。
+- **边界**：仍是 WebView2 子视图，不是独立 Chromium 进程；无标签页、下载管理、登录态隔离；iframe 降级仍受 `X-Frame-Options` / `frame-ancestors` 限制；问笔记没有附件、模型选择、分支、编辑、重新生成；回答仍是完整结果后逐字 reveal；只验 dev WebView2 100% 缩放，未重打安装包；HTML 笔记 iframe 内的链接仍由 iframe 自己处理。详见 `docs/BROWSER.md`。
+
+2026-12-04 — P351 问笔记会话主体按 Codex turn 重做
+
+- **现象**：用户直接指出「其实你只抄了对话框的输入框对吧」。P350 只重做了头部、用户气泡外壳、composer、历史弹层和 hover 复制，会话主体仍是旧的平铺 `chat-msg` 消息列表换皮。
+- **根因**：data 层只有 `messages[]`，模板按消息逐条渲染；没有 user+assistant turn 分组，没有活动行与来源披露的层级，没有把引用做成正文上标，操作按钮也还挂在旧消息容器上，所以视觉和交互都不像 Codex 的一轮对话。
+- **修复**：`NoteChatPanel.vue` 把 `messages` 聚合成 `turns`（user + assistant），用户气泡 `fit-content`、max `min(456px, 86%)`、16px 圆角、`8px 12px` 内边距；助手正文改裸文本 14px / 1.72、字距 -0.008em；活动行默认只显示「已检索 N 步」，展开为步骤时间线，运行中显示 spinner、当前步骤和已完成步骤；来源行默认「依据 N 段」，展开为编号行，编号去掉 `S` 前缀；引用改为上标 `[n]`（≤10px，相邻引用留 3px，避免读成 `911`）；用户/助手 hover 复制、代码块复制、空态与问题跟随「本篇/全库」；`chat.css` 整文件重写 turn 间距（turn 间 30px、user→assistant 18px）、操作栏只在 hover/focus 出现且不覆盖正文、来源/活动/引用/代码块/表格/列表/暗色气泡。`NoteView.vue` 把回答内链接交给 `open-link` 进内置浏览器。`verify-panels.mjs` 从 13 项扩到 25 项。
+- **验证**：`verify-panels` **25/25**（气泡右对齐与几何、用户操作在气泡外、助手裸文本、turn 间距非统一值、活动行默认折叠且展开步数与 trace 一致、来源行展开行数与引用数一致、上标引用、hover 显示/移开隐藏、无假的重生成/点赞/编辑、代码复制、composer 22px 与贴底、历史、外链内置浏览器、切 tab 隐藏/恢复、关闭移除 tab）；`verify-sidebar` **48/48**；`verify-shell` **44/44**；`verify-scrollbars` `sidebarGap=0`；`probe-codex-shell --diff` 无差异；`npm run build` main **808.59 kB / gzip 268.76 kB**、CSS **424.75 kB / gzip 65.62 kB**；`cargo check --no-default-features` 通过（50 条既有 warning）。真实提问「用一句话概括这篇笔记的核心观点。」：运行中 8 步，完成后 9 步 / 4 段来源，活动行和来源行展开后与数据一致。截图 `shots/p351-chat-turn.png`、`p351-chat-empty.png`、`p351-chat-actions.png`、`p351-chat-open.png`、`p351-chat-sources3.png`、`p351-chat-dark.png`、`p351-chat-running.png`、`p351-chat-live-done.png`。
+- **边界**：没有附件、模型选择、消息分支、编辑已发送消息、重新生成；回答仍是完整结果后的前端逐字 reveal，不是 token streaming；后端没有持久化 usage，活动行只显示步骤，不显示 token；引用仍按整篇笔记出处校验 ID，不保证逐字支持；只验 dev WebView2 100% 缩放，未重打安装包。
+
+2026-12-04 — P352 问笔记消息外壳按 Codex 真实 token 再校准
+
+- **现象**：用户澄清不在意附件、模型选择、分支、编辑、重新生成这些功能，但「会话里的消息样式」必须抄到位。P351 的结构已经换成 turn，但正文仍是 14px / 24px、用户气泡 13.5px / 21px，和 Codex 实际消息的字号、行高、段落节奏不一致，所以看起来还是「像但不对」。
+- **取证**：从本机 Codex `26.1120.6357.0` 的 `app.asar` 读 CSS，不搬组件、不搬整段样式：`--codex-chat-font-size: 16px`；`.message-text` 行高 `calc(16px + 6px) = 22px`；用户气泡 `.compactMessageBubble` 为 `width: fit-content`、`max-width: min(456px, 100%)`、`border-radius: 16px`、`padding: 8px 12px`、行高 `calc(16px + 4px) = 20px`；消息操作按钮 `28×28`、圆角 `lg`；Markdown 以 16px 为基准，`--markdown-space = 4px`，h1 24/32、h2 20/28、h3 18/28，代码块 14px / 1.5、内边距 `14px 40px 14px 16px`，表格 14px。
+- **修复**：`chat.css` 增加 `--chat-font: 16px`、`--chat-leading: 22px`；用户气泡改 16px / 20px、字距 -0.01em、`#f3f3f3` / 暗色 `#414141`；助手正文改 16px / 22px、字距 -0.01em；段落、标题、列表、引用、代码块、表格按上述 token 重排；列表改为 circle / 嵌套 square、22px 缩进；表格用 `.chat-table-scroll` 包一层，表头和单元格按 Codex 的 8/10px 纵向节奏与 24px 右侧留白；操作按钮改 28×28、圆角 8，用户操作贴气泡底部外侧 9px，去掉「已复制」文字避免布局跳动；turn 间距收紧为 24px、user→assistant 12px。
+- **验证**：`verify-panels` **25/25**（用户气泡断言扩到 16px/20px，助手断言扩到 16px/22px，其余浏览器/外壳断言不变）；`verify-sidebar` **48/48**；`verify-shell` **44/44**；`verify-scrollbars` `sidebarGap=0`；`probe-codex-shell --diff` 无差异；`npm run build` main **808.60 kB / gzip 268.76 kB**、CSS **425.58 kB / gzip 65.82 kB**；`cargo check --no-default-features` 通过（50 条既有 warning）。截图 `shots/p352-chat-final.png`、`p352-chat-markdown.png`，后者是临时注入的 Markdown 样式探针，注入节点已删除。
+- **边界**：只对齐消息外壳与 Markdown 排版，不复制 Codex 的 React 组件或业务逻辑；附件、模型选择、分支、编辑、重新生成仍未做；回答仍是完整结果后逐字 reveal，不是 token streaming；usage 未持久化，活动行不显示 token；未重打安装包。
+
+2026-12-04 — P353 同步状态面板与左栏提示去重
+
+- **现象**：左栏云图标 hover 时同时出现原生 `title` 和自定义 `.shell-rail-tip`，截图里是“同步正常”深色气泡和“同步状态”白框叠在一起；设置、白板、账户按钮也有同样的双重提示。同步本身只有设置页里的地址/ID/Token 表单，主界面只有一个绿点，失败时没有可展开的解释。
+- **修复**：左栏所有带 `.shell-rail-tip` 的按钮和 logo 移除原生 `title`，保留 `aria-label` 与自定义 tip；`verify-shell` 新增 `rail-tooltip-single-source` 扫描所有 rail 按钮断言无 `title`。
+- **新面板**：`src/components/SyncStatusPopover.vue` 由云图标打开，340px 宽，定位在左栏右侧、图标上方。状态 pill（正常/同步中/异常/未配置/不可达）、上次同步相对时间、已跟踪项、自动合并归档数、自动拉取间隔、服务器 URL/可达性/延迟/错误提示、vault/device 短 ID 点击复制、本次手动同步的推送/拉取/应用/冲突/文件计数，以及「立即同步」「重新体检」「同步设置」。Esc、点外部、再点云图标均可关闭；打开时状态 5 秒刷新、健康探针 20 秒一次，关闭即停。
+- **后端**：`sync_status` 新增 `knownEntities`（`sync_shadow` 行数）、`conflictRecords`（`sync_conflicts` 归档数）、`running`（`SyncEngine.running` 原子锁）。指标口径写进 `docs/SYNC_STATE.md`：归档冲突不是待办队列。
+- **验证**：`verify-shell` **53/53**（新增提示单源、面板打开、状态层、动作、无 Token、视口内、Esc、外部关闭）；`verify-sidebar` **48/48**；`verify-panels` **25/25**；`verify-scrollbars` 通过；`probe-codex-shell --diff` 无差异；`npm run build` main **818.04 kB / gzip 271.62 kB**、CSS **434.24 kB / gzip 67.18 kB**；`cargo test --lib` **412 passed / 0 failed / 12 ignored**；`cargo check --no-default-features` 通过（50 条既有 warning）。截图 `shots/p353-sync-popover-light.png`、`p353-sync-popover-dark.png`。
+- **边界**：不是完整同步控制台，配置仍在制作台设置页；服务端没有账号/扫码登录，只有 vault ID + token；健康探针只打 `/v1/health`，不校验 token 权限；只验 dev WebView2 100% 缩放，未重打安装包。
+
+2026-12-04 — P354 侧栏拖拽跟手
+
+- **现象**：快拖左栏分隔条时，1px 分隔线跑到侧栏底色边缘前面，有种“底色在追线”的滞后感；Codex 没有。
+- **根因**：`.shell-body` 的 `grid-template-columns` 一直带着 0.22s 折叠过渡。拖拽时 `--shell-sidebar-width` 每帧变化，轨道在过渡中追目标，而分隔线是内联 left 即时定位。CDP 强制该过渡后，拖动 -120px 的第 2 帧线在轨道右缘左侧 82.2px。
+- **修复**：`body.is-resizing-panel .shell-body { transition: none; }`。折叠/展开动画保留；拖拽期间轨道、inner、线同帧更新。右栏已有等价规则，实测两侧 gap 均为 0。
+- **验证**：合成拖拽 4 帧 `track/inner/gap = 286/286/0.00、298/298/0.00、310/310/0.00、322/322/0.00`；`verify-shell` 新增 `sidebar-resize-tracks-divider`，**53/53**；`npm run build` main **818.04 kB / gzip 271.62 kB**、CSS **434.24 kB / gzip 67.18 kB**。
+- **边界**：只消除布局过渡的滞后，不改变指针采样频率；极低帧率下仍取决于 pointermove 到达时刻。
+
+2026-12-04 — P354 点击可见项不滚动
+
+- **现象**：点击左栏一个本来就在视口内的笔记，整棵文件树会突然重排，被点中的行挪到约 38% 视口高度；用户期望当前可见列表不动，只切换选中态。
+- **根因**：`revealActiveNote()` 监听 `activeId`，任何来源都调用 `ensureRowVisible(key, true)`；`center=true` 把行滚到 `clientHeight * 0.38`，用户自己点击可见行也被当成外部导航。CDP 复现：点击前 `scrollTop=1393 / 行 top=300`，点击后 `scrollTop=1297 / 行 top=396`。
+- **修复**：`LibrarySidebar.vue` 新增 `isRowVisible(key)`，按 `rowOffsets + displayRowHeight` 算出行的文档区间，与 `scrollTop … scrollTop + clientHeight` 求交；`revealActiveNote()` 只在目标行不可见时居中揭示。搜索、命令面板、深链等外部导航保持原行为。
+- **验证**：点击可视行 `scrollTop 689 → 689`、行 `top 656 → 656`、选中正常；外部导航到屏外行 `scrollTop 1553`、目标行 `top=396`；导航到部分可见行不滚动。`verify-shell` 新增 `sidebar-click-keeps-scroll`，**54/54**。
+- **边界**：可见性按虚拟滚动固定行高计算，CSS 行高变化必须同步；文件夹展开/收起会主动改变列表长度，不在本规则内。
+
+2026-12-04 — P355 右栏收起入口去重与页内动作按钮
+
+- **现象**：右栏 tabs 右侧有一个「收起」按钮，标题栏右侧已有同一个页边开关；两条入口同时出现，收起后栏内按钮又消失，属于无意义重复。署名行下方的「问笔记」「打开地图」仍是旧式描边胶囊：1px 边框、5px 圆角、金色聊天图标、蓝色地图图标和蓝色 hover，和 Codex 外壳的安静动作层不一致。
+- **修复**：删除 `NoteView.vue` 的 `.rail-collapse` 按钮与 `PanelRightClose` 引用，并清掉 `panels.css`、`shell.css` 中所有 `.rail-collapse` 规则；保留标题栏开关、`Ctrl+Alt+R`、`Esc`、命令面板。右栏头部只留 tabs，实测 `5 buttons / 5 tabs / 0 in-rail collapse`。`.note-chat-trigger`、`.plugin-action-btn`、`.plugin-command-trigger` 统一为 26px 高、7px 圆角、无边框、透明底、`--shell-ink-3` 文字、`currentColor` 图标；hover `--shell-hover` + `--shell-ink`，激活 `--shell-selected`，禁用 45%；标签分隔线改用 `--shell-border`。
+- **追加**：用户随后指出署名行的「原视频」仍是蓝色下划线链接。旧规则 hover 是 `color: var(--blue)` + `text-decoration: underline`，是 GitHub 链接语言，不是外壳动作语言。现在 `.byline-link` 改为 22px 高、6px 圆角、无边框、`--shell-ink-2` 文字、`currentColor` 图标；hover 只加 `--shell-hover` 浅底并变 `--shell-ink`，不再变蓝加下划线；`videoOpen` 时加 `.is-open` 用 `--shell-selected`。B 站内嵌与外部来源共用同一套。
+- **验证**：`verify-shell` 新增 `right-rail-single-collapse`，**55/55**；`verify-panels` 新增 `note-meta-actions-are-quiet`（26px、0 边框、7px 圆角）与 `byline-source-link-is-quiet`（22px、6px 圆角、无下划线、非 GitHub 蓝），**27/27**；`verify-sidebar` **48/48**；`verify-scrollbars` 通过；`probe-codex-shell --diff` 无差异；`npm run build` main **818.19 kB / gzip 271.66 kB**、CSS **433.80 kB / gzip 67.20 kB**。截图 `shots/p355-rail-header.png`、`p355-meta-actions.png`、`p355-meta-hover.png`、`p356-byline-light.png`、`p356-byline-dark.png`，hover 图用 CDP 真实指针移动采样。
+- **边界**：只收敛入口与视觉，不增加动作功能；窄栏 tabs 仍可能横向滚动；收起入口只在标题栏。
+
 2026-12-04 — P357 设置中心全面重做
 
 - **现象**：设置页同时存在于应用级 `/settings/:section?` 和制作台右栏，制作台设置里混着账号、云同步、数据与存储；一级分类平铺，模型/语音/检索/RAG/视觉/术语没有分组；原生 checkbox、描边胶囊、卡片和小号说明混用；从长页切到补一节时内容区继承上一页的 scrollTop。用户要求「全面、变革性」，样式贴近 Codex 外壳，交互优先。
@@ -6308,19 +6407,27 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **截图**：`shots/p357f-appearance.png`、`p357f-automation.png`、`p357f-notify.png`、`p357f-bili.png`、`p357f-sync.png`、`p357f-glossary.png`、`p357f-mcp.png`、`p357f-about.png`、`p357f-dark-automation.png`、`p357g-narrow-automation.png`；补补 `p357h-appearance.png`、`p357h-1040.png`。
 - **边界**：设置只在本机；云同步没有账号/扫码登录，仍是服务器地址 + 笔记库 ID + Token；通知没有「发送测试通知」；MCP 不是沙箱，页面只说明风险；制作引擎的服务商/模型/价格字段仍在，本轮做重组、降噪、统一控件，不删除引擎能力；未重打安装包，本轮验收是 dev WebView2 + CDP。
 
-2026-12-04 — P358 笔记库路径分隔符统一
+2026-12-04 — 品牌层改名为「文溯」
 
-- **现象**：制作台「自动化」显示 `订阅的 UP 主 共 0 个`，右栏累计用量 `—`，任务列表为空；用户以为数据被设置页改造清空。
-- **排查**：直接查 `yebian.sqlite`，`production_subscriptions` 9 条、`production_jobs` 420 条、`production_seen_videos` 561 条都在，vault_path 全是 `D:/Develop/yebian/sample-vault`；`settings.vault_path` 却是 `D:\Develop\yebian\sample-vault`。`list_subscriptions` / `list_jobs_for_vault` / seen 查询都按原始字符串 `=` 匹配，于是整库数据被隐藏。
-- **修复**：新增 `vault::vault_key`（反斜杠转正斜杠、盘符大写、去尾斜杠、保留 `D:/` 根）；`set_vault` 入库与状态写入前归一化；启动时 `Store::normalize_vault_paths()` 迁移 `production_jobs` / `production_subscriptions` / `production_seen_videos`。
-- **验证**：用 `D:\Develop\yebian\sample-vault` 重新 `set_vault` 后 `get_vault()` 返回 `D:/...`，`production_subscriptions` 仍 9 条、`production_list` 100 条；`cargo test --lib` **413 passed / 0 failed / 12 ignored**；`verify-settings` **33/33**（滚动复位检查改为固定容器高度制造溢出）；`verify-shell` **55/55**；`verify-sidebar` **48/48**。截图 `shots/p358-subscriptions-restored.png`。
-- **边界**：只规范化 Windows 路径分隔符与盘符大小写，不做符号链接/大小写全路径归一；Linux/macOS 路径只做尾斜杠处理。
+- **范围**：窗口标题、标题栏字标、设置页、关于页、托盘菜单、安装包 `productName`/描述、README 和 Rust 提示词改为「文溯」；`identifier`、包名、数据库路径、`localStorage` 的 `yebian.*`、笔记库内 `.yebian/` 和同步协议保留 `yebian`，不做数据迁移。
+- **保留**：右侧「页边」是面板功能词，不改；历史验收条目和旧安装路径保留当时名称，避免和截图/测量记录对不上。
+- **验证**：`npm run build` 通过（main **845.97 kB / gzip 279.55 kB**、CSS **452.25 kB / gzip 69.77 kB**）；`cargo check --no-default-features` 通过（50 条既有 warning）；`cargo test --lib --no-default-features` **413 passed / 0 failed / 12 ignored**。
+- **边界**：未重打安装包；旧安装目录和快捷方式仍显示「页边笔记」，需另做安装包验收和升级/并存测试。
 
-2026-12-04 — P359 标题栏品牌图标与入口去重
+2026-12-04 — P358 同源笔记收敛到版本
 
-- **现象**：标题栏左侧是「圆点 + 文字」的占位品牌，没有平台图形；轨道顶部的 36px 书本图标又重复做「回到笔记」，同一职能出现两处。
-- **设计**：自绘 `BrandMark.vue`：18px 深色圆角底，内部用 mask 镂空出「页角折痕 + 页边标记点」，在 18px 下仍能读成「一张有页边的纸」；镂空让图标在任何底色上都不会出现色块补丁，明暗主题各自反色。
-- **交互**：标题栏品牌改为按钮（28px 高、7px 圆角、hover `--shell-hover`、按下 `--shell-pressed`），点击回到最后阅读的笔记；保留左侧栏开关，不与品牌合并。删除 `.shell-logo` 按钮与 base/hover/transition/active/focus/reduced-motion 全部样式。
-- **验证**：`verify-shell` 新增 `brand-is-platform-icon`（svg + 品牌文字）、`rail-logo-removed`、`brand-returns-to-note`（设置页点击品牌回到 `/note/...`），**58/58**；`verify-sidebar` **48/48**；`verify-settings` **33/33**；`verify-panels` **27/27**；`verify-scrollbars` `sidebarGap=0`；`npm run build` main **826.63 kB / gzip 271.92 kB**、CSS **441.33 kB / gzip 68.09 kB**。
-- **截图**：`shots/p359-brand-shell.png`、`p359-brand-rail.png`、`p359-brand-dark.png`。
-- **边界**：图标为项目自绘 SVG，不是外部设计资产；轨道顶部不再保留品牌位；未重打安装包，验收为 dev WebView2。
+- **现象**：同一 B 站视频反复测试时，因为制作模板不同（AI 成稿 / 技术笔记 / 旧流水线）或点了保留两份，笔记库里堆出一批同名文件；每个都是一篇独立笔记，无法在右侧核对版本差异。sample-vault 的 BV1Ne1tzXEqa 实际有 5 个同题文件。
+- **根因**：`noteId` 计算包含 template，模板一变就是新笔记；冲突检测对任何已有同源笔记都返回冲突，未手改时也推荐「保留两份」，继续放大重复。
+- **修复**：`noteId = yn-<sha1(source_key)>`，模板不参与；新 artifact 写 `sourceKey`，旧 artifact 用同来源、同 URL、历史任务回退识别；`create_job` 先复用已有来源笔记。版本列表聚合 `source_note_ids`，把同源旧重复笔记标成「同源旧稿 / 同源备份」，只读预览、可备注、可恢复到当前笔记；旧文件不物理合并/删除。
+- **交互**：笔记右侧「信息 → 版本」当前笔记排第一并标「当前」；每版自动显示配方/模型，可写「这一版为什么产生」，存 `.yebian/versions/<noteId>/version-notes.json`，空备注删除。历史预览剥离 YAML front matter；恢复只替换正文、保留当前笔记的 front matter/id；预览时禁用划线和标注，避免误改。冲突只在当前正文被手改后出现，默认「覆盖并备份」，「另存为新笔记」为次要项。
+- **验证**：`cargo test --lib --no-default-features` **417 passed / 0 failed / 12 ignored**（新增同源旧笔记聚合、备注读写/清空、恢复保留当前 id）；`cargo check --no-default-features` 通过（50 条既有 warning）；`npm run build` main **850.99 kB / gzip 281.27 kB**、CSS **455.10 kB / gzip 70.18 kB**。CDP 实测同一来源 5 个文件 → 4 个版本条目（1 当前 + 3 同源）；历史预览 `frontMatter=false`；备注写入/清空后 JSON 从对象变 `{}`；1040×760 版本栏 `overflow=false`。截图 `shots/p358-version-list-1440.png`、`p358-version-preview-1440.png`、`p358-version-list-1040.png`。
+- **边界**：旧重复笔记文件仍留在原目录；恢复是整篇替换，不做逐段合并，标注可能失效；版本备注只在本机 `.yebian/versions`，不进正文/云同步；没有行级 diff；未重打安装包，验收为 dev WebView2。
+
+2026-12-04 — P358b 同源旧稿实际收敛（30 组 / 45 篇）
+
+- **现象**：P358 只做了聚合展示，旧同名文件仍留在原目录；sample-vault 复扫仍有 20 组同 URL 重复，另有 3 组在 CLI 预扫中因 URL 写法差异漏判。
+- **修复**：duplicate_note_files 不再要求 artifact；无记录时按 front-matter id 选当前稿，首次收敛自动补一条 evision: 0 的来源记录。当前稿优先级改为「正式话题（历史/时事/科技/社会/游戏）> 待整理 > 更新待审 > 开发测试」，同层优先不带 (2)/(3) 的副本，再按 mtime。URL 比对优先提取 BV 号，兼容末尾 /、分享参数和粘贴的「【标题】」前缀。右栏版本块在只有旧稿、还没有 artifact 时也显示「收敛到版本」。
+- **实际收敛**：本轮 30 组、45 篇旧稿；加上上一轮 18 篇，.yebian/versions/*/manual-consolidated-*.md 共 **63** 份，.trash 共 74 个文件。全部 0 条标注、0 跳过；收敛后全库同 URL 分组 **0**。
+- **验证**：cargo test --lib --no-default-features **425 passed / 0 failed / 12 ignored**（新增 URL 归一化、无 id 开发稿不误判、legacy 自动补登 3 条）；
+pm run build main **852.96 kB / gzip 281.94 kB**、CSS **456.26 kB / gzip 70.36 kB**；CDP 抽验刘秀/Photoshop/Hermes/Windows Claude Code 的版本列表，旧稿备份均带「同源旧稿收敛：<路径>」备注，Hermes 与 Windows Claude Code 的当前生成稿仍标 ctive=True。
+- **边界**：旧稿进 .trash 而不是物理删除；恢复仍是整篇替换，不迁标注；带标注且 noteId 不同的旧稿会跳过；补登的 legacy artifact evision: 0，没有生成配方/模型；未重打安装包。

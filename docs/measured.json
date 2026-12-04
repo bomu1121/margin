@@ -4470,25 +4470,212 @@
     },
     "screenshot": "shots/p358-subscriptions-restored.png"
   },
-  "brandMark20261204": {
-    "icon": "18px self-drawn SVG, dark rounded tile with mask-cut page fold and margin dot; inverts with theme",
-    "placement": "titlebar brand button; rail .shell-logo removed",
-    "behavior": "clicks back to the last opened note; sidebar toggle kept separate",
+  "panelAcceptance": {
+    "method": "tools/verify-panels.mjs drives the note rail over CDP (port 9222) against a real conversation thread, then injects a temporary https link and exercises the real Tauri WebView2 child view; the script stops the native view and removes the injected link afterwards",
+    "checks": "25/25 passed",
+    "covered": [
+      "chat head stays 34-44px",
+      "user bubbles are right-aligned",
+      "user bubbles use fit-content, 16px/20px text, 16px radius, 8x12 padding, max 456px/86%",
+      "the user action button sits outside the bubble",
+      "assistant answers are plain 16px/22px text, not bubbles; headings, lists, blockquotes, code blocks and tables follow Codex markdown metrics",
+      "turn spacing differs from user-to-assistant spacing",
+      "the activity line is collapsed by default",
+      "expanding the activity line shows the same number of trace steps as the runtime",
+      "expanding the source line shows one numbered row per citation",
+      "citations render as superscript [n] markers",
+      "turn actions appear only on hover",
+      "turn actions hide when the pointer leaves",
+      "no unsupported regenerate/like/edit actions are rendered",
+      "code-block copy works",
+      "composer radius is 22px",
+      "composer is pinned to the bottom",
+      "library/note scope pill toggles",
+      "history popover opens",
+      "history closes on outside pointerdown",
+      "an article link opens the in-app browser tab",
+      "the address bar tracks the clicked link",
+      "browser host stays inside the rail",
+      "native browser hides when another rail tab is active",
+      "native browser restores when the browser tab returns",
+      "closing the browser removes its tab"
+    ],
+    "manual": "A real zh.wikipedia.org article rendered in the native child view; typing a second article URL into the address bar and pressing Enter navigated; history.go(-1) returned to the first article and history.go(1) returned to the second. A real note question against the sample vault ran 8 trace steps while streaming and finished with 9 steps and 4 cited sources; both disclosure rows expanded to match.",
+    "evidence": "shots/p350-browser-real-article.png, p350-verify-browser.png; shots/p351-chat-turn.png, p351-chat-open.png, p351-chat-empty.png, p351-chat-actions.png, p351-chat-sources3.png, p351-chat-running.png, p351-chat-live-done.png, p351-chat-dark.png; shots/p352-chat-final.png, p352-chat-markdown.png; docs/BROWSER.md; docs/experiment-log.txt",
+    "limits": "WebView2 same-process child view, not a separate browser process; no tabs/download manager/login isolation; window.open is denied and redirected in the same view; iframe fallback still obeys X-Frame-Options/frame-ancestors; chat has no attachments/model picker/branch/edit/regenerate; answer reveal is a client-side animation, not token streaming; backend usage is not persisted, so the activity line shows steps but no tokens; only dev WebView2 at 100% scale was checked; no installer was rebuilt"
+  },
+  "syncStatusPopover20261204": {
+    "panel": "src/components/SyncStatusPopover.vue",
+    "geometry": {
+      "widthPx": 340,
+      "bottomOffsetPx": 95
+    },
+    "polling": {
+      "statusMs": 5000,
+      "healthMs": 20000
+    },
+    "statusFields": [
+      "knownEntities",
+      "conflictRecords",
+      "running"
+    ],
     "verification": {
-      "verifyShell": "58/58 (brand-is-platform-icon, rail-logo-removed, brand-returns-to-note)",
+      "verifyShell": "53/53",
       "verifySidebar": "48/48",
-      "verifySettings": "33/33",
-      "verifyPanels": "27/27",
-      "verifyScrollbars": "sidebarGap=0",
-      "buildMainKb": 826.63,
-      "buildMainGzipKb": 271.92,
-      "cssKb": 441.33,
-      "cssGzipKb": 68.09
+      "verifyPanels": "25/25",
+      "verifyScrollbars": "pass",
+      "cargoTestLib": "412 passed / 0 failed / 12 ignored",
+      "probeDiff": "no differences",
+      "build": {
+        "mainKb": 818.04,
+        "mainGzipKb": 271.62,
+        "cssKb": 434.24,
+        "cssGzipKb": 67.18
+      }
     },
     "screenshots": [
-      "shots/p359-brand-shell.png",
-      "shots/p359-brand-rail.png",
-      "shots/p359-brand-dark.png"
+      "shots/p353-sync-popover-light.png",
+      "shots/p353-sync-popover-dark.png"
+    ],
+    "notes": [
+      "conflictRecords counts archived auto-merge history, not a pending queue",
+      "the frontend only receives hasToken; the token is never rendered"
+    ]
+  },
+  "sidebarDragLag20261204": {
+    "cause": "grid-template-columns transition kept during pointer drag",
+    "repro": "forced transition: divider 82.2px ahead of track edge on frame 2 after a -120px move",
+    "fix": "body.is-resizing-panel .shell-body { transition: none }",
+    "samples": [
+      {
+        "track": 286,
+        "inner": 286,
+        "gap": 0
+      },
+      {
+        "track": 298,
+        "inner": 298,
+        "gap": 0
+      },
+      {
+        "track": 310,
+        "inner": 310,
+        "gap": 0
+      },
+      {
+        "track": 322,
+        "inner": 322,
+        "gap": 0
+      }
+    ],
+    "verification": {
+      "verifyShell": "53/53",
+      "cssKb": 434.24,
+      "cssGzipKb": 67.18
+    }
+  },
+  "sidebarClickScroll20261204": {
+    "cause": "activeId watcher always called ensureRowVisible(key, true), so a click on a visible row was treated like external navigation",
+    "repro": "clicking a fully visible row moved scrollTop 1393 -> 1297 and row top 300 -> 396",
+    "fix": "isRowVisible(key) gate in revealActiveNote(); only reveal rows outside the tree viewport",
+    "samples": [
+      {
+        "action": "click visible row",
+        "scrollBefore": 689,
+        "scrollAfter": 689,
+        "topBefore": 656,
+        "topAfter": 656
+      },
+      {
+        "action": "external nav to off-screen row",
+        "scrollAfter": 1553,
+        "rowTop": 396,
+        "viewport": 1041
+      }
+    ],
+    "verification": {
+      "verifyShell": "54/54"
+    }
+  },
+  "railChrome20261204": {
+    "cause": "rail-top kept its own .rail-collapse next to the titlebar panel toggle; note meta actions still used bordered pills with gold/blue icons",
+    "fix": "removed the in-rail collapse button and its CSS; unified meta actions to 26px / 0 border / 7px radius shell buttons; byline 原视频 link uses a 22px quiet pill instead of the blue underlined link",
+    "samples": [
+      {
+        "railTopButtons": 5,
+        "railTabs": 5,
+        "inRailCollapse": 0
+      },
+      {
+        "action": "问笔记",
+        "height": 26,
+        "border": "0px",
+        "radius": 7
+      },
+      {
+        "action": "打开地图",
+        "height": 26,
+        "border": "0px",
+        "radius": 7
+      },
+      {
+        "action": "原视频",
+        "height": 22,
+        "border": "0px",
+        "radius": 6,
+        "restDecoration": "none",
+        "hover": "background rgb(26 28 31 / 0.055), no underline"
+      }
+    ],
+    "verification": {
+      "verifyShell": "55/55",
+      "verifyPanels": "27/27",
+      "verifySidebar": "48/48",
+      "cssKb": 433.8,
+      "cssGzipKb": 67.2
+    }
+  },
+  "noteVersionConvergence20261204": {
+    "scope": "source-only note identity, same-source legacy aggregation, version memo and read-only preview",
+    "identity": {
+      "noteId": "yn-<sha1(source_key)>",
+      "templateInIdentity": false,
+      "legacyFallback": "artifact sourceKey, same source URL, latest production job"
+    },
+    "sample": {
+      "source": "https://www.bilibili.com/video/BV1Ne1tzXEqa",
+      "sameTitleFiles": 5,
+      "versionEntries": 4,
+      "currentEntries": 1,
+      "siblingEntries": 3,
+      "currentFirst": true,
+      "frontMatterLeakedIntoPreview": false,
+      "memoWriteRead": true,
+      "memoClearJson": "{}",
+      "narrowViewport": "1040x760",
+      "narrowOverflow": false
+    },
+    "verification": {
+      "cargoTestLib": "417 passed / 0 failed / 12 ignored",
+      "cargoCheck": "pass with 50 existing warnings",
+      "build": {
+        "mainKb": 850.99,
+        "mainGzipKb": 281.27,
+        "cssKb": 455.1,
+        "cssGzipKb": 70.18
+      }
+    },
+    "screenshots": [
+      "shots/p358-version-list-1440.png",
+      "shots/p358-version-preview-1440.png",
+      "shots/p358-version-list-1040.png"
+    ],
+    "limits": [
+      "legacy duplicate files are not physically merged or deleted",
+      "restore replaces the body, keeps the current note id/front matter, and may invalidate annotations",
+      "version notes stay local under .yebian/versions",
+      "no line-level diff yet",
+      "no installer rebuild"
     ]
   }
 }

@@ -417,13 +417,12 @@ VS Code 还额外做了 **compact folders**（单链目录合并成 `a/b/c` 一�
 
 从上到下：
 
-1. **库头**：`LIBRARY / 笔记库`、总篇数、新建笔记、新建文件夹、更多。
-2. **当前位置**：准星图标 + `笔记库 › 父目录 › 当前目录` + 该目录篇数。点击任一级会在树里定位并展开对应文件夹；它是一行「回到哪里」的跳转，不是完整面包屑，宽度只到当前目录。
-3. **搜索**：标题/路径/正文 FTS，140ms 防抖；`Ctrl+K` 聚焦并全选，`Esc` 清空。
-4. **视图条**：文件 / UP 主；排序（最近更新、名称升/降）；全部展开/收起；刷新。
-5. **收藏**（可折叠）、**未读**快捷筛选、**全部文件**树。
-6. **底部状态栏**：当前笔记库名、篇数或索引进度。
-7. **浮动层**：右键菜单、选择操作条、剪贴板条、删除确认、移动选择器、8 秒撤销 toast。
+1. **库头**：`笔记库 + N 篇`（标题与数字 baseline 对齐）、新建文件夹、更多。
+2. **搜索**：标题/路径/正文 FTS，140ms 防抖；`Ctrl+K` 聚焦并全选，`Esc` 清空。搜索激活时第 3 条视图条整体隐藏，由同高 34px 的结果栏接替。
+3. **视图条**：文件 / UP 主；排序（最近更新、名称升/降）；全部展开/收起；刷新。
+4. **收藏**（可折叠）、**全部文件 / 未读**、**UP 主分组**树。
+5. **底部状态栏**：当前笔记库名、篇数或索引进度。
+6. **浮动层**：右键菜单、选择操作条、剪贴板条、删除确认、移动选择器、8 秒撤销 toast。
 
 ### 12.2 文件操作
 
@@ -470,9 +469,17 @@ VS Code 还额外做了 **compact folders**（单链目录合并成 `a/b/c` 一�
 ### 12.4 视觉取值
 
 - 行高 32px，缩进 14px；文件夹 12.5px sans，笔记 13.5px serif，沿用笔记页的阅读气质。
-- 悬停 4.5% ink 底、按下 8%、多选 9% blue、当前笔记 12% blue，当前项另有 2px 左线。
-- 行内动作只在 hover / focus-within 时出现，并带渐变遮罩，避免常驻按钮把标题压窄。
+- 库头只保留一行「笔记库 + N 篇」：`.side-title-row` 用 baseline 对齐，数字不再用胶囊内边距，实测标题与数字的文字底边同为 `71.40625`。旧「当前位置」块已整块删除；shell 面包屑点击后直接定位并展开文件树里的目标文件夹。
+- 「全部文件」section header 右侧直接放「未读 N」轻量动作，点击后同一行变成「未读笔记 + 数量 + 显示全部」，下面是和文件树同语法的 32px 行，不再有独立 pill 行和卡片式结果行。
+- 搜索激活时不再显示「文件 / UP 主 + 排序 + 展开 + 刷新」视图条：34px 结果栏左侧是「N 条结果」，右侧是纯文本「含正文」，不带边框、不做按钮外观；结果按父文件夹折叠分组，组头 26px，结果行 32px，与组名同一左缘，只保留标题、未读点、标注数和一个更多菜单。加载态是 4 行骨架，空态显示查询词和「试试更短的关键词，或正文里的原句」。
+- UP 视图没有 Codex 对应结构，按文件树行语法自行设计：顶部「全部 UP 主 + 组数」；组头 32px、单图标槽、笔记标题与 UP 名同左缘（实测 `95/95`）；组间 10px；组头 `position: sticky` 吸顶；展开时只留 45% 透明的 chevron，hover 提到 100%；收起时右侧显示「N 篇」并转为右向 chevron。
+- 文件夹行只有一个 24px 图标槽：展开显示 `FolderOpen`，收起显示 `Folder`；hover / `:focus-visible` 只提亮图标，不再换成 `ChevronRight`。笔记行没有前置文件图标，标题与父文件夹**名称**左对齐（实测 `nameLeft=94 / titleLeft=94`），而不是缩到文件夹图标下方。
+- 悬停 4.5% ink 底、多选 9% blue、当前笔记 12% blue，当前项另有 2px 左线。按下不再额外加深（已删除 `--sb-press` 与 `.tree-row:active`），已选中的文件夹从 pointerdown 到 click 保持同一底色；CDP 强制 `hover` + `active` 实测背景均为 `rgba(26, 28, 31, 0.055)`。
+- 行内动作只在行 hover、行 `:focus-visible` 或动作按钮键盘焦点时出现；点击后留下的 DOM 焦点不再让按钮常驻。笔记 hover 时 `.tree-meta` 淡出，`.tree-text` 预留 62px，超长标题在按钮左侧截断，避免按钮压字。
+- 文件夹只有显式 `Ctrl` / `Shift` 多选才画 `is-selected` 与 `aria-selected`；普通点击、右键临时目标、重命名和拖拽都不留文件夹高亮，拖拽结束会清掉不可见的单选中状态。行内操作栏本身无背景、无左 padding，实测 `50×24`，两个 24px 按钮 + 2px gap 恰好贴合，不再出现内层小圆角包框。
+- 文件夹展开使用 300ms FLIP（已有行平移回位 + 新增行 240ms 入场），收起时用克隆行幽灵层做 300ms 高度/透明度收缩；连续点击会取消上一轮行动画并移除旧幽灵层，`prefers-reduced-motion` 直接跳过动画。点击文件夹只切换展开，不留下持久选中态。
 - 拖拽源行降到 42% 不透明；目标文件夹整行蓝底 + 内描边 + 「移入」chip；折叠文件夹悬停 650ms 自动展开。
+- 文件夹行尾不再渲染「空」或篇数；`row.folder.count` 仍保留在 `note-tree.ts` 数据里，供移动选择器、右键菜单等需要知道空目录的逻辑使用。笔记标注改为无边框、无底色的行尾轻量标记：`4px` 金点 + `9.5px` tabular 数字，右缘距行边 7px；hover 时整组淡出让位给操作按钮。
 - 右键菜单、移动选择器、选择操作条使用同一套 8–12px 圆角、1px 边线、低饱和阴影；菜单实测宽度和视口边界后再决定是否翻转到左侧/上方。
 - 窄栏隐藏排序文字和全部展开按钮，保留图标与 tooltip；240px 宽时排序和刷新仍完整可点。库头不再有「+ 新建」按钮，新建走快捷键、菜单或树行内按钮。
 
@@ -480,21 +487,34 @@ VS Code 还额外做了 **compact folders**（单链目录合并成 `a/b/c` 一�
 
 - `npm run build` 通过（Vue TS + Vite）。
 - `cargo check --manifest-path src-tauri/Cargo.toml` 通过，只有仓库原有 50 条 warning；`cargo test --lib` **412 passed / 0 failed / 12 ignored**，含复制保留原名用例。
-- `node --experimental-sqlite --no-warnings tools/verify-sidebar.mjs` 在临时验收库跑通 **20/20**：新建笔记/文件夹、拖入文件夹、id 保持、右键菜单、创建副本、复制粘贴保留原名、剪切粘贴保留 id、文件夹递归复制、剪贴板条、方向键/Shift 连选、Esc、排序、搜索、`Ctrl+K`；`node --no-warnings tools/verify-context-menu.mjs` 通过，覆盖 11 项右键菜单与长菜单在视口内的上下夹取。
-- 视口截图：`shots/new-sidebar-1440-v4.png`、`new-sidebar-216-v3.png`、`new-sidebar-dark-1440.png`、`new-sidebar-menu-v2.png`、`new-sidebar-move.png`、`new-sidebar-delete.png`、`new-sidebar-selection.png`、`new-sidebar-duplicate.png`、`new-sidebar-paste.png`、`new-sidebar-cut.png`。
+- `node --experimental-sqlite --no-warnings tools/verify-sidebar.mjs` 在临时验收库跑通 **48/48**：在原有文件操作、复制粘贴、多选、排序、搜索、`Ctrl+K` 之外，新增 `tree-note-aligns-folder-name`、`tree-folder-trailing-meta-removed`、`tree-folder-hover-keeps-folder-glyph`、`tree-folder-press-keeps-tint`、`tree-anno-lightweight`、`tree-note-hover-reserves-actions`、`tree-folder-collapse-motion`、`tree-folder-rapid-toggle`、`tree-actions-hover-only`、`tree-actions-single-surface`、`tree-folder-menu-clears-selection`、`tree-folder-modifier-selection`、`tree-dragend-clears-single-selection`，覆盖名称对齐、文件夹尾注移除、hover 不换箭头、按下不加深、标注轻量化、按钮预留、折叠幽灵层、连点打断、点击后按钮不常驻、操作栏单层几何、文件夹选中语义和拖拽中止清理；P348 又加 `side-title-total-aligned`、`sidebar-context-removed`、`grouping-switch-no-layout-jump`、`up-groups-use-tree-rows`、`up-group-collapses`、`up-date-aligned`（P349 已替换为 `up-list-hides-video-date`），覆盖库头 baseline、当前位置移除、folder/UP 切换无位移、UP 组头行语法、收起状态和日期列移除；P349 又加 `search-replaces-view-toolbar`、`search-groups-by-folder`、`search-rows-keep-one-job`、`search-group-collapses`、`search-keyboard-navigates`、`search-empty-state`、`note-byline-shows-video-date`、`search-enter-opens-result`、`search-esc-clears`，覆盖搜索接替视图条、按父文件夹分组、单行职责、组折叠、键盘导航、空态、正文署名日期和回车打开；`node --no-warnings tools/verify-context-menu.mjs` 通过，覆盖 11 项右键菜单与长菜单在视口内的上下夹取。
+- 视口截图：`shots/new-sidebar-1440-v4.png`、`new-sidebar-216-v3.png`、`new-sidebar-dark-1440.png`、`new-sidebar-menu-v2.png`、`new-sidebar-move.png`、`new-sidebar-delete.png`、`new-sidebar-selection.png`、`new-sidebar-duplicate.png`、`new-sidebar-paste.png`、`new-sidebar-cut.png`；P346 操作栏明暗截图 `shots/p346-folder-hover-light.png`、`p346-folder-click-away-light.png`、`p346-folder-hover-dark.png`、`p346-folder-click-away-dark.png`，放大图 `p346-actions-zoom-light.png`、`p346-actions-zoom-dark.png`；P347 文件树截图 `shots/p347-sidebar-light.png`、`p347-sidebar-dark.png`、`p347-folder-hover-zoom-light.png`、`p347-folder-press-zoom-light.png`、`p347-anno-zoom-light.png`、`p347-dark-rows.png`。 P348 头部与 UP 分组截图 `shots/p348-final-file.png`、`p348-final-up.png`、`p348-final-up-dark.png`、`p348-up-scrolled.png`、`p348-up-collapsed.png`、`p348-unread-after.png`。P349 搜索与 UP 日期截图 `shots/p349-search-final.png`、`p349-search-final-dark.png`、`p349-up.png`、`p349-up-final.png`、`p349-up-byline.png`、`p349-up-light.png`、`p349-up-dark.png`。
 - 修复了冷启动不定位当前笔记、虚拟行偏移少算树体上方 smartbar/收藏/分组头、窄栏刷新图标被误藏三个回归。
 - 修复移动后立即右键删除报「找不到这个条目」：`normalizeTargets()` 不再信任动作开始时的旧 `relPath`，而是按稳定 `noteId` 从 `props.notes` 重新解析当前路径；拖拽、移动选择器和撤销共用这条解析路径。
 - 修复长右键菜单超出视口：`placeMenu()` 先判断下方空间决定是否翻转，再在水平和垂直方向双向 clamp，实测菜单 `top=235 / bottom=644`，视口 `1660×1202`。
-- 与 Codex 式外壳集成：左栏由 `App.vue` 统一控制 240–520px 宽度、折叠与 `Ctrl+B`，折叠状态写入 `localStorage`；右侧页边在 ≤1080px 改为覆盖层，左文件树保持原位，不再因页边打开被强制收起。`verify-shell.mjs` **43/43** 的 `narrow-rail-keeps-file-tree` 覆盖这条路径；同一脚本还覆盖标题栏拖动/双击最大化后的窗口状态、命令面板回车执行，以及结果重排时键盘高亮不被静止鼠标抢走。
+- 与 Codex 式外壳集成：左栏由 `App.vue` 统一控制 240–520px 宽度、折叠与 `Ctrl+B`，折叠状态写入 `localStorage`；右侧页边在 ≤1080px 改为覆盖层，左文件树保持原位，不再因页边打开被强制收起。`verify-shell.mjs` **44/44** 的 `narrow-rail-keeps-file-tree` 覆盖这条路径；P348 把 `breadcrumb-reveals-folder` 改为断言树内目标文件夹行可见且成为 tab stop（不再读已删除的 `.side-context-path`），并新增 `sidebar-context-removed`；同一脚本还覆盖标题栏拖动/双击最大化后的窗口状态、命令面板回车执行，以及结果重排时键盘高亮不被静止鼠标抢走。右栏键盘缩放用例改为等待 180ms 网格过渡完成后再取样，避免在 372px 中间帧误判。
+- P350 在右侧页边加入「浏览」tab：正文外链普通点击使用真实 WebView2 子视图，引用来源与非 B 站来源视频也走这里。P351–P352 把「问笔记」按 Codex turn 重做：用户气泡 `fit-content` / 16px/20px / max 456px、助手裸文本 16px/22px、`[n]` 上标引用、默认折叠的活动行与来源行、hover 复制与代码复制、运行中步骤。左侧文件树的选中、折叠、拖拽和搜索逻辑不变，`verify-panels.mjs` **25/25** 与 `verify-sidebar.mjs` **48/48** 同轮通过；原生视图的切 tab/折叠/拖宽/覆盖层同步见 [`BROWSER.md`](BROWSER.md)。
 
 ### 12.6 诚实边界
 
 - 只验收 dev WebView2，没有重打安装包；截图为 CDP Emulation，不是 125%/150% 系统缩放或真实触屏。
+- 操作栏是 hover / focus-visible 模型：触屏没有 hover 时用键盘焦点或右键菜单；不额外做常驻按钮或移动端长按菜单。
+- P345 的文字横向滚动（Codex hover 时的标题跑马灯）暂未实现；收藏、UP 分组仍保留原有前置图标，只统一了文件夹树；动画时长和曲线来自 Codex 打包 CSS 变量与逐帧目检，没有官方 React 源码。
+- P347 只是把文件夹篇数从树行隐藏，`note-tree.ts` 里的 `row.folder.count` 仍在，空目录判断和移动选择器不受影响；标注数字没有做「按类型拆分」或「最近更新时间」等更丰富的聚合。
 - 没有外部文件拖入、永久删除、手动排序、文件夹颜色/图标；剪贴板是应用内存态，不读写 Windows 资源管理器文件剪贴板。
 - 复制文件夹不保留符号链接、权限、时间戳等文件系统元数据；内部 Markdown 换新 id，但标题和指向被复制内容的链接不改写。
 - 拖拽只支持「移入文件夹」和「移回根目录」，不支持同级插入排序；虚拟滚动假设 32px 固定行高，CSS 与 JS 常量必须同步改。
-- 搜索仍是 FTS 结果列表，没有正文片段高亮；UP 视图依赖笔记元数据里的 `up` 字段。
+- 搜索仍是 FTS 返回整篇笔记，没有正文片段高亮；结果只按父文件夹分组，不按 UP 或标签再分。UP 列表已不显示视频日期，日期只在笔记正文署名行，文本笔记没有日期；UP 视图依赖笔记元数据里的 `up` 字段。
 - ≤760px 时 `shell.css` 把左栏改成从 52px 轨道右侧滑出的抽屉（`min(300px, 100vw - 轨道 - 24px)`，带 scrim）；桌面窄栏下限是 240px。
-- 左侧「当前位置」只到当前目录，不是完整面包屑；点击上级会定位并展开，但不会改动当前打开笔记。
+- 左侧「当前位置」已按用户要求整块删除，不再保留目录跳转副本；定位文件夹只走 shell 面包屑（会展开并滚动到目标行，但不会改动当前打开笔记）。
+- UP 分组是自行设计，Codex 没有对应结构；组头吸顶用 `--shell-sidebar-bg` 实色而不是毛玻璃，长列表滚动时上一组内容会被完全遮住。
 - 「在资源管理器中显示」只在 Windows 上实际验证了命令路径，macOS/Linux 分支沿用原实现；撤销窗口固定 8 秒。
 - 没有真实鼠标逐帧、跨屏拖拽、屏幕阅读器全树朗读和大库（10k/50k）重压测；这些沿用之前虚拟滚动的边界。
+
+### 12.7 点击可见项不滚动（2026-12-04，P354）
+
+- **现象**：点击列表里已经能看到的笔记，左栏会立刻把该行重新居中到约 38% 视口高度，整棵树像“整体换了一屏”。用户期望的是当前可见列表不动，只切换选中态。
+- **根因**：`revealActiveNote()` 监听 `activeId` 变化，任何来源的切换都调用 `ensureRowVisible(key, true)`；`center=true` 会把行滚到 `clientHeight * 0.38`，所以用户自己点击可见行也被当成外部导航重新定位。CDP 实测点击前 `scrollTop=1393 / 行 top=300`，点击后 `scrollTop=1297 / 行 top=396`。
+- **修复**：新增 `isRowVisible(key)`，按 `rowOffsets + displayRowHeight` 算出行的文档区间，判断是否有任意部分落在 `scrollTop … scrollTop + clientHeight`；`revealActiveNote()` 只在目标行不可见时 `ensureRowVisible(key, true)`。搜索、命令面板、深链等外部导航仍然居中揭示。
+- **验证**：点击可视行 `scrollTop 689 → 689`、行 `top 656 → 656`、选中正常；外部导航到屏外行 `scrollTop 1553`、目标行落在 `top=396`（视口 1041）；导航到部分可见行不滚动。`verify-shell` 新增 `sidebar-click-keeps-scroll`，**54/54**。
+- **边界**：可见性按虚拟滚动的固定行高计算，和 CSS 行高必须同步；点击文件夹展开/收起仍会改变列表长度（这是用户主动操作），不在本规则内。
