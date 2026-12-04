@@ -325,7 +325,7 @@ async function startQuick(): Promise<void> {
     const conflict = await api.productionConflictCheck(request)
     if (conflict) {
       quickConflict.value = conflict
-      quickError.value = `笔记库里已有同源笔记《${conflict.title}》。要覆盖或保留两份，请点「完整配置」。`
+      quickError.value = `《${conflict.title}》在生成后被手改过。要覆盖并备份或另存为新笔记，请点「完整配置」。`
       return
     }
     await startProduction(request)

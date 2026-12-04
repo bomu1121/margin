@@ -317,3 +317,13 @@ export function parseNote(markdown: string, resolveWiki?: WikiResolver): ParsedN
     generic: summary.length === 0 && glossary.length === 0,
   }
 }
+
+/** Remove the YAML front matter so generated versions can be previewed as body text. */
+export function stripFrontMatter(markdown: string): string {
+  const normalized = markdown.startsWith('\uFEFF') ? markdown.slice(1) : markdown
+  if (!normalized.startsWith('---\n') && !normalized.startsWith('---\r\n')) return normalized
+  const rest = normalized.startsWith('---\r\n') ? normalized.slice(5) : normalized.slice(4)
+  const end = rest.indexOf('\n---')
+  if (end === -1) return normalized
+  return rest.slice(end + 4).replace(/^[\r\n]+/, '')
+}

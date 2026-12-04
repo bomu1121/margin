@@ -155,8 +155,8 @@ async function refresh(): Promise<void> {
 
       <div class="studio-log">
         <div class="studio-log-row is-done"><i /><time>{{ revisedAt || '—' }}</time><span>ScribeFlow 产出 {{ selected.noteRelPath }}</span></div>
-        <div class="studio-log-row" :class="{ 'is-done': selected.noteExists }"><i /><time>{{ selected.noteExists ? '已入库' : '等待中' }}</time><span>{{ selected.noteExists ? '页边笔记索引已更新，标注锚点保留' : '等待 Markdown 落入 ScribeFlow/ 目录' }}</span></div>
-        <div class="studio-log-row" :class="{ 'is-done': selected.noteExists }"><i /><time>{{ selected.annotationCount ? `${selected.annotationCount} 条` : '0 条' }}</time><span>标注仍只保存在页边笔记</span></div>
+        <div class="studio-log-row" :class="{ 'is-done': selected.noteExists }"><i /><time>{{ selected.noteExists ? '已入库' : '等待中' }}</time><span>{{ selected.noteExists ? '文溯索引已更新，标注锚点保留' : '等待 Markdown 落入 ScribeFlow/ 目录' }}</span></div>
+        <div class="studio-log-row" :class="{ 'is-done': selected.noteExists }"><i /><time>{{ selected.annotationCount ? `${selected.annotationCount} 条` : '0 条' }}</time><span>标注仍只保存在文溯</span></div>
       </div>
       <div v-if="openError" class="studio-error">{{ openError }}</div>
     </div>
@@ -164,7 +164,7 @@ async function refresh(): Promise<void> {
     <div v-else class="studio-empty">
       <div class="studio-empty-mark" aria-hidden="true">SF</div>
       <h1>还没有制作结果</h1>
-      <p>在 ScribeFlow 里跑完一条画布，把输出目录设为这个库的 <code>{{ folder }}/</code>；结果会出现在这里，并自动进入页边笔记索引。</p>
+      <p>在 ScribeFlow 里跑完一条画布，把输出目录设为这个库的 <code>{{ folder }}/</code>；结果会出现在这里，并自动进入文溯索引。</p>
       <div class="studio-empty-actions">
         <button type="button" class="studio-btn studio-btn-primary" :disabled="opening" @click="openCanvas(true)">打开 ScribeFlow 画布</button>
         <button type="button" class="studio-btn" @click="refresh">刷新</button>

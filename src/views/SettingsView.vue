@@ -189,7 +189,7 @@ const showProductionHeader = computed(() => activeSection.value.kind === 'produc
     <aside class="settings-nav-pane" aria-label="设置分类">
       <header class="settings-nav-head">
         <div>
-          <div class="settings-nav-eyebrow">页边笔记</div>
+          <div class="settings-nav-eyebrow">文溯</div>
           <div class="settings-nav-title">设置</div>
         </div>
         <button type="button" class="settings-icon-btn" aria-label="关闭设置" title="关闭设置" @click="closeSettings">

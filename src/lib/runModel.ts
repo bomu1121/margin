@@ -47,6 +47,7 @@ export function phaseFor(key: string): RunPhase {
     return { key: 'generate', label: '生成', index: 1 }
   }
   if (key === 'trace') return { key: 'quality', label: '质检', index: 2 }
+  if (key === 'visual') return { key: 'render', label: '视觉', index: 3 }
   if (key === 'publish') return { key: 'publish', label: '入库', index: 5 }
   return { key: 'other', label: '其他', index: 6 }
 }

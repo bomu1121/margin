@@ -115,7 +115,7 @@ export const MODES: Record<Mode, ModeDef> = {
   ai: {
     label: 'AI 成稿',
     role: '通用成稿',
-    summary: '在共享底座上加写作 brief、配方、素材覆盖和出处；system 仍是 ZCode 基座 + 输出契约。',
+    summary: '在共享底座上加写作 brief、配方、素材覆盖、视觉排版和出处；system 仍是 ZCode 基座 + 输出契约。',
     count: '改动 3 层',
     signature: 'context',
     changed: ['prompt', 'context', 'output'],
@@ -125,7 +125,7 @@ export const MODES: Record<Mode, ModeDef> = {
       loop: '同一循环 · 100 回合 / 预算 / 取消',
       context: 'workspace：material.md + note.md',
       tools: '同一 6 个本地工具 + 可选 search / MCP',
-      output: 'note.md + Outbox + 出处',
+      output: 'note.md + 视觉排版 + Outbox + 出处',
     },
     parts: {
       runtime: [
@@ -160,6 +160,8 @@ export const MODES: Record<Mode, ModeDef> = {
       ],
       output: [
         { label: 'note.md', status: 'keep' },
+        { label: '视觉导演 + 确定性渲染', status: 'add', detail: '8 种图型；只读正文事实' },
+        { label: 'Edge QA + VL 评审', status: 'add', detail: '1120 / 575 / 350 明暗验收' },
         { label: 'Outbox 入库', status: 'keep' },
         { label: '成本 / 断点', status: 'keep' },
         { label: '出处', status: 'add', detail: '按正文 claims 生成' },
@@ -169,7 +171,7 @@ export const MODES: Record<Mode, ModeDef> = {
   tech: {
     label: '技术笔记',
     role: '技术成稿',
-    summary: '在共享底座上加技术 brief、转写 / OCR / 术语前置和技术校验；文本源跳过画面，只做术语校正。',
+    summary: '在共享底座上加技术 brief、转写 / OCR / 术语前置、技术校验和视觉排版；文本源跳过画面，只做术语校正。',
     count: '改动 3 层',
     signature: 'context',
     changed: ['prompt', 'context', 'output'],
@@ -179,7 +181,7 @@ export const MODES: Record<Mode, ModeDef> = {
       loop: '同一循环；画面工具不在循环里',
       context: '转写 + 画面 OCR + 术语校正（文本源只做术语）',
       tools: '同一 6 个本地工具（画面工具在外）',
-      output: 'note.md + 技术校验 + 类型',
+      output: 'note.md + 技术校验 + 视觉排版 + 类型',
     },
     parts: {
       runtime: [
@@ -213,6 +215,8 @@ export const MODES: Record<Mode, ModeDef> = {
       ],
       output: [
         { label: 'note.md', status: 'keep' },
+        { label: '视觉导演 + 确定性渲染', status: 'add', detail: '8 种图型；只读正文事实' },
+        { label: 'Edge QA + VL 评审', status: 'add', detail: '1120 / 575 / 350 明暗验收' },
         { label: 'Outbox 入库', status: 'keep' },
         { label: '成本 / 断点', status: 'keep' },
         { label: '技术校验', status: 'add' },

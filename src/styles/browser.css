@@ -1,0 +1,164 @@
+/* In-app browser rail. The native child WebView sits exactly over
+ * `.browser-host`; everything above it is Vue chrome. */
+
+.note-layout .rail-body.is-browser {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.browser-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  width: 100%;
+}
+
+.browser-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 42px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--shell-border);
+  background: var(--shell-sidebar-bg);
+}
+.browser-nav,
+.browser-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 1px;
+}
+.browser-bar button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--shell-ink-3);
+  cursor: pointer;
+}
+.browser-bar button:hover {
+  background: var(--shell-hover);
+  color: var(--shell-ink);
+}
+.browser-bar button:disabled {
+  opacity: .35;
+  cursor: default;
+  background: transparent;
+  color: var(--shell-ink-3);
+}
+.browser-bar button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -1px;
+}
+
+.browser-address {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: var(--shell-hover);
+  color: var(--shell-ink-3);
+  transition: background-color .12s ease, border-color .12s ease;
+}
+.browser-address:hover { background: color-mix(in srgb, var(--shell-ink) 7%, transparent); }
+.browser-address:focus-within {
+  border-color: var(--shell-border);
+  background: var(--shell-surface);
+}
+.browser-address svg { flex: none; opacity: .75; }
+.browser-address input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--shell-ink-2);
+  font: 400 10.5px/1 var(--shell-font);
+  text-overflow: ellipsis;
+}
+.browser-address input:focus { color: var(--shell-ink); }
+
+.browser-host {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--shell-surface);
+}
+.browser-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+
+.browser-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 24px;
+  color: var(--shell-ink-3);
+  font: 400 11px/1.5 var(--shell-font);
+  text-align: center;
+}
+.browser-error {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--shell-border);
+  border-radius: 9px;
+  background: var(--shell-surface);
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--shell-ink) 14%, transparent);
+  color: var(--shell-ink-3);
+  font: 400 10.5px/1.45 var(--shell-font);
+}
+.browser-error b { flex: none; color: var(--shell-ink-2); font-weight: 500; }
+.browser-error span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.browser-error button {
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--shell-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--shell-ink-2);
+  font: 500 10.5px/1 var(--shell-font);
+  cursor: pointer;
+}
+.browser-error button:hover { background: var(--shell-hover); color: var(--shell-ink); }
+
+.browser-spin { animation: browser-spin .8s linear infinite; }
+@keyframes browser-spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .browser-spin { animation: none; }
+}

@@ -3,10 +3,11 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRoute, useRouter } from 'vue-router'
 
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
-import { ArrowUpRight, BookOpen, Check, ChevronRight, Copy, Crosshair, ExternalLink, GripVertical, Info, Link2, List, LoaderCircle, MessageCircle, MessageSquareText, PanelRightClose, Play, Quote, RectangleHorizontal, RectangleVertical, Sparkles, Volume2, VolumeX, X } from 'lucide-vue-next'
+import { ArrowUpRight, BookOpen, Check, ChevronRight, Copy, Crosshair, ExternalLink, Globe, GripVertical, Info, Link2, List, LoaderCircle, MessageCircle, MessageSquareText, Play, Quote, RectangleHorizontal, RectangleVertical, Sparkles, Volume2, VolumeX, X } from 'lucide-vue-next'
 
 import AnnotationCard from '../components/AnnotationCard.vue'
 import AnnotationComposer from '../components/AnnotationComposer.vue'
+import BrowserPanel from '../components/BrowserPanel.vue'
 import MapPanelLauncher from '../components/MapPanelLauncher.vue'
 import NoteBlock from '../components/NoteBlock.vue'
 import NoteChatPanel from '../components/NoteChatPanel.vue'
@@ -14,13 +15,13 @@ import PluginCommandButton from '../components/PluginCommandButton.vue'
 import RelationGraph from '../components/RelationGraph.vue'
 import * as api from '../lib/api'
 import { toSimplified } from '../lib/t2s'
-import { parseNote, type Block, type ParsedNote } from '../lib/markdown'
+import { parseNote, stripFrontMatter, type Block, type ParsedNote } from '../lib/markdown'
 import { buildHtmlNoteDoc, isHtmlNote, postHtmlNoteTheme } from '../lib/htmlNote'
 import { onThemeChange } from '../lib/theme'
 import { canOpenHistoricalMap, extractMapPoints, type MapPoint } from '../lib/mapText'
 import { mapLinks, openMapPoint, setMapLinks } from '../stores/mapLinks'
 import { planAnchorRelocations } from '../lib/annotationAnchor'
-import type { Annotation, AnnotationSegment, ChatCitation, Fact, NoteCitation, NoteDetail, ProductionJob } from '../types'
+import type { Annotation, AnnotationSegment, ChatCitation, Fact, NoteCitation, NoteDetail, ProductionDuplicateNote, ProductionJob, ProductionVersion } from '../types'
 import { factHasEvidence, factRailState, factSourceSummary, factStatusClass, factStatusKey } from '../lib/facts'
 import { library, refreshNotes } from '../stores/library'
 import { loadProduction, production, productionUi } from '../stores/production'
@@ -34,6 +35,24 @@ const router = useRouter()
 
 const detail = ref<NoteDetail | null>(null)
 const parsed = ref<ParsedNote | null>(null)
+interface VersionPreview {
+  version: ProductionVersion
+  body: string
+  parsed: ParsedNote
+}
+const noteVersions = ref<ProductionVersion[]>([])
+const selectedVersionId = ref('')
+const versionPreview = ref<VersionPreview | null>(null)
+const versionsLoading = ref(false)
+const versionsError = ref('')
+const versionBodyLoading = ref(false)
+const versionNoteDraft = ref('')
+const versionNoteSaving = ref(false)
+const versionNoteSaved = ref(false)
+const duplicateNotes = ref<ProductionDuplicateNote[]>([])
+const consolidatingVersions = ref(false)
+const consolidateMessage = ref('')
+const consolidateError = ref('')
 const annotations = ref<Annotation[]>([])
 const facts = ref<Fact[]>([])
 const factLocateError = ref('')
@@ -62,8 +81,9 @@ const editingColor = ref('gold')
 const annotationIndexOpen = ref(false)
 const activeAnnotationId = ref('')
 const hoverAnnotationId = ref('')
-type RailTab = 'facts' | 'citations' | 'notes' | 'links' | 'info' | 'toc' | 'chat'
+type RailTab = 'facts' | 'citations' | 'notes' | 'links' | 'browser' | 'info' | 'toc' | 'chat'
 const railTab = ref<RailTab>('notes')
+const browserUrl = ref('')
 const noteCitations = ref<NoteCitation[]>([])
 const citeRunning = ref(false)
 const citeError = ref('')
@@ -155,7 +175,11 @@ function confirmOrphanDelete(id: string): void {
 
 const note = computed(() => detail.value?.meta)
 const htmlNote = computed(() => isHtmlNote(note.value))
-const htmlNoteDoc = computed(() => (htmlNote.value && detail.value ? buildHtmlNoteDoc(detail.value.body) : ''))
+const htmlNoteDoc = computed(() => {
+  if (!htmlNote.value) return ''
+  const body = versionPreview.value?.body ?? detail.value?.body ?? ''
+  return body ? buildHtmlNoteDoc(body) : ''
+})
 const htmlFrame = ref<HTMLIFrameElement | null>(null)
 let stopHtmlTheme: (() => void) | undefined
 
@@ -168,6 +192,10 @@ const historyNote = computed(() => {
   return meta ? canOpenHistoricalMap(meta) : false
 })
 const artifact = computed(() => detail.value?.artifact ?? null)
+const selectedVersion = computed(() =>
+  noteVersions.value.find((version) => version.id === selectedVersionId.value) ?? null,
+)
+const displayParsed = computed(() => versionPreview.value?.parsed ?? parsed.value)
 
 function clearMapTokens(): void {
   const root = document.querySelector<HTMLElement>('.doc-main')
@@ -508,10 +536,11 @@ const traceStatusText = computed(() => {
 })
 
 const glossaryGroups = computed(() => {
-  if (!parsed.value) return []
+  const source = displayParsed.value
+  if (!source) return []
   const order: string[] = []
-  const map = new Map<string, typeof parsed.value.glossary>()
-  for (const item of parsed.value.glossary) {
+  const map = new Map<string, typeof source.glossary>()
+  for (const item of source.glossary) {
     if (!map.has(item.cat)) {
       map.set(item.cat, [])
       order.push(item.cat)
@@ -715,6 +744,22 @@ function openChatTab(): void {
   selectRailTab('chat')
 }
 
+function openInBrowser(url: string): void {
+  const target = url.trim()
+  if (!target) return
+  if (!/^https?:\/\//i.test(target)) {
+    void api.openExternalUrl(target)
+    return
+  }
+  browserUrl.value = target
+  selectRailTab('browser')
+}
+
+function onBrowserClose(): void {
+  browserUrl.value = ''
+  if (railTab.value === 'browser') selectRailTab('notes')
+}
+
 function openChatCitation(citation: ChatCitation): void {
   const quote = citation.quote.replace(/\s+/g, '').slice(0, 80)
   if (citation.noteId === note.value?.id) {
@@ -758,7 +803,7 @@ function openSourceVideo(): void {
     onVideoFrameLoad()
     return
   }
-  void api.openExternalUrl(url)
+  openInBrowser(url)
 }
 
 function openSourceVideoExternal(): void {
@@ -837,7 +882,7 @@ async function startCite(): Promise<void> {
 async function openCitation(citation: NoteCitation): Promise<void> {
   if (!citation.url) return
   try {
-    await api.openExternalUrl(citation.url)
+    openInBrowser(citation.url)
   } catch (cause) {
     citeError.value = `打开来源失败：${api.errorText(cause)}`
   }
@@ -1493,6 +1538,16 @@ async function load(id: string): Promise<void> {
   traceNotice.value = ''
   relocateNotice.value = ''
   relocateError.value = ''
+  noteVersions.value = []
+  selectedVersionId.value = ''
+  versionPreview.value = null
+  versionsError.value = ''
+  versionNoteDraft.value = ''
+  versionNoteSaving.value = false
+  versionNoteSaved.value = false
+  duplicateNotes.value = []
+  consolidateMessage.value = ''
+  consolidateError.value = ''
   try {
     const data = await api.getNote(id)
     if (!data) {
@@ -1508,6 +1563,7 @@ async function load(id: string): Promise<void> {
     parsed.value = parseNote(data.body, resolveWiki)
     factLocateError.value = ''
     await Promise.all([loadAnnotations(id), loadFacts(id), loadCitations(id)])
+    void loadVersions(id)
     void restoreActiveTrace(id)
     if (annotations.value.length && railTab.value !== 'chat') {
       railTab.value = 'notes'
@@ -1538,6 +1594,129 @@ async function load(id: string): Promise<void> {
     error.value = api.errorText(cause)
   } finally {
     loading.value = false
+  }
+}
+
+async function loadVersions(id: string): Promise<void> {
+  if (!id) {
+    noteVersions.value = []
+    duplicateNotes.value = []
+    return
+  }
+  if (!detail.value?.artifact) {
+    noteVersions.value = []
+    duplicateNotes.value = await api.productionDuplicateNotes(id).catch(() => [])
+    return
+  }
+  versionsLoading.value = true
+  versionsError.value = ''
+  try {
+    const [list, duplicates] = await Promise.all([
+      api.productionVersions(id),
+      api.productionDuplicateNotes(id).catch(() => []),
+    ])
+    if (note.value?.id !== id) return
+    noteVersions.value = list
+    duplicateNotes.value = duplicates
+    if (!list.some((version) => version.id === selectedVersionId.value)) {
+      selectedVersionId.value = ''
+      versionNoteDraft.value = ''
+    }
+  } catch {
+    if (note.value?.id !== id) return
+    noteVersions.value = []
+    duplicateNotes.value = []
+  } finally {
+    if (note.value?.id === id) versionsLoading.value = false
+  }
+}
+
+async function openVersion(version: ProductionVersion): Promise<void> {
+  const id = note.value?.id
+  if (!id) return
+  selectedVersionId.value = version.id
+  versionNoteDraft.value = version.note ?? ''
+  versionNoteSaved.value = false
+  versionBodyLoading.value = true
+  versionsError.value = ''
+  try {
+    const body = stripFrontMatter(await api.productionVersionContent(id, version.id))
+    if (note.value?.id !== id) return
+    versionPreview.value = { version, body, parsed: parseNote(body, resolveWiki) }
+    await nextTick()
+    docScroll.value?.scrollTo({ top: 0 })
+    paintHighlights()
+  } catch (cause) {
+    versionsError.value = api.errorText(cause)
+  } finally {
+    versionBodyLoading.value = false
+  }
+}
+
+function closeVersionPreview(): void {
+  if (!versionPreview.value) return
+  versionPreview.value = null
+  void nextTick(() => {
+    docScroll.value?.scrollTo({ top: 0 })
+    paintHighlights()
+    scheduleRailLayout()
+  })
+}
+
+async function restorePreviewVersion(): Promise<void> {
+  const version = versionPreview.value?.version
+  const id = note.value?.id
+  if (!version || !id) return
+  if (!window.confirm(`恢复「${version.label}」？当前正文会先备份为手改备份，标注可能失效。`)) return
+  versionsError.value = ''
+  try {
+    await api.productionRestoreVersion(id, version.id)
+    await load(id)
+  } catch (cause) {
+    versionsError.value = api.errorText(cause)
+  }
+}
+
+async function saveVersionNote(): Promise<void> {
+  const version = selectedVersion.value
+  const id = note.value?.id
+  if (!version || !id) return
+  const next = versionNoteDraft.value.trim()
+  if (next === (version.note ?? '')) return
+  versionNoteSaving.value = true
+  versionsError.value = ''
+  try {
+    await api.productionVersionAnnotate(id, version.id, next)
+    version.note = next
+    versionNoteSaved.value = true
+    window.setTimeout(() => { versionNoteSaved.value = false }, 1800)
+  } catch (cause) {
+    versionsError.value = api.errorText(cause)
+  } finally {
+    versionNoteSaving.value = false
+  }
+}
+
+async function consolidateDuplicateNotes(): Promise<void> {
+  const id = note.value?.id
+  if (!id || !duplicateNotes.value.length || consolidatingVersions.value) return
+  if (!window.confirm(`把 ${duplicateNotes.value.length} 篇同源旧稿收敛到当前笔记？旧稿会先存成版本，再移入回收站。`)) return
+  consolidatingVersions.value = true
+  consolidateMessage.value = ''
+  consolidateError.value = ''
+  try {
+    const report = await api.productionConsolidateVersions(id)
+    if (note.value?.id !== id) return
+    await load(id)
+    consolidateMessage.value = report.merged
+      ? `已收敛 ${report.merged} 篇旧稿，可在上方版本列表里核对或恢复。${report.skipped.length ? ` ${report.skipped.length} 篇未处理。` : ''}`
+      : report.skipped.length
+        ? `没有自动收敛：${report.skipped[0]}`
+        : '没有发现需要收敛的旧稿。'
+  } catch (cause) {
+    consolidateError.value = api.errorText(cause)
+  } finally {
+    consolidatingVersions.value = false
   }
 }
 
@@ -1864,6 +2043,7 @@ function segmentsFromRange(range: Range): AnnotationSegment[] {
 }
 
 function captureSelection(): void {
+  if (versionPreview.value) return
   const selection = window.getSelection()
   if (!selection || selection.isCollapsed || !selection.rangeCount) return
   const range = selection.getRangeAt(0)
@@ -1984,6 +2164,7 @@ function setHoveredAnnotation(id: string): void {
 }
 
 function onDocMouseOver(event: MouseEvent): void {
+  if (versionPreview.value) return
   const mark = (event.target as Element | null)?.closest<HTMLElement>('.anno-hl')
   setHoveredAnnotation(mark?.dataset.anno ?? '')
 }
@@ -2010,6 +2191,7 @@ function segmentTop(segment: AnnotationSegment): number | null {
 
 function paintHighlights(): void {
   clearAnnotationMarks()
+  if (versionPreview.value) return
   for (const anno of validAnnotations.value) {
     const segments = anno.segments.length
       ? anno.segments
@@ -2051,6 +2233,21 @@ function onDocClick(event: MouseEvent): void {
     const href = wikiLink.getAttribute('href') ?? ''
     if (href.startsWith('#/note/')) void router.push(href.slice(1))
     return
+  }
+  const externalLink = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href]')
+  if (externalLink) {
+    const href = (externalLink.getAttribute('href') ?? '').trim()
+    if (/^https?:\/\//i.test(href)) {
+      event.preventDefault()
+      if (event.ctrlKey || event.metaKey || event.shiftKey) void api.openExternalUrl(href)
+      else openInBrowser(href)
+      return
+    }
+    if (/^mailto:/i.test(href)) {
+      event.preventDefault()
+      void api.openExternalUrl(href)
+      return
+    }
   }
   const mark = (event.target as Element | null)?.closest<HTMLElement>('.anno-hl')
   if (mark?.dataset.anno) {
@@ -2330,7 +2527,7 @@ function onDocScroll(): void {
 }
 
 const tocItems = computed(() =>
-  (parsed.value?.sections ?? [])
+  (displayParsed.value?.sections ?? [])
     .map((section, index) => ({ heading: section.heading, index }))
     .filter((item) => item.heading),
 )
@@ -2470,9 +2667,19 @@ onBeforeUnmount(() => {
       @scroll.passive="onDocScroll"
     >
       <div v-if="htmlNote && detail" class="html-note-view">
+        <div v-if="versionPreview" class="version-preview-bar html-version-preview" role="status">
+          <div class="version-preview-copy">
+            <b>正在看历史版本 · {{ versionPreview.version.label }}</b>
+            <span>{{ formatTime(versionPreview.version.createdAt) }} · {{ versionPreview.version.chars.toLocaleString('zh-CN') }} 字 · {{ versionPreview.version.reason || '生成稿' }}</span>
+          </div>
+          <div class="version-preview-actions">
+            <button type="button" @click="restorePreviewVersion">恢复为当前</button>
+            <button type="button" class="is-primary" @click="closeVersionPreview">回到当前</button>
+          </div>
+        </div>
         <iframe
           ref="htmlFrame"
-          :key="detail.meta.id"
+          :key="versionPreview ? versionPreview.version.id : detail.meta.id"
           class="html-note-frame"
           :srcdoc="htmlNoteDoc"
           :title="note?.title || 'HTML 笔记'"
@@ -2482,15 +2689,25 @@ onBeforeUnmount(() => {
         />
       </div>
 
-      <article v-else-if="detail && parsed" class="doc">
+      <article v-else-if="detail && displayParsed" class="doc" :class="{ 'is-version-preview': versionPreview }">
         <div class="doc-main">
+        <div v-if="versionPreview" class="version-preview-bar" role="status">
+          <div class="version-preview-copy">
+            <b>正在看历史版本 · {{ versionPreview.version.label }}</b>
+            <span>{{ formatTime(versionPreview.version.createdAt) }} · {{ versionPreview.version.chars.toLocaleString('zh-CN') }} 字 · {{ versionPreview.version.reason || '生成稿' }}</span>
+          </div>
+          <div class="version-preview-actions">
+            <button type="button" @click="restorePreviewVersion">恢复为当前</button>
+            <button type="button" class="is-primary" @click="closeVersionPreview">回到当前</button>
+          </div>
+        </div>
         <header class="note-title-row">
           <h1 class="note-title">{{ note?.title }}</h1>
         </header>
 
-        <div v-if="parsed.lead.length" class="lead-zone">
+        <div v-if="displayParsed.lead.length" class="lead-zone">
           <NoteBlock
-            v-for="block in parsed.lead"
+            v-for="block in displayParsed.lead"
             :key="block.id"
             :block="block"
           />
@@ -2499,13 +2716,18 @@ onBeforeUnmount(() => {
         <div class="note-meta">
           <div class="meta note-byline">
             <span v-if="note?.chars" class="byline-count">{{ note.chars.toLocaleString('zh-CN') }} 字</span>
+            <span
+              v-if="note?.published"
+              class="byline-date"
+              :title="`视频发布日期 ${note.published}`"
+            >视频 {{ note.published }}</span>
             <span v-if="annotations.length">{{ annotations.length }} 条标注</span>
             <span v-if="bylineAuthor" class="byline-author" :title="authorTag">{{ bylineAuthor }}</span>
             <span v-if="artifact?.source?.url" class="byline-prov">
               <button
                 type="button"
                 class="byline-link"
-                :class="{ 'is-inapp': biliVideo }"
+                :class="{ 'is-inapp': biliVideo, 'is-open': videoOpen }"
                 :title="videoOpen ? '收起视频' : biliVideo ? '在应用内看原视频' : [artifact.source.author, artifact.title].filter(Boolean).join(' · ')"
                 @click="openSourceVideo"
               >
@@ -2543,13 +2765,13 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <section v-if="parsed.summary.length" class="takes">
+        <section v-if="displayParsed.summary.length" class="takes">
           <div class="takes-head">
             <b>速览</b>
-            <span>{{ parsed.summary.length }} 条判断</span>
+            <span>{{ displayParsed.summary.length }} 条判断</span>
           </div>
           <ol>
-            <li v-for="(block, index) in parsed.summary" :key="block.id" class="take">
+            <li v-for="(block, index) in displayParsed.summary" :key="block.id" class="take">
               <span class="take-n">{{ pad(index + 1) }}</span>
               <NoteBlock
                 :block="block"
@@ -2559,7 +2781,7 @@ onBeforeUnmount(() => {
         </section>
 
         <section
-          v-for="(section, index) in parsed.sections"
+          v-for="(section, index) in displayParsed.sections"
           :key="`${section.heading}-${index}`"
           class="sec"
           :data-sec="index"
@@ -2576,10 +2798,10 @@ onBeforeUnmount(() => {
           />
         </section>
 
-        <section v-if="parsed.glossary.length" class="gloss">
+        <section v-if="displayParsed.glossary.length" class="gloss">
           <div class="gloss-head">
             <h2>速查</h2>
-            <span>{{ parsed.glossary.length }} 条</span>
+            <span>{{ displayParsed.glossary.length }} 条</span>
           </div>
           <template v-for="group in glossaryGroups" :key="group.cat">
             <div class="gloss-cat">{{ group.cat }}</div>
@@ -2707,6 +2929,9 @@ onBeforeUnmount(() => {
           <button type="button" role="tab" aria-label="关联" title="关联" :aria-selected="railTab === 'links'" :class="{ 'is-active': railTab === 'links' }" @click="selectRailTab('links')">
             <Link2 :size="13" /><span class="rail-tab-text">关联</span>
           </button>
+          <button v-if="browserUrl" type="button" role="tab" aria-label="浏览" title="内置浏览器" :aria-selected="railTab === 'browser'" :class="{ 'is-active': railTab === 'browser' }" @click="selectRailTab('browser')">
+            <Globe :size="13" /><span class="rail-tab-text">浏览</span>
+          </button>
           <button v-if="tocItems.length" type="button" role="tab" aria-label="目录" title="目录" :aria-selected="railTab === 'toc'" :class="{ 'is-active': railTab === 'toc' }" @click="selectRailTab('toc')">
             <List :size="13" /><span class="rail-tab-text">目录</span><span class="rail-tab-count">{{ tocItems.length }}</span>
           </button>
@@ -2714,17 +2939,21 @@ onBeforeUnmount(() => {
             <Info :size="13" /><span class="rail-tab-text">信息</span>
           </button>
         </div>
-        <button type="button" class="rail-collapse" aria-label="收起右栏" title="收起右栏 (Esc)" @click="toggleRail">
-          <PanelRightClose :size="14" />
-        </button>
       </div>
 
       <div
         ref="railBody"
         class="rail-body"
-        :class="{ 'is-anno-margin': railTab === 'notes', 'is-chat': railTab === 'chat' }"
+        :class="{ 'is-anno-margin': railTab === 'notes', 'is-chat': railTab === 'chat', 'is-browser': railTab === 'browser' }"
         @wheel="onRailWheel"
       >
+        <BrowserPanel
+          v-show="railTab === 'browser'"
+          :url="browserUrl"
+          :active="railTab === 'browser' && !railCollapsed"
+          @close="onBrowserClose"
+        />
+
         <NoteChatPanel
           v-if="railTab === 'chat' && note"
           :open="railTab === 'chat'"
@@ -2732,6 +2961,7 @@ onBeforeUnmount(() => {
           :note-title="note.title"
           :preserve-thread="Boolean(route.query.cite)"
           @open-citation="openChatCitation"
+          @open-link="openInBrowser"
         />
 
         <section v-if="railTab === 'citations'" class="rail-panel" role="tabpanel" aria-label="出处">
@@ -3104,7 +3334,7 @@ onBeforeUnmount(() => {
           </nav>
         </section>
 
-        <section v-else-if="railTab !== 'chat'" class="rail-panel" role="tabpanel" aria-label="信息">
+        <section v-else-if="railTab === 'info'" class="rail-panel" role="tabpanel" aria-label="信息">
           <section v-if="artifact" class="rail-info-block">
             <div class="rail-info-head"><b>来源</b></div>
             <p class="rail-source-meta">
@@ -3125,6 +3355,59 @@ onBeforeUnmount(() => {
                 <ArrowUpRight :size="12" /> 制作记录
               </button>
             </div>
+          </section>
+
+          <section v-if="artifact || duplicateNotes.length" class="rail-info-block rail-version-block">
+            <div class="rail-info-head">
+              <b>版本</b>
+              <span v-if="noteVersions.length" class="rail-info-scope">{{ noteVersions.length }} 个</span>
+            </div>
+            <div v-if="duplicateNotes.length" class="rail-version-duplicates">
+              <b>{{ duplicateNotes.length }} 篇同源旧稿还未收敛</b>
+              <p>收敛后只保留当前笔记；旧稿会先存入版本历史，再移入回收站。</p>
+              <ul>
+                <li v-for="duplicate in duplicateNotes.slice(0, 4)" :key="duplicate.relPath" :title="duplicate.relPath">
+                  <span>{{ duplicate.relPath }}</span>
+                  <em>{{ duplicate.chars.toLocaleString('zh-CN') }} 字</em>
+                  <i v-if="duplicate.annotationCount">{{ duplicate.annotationCount }} 条标注</i>
+                </li>
+              </ul>
+              <p v-if="duplicateNotes.length > 4" class="rail-version-more">另有 {{ duplicateNotes.length - 4 }} 篇未展开。</p>
+              <p v-if="duplicateNotes.some((item) => item.noteId !== note?.id && item.annotationCount)" class="rail-version-guard">
+                带标注的旧稿不会自动删除，需要先手动合并。
+              </p>
+              <button type="button" class="rail-action" :disabled="consolidatingVersions" @click="consolidateDuplicateNotes">
+                {{ consolidatingVersions ? '正在收敛…' : '收敛到版本' }}
+              </button>
+            </div>
+            <p v-if="consolidateMessage" class="rail-version-success">{{ consolidateMessage }}</p>
+            <p v-if="consolidateError" class="prod-error-box" style="margin: 8px 0">{{ consolidateError }}</p>
+            <div v-if="versionsLoading" class="rail-panel-hint">正在读取版本…</div>
+            <div v-else-if="artifact && !noteVersions.length" class="rail-panel-hint">还没有可切换的历史版本；重跑这个来源会自动生成新版本。</div>
+            <template v-else>
+              <button
+                v-for="version in noteVersions"
+                :key="version.id"
+                type="button"
+                class="rail-version-row"
+                :class="{ 'is-selected': selectedVersionId === version.id, 'is-previewed': versionPreview?.version.id === version.id, 'is-sibling': !version.isCurrent }"
+                @click="openVersion(version)"
+              >
+                <span class="rail-version-line">
+                  <span class="rail-version-title"><b>{{ version.label }}</b><em v-if="version.isActive" class="rail-version-current">当前</em></span>
+                  <span>{{ formatTime(version.createdAt) }}</span>
+                </span>
+                <span class="rail-version-reason">{{ version.reason || (version.kind === 'manual' ? '自动备份' : '生成稿') }}</span>
+                <span v-if="version.note" class="rail-version-note">{{ version.note }}</span>
+              </button>
+              <div v-if="selectedVersion" class="rail-version-memo">
+                <label for="versionMemo">这一版为什么产生</label>
+                <textarea id="versionMemo" v-model="versionNoteDraft" rows="2" maxlength="500" placeholder="例如：测试新提示词 / 去掉速览 / 校对改动" @blur="saveVersionNote" @keydown.ctrl.enter.prevent="saveVersionNote" />
+                <span class="rail-version-memo-state">{{ versionNoteSaving ? '保存中…' : versionNoteSaved ? '已保存' : '失焦或 Ctrl+Enter 保存' }}</span>
+              </div>
+              <p v-if="versionBodyLoading" class="rail-panel-hint">正在读取这一版…</p>
+            </template>
+            <p v-if="versionsError" class="prod-error-box" style="margin: 8px 0 0">{{ versionsError }}</p>
           </section>
 
           <section class="rail-info-block">

@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ArrowUpRight, AudioLines, Boxes, Cpu, Database, Globe2, ShieldCheck, Wrench } from 'lucide-vue-next'
+import { useRouter } from 'vue-router'
+import { ArrowUpRight, AudioLines, Boxes, Cpu, Database, Eye, Globe2, ShieldCheck, Wrench } from 'lucide-vue-next'
 
 import { formatTokens, templateById } from '../../lib/production'
 import { ENGINE_POLICY, ENGINE_TOOLS } from '../../lib/productionEngine'
-import { production, productionUi } from '../../stores/production'
+import { production } from '../../stores/production'
 
+const router = useRouter()
 const settings = computed(() => production.settings)
 
 const totals = computed(() => {
@@ -34,6 +36,17 @@ const slots = computed(() => [
     meta: settings.value?.hasAiKey ? `${settings.value.aiProvider || '自定义'} · Key 已保存` : '缺少 API Key',
     ok: Boolean(settings.value?.hasAiKey),
     role: '写整篇笔记、整理素材、规划检索',
+  },
+  {
+    key: 'visual',
+    icon: Eye,
+    label: '视觉评审',
+    value: settings.value?.visualEnabled ? (settings.value?.visualModel || '自动选择') : '未启用',
+    meta: settings.value?.visualEnabled
+      ? (settings.value?.hasVisualKey ? '独立 Key · 六维审美评审' : '端点 / Key 可复用检索配置')
+      : '只做几何验收',
+    ok: Boolean(settings.value?.visualEnabled),
+    role: '真实截图六维审美评审；失败只剔除单图',
   },
   {
     key: 'asr',
@@ -65,8 +78,7 @@ const slots = computed(() => [
 ])
 
 function edit(group: string): void {
-  productionUi.settingsTab = group
-  productionUi.view = 'settings'
+  void router.push(`/settings/${group}`)
 }
 </script>
 
@@ -76,7 +88,7 @@ function edit(group: string): void {
       <div>
         <div class="prod-eyebrow">引擎 / 能力</div>
         <h1>引擎的能力槽位</h1>
-        <p>同一个 Rust 引擎，按任务插入转写、检索和 RAG。这里只读；改配置进入设置里对应的分组。</p>
+        <p>同一个 Rust 引擎，按任务插入转写、检索和 RAG；配图由独立视觉阶段做 QA 和审美评审。这里只读；改配置进入设置里对应的分组。</p>
       </div>
       <div class="engine-cap-stats">
         <div><b>{{ formatTokens(totals.tokens) }}</b><small>累计 tokens</small></div>

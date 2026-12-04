@@ -5,12 +5,10 @@ import { useRouter } from 'vue-router'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import {
   ArrowDownAZ, ArrowUpAZ, Check, ChevronDown, ChevronRight, ClipboardPaste, Clock3, Copy,
-  CopyPlus, Crosshair, ExternalLink, FilePlus2, FileText, Folder, FolderInput, FolderOpen,
-  FolderPlus, MoreHorizontal, Pin, RotateCw, Scissors, Search, Trash2, Users, X,
+  CopyPlus, ExternalLink, FilePlus2, FileText, Folder, FolderInput, FolderOpen,
+  FolderPlus, MoreHorizontal, Pin, RotateCw, Scissors, Search, Trash2, UserRound, Users, X,
 } from 'lucide-vue-next'
 
-import MapPanelLauncher from './MapPanelLauncher.vue'
-import { canOpenHistoricalMap } from '../lib/mapText'
 import * as api from '../lib/api'
 import {
   SORT_HINT, SORT_LABEL, SORT_MODES, ancestorPaths, buildTree, flattenTree, folderPaths,
@@ -29,6 +27,7 @@ const GROUPING_KEY = 'yebian.sidebar.grouping'
 const UP_ORDER_KEY = 'yebian.sidebar.upOrder'
 const CONTEXT_KEY = 'yebian.sidebar.contextFolder'
 const PINNED_OPEN_KEY = 'yebian.sidebar.pinnedOpen'
+const UP_COLLAPSED_KEY = 'yebian.sidebar.upCollapsed'
 
 type Grouping = 'folder' | 'up'
 type UpOrder = 'desc' | 'asc'
@@ -65,11 +64,34 @@ const sort = ref<SortMode>(
 const grouping = ref<Grouping>(readJson<Grouping>(GROUPING_KEY, 'folder') === 'up' ? 'up' : 'folder')
 const upOrder = ref<UpOrder>(readJson<UpOrder>(UP_ORDER_KEY, 'desc') === 'asc' ? 'asc' : 'desc')
 const contextFolder = ref(String(localStorage.getItem(CONTEXT_KEY) ?? ''))
+const upCollapsed = ref<Set<string>>(new Set(readJson<string[]>(UP_COLLAPSED_KEY, [])))
 const query = ref('')
 const searchInput = ref<HTMLInputElement | null>(null)
 const searchResults = ref<NoteMeta[]>([])
 const searchLoading = ref(false)
+const searchCollapsed = ref<Set<string>>(new Set())
+const searchActiveIndex = ref(-1)
 let searchTimer: number | undefined
+
+/* Search results are grouped by their parent folder. The folder header gives
+ * the location, so a 32px row only needs the title; this keeps a long result
+ * list scannable and removes the repeated "正文命中: path" noise. */
+const searchGroups = computed(() => {
+  const groups = new Map<string, NoteMeta[]>()
+  for (const note of searchResults.value) {
+    const path = parentOf(note.relPath)
+    const list = groups.get(path)
+    if (list) list.push(note)
+    else groups.set(path, [note])
+  }
+  return [...groups.entries()].map(([path, notes]) => ({ path, notes }))
+})
+
+const visibleSearchNotes = computed(() =>
+  searchGroups.value.flatMap((group) =>
+    searchCollapsed.value.has(group.path) ? [] : group.notes,
+  ),
+)
 
 const treeRef = ref<HTMLElement | null>(null)
 const treeScrollRef = ref<HTMLElement | null>(null)
@@ -80,6 +102,10 @@ const newOnly = ref(false)
 const sortOpen = ref(false)
 const refreshing = ref(false)
 const selectedKeys = ref(new Set<string>())
+// Folder rows only paint a selection for explicit Ctrl/Shift multi-select.
+// Plain clicks, rename, drag and context-menu targeting must not leave a
+// project row highlighted like an open conversation.
+const modifierSelection = ref(false)
 let anchorKey = ''
 const clipboardEntries = ref<Clip | null>(null)
 
@@ -200,22 +226,6 @@ function targetKey(target: Target): string {
   return ''
 }
 
-const contextSegments = computed(() => {
-  const parts: Array<{ name: string; path: string }> = [{ name: '笔记库', path: '' }]
-  let path = ''
-  for (const segment of contextFolder.value.split('/').filter(Boolean)) {
-    path = path ? `${path}/${segment}` : segment
-    parts.push({ name: segment, path })
-  }
-  return parts
-})
-
-const contextCount = computed(() => {
-  if (!contextFolder.value) return props.notes.length
-  const prefix = `${contextFolder.value}/`
-  return props.notes.filter((note) => note.relPath.startsWith(prefix)).length
-})
-
 const indexStatus = computed(() => library.index)
 const indexPct = computed(() => {
   const status = library.index
@@ -240,10 +250,6 @@ const allCollapsed = computed(() => {
 
 function videoDate(note: NoteMeta): string {
   return (note.published || '').trim()
-}
-
-function formatVideoDate(note: NoteMeta): string {
-  return videoDate(note) || '视频日期未记录'
 }
 
 function compareVideoDate(a: string, b: string, order: UpOrder): number {
@@ -357,6 +363,22 @@ function onTreeScroll(): void {
   if (el) treeScrollTop.value = el.scrollTop
 }
 
+// Whether any part of a row is inside the tree viewport. External navigation
+// (search, command palette, deep link) should reveal and centre an off-screen
+// target; a click on a row the user can already see must not move the list.
+function isRowVisible(key: string): boolean {
+  const index = displayRows.value.findIndex((row) => row.key === key)
+  const el = treeScrollRef.value
+  if (index < 0 || !el) return false
+  const body = treeRef.value
+  const base = body
+    ? body.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop
+    : 0
+  const top = base + rowOffsets.value[index]
+  const bottom = top + displayRowHeight(displayRows.value[index])
+  return top < el.scrollTop + el.clientHeight && bottom > el.scrollTop
+}
+
 const tabStopKey = computed(() => {
   if (focusedKey.value && rows.value.some((row) => row.key === focusedKey.value)) return focusedKey.value
   const active = rows.value.find((row) => row.note?.id === props.activeId)
@@ -394,6 +416,7 @@ function isSelected(key: string): boolean {
 
 function setSelection(key: string): void {
   selectedKeys.value = new Set(key ? [key] : [])
+  modifierSelection.value = false
   anchorKey = key
 }
 
@@ -402,6 +425,7 @@ function toggleSelection(key: string): void {
   if (next.has(key)) next.delete(key)
   else next.add(key)
   selectedKeys.value = next
+  modifierSelection.value = true
   anchorKey = key
 }
 
@@ -411,22 +435,26 @@ function selectRange(key: string): void {
   if (targetIndex < 0) return
   if (anchorIndex < 0) {
     setSelection(key)
+    modifierSelection.value = true
     return
   }
   const start = Math.min(anchorIndex, targetIndex)
   const end = Math.max(anchorIndex, targetIndex)
   selectedKeys.value = new Set(rows.value.slice(start, end + 1).map((row) => row.key))
+  modifierSelection.value = true
   focusedKey.value = key
 }
 
 function clearSelection(): void {
   selectedKeys.value = new Set()
+  modifierSelection.value = false
   anchorKey = ''
   closeMenu()
 }
 
 function selectAllVisible(): void {
   selectedKeys.value = new Set(rows.value.map((row) => row.key))
+  modifierSelection.value = true
   anchorKey = rows.value[0]?.key ?? ''
 }
 
@@ -472,15 +500,128 @@ function toggleAll(): void {
   persist(COLLAPSED_KEY, [...next])
 }
 
+const TREE_MOVE = { duration: 300, easing: 'cubic-bezier(.19, 1, .22, 1)' }
+const TREE_ENTER = { duration: 240, easing: 'cubic-bezier(.19, 1, .22, 1)' }
+let treeRowAnimations: Animation[] = []
+
+function reducedMotion(): boolean {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+}
+
+type TreeSnapshot = { rect: DOMRect; el: HTMLElement }
+
+function captureTreeRows(): Map<string, TreeSnapshot> {
+  const positions = new Map<string, TreeSnapshot>()
+  const root = treeRef.value
+  if (!root) return positions
+  for (const el of root.querySelectorAll<HTMLElement>('[data-key]')) {
+    const key = el.dataset.key
+    if (key) positions.set(key, { rect: el.getBoundingClientRect(), el })
+  }
+  return positions
+}
+
+function animateTreeChange(before: Map<string, TreeSnapshot>, entering: boolean): void {
+  const root = treeRef.value
+  for (const animation of treeRowAnimations) animation.cancel()
+  treeRowAnimations = []
+  if (root) for (const previous of root.querySelectorAll(':scope > .tree-ghost')) previous.remove()
+  if (!root || !before.size || reducedMotion()) return
+  for (const el of root.querySelectorAll<HTMLElement>('[data-key]')) {
+    const key = el.dataset.key
+    if (!key) continue
+    const previous = before.get(key)
+    if (previous) {
+      const dy = previous.rect.top - el.getBoundingClientRect().top
+      if (Math.abs(dy) < 0.5) continue
+      treeRowAnimations.push(
+        el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }], TREE_MOVE),
+      )
+    } else if (entering) {
+      treeRowAnimations.push(
+        el.animate(
+          [
+            { opacity: 0, transform: 'translateY(-4px) scale(.98)' },
+            { opacity: 1, transform: 'translateY(0) scale(1)' },
+          ],
+          TREE_ENTER,
+        ),
+      )
+    }
+  }
+}
+
+function collapseGhost(before: Map<string, TreeSnapshot>, removed: Set<string>): void {
+  const root = treeRef.value
+  if (!root || !removed.size || reducedMotion()) return
+  for (const previous of root.querySelectorAll(':scope > .tree-ghost')) previous.remove()
+  const items = [...removed].map((key) => before.get(key)).filter((item): item is TreeSnapshot => Boolean(item))
+  if (!items.length) return
+  const body = root.getBoundingClientRect()
+  const top = Math.min(...items.map((item) => item.rect.top))
+  const bottom = Math.max(...items.map((item) => item.rect.bottom))
+  const host = document.createElement('div')
+  host.className = 'tree-ghost'
+  host.setAttribute('aria-hidden', 'true')
+  host.inert = true
+  Object.assign(host.style, {
+    position: 'absolute',
+    left: '0',
+    top: `${top - body.top}px`,
+    width: `${body.width}px`,
+    height: `${bottom - top}px`,
+    overflow: 'hidden',
+    pointerEvents: 'none',
+    zIndex: '2',
+  })
+  for (const { rect, el } of items) {
+    const clone = el.cloneNode(true) as HTMLElement
+    clone.removeAttribute('data-key')
+    clone.removeAttribute('tabindex')
+    clone.removeAttribute('draggable')
+    clone.classList.remove('is-selected', 'is-active', 'is-cut', 'is-dragging')
+    Object.assign(clone.style, {
+      position: 'absolute',
+      left: `${rect.left - body.left}px`,
+      top: `${rect.top - top}px`,
+      width: `${rect.width}px`,
+      height: `${rect.height}px`,
+      margin: '0',
+    })
+    host.appendChild(clone)
+  }
+  root.appendChild(host)
+  const animation = host.animate(
+    [
+      { height: `${bottom - top}px`, opacity: 1 },
+      { height: '0px', opacity: 0 },
+    ],
+    TREE_MOVE,
+  )
+  animation.onfinish = () => host.remove()
+  animation.oncancel = () => host.remove()
+}
+
 function toggleFolder(path: string, key = `d:${path}`): void {
   setContextFolder(path)
   const wasCollapsed = collapsed.value.has(path)
-  toggle(path)
-  if (!wasCollapsed && focusedKey.value) {
-    void nextTick(() => {
-      if (!rows.value.some((row) => row.key === focusedKey.value)) void focusRow(key)
-    })
+  const before = captureTreeRows()
+  const index = rows.value.findIndex((row) => row.key === key)
+  const depth = rows.value[index]?.depth ?? 0
+  const removed = new Set<string>()
+  if (!wasCollapsed) {
+    for (let i = index + 1; i < rows.value.length && rows.value[i].depth > depth; i += 1) {
+      removed.add(rows.value[i].key)
+    }
   }
+  toggle(path)
+  void nextTick(() => {
+    animateTreeChange(before, wasCollapsed)
+    if (!wasCollapsed) collapseGhost(before, removed)
+    if (!wasCollapsed && focusedKey.value) {
+      if (!rows.value.some((row) => row.key === focusedKey.value)) void focusRow(key)
+    }
+  })
 }
 
 function focusFolder(path: string): void {
@@ -535,10 +676,15 @@ function onRowClick(event: MouseEvent, row: TreeRow): void {
     focusedKey.value = row.key
     return
   }
+  if (row.folder) {
+    clearSelection()
+    focusedKey.value = row.key
+    toggleFolder(row.folder.path, row.key)
+    return
+  }
   setSelection(row.key)
   focusedKey.value = row.key
-  if (row.folder) toggleFolder(row.folder.path, row.key)
-  else if (row.note) openNote(row.note)
+  if (row.note) openNote(row.note)
 }
 
 function onRowKeydown(event: KeyboardEvent, row: TreeRow): void {
@@ -653,6 +799,10 @@ function onRowKeydown(event: KeyboardEvent, row: TreeRow): void {
     }
     case 'Enter':
       event.preventDefault()
+      if (row.folder) {
+        toggleFolder(row.folder.path, row.key)
+        return
+      }
       setSelection(row.key)
       openRow(row)
       return
@@ -755,12 +905,23 @@ function toggleSortPop(): void {
 function setGrouping(value: Grouping): void {
   grouping.value = value
   persist(GROUPING_KEY, value)
+  if (value === 'up') newOnly.value = false
   clearSelection()
+  if (treeScrollRef.value) treeScrollRef.value.scrollTop = 0
+  treeScrollTop.value = 0
 }
 
 function toggleUpOrder(): void {
   upOrder.value = upOrder.value === 'desc' ? 'asc' : 'desc'
   persist(UP_ORDER_KEY, upOrder.value)
+}
+
+function toggleUpGroup(name: string): void {
+  const next = new Set(upCollapsed.value)
+  if (next.has(name)) next.delete(name)
+  else next.add(name)
+  upCollapsed.value = next
+  persist(UP_COLLAPSED_KEY, [...next])
 }
 
 function togglePin(id: string): void {
@@ -786,6 +947,8 @@ function toggleNewOnly(): void {
     query.value = ''
     clearSelection()
   }
+  if (treeScrollRef.value) treeScrollRef.value.scrollTop = 0
+  treeScrollTop.value = 0
 }
 
 function focusSearch(): void {
@@ -793,14 +956,35 @@ function focusSearch(): void {
   searchInput.value?.select()
 }
 
-function historyNote(note: NoteMeta): boolean {
-  return canOpenHistoricalMap(note)
+function toggleSearchGroup(path: string): void {
+  const next = new Set(searchCollapsed.value)
+  if (next.has(path)) next.delete(path)
+  else next.add(path)
+  searchCollapsed.value = next
+  searchActiveIndex.value = -1
 }
 
-function searchMatchLabel(note: NoteMeta): string {
-  const text = query.value.trim().toLowerCase()
-  if (!text) return ''
-  return note.title.toLowerCase().includes(text) || note.relPath.toLowerCase().includes(text) ? '' : '正文命中'
+function moveSearch(delta: number): void {
+  const list = visibleSearchNotes.value
+  if (!list.length) return
+  const current = searchActiveIndex.value
+  const next = current < 0
+    ? (delta > 0 ? 0 : list.length - 1)
+    : (current + delta + list.length) % list.length
+  searchActiveIndex.value = next
+  void nextTick(() => {
+    document.getElementById(`side-search-${list[next].id}`)?.scrollIntoView({ block: 'nearest' })
+  })
+}
+
+function openActiveSearch(): void {
+  const list = visibleSearchNotes.value
+  if (!list.length) return
+  openNote(list[Math.max(0, searchActiveIndex.value)] ?? list[0])
+}
+
+function searchIndex(note: NoteMeta): number {
+  return visibleSearchNotes.value.findIndex((item) => item.id === note.id)
 }
 
 async function refreshLibrary(): Promise<void> {
@@ -1217,6 +1401,9 @@ function onDragEnd(): void {
   drag.value = null
   dropTarget.value = null
   clearDragExpand()
+  // Dragging a single target is a transient operation. Do not leave an
+  // invisible selection behind for the next keyboard command.
+  if (!modifierSelection.value) clearSelection()
 }
 
 function onDragOver(event: DragEvent, folderPath: string): void {
@@ -1336,6 +1523,13 @@ function closeMenu(): void {
   if (!menuOpen) return
   menu.value = null
   menuOpen = false
+  // A context menu selects its target so the menu items can resolve paths.
+  // That targeting is temporary: leaving the menu must not leave a folder
+  // (or a stale note) selected for the next keyboard command.
+  if (!modifierSelection.value && selectedKeys.value.size === 1) {
+    selectedKeys.value = new Set()
+    anchorKey = ''
+  }
 }
 
 function closeFloating(): void {
@@ -1460,6 +1654,8 @@ watch(query, (value) => {
   if (treeScrollRef.value) treeScrollRef.value.scrollTop = 0
   treeScrollTop.value = 0
   selectedKeys.value = new Set()
+  searchActiveIndex.value = -1
+  searchCollapsed.value = new Set()
   anchorKey = ''
   window.clearTimeout(searchTimer)
   const text = value.trim()
@@ -1475,6 +1671,7 @@ watch(query, (value) => {
     } catch {
       searchResults.value = []
     } finally {
+      searchActiveIndex.value = -1
       searchLoading.value = false
     }
   }, 140)
@@ -1508,7 +1705,7 @@ function revealActiveNote(): void {
     const active = rows.value.find((row) => row.note?.id === id)
     if (!active) return
     focusedKey.value = active.key
-    ensureRowVisible(active.key, true)
+    if (!isRowVisible(active.key)) ensureRowVisible(active.key, true)
   })
 }
 
@@ -1523,10 +1720,9 @@ watch(
   <div class="side-nav library-sidebar">
     <header class="side-head">
       <div class="side-brand">
-        <span class="side-eyebrow">LIBRARY</span>
         <div class="side-title-row">
           <h2 class="side-title">笔记库</h2>
-          <span class="side-total">{{ notes.length }}</span>
+          <span class="side-total">{{ notes.length }} 篇</span>
         </div>
       </div>
       <div class="side-head-actions">
@@ -1539,17 +1735,6 @@ watch(
       </div>
     </header>
 
-    <div class="side-context" aria-label="当前位置" title="当前位置；点击路径可在文件树中定位">
-      <Crosshair class="side-context-icon" :size="11" :stroke-width="1.8" aria-hidden="true" />
-      <div class="side-context-path">
-        <template v-for="(part, index) in contextSegments" :key="part.path || 'root'">
-          <ChevronRight v-if="index" :size="10" :stroke-width="1.8" aria-hidden="true" />
-          <button type="button" :title="part.path || '笔记库根目录'" @click="focusFolder(part.path)">{{ part.name }}</button>
-        </template>
-      </div>
-      <span class="side-context-count" :title="`此文件夹内有 ${contextCount} 篇笔记`">{{ contextCount }} 篇</span>
-    </div>
-
     <div class="side-filter-wrap">
       <Search class="search-icon" :size="14" :stroke-width="1.7" aria-hidden="true" />
       <input
@@ -1560,13 +1745,16 @@ watch(
         placeholder="搜索标题、路径或正文…"
         aria-label="搜索笔记"
         @keydown.esc.prevent.stop="query = ''"
+        @keydown.down.prevent="moveSearch(1)"
+        @keydown.up.prevent="moveSearch(-1)"
+        @keydown.enter.prevent="openActiveSearch()"
       />
       <button v-if="query" type="button" class="side-clear" title="清除搜索" aria-label="清除搜索" @click="query = ''">
         <X :size="13" :stroke-width="1.8" />
       </button>
     </div>
 
-    <div class="side-view-bar">
+    <div v-if="!filtering" class="side-view-bar">
       <div class="side-view-switch" role="tablist" aria-label="笔记库视图">
         <button
           type="button"
@@ -1609,6 +1797,17 @@ watch(
           </div>
         </div>
         <button
+          v-if="grouping === 'up'"
+          type="button"
+          class="side-utility-btn side-up-order"
+          :title="upOrder === 'desc' ? '视频时间：新到旧' : '视频时间：旧到新'"
+          @click="toggleUpOrder"
+        >
+          <Clock3 :size="13" :stroke-width="1.8" />
+          <span>视频时间</span>
+          <ChevronDown :size="11" :stroke-width="1.8" :class="{ 'is-flipped': upOrder === 'asc' }" />
+        </button>
+        <button
           v-if="grouping === 'folder'"
           type="button"
           class="side-utility-btn side-utility-icon side-expand-all"
@@ -1649,14 +1848,6 @@ watch(
       @click.self="clearSelection"
       @contextmenu.prevent.self="openMenu($event, { kind: 'root', relPath: '', name: '笔记库' })"
     >
-      <div v-if="newNotes.length && !filtering" class="side-smartbar">
-        <button type="button" class="side-new-toggle" :class="{ 'is-active': newOnly }" :aria-pressed="newOnly" @click="toggleNewOnly">
-          <span class="side-new-dot" aria-hidden="true"></span>
-          <span>未读 {{ newNotes.length }}</span>
-          <X v-if="newOnly" :size="11" :stroke-width="1.8" />
-        </button>
-      </div>
-
       <section v-if="!filtering && !newOnly && grouping === 'folder' && pinnedNotes.length" class="pinned" aria-label="收藏">
         <div class="section-label">
           <button type="button" class="section-toggle" :aria-expanded="pinnedOpen" @click="togglePinnedOpen">
@@ -1705,58 +1896,124 @@ watch(
       </section>
 
       <div v-if="filtering" class="side-search">
-        <div class="side-search-head">
-          <span>{{ searchLoading ? '正在搜索…' : `${searchResults.length} 篇笔记` }}</span>
-          <span class="side-search-hint">全文</span>
-        </div>
-        <div v-for="note in searchResults" :key="note.id" class="side-search-row-wrap">
-          <button type="button" class="side-search-row" @click="openNote(note)">
-            <span class="side-search-title">{{ note.title }}</span>
-            <span class="side-search-meta">
-              <em v-if="searchMatchLabel(note)">{{ searchMatchLabel(note) }}</em>
-              <span v-if="isNew(note)" class="tree-new" title="尚未查看" aria-label="尚未查看"></span>
-              <span class="side-search-path">{{ note.relPath }}</span>
-            </span>
-          </button>
-          <MapPanelLauncher
-            v-if="historyNote(note)"
-            :note-id="note.id"
-            compact
-            label="地图"
-            title="按这篇笔记保存的年代/地点打开地图"
-            class="side-search-map"
-          />
-          <button
-            type="button"
-            class="side-search-more"
-            title="更多操作"
-            @click.stop="openMenu($event, { kind: 'note', relPath: note.relPath, name: baseName(note.relPath), noteId: note.id }, `n:${note.id}`)"
-          >
-            <MoreHorizontal :size="14" :stroke-width="1.8" />
-          </button>
-        </div>
-        <p v-if="!searchLoading && !searchResults.length" class="side-empty">没有匹配的笔记</p>
-      </div>
-
-      <div v-if="newOnly && !filtering" class="side-search side-newlist">
-        <div class="side-search-head"><span>未读笔记 {{ newNotes.length }} 篇</span></div>
-        <button v-for="note in newNotes" :key="`new:${note.id}`" type="button" class="side-search-row" @click="openNote(note)">
-          <span class="side-search-title">{{ note.title }}</span>
-          <span class="side-search-meta">
-            <span class="tree-new" title="尚未查看" aria-label="尚未查看"></span>
-            <span class="side-search-path">{{ note.relPath }}</span>
+        <div class="side-search-bar">
+          <span class="side-search-count">
+            {{ searchLoading ? '正在搜索…' : `${searchResults.length} 条结果` }}
           </span>
-        </button>
-        <p v-if="!newNotes.length" class="side-empty">没有未读笔记</p>
+          <span class="side-search-hint">含正文</span>
+        </div>
+
+        <div v-if="searchLoading" class="side-search-skeleton" aria-hidden="true">
+          <i v-for="row in 4" :key="row"></i>
+        </div>
+
+        <div v-else-if="searchResults.length" class="search-groups">
+          <section v-for="group in searchGroups" :key="group.path || '__root'" class="search-group">
+            <button
+              type="button"
+              class="search-group-head"
+              :aria-expanded="!searchCollapsed.has(group.path)"
+              :title="group.path || '笔记库根目录'"
+              @click="toggleSearchGroup(group.path)"
+            >
+              <ChevronDown v-if="!searchCollapsed.has(group.path)" :size="12" :stroke-width="1.8" />
+              <ChevronRight v-else :size="12" :stroke-width="1.8" />
+              <span class="search-group-name">{{ group.path || '根目录' }}</span>
+              <span class="search-group-count">{{ group.notes.length }}</span>
+            </button>
+            <template v-if="!searchCollapsed.has(group.path)">
+              <div
+                v-for="note in group.notes"
+                :id="`side-search-${note.id}`"
+                :key="note.id"
+                class="tree-row note-row search-row"
+                :class="{ 'is-search-active': searchActiveIndex === searchIndex(note) }"
+                role="button"
+                tabindex="0"
+                @click="openNote(note)"
+                @keydown.enter.prevent="openNote(note)"
+                @keydown.down.prevent="moveSearch(1)"
+                @keydown.up.prevent="moveSearch(-1)"
+                @keydown.esc.prevent="query = ''"
+                @mouseenter="searchActiveIndex = searchIndex(note)"
+                @contextmenu.prevent.stop="openMenu($event, { kind: 'note', relPath: note.relPath, name: baseName(note.relPath), noteId: note.id }, `n:${note.id}`)"
+              >
+                <span class="tree-text"><span class="tree-title" :title="note.title">{{ note.title }}</span></span>
+                <span class="tree-meta">
+                  <span v-if="isNew(note)" class="tree-new" title="尚未查看" aria-label="尚未查看"></span>
+                  <span v-if="note.annotationCount" class="tree-anno">{{ note.annotationCount }}</span>
+                </span>
+                <span class="tree-actions">
+                  <button
+                    type="button"
+                    class="tree-action"
+                    title="更多操作"
+                    @click.stop="openMenu($event, { kind: 'note', relPath: note.relPath, name: baseName(note.relPath), noteId: note.id }, `n:${note.id}`)"
+                  >
+                    <MoreHorizontal :size="14" :stroke-width="1.8" />
+                  </button>
+                </span>
+              </div>
+            </template>
+          </section>
+        </div>
+
+        <div v-else class="search-empty">
+          <p>没有找到「{{ query.trim() }}」</p>
+          <span>试试更短的关键词，或正文里的原句。</span>
+        </div>
       </div>
 
-      <div v-if="!filtering && !newOnly && grouping === 'folder'" class="tree-section-head">
-        <button type="button" class="section-toggle" :aria-expanded="!allCollapsed" @click="toggleAll">
+      <div v-if="!filtering && grouping === 'folder'" class="tree-section-head">
+        <button v-if="!newOnly" type="button" class="section-toggle" :aria-expanded="!allCollapsed" @click="toggleAll">
           <ChevronDown v-if="!allCollapsed" :size="12" :stroke-width="1.8" />
           <ChevronRight v-else :size="12" :stroke-width="1.8" />
           <span>全部文件</span>
         </button>
-        <span class="section-count">{{ notes.length }}</span>
+        <span v-else class="section-title">未读笔记</span>
+        <span class="section-count">{{ newOnly ? newNotes.length : notes.length }}</span>
+        <button
+          v-if="newNotes.length && !newOnly"
+          type="button"
+          class="side-unread-filter"
+          title="只看未读笔记"
+          @click="toggleNewOnly"
+        >
+          <span class="side-new-dot" aria-hidden="true"></span>
+          未读 {{ newNotes.length }}
+        </button>
+        <button
+          v-else-if="newOnly"
+          type="button"
+          class="side-unread-filter is-active"
+          title="显示全部文件"
+          @click="toggleNewOnly"
+        >
+          显示全部
+          <X :size="11" :stroke-width="1.8" />
+        </button>
+      </div>
+
+      <div v-if="newOnly && !filtering" class="side-search side-newlist">
+        <div
+          v-for="note in newNotes"
+          :key="`new:${note.id}`"
+          class="tree-row note-row newlist-row"
+          role="treeitem"
+          tabindex="0"
+          @click="openNote(note)"
+          @keydown.enter.prevent="openNote(note)"
+          @contextmenu.prevent.stop="openMenu($event, { kind: 'note', relPath: note.relPath, name: baseName(note.relPath), noteId: note.id }, `n:${note.id}`)"
+        >
+          <span class="tree-text"><span class="tree-title" :title="note.title">{{ note.title }}</span></span>
+          <span class="tree-meta"><span class="side-newlist-path">{{ parentOf(note.relPath) || '笔记库' }}</span></span>
+          <span class="tree-actions">
+            <button type="button" class="tree-action" title="更多操作" @click.stop="openMenu($event, { kind: 'note', relPath: note.relPath, name: baseName(note.relPath), noteId: note.id }, `n:${note.id}`)">
+              <MoreHorizontal :size="14" :stroke-width="1.8" />
+            </button>
+          </span>
+        </div>
+        <p v-if="!newNotes.length" class="side-empty">没有未读笔记</p>
       </div>
 
       <div
@@ -1784,11 +2041,11 @@ watch(
               <div
                 v-else
                 class="tree-row folder-row"
-                :class="{ 'is-collapsed': collapsed.has(row.folder.path), 'is-drop': dropTarget === row.folder.path, 'is-selected': isSelected(row.key), 'is-cut': cutKeySet.has(row.key) }"
+                :class="{ 'is-collapsed': collapsed.has(row.folder.path), 'is-drop': dropTarget === row.folder.path, 'is-selected': isSelected(row.key) && modifierSelection, 'is-cut': cutKeySet.has(row.key) }"
                 :style="indent(row.depth)"
                 role="treeitem"
                 :aria-expanded="!collapsed.has(row.folder.path)"
-                :aria-selected="isSelected(row.key)"
+                :aria-selected="isSelected(row.key) && modifierSelection"
                 :aria-level="row.depth + 1"
                 :data-key="row.key"
                 :data-folder="row.folder.path"
@@ -1804,17 +2061,17 @@ watch(
                 @dragleave="onDragLeave(row.folder.path)"
                 @drop="onDrop($event, row.folder.path)"
               >
-                <span class="tree-twist" aria-hidden="true">
-                  <ChevronRight v-if="collapsed.has(row.folder.path)" :size="12" :stroke-width="1.9" />
-                  <ChevronDown v-else :size="12" :stroke-width="1.9" />
-                </span>
-                <span class="tree-lead" aria-hidden="true">
-                  <FolderOpen v-if="!collapsed.has(row.folder.path)" :size="15" :stroke-width="1.7" />
-                  <Folder v-else :size="15" :stroke-width="1.7" />
+                <span class="tree-icon" aria-hidden="true">
+                  <FolderOpen
+                    v-if="!collapsed.has(row.folder.path)"
+                    :size="15"
+                    :stroke-width="1.7"
+                    class="tree-folder-glyph"
+                  />
+                  <Folder v-else :size="15" :stroke-width="1.7" class="tree-folder-glyph" />
                 </span>
                 <span class="tree-name">{{ row.folder.name }}</span>
                 <span v-if="dropTarget === row.folder.path" class="drop-chip">移入</span>
-                <span v-else class="tree-count">{{ row.folder.count || '空' }}</span>
                 <span class="tree-actions">
                   <button type="button" class="tree-action" title="在此新建笔记" @click.stop="createNote(row.folder.path)">
                     <FilePlus2 :size="13" :stroke-width="1.8" />
@@ -1856,14 +2113,13 @@ watch(
                 @dragstart="onDragStart($event, { kind: 'note', relPath: row.note.relPath, name: baseName(row.note.relPath), noteId: row.note.id }, row.key)"
                 @dragend="onDragEnd"
               >
-                <span class="tree-lead" aria-hidden="true"><FileText :size="14" :stroke-width="1.65" /></span>
                 <span class="tree-text">
                   <span class="tree-title" :title="row.note.title">{{ row.note.title }}</span>
                 </span>
                 <span class="tree-meta">
                   <Pin v-if="isPinned(row.note.id)" :size="11" :stroke-width="1.8" class="tree-pin" title="已收藏" />
                   <span v-if="isNew(row.note)" class="tree-new" title="尚未查看" aria-label="尚未查看"></span>
-                  <span v-if="row.note.annotationCount" class="tree-anno">{{ row.note.annotationCount }}</span>
+                  <span v-if="row.note.annotationCount" class="tree-anno" :title="`${row.note.annotationCount} 处标注`">{{ row.note.annotationCount }}</span>
                 </span>
                 <span class="tree-actions">
                   <button type="button" class="tree-action" :title="isPinned(row.note.id) ? '取消收藏' : '收藏'" @click.stop="togglePin(row.note.id)">
@@ -1897,41 +2153,48 @@ watch(
       </div>
 
       <div v-if="!filtering && !newOnly && grouping === 'up'" class="up-view">
-        <div class="up-toolbar">
-          <span>{{ upGroups.length }} 位 UP 主 · {{ notes.length }} 篇</span>
-          <button type="button" class="up-order" @click="toggleUpOrder">
-            视频时间 {{ upOrder === 'desc' ? '新 → 旧' : '旧 → 新' }}
-          </button>
+        <div class="tree-section-head up-section-head">
+          <span class="section-title">全部 UP 主</span>
+          <span class="section-count">{{ upGroups.length }}</span>
         </div>
-        <section v-for="group in upGroups" :key="group.name" class="up-group">
-          <div class="up-head">
-            <span class="up-name" :title="group.name">{{ group.name }}</span>
-            <span class="up-count">{{ group.count }}</span>
-          </div>
-          <div
-            v-for="note in group.notes"
-            :key="note.id"
-            class="tree-row note-row up-row"
-            :class="{ 'is-active': note.id === activeId }"
-            role="treeitem"
-            tabindex="0"
-            @click="openNote(note)"
-            @keydown.enter.prevent="openNote(note)"
-            @contextmenu.prevent.stop="openMenu($event, { kind: 'note', relPath: note.relPath, name: baseName(note.relPath), noteId: note.id }, `n:${note.id}`)"
+        <section v-for="group in upGroups" :key="group.name" class="up-group" :class="{ 'is-collapsed': upCollapsed.has(group.name) }">
+          <button
+            type="button"
+            class="up-head"
+            :aria-expanded="!upCollapsed.has(group.name)"
+            :aria-label="`${group.name}，${group.count} 篇`"
+            :title="upCollapsed.has(group.name) ? `展开 ${group.name}` : `收起 ${group.name}`"
+            @click="toggleUpGroup(group.name)"
           >
-            <span class="tree-lead"><FileText :size="14" :stroke-width="1.65" /></span>
-            <span class="tree-text"><span class="tree-title" :title="note.title">{{ note.title }}</span></span>
-            <span class="tree-meta">
-              <span v-if="isNew(note)" class="tree-new" title="尚未查看" aria-label="尚未查看"></span>
-              <span v-if="note.annotationCount" class="tree-anno">{{ note.annotationCount }}</span>
-              <span class="up-date">{{ formatVideoDate(note) }}</span>
-            </span>
-            <span class="tree-actions">
-              <button type="button" class="tree-action" title="更多操作" @click.stop="openMenu($event, { kind: 'note', relPath: note.relPath, name: baseName(note.relPath), noteId: note.id }, `n:${note.id}`)">
-                <MoreHorizontal :size="14" :stroke-width="1.8" />
-              </button>
-            </span>
-          </div>
+            <span class="tree-icon up-icon" aria-hidden="true"><UserRound :size="15" :stroke-width="1.7" /></span>
+            <span class="up-name" :title="group.name">{{ group.name }}</span>
+            <span v-if="upCollapsed.has(group.name)" class="up-count">{{ group.count }} 篇</span>
+            <ChevronDown :size="12" :stroke-width="1.8" class="up-caret" />
+          </button>
+          <template v-if="!upCollapsed.has(group.name)">
+            <div
+              v-for="note in group.notes"
+              :key="note.id"
+              class="tree-row note-row up-row"
+              :class="{ 'is-active': note.id === activeId }"
+              role="treeitem"
+              tabindex="0"
+              @click="openNote(note)"
+              @keydown.enter.prevent="openNote(note)"
+              @contextmenu.prevent.stop="openMenu($event, { kind: 'note', relPath: note.relPath, name: baseName(note.relPath), noteId: note.id }, `n:${note.id}`)"
+            >
+              <span class="tree-text"><span class="tree-title" :title="note.title">{{ note.title }}</span></span>
+              <span class="tree-meta">
+                <span v-if="isNew(note)" class="tree-new" title="尚未查看" aria-label="尚未查看"></span>
+                <span v-if="note.annotationCount" class="tree-anno">{{ note.annotationCount }}</span>
+              </span>
+              <span class="tree-actions">
+                <button type="button" class="tree-action" title="更多操作" @click.stop="openMenu($event, { kind: 'note', relPath: note.relPath, name: baseName(note.relPath), noteId: note.id }, `n:${note.id}`)">
+                  <MoreHorizontal :size="14" :stroke-width="1.8" />
+                </button>
+              </span>
+            </div>
+          </template>
         </section>
         <p v-if="!upGroups.length" class="side-empty">没有笔记</p>
       </div>

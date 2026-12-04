@@ -42,6 +42,8 @@ import type {
   ProductionResumeInfo,
   ProductionStartRequest,
   ProductionVersion,
+  ProductionDuplicateNote,
+  VersionConsolidationReport,
   TestModelResult,
   ProductionSettings,
   ProductionSaveSettings,
@@ -274,8 +276,20 @@ export function productionVersions(noteId: string): Promise<ProductionVersion[]>
   return invoke<ProductionVersion[]>('production_versions', { noteId })
 }
 
+export function productionDuplicateNotes(noteId: string): Promise<ProductionDuplicateNote[]> {
+  return invoke<ProductionDuplicateNote[]>('production_duplicate_notes', { noteId })
+}
+
+export function productionConsolidateVersions(noteId: string): Promise<VersionConsolidationReport> {
+  return invoke<VersionConsolidationReport>('production_consolidate_versions', { noteId })
+}
+
 export function productionVersionContent(noteId: string, versionId: string): Promise<string> {
   return invoke<string>('production_version_content', { noteId, versionId })
+}
+
+export function productionVersionAnnotate(noteId: string, versionId: string, note: string): Promise<void> {
+  return invoke<void>('production_version_annotate', { noteId, versionId, note })
 }
 
 export function productionRestoreVersion(noteId: string, versionId: string): Promise<string> {
@@ -669,6 +683,45 @@ export function openExternalUrl(url: string): Promise<void> {
   return invoke<void>('open_external_url', { url })
 }
 
+export interface BrowserBounds {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export function browserOpen(url: string, bounds: BrowserBounds, visible = true): Promise<void> {
+  return invoke<void>('browser_open', { url, bounds, visible })
+}
+
+export function browserSetBounds(bounds: BrowserBounds): Promise<void> {
+  return invoke<void>('browser_set_bounds', { bounds })
+}
+
+export function browserSetVisible(visible: boolean): Promise<void> {
+  return invoke<void>('browser_set_visible', { visible })
+}
+
+export function browserNavigate(url: string): Promise<void> {
+  return invoke<void>('browser_navigate', { url })
+}
+
+export function browserReload(): Promise<void> {
+  return invoke<void>('browser_reload')
+}
+
+export function browserGo(delta: number): Promise<void> {
+  return invoke<void>('browser_go', { delta })
+}
+
+export function browserUrl(): Promise<string | null> {
+  return invoke<string | null>('browser_url')
+}
+
+export function browserClose(): Promise<void> {
+  return invoke<void>('browser_close')
+}
+
 export function productionBiliHistory(): Promise<BiliVideoRef[]> {
   return invoke<BiliVideoRef[]>('production_bili_history')
 }
@@ -720,6 +773,9 @@ export interface SyncState {
   autoMinutes: number
   lastSyncAt: number
   lastError: string
+  knownEntities: number
+  conflictRecords: number
+  running: boolean
 }
 
 export interface SyncReport {

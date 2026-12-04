@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   AlertTriangle,
   Check,
@@ -31,6 +32,8 @@ import type {
   SeenVideo,
   SubscriptionInput,
 } from '../../types'
+
+const router = useRouter()
 
 const emit = defineEmits<{ login: []; changed: [] }>()
 
@@ -749,7 +752,7 @@ onBeforeUnmount(() => {
         <b>本月预算已用完，自动检查暂停</b>
         <span>已花 ¥{{ auto?.monthlySpendCny.toFixed(2) }} / 预算 ¥{{ auto?.monthlyBudgetCny.toFixed(2) }}。提高预算或关闭「预算用完时暂停」后恢复。</span>
       </div>
-      <button type="button" class="prod-btn is-small" @click="productionUi.view = 'settings'">打开设置</button>
+      <button type="button" class="prod-btn is-small" @click="router.push('/settings/auto')">打开设置</button>
     </div>
 
     <section class="sub-control">
@@ -776,7 +779,7 @@ onBeforeUnmount(() => {
         <div><span>待处理</span><b>{{ backlogTotal }}</b><small>{{ health ? `${health.pending} 待排 · ${health.retrying} 重试中` : '累计积压' }}</small></div>
         <div><span>下次检查</span><b>{{ nextCheck ? futureTime(nextCheck) : '—' }}</b><small>{{ nextCheck ? formatDateTime(nextCheck) : nextCheckHint }}</small></div>
       </div>
-      <p class="sub-control-note"><Clock3 :size="12" /> 检查在应用进程内运行，建议保持页边笔记打开。每次最多排 {{ auto?.maxPerCheck ?? 3 }} 个任务，每天最多 {{ auto?.maxPerDay ?? 50 }} 个；积压会顺延，失败会自动重试。</p>
+      <p class="sub-control-note"><Clock3 :size="12" /> 检查在应用进程内运行，建议保持文溯打开。每次最多排 {{ auto?.maxPerCheck ?? 3 }} 个任务，每天最多 {{ auto?.maxPerDay ?? 50 }} 个；积压会顺延，失败会自动重试。</p>
     </section>
 
     <section v-if="health" class="sub-health" :class="healthTone">

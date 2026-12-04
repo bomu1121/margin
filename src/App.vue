@@ -34,9 +34,9 @@ import { useRoute, useRouter } from 'vue-router'
 
 import CommandPalette from './components/CommandPalette.vue'
 import BrandMark from './components/BrandMark.vue'
-import BrandMark from './components/BrandMark.vue'
 import LibrarySidebar from './components/LibrarySidebar.vue'
 import ProductionSidebar from './components/production/ProductionSidebar.vue'
+import SyncStatusPopover from './components/SyncStatusPopover.vue'
 import * as api from './lib/api'
 import {
   chooseVault,
@@ -48,7 +48,7 @@ import {
   refreshNotes,
 } from './stores/library'
 import { loadStudio } from './stores/studio'
-import { initProductionUpdates, loadProduction, productionUi } from './stores/production'
+import { initProductionUpdates, loadProduction } from './stores/production'
 import { resolvedMode, setThemeMode } from './stores/appearance'
 
 const route = useRoute()
@@ -120,6 +120,7 @@ const menuOpen = ref(false)
 const menuRoot = ref<HTMLElement | null>(null)
 const accountMenuOpen = ref(false)
 const accountMenuRoot = ref<HTMLElement | null>(null)
+const syncMenuOpen = ref(false)
 const commandOpen = ref(false)
 const windowMaximized = ref(false)
 const railOpen = ref(false)
@@ -227,6 +228,7 @@ watch(
   (name) => {
     menuOpen.value = false
     accountMenuOpen.value = false
+    syncMenuOpen.value = false
     commandOpen.value = false
     if (name === 'studio') {
       void drainPending()
@@ -413,6 +415,7 @@ function onTitlebarDoubleClick(event: MouseEvent): void {
 function openCommandPalette(): void {
   menuOpen.value = false
   accountMenuOpen.value = false
+  syncMenuOpen.value = false
   commandOpen.value = true
 }
 
@@ -422,6 +425,7 @@ function closeCommandPalette(): void {
 
 function toggleThemeMode(): void {
   accountMenuOpen.value = false
+  syncMenuOpen.value = false
   setThemeMode(resolvedMode.value === 'dark' ? 'light' : 'dark')
 }
 
@@ -463,6 +467,10 @@ function onKeydown(event: KeyboardEvent): void {
     }
     if (event.key === 'Escape' && accountMenuOpen.value) {
       accountMenuOpen.value = false
+      return
+    }
+    if (event.key === 'Escape' && syncMenuOpen.value) {
+      syncMenuOpen.value = false
       return
     }
     if (event.key === 'Escape' && menuOpen.value) {
@@ -595,6 +603,7 @@ function nudgeSidebar(event: KeyboardEvent, direction: number): void {
 async function go(to: string): Promise<void> {
   menuOpen.value = false
   accountMenuOpen.value = false
+  syncMenuOpen.value = false
   commandOpen.value = false
   await router.push(to)
 }
@@ -602,6 +611,7 @@ async function go(to: string): Promise<void> {
 async function newNote(): Promise<void> {
   menuOpen.value = false
   accountMenuOpen.value = false
+  syncMenuOpen.value = false
   commandOpen.value = false
   if (!isNote.value) {
     await router.push(noteLink.value)
@@ -617,6 +627,7 @@ async function newNote(): Promise<void> {
 async function newFolder(): Promise<void> {
   menuOpen.value = false
   accountMenuOpen.value = false
+  syncMenuOpen.value = false
   commandOpen.value = false
   if (!isNote.value) {
     await router.push(noteLink.value)
@@ -641,6 +652,7 @@ function revealFolder(path: string): void {
 
 function toggleRightRail(): void {
   menuOpen.value = false
+  syncMenuOpen.value = false
   if (!isNote.value) return
   window.dispatchEvent(new Event('yb-toggle-rail'))
 }
@@ -659,11 +671,15 @@ function onDocPointerDown(event: PointerEvent): void {
   if (accountMenuOpen.value && !(accountMenuRoot.value && target && accountMenuRoot.value.contains(target))) {
     accountMenuOpen.value = false
   }
+  if (syncMenuOpen.value && !(target instanceof Element && target.closest('.shell-sync-popover, .shell-rail-sync'))) {
+    syncMenuOpen.value = false
+  }
 }
 
 async function pickVault(): Promise<void> {
   menuOpen.value = false
   accountMenuOpen.value = false
+  syncMenuOpen.value = false
   const changed = await chooseVault()
   if (changed && library.notes.length) {
     void router.push(`/note/${library.notes[0].id}`)
@@ -673,12 +689,14 @@ async function pickVault(): Promise<void> {
 async function doReindex(): Promise<void> {
   menuOpen.value = false
   accountMenuOpen.value = false
+  syncMenuOpen.value = false
   await reindexLibrary()
 }
 
 async function openWhiteboard(): Promise<void> {
   menuOpen.value = false
   accountMenuOpen.value = false
+  syncMenuOpen.value = false
   try {
     await api.openWhiteboard()
   } catch (cause) {
@@ -701,14 +719,14 @@ async function refreshSyncFailure(): Promise<void> {
 async function openSyncSettings(): Promise<void> {
   menuOpen.value = false
   accountMenuOpen.value = false
-  await loadProduction()
-  productionUi.view = 'settings'
-  await router.push('/studio')
+  syncMenuOpen.value = false
+  await router.push('/settings/sync')
 }
 
 function onSyncClick(): void {
-  if (syncFailure.value) void openSyncSettings()
-  else void router.push('/settings')
+  menuOpen.value = false
+  accountMenuOpen.value = false
+  syncMenuOpen.value = !syncMenuOpen.value
 }
 
 async function drainPending(): Promise<void> {
@@ -944,27 +962,33 @@ onBeforeUnmount(() => {
         <div class="shell-rail-fill" />
         <div class="shell-rail-sep" />
 
-        <button type="button" class="shell-rail-item" title="打开白板" aria-label="打开白板" @click="openWhiteboard">
+        <button type="button" class="shell-rail-item" aria-label="打开白板" @click="openWhiteboard">
           <StickyNote :size="20" :stroke-width="1.7" />
           <span class="shell-rail-tip">白板<kbd>Ctrl Alt B</kbd></span>
         </button>
         <button
           type="button"
-          class="shell-rail-item"
-          :title="syncFailure ? syncFailure : '同步状态'"
+          class="shell-rail-item shell-rail-sync"
+          :class="{ 'is-active': syncMenuOpen }"
           :aria-label="syncFailure ? `同步失败：${syncFailure}` : '同步状态'"
+          aria-haspopup="dialog"
+          :aria-expanded="syncMenuOpen"
           @click="onSyncClick"
         >
           <CloudOff v-if="syncFailure" :size="20" :stroke-width="1.7" />
           <Cloud v-else :size="20" :stroke-width="1.7" />
           <span class="shell-rail-dot" :class="{ 'is-error': syncFailure }" aria-hidden="true" />
-          <span class="shell-rail-tip">{{ syncFailure ? '同步失败' : '同步正常' }}</span>
+          <span class="shell-rail-tip">同步状态</span>
         </button>
+        <SyncStatusPopover
+          v-if="syncMenuOpen"
+          @close="syncMenuOpen = false"
+          @open-settings="openSyncSettings"
+        />
         <button
           type="button"
           class="shell-rail-item"
           :class="{ 'is-active': isSettings }"
-          title="设置 (Ctrl+,)"
           aria-label="设置"
           @click="go('/settings')"
         >
@@ -975,7 +999,6 @@ onBeforeUnmount(() => {
           type="button"
           class="shell-rail-item"
           :class="{ 'is-active': accountMenuOpen }"
-          :title="`当前库：${vaultName}。打开账户与笔记库菜单`"
           aria-label="账户与笔记库菜单"
           aria-haspopup="menu"
           :aria-expanded="accountMenuOpen"

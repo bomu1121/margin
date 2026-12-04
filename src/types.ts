@@ -832,10 +832,31 @@ export interface ProductionVersion {
   id: string
   kind: 'generated' | 'manual' | string
   label: string
+  isCurrent: boolean
+  isActive: boolean
+  reason: string
+  note: string
   revision: number | null
   chars: number
   bytes: number
   createdAt: number
+}
+
+export interface ProductionDuplicateNote {
+  noteId: string
+  relPath: string
+  title: string
+  chars: number
+  modifiedAt: number
+  annotationCount: number
+  reason: string
+}
+
+export interface VersionConsolidationReport {
+  merged: number
+  snapshots: string[]
+  trashed: string[]
+  skipped: string[]
 }
 
 export interface ProductionStartRequest {

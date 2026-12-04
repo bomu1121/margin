@@ -12,15 +12,15 @@ const themeLabel = computed(() => (THEMES.find((theme) => theme.id === appearanc
     <header class="settings-section-head">
       <div>
         <h1>关于</h1>
-        <p>页边笔记 · 本地优先的 Markdown 阅读与制作工具。</p>
+        <p>文溯 · 本地优先的阅读、成稿、批注与溯源工作台。</p>
       </div>
     </header>
 
     <section class="settings-group">
       <div class="settings-about-hero">
-        <span class="settings-about-mark">页</span>
+        <span class="settings-about-mark">文</span>
         <div>
-          <b>页边笔记</b>
+          <b>文溯</b>
           <span>0.1.0 · Tauri 2 · Vue 3</span>
         </div>
       </div>

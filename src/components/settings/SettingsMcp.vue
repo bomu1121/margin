@@ -170,7 +170,7 @@ void loadMcp()
         <li><code>tools.allow</code> 为空时不会暴露任何工具；要放行全部，显式写 <code>"*"</code>。</li>
         <li>每个 server 最多暴露 20 个工具，描述截断到 500 字符，单次结果截断到 20,000 字符。</li>
         <li>工具输出会进入模型上下文；不要把密钥写进 server 的返回值。</li>
-        <li>本版只有页边作为客户端。页边自己的只读 MCP server 尚未实现。</li>
+        <li>本版只有文溯作为客户端。文溯自己的只读 MCP server 尚未实现。</li>
       </ul>
     </details>
   </div>

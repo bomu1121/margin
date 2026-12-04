@@ -1,4 +1,4 @@
-/* 制作台：页边笔记内的原生生产工作区。 */
+/* 制作台：文溯内的原生生产工作区。 */
 
 /* 制作台有自己的紧凑导航栏，不沿用笔记侧栏 180–440px 的可拖宽度。 */
 .app.studio-mode .body {
@@ -2194,7 +2194,7 @@
 .engine-cap-stats { display: flex; gap: 22px; flex: none; }
 .engine-cap-stats b { display: block; color: var(--ink); font-family: var(--mono); font-size: 19px; font-weight: 500; }
 .engine-cap-stats small { color: var(--ink-3); font-size: 10.5px; }
-.engine-cap-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.engine-cap-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
 .engine-cap-card {
   display: flex;
   flex-direction: column;

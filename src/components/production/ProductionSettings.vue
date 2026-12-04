@@ -549,7 +549,7 @@ async function saveAutoSettings(): Promise<void> {  autoSaving.value = true
       else await disableAutostart()
     }
   } catch (cause) {
-    error.value = `系统自启设置失败：${api.errorText(cause)}。可以稍后重试，或手动把页边笔记加入启动项。`
+    error.value = `系统自启设置失败：${api.errorText(cause)}。可以稍后重试，或手动把文溯加入启动项。`
     autoSaving.value = false
     return
   }
