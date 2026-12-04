@@ -1,24 +1,34 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import { disable as disableAutostart, enable as enableAutostart } from '@tauri-apps/plugin-autostart'
 import { CheckCircle2, Copy, KeyRound, LoaderCircle, LogOut, RefreshCw, Trash2 } from 'lucide-vue-next'
 
 import * as api from '../../lib/api'
 import { engineTemplates, isEngineTemplate, legacyTemplates, promptNames } from '../../lib/productionEngine'
+import SettingsSwitch from '../settings/SettingsSwitch.vue'
 import {
   production,
   productionUi,
-  refreshJobs,
   refreshSettings,
   visiblePrompts,
   visibleTemplates,
 } from '../../stores/production'
-import type { AsrUsageSummary, AutoSettings, BalanceResult, GlossaryTerm, ModelOption, PriceQuote, ProductionDataUsage, ProductionSaveSettings, ProviderPreset, SaveAutoSettings, TestModelResult, UsageSummary } from '../../types'
+import type { AsrUsageSummary, AutoSettings, BalanceResult, GlossaryTerm, ModelOption, PriceQuote, ProductionSaveSettings, ProviderPreset, SaveAutoSettings, TestModelResult, UsageSummary } from '../../types'
+
+const props = defineProps<{ embedded?: boolean; section?: string }>()
 
 const emit = defineEmits<{ login: [] }>()
+const router = useRouter()
 
-const active = ref(productionUi.settingsTab || 'ai')
+const SECTION_ALIASES: Record<string, string> = { storage: 'data' }
+const localActive = ref('ai')
+const active = computed(() => {
+  if (!props.embedded) return localActive.value
+  const requested = props.section || 'ai'
+  return SECTION_ALIASES[requested] ?? requested
+})
 const saving = ref(false)
 const notice = ref('')
 const error = ref('')
@@ -37,7 +47,11 @@ const syncFormDirty = ref(false)
 function markSyncFormDirty(): void {
   syncFormDirty.value = true
 }
-const usage = ref<ProductionDataUsage | null>(null)
+
+function openStudioView(view: 'prompts' | 'subscriptions'): void {
+  productionUi.view = view
+  void router.push('/studio')
+}
 const autoSettings = ref<AutoSettings | null>(null)
 const autoSaving = ref(false)
 const autoNotice = ref('')
@@ -70,7 +84,6 @@ const testError = ref('')
 const priceQuote = ref<PriceQuote | null>(null)
 const modelSort = ref<'recommended' | 'context' | 'input' | 'output'>('recommended')
 const copyNotice = ref('')
-const confirmClearResumable = ref(false)
 let copyTimer = 0
 let modelSeq = 0
 let priceSeq = 0
@@ -504,14 +517,6 @@ async function logout(): Promise<void> {
   }
 }
 
-async function loadUsage(): Promise<void> {
-  try {
-    usage.value = await api.productionDataUsage()
-  } catch {
-    usage.value = null
-  }
-}
-
 async function loadAutoSettings(): Promise<void> {
   try {
     const settings = await api.productionAutoSettings()
@@ -579,43 +584,6 @@ function avatarUrl(face: string): string {
   if (face.startsWith("//")) return `https:${face}`
   if (face.startsWith("http://")) return `https://${face.slice(7)}`
   return face
-}
-
-async function clearTemp(): Promise<void> {
-  try {
-    const result = await api.productionClearTemp()
-    const kept = result.keptJobs
-      ? `；保留 ${result.keptJobs} 个运行中/可续跑任务（${(result.keptBytes / 1024 / 1024).toFixed(1)} MB）`
-      : ''
-    notice.value = `已清理 ${(result.clearedBytes / 1024 / 1024).toFixed(1)} MB 临时音频${kept}`
-    await loadUsage()
-  } catch (cause) {
-    error.value = api.errorText(cause)
-  }
-}
-
-async function clearFinished(): Promise<void> {
-  try {
-    const count = await api.productionClearFinished()
-    notice.value = `已清理 ${count} 条已完成任务`
-    await refreshJobs()
-    await loadUsage()
-  } catch (cause) {
-    error.value = api.errorText(cause)
-  }
-}
-
-async function clearResumable(): Promise<void> {
-  try {
-    const count = await api.productionClearResumable()
-    confirmClearResumable.value = false
-    notice.value = `已清理 ${count} 条失败/中断任务；续跑检查点已删除`
-    await refreshJobs()
-    await loadUsage()
-  } catch (cause) {
-    error.value = api.errorText(cause)
-    confirmClearResumable.value = false
-  }
 }
 
 async function loadSync(): Promise<void> {
@@ -738,7 +706,6 @@ onMounted(async () => {
   } catch (cause) {
     error.value = api.errorText(cause)
   }
-  void loadUsage()
   void loadUsageSummary()
   void loadAutoSettings()
   void loadSync()
@@ -749,9 +716,6 @@ onMounted(async () => {
   syncHealthTimer = window.setInterval(() => {
     if (active.value === 'sync' && document.visibilityState === 'visible') void loadSyncHealth()
   }, 30_000)
-  watch(() => productionUi.settingsTab, (value) => {
-    if (value) active.value = value
-  })
   watch(active, (value) => {
     if (value === 'sync') void loadSyncHealth()
     if (value === 'asr' && production.settings?.hasAsrKey && !asrUsage.value && !asrUsageLoading.value) {
@@ -768,22 +732,22 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <header class="prod-page-head">
+  <header v-if="!embedded" class="prod-page-head">
     <div>
       <div class="prod-eyebrow">引擎 / 设置</div>
       <h1>引擎与工作区</h1>
       <p>引擎能力、默认任务、自动化和本地数据；保存后立即生效。引擎框架和运行方式在「引擎 → 框架」。</p>
     </div>
   </header>
-  <div class="prod-settings-layout">
-    <nav class="prod-settings-nav" aria-label="设置分类">
+  <div class="prod-settings-layout" :class="{ 'is-embedded': embedded }">
+    <nav v-if="!embedded" class="prod-settings-nav" aria-label="设置分类">
       <template v-for="section in groupedGroups" :key="section.label">
         <div class="prod-settings-nav-section">{{ section.label }}</div>
-        <button v-for="group in section.groups" :key="group.key" type="button" :class="{ 'is-active': active === group.key }" @click="active = group.key">{{ group.label }}</button>
+        <button v-for="group in section.groups" :key="group.key" type="button" :class="{ 'is-active': active === group.key }" @click="localActive = group.key">{{ group.label }}</button>
       </template>
     </nav>
 
-    <div>
+    <div class="prod-settings-body" :class="{ 'settings-embed': embedded }">
       <div v-if="notice" class="prod-banner" style="margin-bottom: 10px"><span class="prod-banner-tag">完成</span>{{ notice }}</div>
       <div v-if="error" class="prod-error-box" style="margin-bottom: 10px"><p>{{ error }}</p></div>
 
@@ -978,9 +942,12 @@ onUnmounted(() => {
             <small>单价由模型自动带入，不需要手动维护</small>
           </div>
         </div>
-        <p class="prod-wizard-hint">MiMo 按官方 ¥0.5/小时自动计算；没有目录价的模型会标「未计价」，不需要你填价格。</p>
-        <p class="prod-wizard-hint">MiMo 走 <code>chat/completions</code> 传 base64 音频；单次上限约 10MB，长音频会自动转 48kbps MP3。超过上限请缩短音频或改用 OpenAI 兼容转写。</p>
-        <p class="prod-wizard-hint">本地兜底不打包模型：需要你自己运行 faster-whisper / whisper.cpp 等 OpenAI 兼容服务，提供 <code>POST /v1/audio/transcriptions</code>、返回 <code>{"text":"..."}</code>；主 ASR 失败时页边只把该音频分段发给这个地址，不会上传到第三方。</p>
+        <details class="prod-notes">
+          <summary>计费与转写边界</summary>
+          <p class="prod-wizard-hint">MiMo 按官方 ¥0.5/小时自动计算；没有目录价的模型会标「未计价」，不需要你填价格。</p>
+          <p class="prod-wizard-hint">MiMo 走 <code>chat/completions</code> 传 base64 音频；单次上限约 10MB，长音频会自动转 48kbps MP3。超过上限请缩短音频或改用 OpenAI 兼容转写。</p>
+          <p class="prod-wizard-hint">本地兜底不打包模型：需要你自己运行 faster-whisper / whisper.cpp 等 OpenAI 兼容服务，提供 <code>POST /v1/audio/transcriptions</code>、返回 <code>{"text":"..."}</code>；主 ASR 失败时页边只把该音频分段发给这个地址，不会上传到第三方。</p>
+        </details>
         <section class="asr-usage-card">
           <div class="asr-usage-head">
             <div>
@@ -1026,36 +993,55 @@ onUnmounted(() => {
           <label class="prod-field is-wide"><span>API Key</span><input v-model="form.searchKey" type="password" class="prod-input" :placeholder="form.searchProvider === 'deepseek' ? '可留空，复用 DeepSeek 模型 Key' : production.settings?.hasSearchKey ? '已保存，留空不修改' : 'API Key'" /></label>
           <label class="prod-field is-wide"><span>ctext API Key（可选）</span><input v-model="form.ctextKey" type="password" class="prod-input" :placeholder="production.settings?.hasCtextKey ? '已保存，留空不修改' : 'ctext 订阅 API Key；没有则 ctext 只保留候选链接'" /></label>
         </div>
-        <p class="prod-wizard-hint">DeepSeek Search 使用官方 <code>/v1/tools/search</code>，与 DeepSeek 模型共用一个平台 Key；检索 Key 留空时会复用模型 Key。智谱/Tavily 仍需单独填检索 Key。<br />史料检索会优先查 Wikisource / Internet Archive；ctext 只走官方 JSON API（需要订阅 Key），不抓网页。</p>
+        <details class="prod-notes">
+          <summary>渠道与史料检索说明</summary>
+          <p class="prod-wizard-hint">DeepSeek Search 使用官方 <code>/v1/tools/search</code>，与 DeepSeek 模型共用一个平台 Key；检索 Key 留空时会复用模型 Key。智谱/Tavily 仍需单独填检索 Key。</p>
+          <p class="prod-wizard-hint">史料检索会优先查 Wikisource / Internet Archive；ctext 只走官方 JSON API（需要订阅 Key），不抓网页。</p>
+        </details>
         <div class="prod-inline-actions"><button type="button" class="prod-btn is-primary" :disabled="saving" @click="save">保存设置</button></div>
       </section>
 
       <section v-if="active === 'rag'" class="prod-settings-panel is-active">
         <div class="prod-panel-head"><h2>RAG 检索 API</h2><p>问笔记的 dense + rerank 通道。DeepSeek 没有 embedding 接口，所以单独走一个 OpenAI-compatible embeddings + Cohere-style rerank 的 API；开启后必须配置完整；缺少 Key 或调用失败时问笔记会停止并提示，不会静默回退 BM25。</p></div>
-        <div class="prod-check-row" style="margin-bottom: 10px">
-          <label><input v-model="form.ragEnabled" type="checkbox" /> 启用混合检索（BM25 + 向量 + 重排）</label>
+        <div class="settings-toggle-row">
+          <div class="settings-toggle-copy">
+            <b>启用混合检索</b>
+            <span>BM25 + 向量 + 重排。开启后需要完整配置；缺 Key 或调用失败会停止回答并提示，不会静默回退。</span>
+          </div>
+          <SettingsSwitch v-model="form.ragEnabled" label="启用混合检索" />
         </div>
-        <div class="prod-form-grid">
+        <div class="prod-form-grid" style="margin-top: 14px">
           <label class="prod-field is-wide"><span>Base URL</span><input v-model="form.ragBaseUrl" class="prod-input" placeholder="https://api.siliconflow.cn/v1" /></label>
           <label class="prod-field is-wide"><span>API Key <em v-if="production.settings?.hasRagKey" class="prod-field-state">已保存</em></span><input v-model="form.ragKey" type="password" class="prod-input" autocomplete="off" :placeholder="production.settings?.hasRagKey ? '已保存，留空不修改' : '粘贴 embedding / rerank 服务的 API Key'" /></label>
           <label class="prod-field"><span>Embedding 模型</span><input v-model="form.ragEmbeddingModel" class="prod-input" placeholder="BAAI/bge-m3" /></label>
           <label class="prod-field"><span>Rerank 模型</span><input v-model="form.ragRerankModel" class="prod-input" placeholder="BAAI/bge-reranker-v2-m3" /></label>
         </div>
-        <p class="prod-wizard-hint">推荐 SiliconFlow：<code>https://api.siliconflow.cn/v1</code> + <code>BAAI/bge-m3</code> + <code>BAAI/bge-reranker-v2-m3</code>；这两个基础模型有免费额度，Pro 版按量计费。启用后会把笔记 chunk 文本和查询发给该 API 做 embedding/rerank；向量缓存只存本机，Key 不参与同步。未启用时才使用本地 BM25，并在聊天里明确标注；启用后没有 Key、限流或网络失败会直接停止回答，不降级。不要把 DeepSeek 的 Key 填在这里，DeepSeek 不提供 embeddings。</p>
+        <details class="prod-notes">
+          <summary>推荐配置与失败边界</summary>
+          <p class="prod-wizard-hint">推荐 SiliconFlow：<code>https://api.siliconflow.cn/v1</code> + <code>BAAI/bge-m3</code> + <code>BAAI/bge-reranker-v2-m3</code>；这两个基础模型有免费额度，Pro 版按量计费。启用后会把笔记 chunk 文本和查询发给该 API 做 embedding/rerank；向量缓存只存本机，Key 不参与同步。未启用时才使用本地 BM25，并在聊天里明确标注；启用后没有 Key、限流或网络失败会直接停止回答，不降级。不要把 DeepSeek 的 Key 填在这里，DeepSeek 不提供 embeddings。</p>
+        </details>
         <div class="prod-inline-actions"><button type="button" class="prod-btn is-primary" :disabled="saving" @click="save">保存设置</button></div>
       </section>
 
       <section v-if="active === 'visual'" class="prod-settings-panel is-active">
         <div class="prod-panel-head"><h2>视觉评审</h2><p>把真实渲染截图交给视觉模型做六维审美检查。几何验收只保证不溢出、不裁切；评审不合格的图会回到结构化视觉编辑重排，仍不合格就剔除，不阻断正文。</p></div>
-        <div class="prod-check-row" style="margin-bottom: 10px">
-          <label><input v-model="form.visualEnabled" type="checkbox" /> 启用截图审美评审（关闭后只做 1120/575/350 明暗几何验收）</label>
+        <div class="settings-toggle-row">
+          <div class="settings-toggle-copy">
+            <b>启用截图审美评审</b>
+            <span>关闭后只做 1120 / 575 / 350 明暗几何验收，不调用视觉模型。</span>
+          </div>
+          <SettingsSwitch v-model="form.visualEnabled" label="启用截图审美评审" />
         </div>
-        <div class="prod-form-grid">
+        <div class="prod-form-grid" style="margin-top: 14px">
           <label class="prod-field is-wide"><span>Base URL</span><input v-model="form.visualBaseUrl" class="prod-input" placeholder="留空复用 RAG / 画面识别端点；例如 https://api.siliconflow.cn/v1" /></label>
           <label class="prod-field is-wide"><span>视觉模型</span><input v-model="form.visualModel" class="prod-input" placeholder="留空自动使用 Qwen/Qwen3-VL-32B-Instruct" /></label>
           <label class="prod-field is-wide"><span>API Key <em v-if="production.settings?.hasVisualKey" class="prod-field-state">已保存</em></span><input v-model="form.visualKey" type="password" class="prod-input" autocomplete="off" :placeholder="production.settings?.hasVisualKey ? '已保存，留空不修改' : '可留空复用 RAG / 画面识别 Key'" /></label>
         </div>
-        <p class="prod-wizard-hint">每张图会渲染 1120px 浅色、575px 浅色、575px 深色三张截图，按层级、留白、焦点、密度、忠实度、完成度六项打分；评审只改 JSON 规格，不写 HTML/CSS/SVG，也不会补造正文没有的事实。推荐 SiliconFlow 的 <code>Qwen/Qwen3-VL-32B-Instruct</code>，需要 OpenAI 兼容的 <code>image_url</code> 输入；OCR 模型（如 DeepSeek-OCR）不适合判断构图。<br />边界：模型评审不等于人类盲评；接口失败或关闭时任务会明确标「审美未评审」，不会把几何通过说成审美通过。截图会发送到所填端点，Key 不参与云同步。</p>
+        <details class="prod-notes">
+          <summary>评审方式与边界</summary>
+          <p class="prod-wizard-hint">每张图会渲染 1120px 浅色、575px 浅色、575px 深色三张截图，按层级、留白、焦点、密度、忠实度、完成度六项打分；评审只改 JSON 规格，不写 HTML/CSS/SVG，也不会补造正文没有的事实。推荐 SiliconFlow 的 <code>Qwen/Qwen3-VL-32B-Instruct</code>，需要 OpenAI 兼容的 <code>image_url</code> 输入；OCR 模型（如 DeepSeek-OCR）不适合判断构图。</p>
+          <p class="prod-wizard-hint">模型评审不等于人类盲评；接口失败或关闭时任务会明确标「审美未评审」，不会把几何通过说成审美通过。截图会发送到所填端点，Key 不参与云同步。</p>
+        </details>
         <div class="prod-inline-actions"><button type="button" class="prod-btn is-primary" :disabled="saving" @click="save">保存设置</button></div>
       </section>
 
@@ -1066,7 +1052,17 @@ onUnmounted(() => {
           <label class="prod-field"><span>失败重试</span><select v-model.number="form.retries" class="prod-select"><option :value="0">不重试</option><option :value="1">1 次</option><option :value="2">2 次</option><option :value="3">3 次</option></select></label>
           <label class="prod-field is-wide"><span>默认写作配方</span><select v-model="form.defaultPrompt" class="prod-select"><option v-for="name in promptOptions" :key="name" :value="name">{{ name }}{{ visiblePrompts.some((item) => item.name === name) ? '' : '（已隐藏）' }}</option></select></label>
         </div>
-        <p class="prod-wizard-hint" style="margin-top: 8px">AI 成稿会把它作为默认写作 brief，快捷制作、手动向导和自动订阅都跟随。引擎模式下配方只进入 user 消息，不替换 system；旧式流水线仍按旧机制把它当 system prompt。<button type="button" class="prod-inline-link" @click="productionUi.view = 'prompts'">管理写作配方 →</button></p>
+        <details class="prod-notes" style="margin-top: 10px">
+          <summary>默认配方如何生效</summary>
+          <p class="prod-wizard-hint">AI 成稿会把它作为默认写作 brief，快捷制作、手动向导和自动订阅都跟随。引擎模式下配方只进入 user 消息，不替换 system；旧式流水线仍按旧机制把它当 system prompt。</p>
+        </details>
+        <div class="settings-row is-actions">
+          <div class="settings-row-copy">
+            <b>写作配方库</b>
+            <span>新建、编辑、停用或恢复配方版本</span>
+          </div>
+          <button type="button" class="settings-ghost-btn" @click="openStudioView('prompts')">管理配方</button>
+        </div>
         <div class="prod-inline-actions"><button type="button" class="prod-btn is-primary" :disabled="saving" @click="save">保存设置</button></div>
       </section>
 
@@ -1079,14 +1075,24 @@ onUnmounted(() => {
           <button type="button" class="prod-btn is-small" @click="addGlossaryTerm">新增术语</button>
         </div>
         <div v-if="form.glossary.length" class="glossary-table">
-          <div class="glossary-row is-head">
-            <span>规范名</span><span>识别别名（逗号分隔）</span><span>上下文词（逗号分隔）</span><span>歧义</span><span></span>
+          <div class="glossary-head-row" aria-hidden="true">
+            <span>规范名</span>
+            <span>识别别名</span>
+            <span>上下文词</span>
+            <span></span>
+            <span></span>
           </div>
           <div v-for="(term, index) in form.glossary" :key="index" class="glossary-row">
-            <input v-model="term.canonical" class="prod-input" placeholder="Claude" />
-            <input :value="term.aliases.join('，')" class="prod-input" placeholder="Cloud" @input="onGlossaryListInput(term, 'aliases', $event)" />
-            <input :value="term.context.join('，')" class="prod-input" placeholder="Code，订阅" @input="onGlossaryListInput(term, 'context', $event)" />
-            <label class="glossary-ambiguous"><input v-model="term.ambiguous" type="checkbox" /> 歧义</label>
+            <input v-model="term.canonical" class="prod-input glossary-canonical" placeholder="例如 Claude" aria-label="规范名" />
+            <input :value="term.aliases.join('，')" class="prod-input" placeholder="逗号分隔，例如 Cloud" aria-label="识别别名" @input="onGlossaryListInput(term, 'aliases', $event)" />
+            <input :value="term.context.join('，')" class="prod-input" placeholder="出现这些词时才替换" aria-label="上下文词" @input="onGlossaryListInput(term, 'context', $event)" />
+            <button
+              type="button"
+              class="glossary-flag"
+              :class="{ 'is-on': term.ambiguous }"
+              :aria-pressed="term.ambiguous"
+              @click="term.ambiguous = !term.ambiguous"
+            >歧义</button>
             <button type="button" class="prod-icon-btn" aria-label="删除术语" @click="removeGlossaryTerm(index)"><Trash2 :size="13" /></button>
           </div>
         </div>
@@ -1101,28 +1107,72 @@ onUnmounted(() => {
           <div><b>本月已用 ¥{{ autoSettings.monthlySpendCny.toFixed(2) }} / 预算 ¥{{ autoSettings.monthlyBudgetCny.toFixed(2) }}</b><span>{{ autoForm.pauseOnBudget ? '达到预算后会暂停自动检查；手动检查也会被拦住。' : '只提醒，不拦截自动任务。' }}</span></div>
           <span class="prod-badge" :class="autoForm.pauseOnBudget && autoSettings.monthlySpendCny >= autoSettings.monthlyBudgetCny ? 'is-gold' : 'is-blue'">{{ autoForm.pauseOnBudget ? '预算闸门开启' : '只提醒' }}</span>
         </div>
-        <div class="prod-check-row" style="margin-bottom: 10px">
-          <label><input v-model="autoForm.enabled" type="checkbox" /> 开启自动检查</label>
-          <label><input v-model="autoForm.pauseOnBudget" type="checkbox" /> 本月预算用完时暂停</label>
-        </div>
-        <div class="prod-check-row" style="margin-bottom: 10px">
-          <label><input v-model="autoForm.closeToTray" type="checkbox" /> 关闭窗口时留在托盘</label>
-          <label><input v-model="autoForm.autostart" type="checkbox" @change="toggleAutostart" /> 开机自动启动（静默到托盘）</label>
-        </div>
-        <p class="prod-wizard-hint">关闭窗口留到托盘后，右下角托盘图标可以重新打开或彻底退出；开机自启会带 <code>--hidden</code> 参数启动，只有同时开启托盘驻留时才会隐藏窗口。</p>
-        <div class="prod-form-grid">
-          <label class="prod-field"><span>默认检查间隔</span>
-            <select v-model.number="autoForm.defaultIntervalMinutes" class="prod-select">
-              <option :value="15">15 分钟</option><option :value="30">30 分钟</option><option :value="60">1 小时</option><option :value="120">2 小时</option><option :value="360">6 小时</option><option :value="720">12 小时</option>
-            </select>
-          </label>
-          <label class="prod-field"><span>每次最多新任务</span><input v-model.number="autoForm.maxPerCheck" type="number" min="1" max="10" class="prod-input" /></label>
-          <label class="prod-field"><span>每天最多新任务</span><input v-model.number="autoForm.maxPerDay" type="number" min="1" max="50" class="prod-input" /></label>
-        </div>
-        <p class="prod-wizard-hint">每次检查串行请求 B 站；遇到登录过期、风控（412 / -352）会自动退避。每天上限按本地自然日计算。</p>
+        <section class="settings-group">
+          <div class="settings-group-head">
+            <h2>检查开关</h2>
+            <p>自动检查只在你打开应用时运行，不会常驻后台。</p>
+          </div>
+          <div class="settings-toggle-row">
+            <div class="settings-toggle-copy">
+              <b>开启自动检查</b>
+              <span>按间隔查询已订阅 UP 主；新视频先进入「待整理」，不会直接发布。</span>
+            </div>
+            <SettingsSwitch v-model="autoForm.enabled" label="开启自动检查" />
+          </div>
+          <div class="settings-toggle-row">
+            <div class="settings-toggle-copy">
+              <b>预算用完时暂停</b>
+              <span>本月花费达到模型预算后，自动检查和手动检查都会被拦住。</span>
+            </div>
+            <SettingsSwitch v-model="autoForm.pauseOnBudget" label="预算用完时暂停" />
+          </div>
+        </section>
+        <section class="settings-group">
+          <div class="settings-group-head">
+            <h2>频率与上限</h2>
+            <p>间隔越短越及时，但请求 B 站也越频繁；每天上限按本地自然日计算。</p>
+          </div>
+          <div class="prod-form-grid is-three">
+            <label class="prod-field"><span>默认检查间隔</span>
+              <select v-model.number="autoForm.defaultIntervalMinutes" class="prod-select">
+                <option :value="15">15 分钟</option><option :value="30">30 分钟</option><option :value="60">1 小时</option><option :value="120">2 小时</option><option :value="360">6 小时</option><option :value="720">12 小时</option>
+              </select>
+            </label>
+            <label class="prod-field"><span>每次最多新任务</span><input v-model.number="autoForm.maxPerCheck" type="number" min="1" max="10" class="prod-input" /></label>
+            <label class="prod-field"><span>每天最多新任务</span><input v-model.number="autoForm.maxPerDay" type="number" min="1" max="50" class="prod-input" /></label>
+          </div>
+        </section>
+        <section class="settings-group">
+          <div class="settings-group-head">
+            <h2>托盘与启动</h2>
+            <p>关闭窗口后是否继续驻留，以及登录系统后是否自动打开。</p>
+          </div>
+          <div class="settings-toggle-row">
+            <div class="settings-toggle-copy">
+              <b>关闭窗口时留在托盘</b>
+              <span>从托盘图标可以重新打开窗口或彻底退出。</span>
+            </div>
+            <SettingsSwitch v-model="autoForm.closeToTray" label="关闭窗口时留在托盘" />
+          </div>
+          <div class="settings-toggle-row">
+            <div class="settings-toggle-copy">
+              <b>开机自动启动</b>
+              <span>带 <code>--hidden</code> 启动；只有同时开启托盘驻留时才会隐藏窗口。</span>
+            </div>
+            <SettingsSwitch
+              :model-value="autoForm.autostart"
+              label="开机自动启动"
+              @update:model-value="(value) => { autoForm.autostart = value; toggleAutostart() }"
+            />
+          </div>
+          <details class="prod-notes">
+            <summary>检查与退避规则</summary>
+            <p class="prod-wizard-hint">每次检查串行请求 B 站；遇到登录过期、风控（412 / -352）会自动退避。自动检查结果只进入「待整理」，不会跳过人工确认。</p>
+          </details>
+        </section>
         <div class="prod-inline-actions">
           <button type="button" class="prod-btn is-primary" :disabled="autoSaving" @click="saveAutoSettings"><LoaderCircle v-if="autoSaving" :size="13" class="prod-spin" />保存自动检查设置</button>
-          <button type="button" class="prod-btn" @click="productionUi.view = 'subscriptions'"><RefreshCw :size="13" />管理 UP 订阅</button>
+          <button type="button" class="prod-btn" @click="openStudioView('subscriptions')"><RefreshCw :size="13" />管理 UP 订阅</button>
         </div>
         <p v-if="autoSettings && !autoSettings.biliLoggedIn" class="prod-warning-line">B 站未登录时自动检查不会发出请求；先在「B站账号」里扫码。</p>
       </section>
@@ -1153,6 +1203,10 @@ onUnmounted(() => {
 
       <section v-if="active === 'sync'" class="prod-settings-panel is-active">
         <div class="prod-panel-head"><h2>云同步</h2><p>保存后自动同步，不需要手动点按钮：本地改动几秒内推送，远端按下面的间隔拉取。冲突自动处理。</p></div>
+        <div class="settings-group-head">
+          <h2>服务器与身份</h2>
+          <p>同一笔记库 ID 对应同一份操作日志；Token 只保存在本机。</p>
+        </div>
         <div v-if="syncHealth?.configured" class="prod-sync-health" :class="syncHealth.current.ok ? 'is-ok' : 'is-bad'">
           <span class="prod-sync-dot" aria-hidden="true"></span>
           <div class="prod-sync-body">
@@ -1185,9 +1239,23 @@ onUnmounted(() => {
             <input v-model="syncForm.token" type="password" class="prod-input" autocomplete="off" placeholder="留空不修改" @input="markSyncFormDirty" />
           </label>
         </div>
-        <div class="prod-check-row" style="margin-top: 10px">
-          <label><input v-model="syncForm.autoEnabled" type="checkbox" @change="markSyncFormDirty" /> 自动同步（默认开启）</label>
-          <label>远端每 <input v-model.number="syncForm.autoMinutes" type="number" min="1" max="1440" class="prod-input" style="width: 78px" @input="markSyncFormDirty" /> 分钟拉取一次</label>
+        <div class="settings-group-head" style="margin-top: 22px">
+          <h2>自动同步</h2>
+          <p>本地改动几秒内推送；远端按间隔拉取。手动同步只用于立即对齐。</p>
+        </div>
+        <div class="settings-toggle-row">
+          <div class="settings-toggle-copy">
+            <b>保持自动同步</b>
+            <span>关闭后仍可手动同步，但不会在后台推送或拉取。</span>
+          </div>
+          <div class="settings-sync-inline">
+            <label>远端每 <input v-model.number="syncForm.autoMinutes" type="number" min="1" max="1440" class="prod-input" @input="markSyncFormDirty" /> 分钟拉取</label>
+            <SettingsSwitch
+              :model-value="syncForm.autoEnabled"
+              label="保持自动同步"
+              @update:model-value="(value) => { syncForm.autoEnabled = value; markSyncFormDirty() }"
+            />
+          </div>
         </div>
         <div class="prod-inline-actions">
           <button type="button" class="prod-btn is-primary" :disabled="syncBusy" @click="saveSync"><LoaderCircle v-if="syncBusy" :size="13" class="prod-spin" /><CheckCircle2 v-else :size="13" />保存配置</button>
@@ -1201,31 +1269,28 @@ onUnmounted(() => {
         <p v-if="syncError" class="prod-warning-line is-error">{{ syncError }}</p>
       </section>
 
-      <section v-if="active === 'data'" class="prod-settings-panel is-active">
-        <div class="prod-panel-head"><h2>数据与存储</h2><p>任务、临时音频和产物都留在本机。</p></div>
-        <div class="prod-storage-grid">
-          <div class="prod-storage-card"><span>任务</span><strong>{{ usage?.jobs ?? '—' }}</strong><small>其中完成 {{ usage?.finished ?? 0 }}</small></div>
-          <div class="prod-storage-card"><span>临时音频</span><strong>{{ usage ? (usage.tempBytes / 1024 / 1024).toFixed(1) : '—' }} MB</strong><small>未完成任务的会保留</small></div>
-          <div class="prod-storage-card"><span>Outbox</span><strong>{{ usage ? (usage.outboxBytes / 1024 / 1024).toFixed(1) : '—' }} MB</strong><small>入库包</small></div>
-          <div class="prod-storage-card"><span>可续跑中间结果</span><strong>{{ usage ? (usage.checkpointBytes / 1024 / 1024).toFixed(1) : '—' }} MB</strong><small>检查点</small></div>
-        </div>
-        <div class="prod-inline-actions">
-          <button type="button" class="prod-btn" @click="clearTemp"><Trash2 :size="13" />清理临时音频</button>
-          <button type="button" class="prod-btn" @click="clearFinished"><Trash2 :size="13" />清理已完成任务</button>
-          <button type="button" class="prod-btn" @click="confirmClearResumable = true"><Trash2 :size="13" />清理失败/中断任务</button>
-        </div>
-        <div v-if="confirmClearResumable" class="prod-delete-confirm" style="margin-top: 10px">
-          <div><b>清理失败/中断任务？</b><span>会删除这些任务、日志和续跑检查点，之后不能继续制作；已经入库的笔记不会删除。</span></div>
-          <div class="prod-confirm-actions">
-            <button type="button" class="prod-btn is-small is-danger" @click="clearResumable">确认清理</button>
-            <button type="button" class="prod-btn is-small" @click="confirmClearResumable = false">取消</button>
-          </div>
-        </div>
-      </section>
-
       <section v-if="active === 'notify'" class="prod-settings-panel is-active">
         <div class="prod-panel-head"><h2>通知</h2><p>长任务结束后提醒一次。</p></div>
-        <div class="prod-check-row"><label><input v-model="form.notify" type="checkbox" /> 发系统通知</label><label><input v-model="form.sound" type="checkbox" /> 播放提示音</label></div>
+        <section class="settings-group">
+          <div class="settings-group-head">
+            <h2>提醒方式</h2>
+            <p>只在长任务完成或失败时提醒一次；不用于普通保存、同步或订阅检查。</p>
+          </div>
+          <div class="settings-toggle-row">
+            <div class="settings-toggle-copy">
+              <b>发系统通知</b>
+              <span>由操作系统弹出通知；应用在后台或被最小化时也能看到。</span>
+            </div>
+            <SettingsSwitch v-model="form.notify" label="发系统通知" />
+          </div>
+          <div class="settings-toggle-row">
+            <div class="settings-toggle-copy">
+              <b>播放提示音</b>
+              <span>通知出现时播放一声短提示音；系统静音时不会响。</span>
+            </div>
+            <SettingsSwitch v-model="form.sound" label="播放提示音" />
+          </div>
+        </section>
         <div class="prod-inline-actions"><button type="button" class="prod-btn is-primary" :disabled="saving" @click="save">保存设置</button></div>
       </section>
     </div>

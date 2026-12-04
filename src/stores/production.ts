@@ -22,14 +22,13 @@ export const production = reactive({
 })
 
 export const productionUi = reactive({
-  view: 'home' as 'home' | 'tasks' | 'templates' | 'prompts' | 'subscriptions' | 'settings' | 'architecture' | 'capabilities',
+  view: 'home' as 'home' | 'tasks' | 'templates' | 'prompts' | 'subscriptions' | 'architecture' | 'capabilities',
   wizardOpen: false,
   wizardSource: '',
   wizardTemplate: '',
   wizardInitialUrl: '',
   taskId: '',
   loginOpen: false,
-  settingsTab: 'ai',
 })
 
 let unlisten: (() => void) | null = null

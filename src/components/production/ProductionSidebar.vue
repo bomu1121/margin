@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   ListVideo,
   Play,
@@ -18,6 +19,7 @@ import {
 } from '../../stores/production'
 import type { ProductionJob } from '../../types'
 
+const router = useRouter()
 const ENGINE_VIEWS = ['architecture', 'templates', 'prompts', 'capabilities'] as const
 const isEngineView = computed(() => (ENGINE_VIEWS as readonly string[]).includes(productionUi.view))
 
@@ -90,7 +92,7 @@ onMounted(() => {
         <Rss :size="15" />
         自动化
       </button>
-      <button type="button" :class="{ 'is-active': productionUi.view === 'settings' }" @click="setView('settings')">
+      <button type="button" @click="router.push('/settings/ai')">
         <Settings2 :size="15" />
         设置
       </button>

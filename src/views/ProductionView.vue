@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { readText } from '@tauri-apps/plugin-clipboard-manager'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   BookOpen,
   ClipboardPaste,
@@ -23,7 +24,6 @@ import {
 import BiliLoginDialog from '../components/production/BiliLoginDialog.vue'
 import EngineAbilities from '../components/production/EngineAbilities.vue'
 import ProductionArchitecture from '../components/production/ProductionArchitecture.vue'
-import ProductionSettings from '../components/production/ProductionSettings.vue'
 import ProductionSubscriptions from '../components/production/ProductionSubscriptions.vue'
 import ProductionTaskDialog from '../components/production/ProductionTaskDialog.vue'
 import ProductionWizard from '../components/production/ProductionWizard.vue'
@@ -67,6 +67,7 @@ import type {
 } from '../types'
 
 const taskFilter = ref<'all' | 'running' | 'success' | 'failed' | 'auto'>('all')
+const router = useRouter()
 const knownSuccess = new Set<string>()
 const notice = ref('')
 const promptOpen = ref(false)
@@ -231,8 +232,7 @@ function notifyFinished(job: ProductionJob): void {
 }
 
 function openSettingsTab(tab: string): void {
-  productionUi.settingsTab = tab
-  productionUi.view = 'settings'
+  void router.push(`/settings/${tab}`)
 }
 
 function openWizard(source = '', template = '', initialUrl = ''): void {
@@ -595,7 +595,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="prod-layout" :class="{ 'is-settings': productionUi.view === 'settings', 'is-architecture': productionUi.view === 'architecture', 'is-engine': isEngineView }">
+  <div class="prod-layout" :class="{ 'is-architecture': productionUi.view === 'architecture', 'is-engine': isEngineView }">
     <div ref="mainScroller" class="prod-main">
       <div class="prod-main-inner">
         <nav v-if="isEngineView" class="prod-engine-tabs" aria-label="引擎分区">
@@ -868,11 +868,10 @@ onMounted(async () => {
       <ProductionArchitecture v-else-if="productionUi.view === 'architecture'" />
       <EngineAbilities v-else-if="productionUi.view === 'capabilities'" />
       <ProductionSubscriptions v-else-if="productionUi.view === 'subscriptions'" @login="openLogin" @changed="onStarted" />
-      <ProductionSettings v-else-if="productionUi.view === 'settings'" @login="openLogin" />
     </div>
 
     </div>
-    <aside v-if="productionUi.view !== 'settings' && !isEngineView" class="prod-rail">
+    <aside v-if="!isEngineView" class="prod-rail">
       <div class="prod-rail-head"><span>制作引擎</span><span class="prod-engine-pill">本地</span></div>
       <div class="prod-engine-card">
         <div class="prod-engine-top"><Cpu :size="14" /><strong>Rust 任务引擎</strong><i class="prod-dot" :class="production.settings?.hasAiKey ? 'is-green' : 'is-gold'" /></div>
