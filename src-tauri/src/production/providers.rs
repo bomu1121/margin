@@ -58,19 +58,175 @@ fn preset(
 
 pub fn presets() -> Vec<ProviderPreset> {
     vec![
-        preset("deepseek", "DeepSeek", "openai", "https://api.deepseek.com/v1", "deepseek-v4-pro", true, false, true, "https://api-docs.deepseek.com/quick_start/pricing", "deepseek", "官方 API；价格有峰谷两档，估算按基础档"),
-        preset("openai", "OpenAI", "openai", "https://api.openai.com/v1", "gpt-5", true, false, false, "https://platform.openai.com/docs/models", "openai", "官方 API；余额/账单需要组织 Admin Key"),
-        preset("anthropic", "Anthropic", "anthropic", "https://api.anthropic.com/v1", "claude-sonnet-5", true, false, false, "https://docs.anthropic.com/en/docs/about-claude/models", "anthropic", "原生 Messages API；余额/账单需要 Admin Key"),
-        preset("gemini", "Google Gemini", "gemini", "https://generativelanguage.googleapis.com/v1beta", "gemini-pro-latest", true, false, false, "https://ai.google.dev/gemini-api/docs/models", "google", "原生 generateContent API"),
-        preset("openrouter", "OpenRouter", "openai", "https://openrouter.ai/api/v1", "openai/gpt-5", true, false, true, "https://openrouter.ai/docs/guides/overview/models", "openrouter", "聚合网关；响应里的 cost 是实际扣费"),
-        preset("moonshot", "Moonshot / Kimi", "openai", "https://api.moonshot.cn/v1", "kimi-k3", true, false, true, "https://platform.moonshot.cn/docs", "moonshotai-cn", "官方 API；可查余额"),
-        preset("zhipu", "智谱 BigModel", "openai", "https://open.bigmodel.cn/api/paas/v4", "glm-4.6", true, false, false, "https://docs.bigmodel.cn/", "zhipuai", "官方没有公开余额接口"),
-        preset("siliconflow", "SiliconFlow", "openai", "https://api.siliconflow.cn/v1", "deepseek-ai/DeepSeek-V3", true, false, false, "https://docs.siliconflow.cn/", "siliconflow", "OpenAI 兼容聚合"),
-        preset("dashscope", "阿里百炼", "openai", "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus", true, false, false, "https://help.aliyun.com/zh/model-studio/", "alibaba", "OpenAI 兼容模式"),
-        preset("volcengine", "火山方舟", "openai", "https://ark.cn-beijing.volces.com/api/v3", "doubao-seed-1-8-251228", true, false, false, "https://www.volcengine.com/docs/82379", "volcengine", "OpenAI 兼容模式"),
-        preset("ollama", "Ollama", "openai", "http://127.0.0.1:11434/v1", "", false, true, false, "https://ollama.com/", "", "本地模型，无 key；只记 token，不产生金额"),
-        preset("lmstudio", "LM Studio", "openai", "http://127.0.0.1:1234/v1", "", false, true, false, "https://lmstudio.ai/", "lmstudio", "本地模型，无 key；只记 token，不产生金额"),
-        preset("custom", "自定义 OpenAI 兼容", "openai", "", "", true, false, false, "", "", "完全自定义；没价目时只记 token"),
+        preset(
+            "deepseek",
+            "DeepSeek",
+            "openai",
+            "https://api.deepseek.com/v1",
+            "deepseek-v4-pro",
+            true,
+            false,
+            true,
+            "https://api-docs.deepseek.com/quick_start/pricing",
+            "deepseek",
+            "官方 API；价格有峰谷两档，估算按基础档",
+        ),
+        preset(
+            "openai",
+            "OpenAI",
+            "openai",
+            "https://api.openai.com/v1",
+            "gpt-5",
+            true,
+            false,
+            false,
+            "https://platform.openai.com/docs/models",
+            "openai",
+            "官方 API；余额/账单需要组织 Admin Key",
+        ),
+        preset(
+            "anthropic",
+            "Anthropic",
+            "anthropic",
+            "https://api.anthropic.com/v1",
+            "claude-sonnet-5",
+            true,
+            false,
+            false,
+            "https://docs.anthropic.com/en/docs/about-claude/models",
+            "anthropic",
+            "原生 Messages API；余额/账单需要 Admin Key",
+        ),
+        preset(
+            "gemini",
+            "Google Gemini",
+            "gemini",
+            "https://generativelanguage.googleapis.com/v1beta",
+            "gemini-pro-latest",
+            true,
+            false,
+            false,
+            "https://ai.google.dev/gemini-api/docs/models",
+            "google",
+            "原生 generateContent API",
+        ),
+        preset(
+            "openrouter",
+            "OpenRouter",
+            "openai",
+            "https://openrouter.ai/api/v1",
+            "openai/gpt-5",
+            true,
+            false,
+            true,
+            "https://openrouter.ai/docs/guides/overview/models",
+            "openrouter",
+            "聚合网关；响应里的 cost 是实际扣费",
+        ),
+        preset(
+            "moonshot",
+            "Moonshot / Kimi",
+            "openai",
+            "https://api.moonshot.cn/v1",
+            "kimi-k3",
+            true,
+            false,
+            true,
+            "https://platform.moonshot.cn/docs",
+            "moonshotai-cn",
+            "官方 API；可查余额",
+        ),
+        preset(
+            "zhipu",
+            "智谱 BigModel",
+            "openai",
+            "https://open.bigmodel.cn/api/paas/v4",
+            "glm-4.6",
+            true,
+            false,
+            false,
+            "https://docs.bigmodel.cn/",
+            "zhipuai",
+            "官方没有公开余额接口",
+        ),
+        preset(
+            "siliconflow",
+            "SiliconFlow",
+            "openai",
+            "https://api.siliconflow.cn/v1",
+            "deepseek-ai/DeepSeek-V3",
+            true,
+            false,
+            false,
+            "https://docs.siliconflow.cn/",
+            "siliconflow",
+            "OpenAI 兼容聚合",
+        ),
+        preset(
+            "dashscope",
+            "阿里百炼",
+            "openai",
+            "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "qwen-plus",
+            true,
+            false,
+            false,
+            "https://help.aliyun.com/zh/model-studio/",
+            "alibaba",
+            "OpenAI 兼容模式",
+        ),
+        preset(
+            "volcengine",
+            "火山方舟",
+            "openai",
+            "https://ark.cn-beijing.volces.com/api/v3",
+            "doubao-seed-1-8-251228",
+            true,
+            false,
+            false,
+            "https://www.volcengine.com/docs/82379",
+            "volcengine",
+            "OpenAI 兼容模式",
+        ),
+        preset(
+            "ollama",
+            "Ollama",
+            "openai",
+            "http://127.0.0.1:11434/v1",
+            "",
+            false,
+            true,
+            false,
+            "https://ollama.com/",
+            "",
+            "本地模型，无 key；只记 token，不产生金额",
+        ),
+        preset(
+            "lmstudio",
+            "LM Studio",
+            "openai",
+            "http://127.0.0.1:1234/v1",
+            "",
+            false,
+            true,
+            false,
+            "https://lmstudio.ai/",
+            "lmstudio",
+            "本地模型，无 key；只记 token，不产生金额",
+        ),
+        preset(
+            "custom",
+            "自定义 OpenAI 兼容",
+            "openai",
+            "",
+            "",
+            true,
+            false,
+            false,
+            "",
+            "",
+            "完全自定义；没价目时只记 token",
+        ),
     ]
 }
 
@@ -231,7 +387,9 @@ impl PriceCatalog {
         if !force {
             if let Some(cached) = &cached {
                 if now - cached.fetched_at < CATALOG_TTL_MS {
-                    return Ok(Self { cache: cached.clone() });
+                    return Ok(Self {
+                        cache: cached.clone(),
+                    });
                 }
             }
         }
@@ -258,7 +416,9 @@ impl PriceCatalog {
     }
 
     pub fn models(&self, catalog_id: &str, exchange_rate: f64) -> Vec<ModelOption> {
-        let Some(provider) = self.cache.providers.get(catalog_id) else { return Vec::new() };
+        let Some(provider) = self.cache.providers.get(catalog_id) else {
+            return Vec::new();
+        };
         provider
             .models
             .iter()
@@ -273,7 +433,12 @@ impl PriceCatalog {
             .collect()
     }
 
-    pub fn price(&self, catalog_id: &str, model_id: &str, exchange_rate: f64) -> Option<PriceQuote> {
+    pub fn price(
+        &self,
+        catalog_id: &str,
+        model_id: &str,
+        exchange_rate: f64,
+    ) -> Option<PriceQuote> {
         let provider = self.cache.providers.get(catalog_id)?;
         let normalized = normalize_model(model_id);
         let without_date = strip_date_suffix(&normalized);
@@ -282,7 +447,8 @@ impl PriceCatalog {
             if id == normalized
                 || id == without_date
                 || strip_date_suffix(&id) == without_date
-                || (!model.canonical.is_empty() && normalize_model(&model.canonical).ends_with(&normalized))
+                || (!model.canonical.is_empty()
+                    && normalize_model(&model.canonical).ends_with(&normalized))
             {
                 price_from_catalog(model, exchange_rate, self.cache.fetched_at)
             } else {
@@ -292,11 +458,19 @@ impl PriceCatalog {
     }
 }
 
-fn price_from_catalog(model: &CatalogModel, exchange_rate: f64, fetched_at: i64) -> Option<PriceQuote> {
+fn price_from_catalog(
+    model: &CatalogModel,
+    exchange_rate: f64,
+    fetched_at: i64,
+) -> Option<PriceQuote> {
     if model.input_usd <= 0.0 && model.output_usd <= 0.0 {
         return None;
     }
-    let rate = if exchange_rate > 0.0 { exchange_rate } else { 7.2 };
+    let rate = if exchange_rate > 0.0 {
+        exchange_rate
+    } else {
+        7.2
+    };
     Some(PriceQuote {
         input_usd: round(model.input_usd),
         output_usd: round(model.output_usd),
@@ -330,7 +504,8 @@ fn normalize_model(value: &str) -> String {
 
 fn strip_date_suffix(value: &str) -> String {
     let bytes = value.as_bytes();
-    let digits = |range: std::ops::Range<usize>| range.clone().all(|index| bytes[index].is_ascii_digit());
+    let digits =
+        |range: std::ops::Range<usize>| range.clone().all(|index| bytes[index].is_ascii_digit());
     let len = bytes.len();
     // -YYYY-MM-DD
     if len > 11 {
@@ -389,10 +564,18 @@ async fn fetch_catalog() -> Result<CachedCatalog, String> {
     }
     let raw: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
     let mut providers = HashMap::new();
-    let Some(object) = raw.as_object() else { return Err("目录不是对象".into()) };
+    let Some(object) = raw.as_object() else {
+        return Err("目录不是对象".into());
+    };
     for (provider_id, provider_value) in object {
-        let Some(models) = provider_value.get("models").and_then(Value::as_object) else { continue };
-        let name = provider_value.get("name").and_then(Value::as_str).unwrap_or(provider_id).to_string();
+        let Some(models) = provider_value.get("models").and_then(Value::as_object) else {
+            continue;
+        };
+        let name = provider_value
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or(provider_id)
+            .to_string();
         let mut items = Vec::new();
         for (model_id, model_value) in models {
             let cost = model_value.get("cost");
@@ -404,8 +587,16 @@ async fn fetch_catalog() -> Result<CachedCatalog, String> {
             let cache_write_usd = number(cache_write);
             let limit = model_value.get("limit");
             items.push(CatalogModel {
-                id: model_value.get("id").and_then(Value::as_str).unwrap_or(model_id).to_string(),
-                name: model_value.get("name").and_then(Value::as_str).unwrap_or(model_id).to_string(),
+                id: model_value
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or(model_id)
+                    .to_string(),
+                name: model_value
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or(model_id)
+                    .to_string(),
                 context: number(limit.and_then(|value| value.get("context"))) as i64,
                 max_output: number(limit.and_then(|value| value.get("output"))) as i64,
                 input_usd,
@@ -414,14 +605,27 @@ async fn fetch_catalog() -> Result<CachedCatalog, String> {
                 cache_write_usd,
                 cache_read_priced: cache_read.is_some(),
                 cache_write_priced: cache_write.is_some(),
-                canonical: model_value.get("canonical_model_id").and_then(Value::as_str).unwrap_or_default().to_string(),
+                canonical: model_value
+                    .get("canonical_model_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
             });
         }
         if items.len() >= 1 {
-            providers.insert(provider_id.clone(), CatalogProvider { name, models: items });
+            providers.insert(
+                provider_id.clone(),
+                CatalogProvider {
+                    name,
+                    models: items,
+                },
+            );
         }
     }
-    let total: usize = providers.values().map(|provider| provider.models.len()).sum();
+    let total: usize = providers
+        .values()
+        .map(|provider| provider.models.len())
+        .sum();
     if total < CATALOG_MIN_MODELS {
         return Err(format!("目录只返回 {total} 个模型，疑似不完整"));
     }
@@ -447,9 +651,12 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-
 fn endpoint(base_url: &str, suffix: &str) -> String {
-    format!("{}/{}", base_url.trim_end_matches('/'), suffix.trim_start_matches('/'))
+    format!(
+        "{}/{}",
+        base_url.trim_end_matches('/'),
+        suffix.trim_start_matches('/')
+    )
 }
 
 pub async fn fetch_models(
@@ -460,13 +667,21 @@ pub async fn fetch_models(
     catalog: &PriceCatalog,
     _force: bool,
 ) -> Result<ModelList, String> {
-    let base = if base_url.trim().is_empty() { &preset.base_url } else { base_url };
+    let base = if base_url.trim().is_empty() {
+        &preset.base_url
+    } else {
+        base_url
+    };
     let catalog_models = catalog.models(&preset.catalog_id, exchange_rate);
     let can_try_live = !base.trim().is_empty() && (!preset.key_required || !key.trim().is_empty());
     if !can_try_live {
         return Ok(ModelList {
             models: catalog_models,
-            source: if preset.local { "catalog".into() } else { "catalog".into() },
+            source: if preset.local {
+                "catalog".into()
+            } else {
+                "catalog".into()
+            },
             warning: if preset.key_required && key.trim().is_empty() {
                 "还没有填 Key，先显示目录里的模型；填 Key 后可以拉取账号可用列表".into()
             } else {
@@ -516,7 +731,11 @@ pub async fn fetch_models(
             let has_catalog = !catalog_models.is_empty();
             Ok(ModelList {
                 models: catalog_models,
-                source: if has_catalog { "catalog".into() } else { String::new() },
+                source: if has_catalog {
+                    "catalog".into()
+                } else {
+                    String::new()
+                },
                 warning: if preset.local {
                     format!("本地服务未启动或没有可用模型：{error}")
                 } else if has_catalog {
@@ -542,20 +761,40 @@ async fn fetch_openai_models(
         .map_err(|error| error.to_string())?
         .get(endpoint(base, "models"))
         .header("User-Agent", "yebian-production/0.1");
-    let request = if key.is_empty() { request } else { request.header("Authorization", format!("Bearer {key}")) };
+    let request = if key.is_empty() {
+        request
+    } else {
+        request.header("Authorization", format!("Bearer {key}"))
+    };
     let response = request.send().await.map_err(|error| error.to_string())?;
     let status = response.status();
     let text = response.text().await.map_err(|error| error.to_string())?;
     if !status.is_success() {
-        return Err(format!("HTTP {status}：{}", text.chars().take(300).collect::<String>()));
+        return Err(format!(
+            "HTTP {status}：{}",
+            text.chars().take(300).collect::<String>()
+        ));
     }
     let raw: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
-    let data = raw.get("data").and_then(Value::as_array).cloned().unwrap_or_default();
+    let data = raw
+        .get("data")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     let mut items = Vec::new();
     for item in data {
-        let Some(id) = item.get("id").and_then(Value::as_str) else { continue };
-        let name = item.get("name").and_then(Value::as_str).unwrap_or(id).to_string();
-        let context = item.get("context_length").and_then(Value::as_i64).unwrap_or(0);
+        let Some(id) = item.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        let name = item
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or(id)
+            .to_string();
+        let context = item
+            .get("context_length")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
         let max_output = item
             .get("top_provider")
             .and_then(|value| value.get("max_completion_tokens"))
@@ -570,7 +809,11 @@ async fn fetch_openai_models(
             let cache_read_usd = number(cache_read);
             let cache_write_usd = number(cache_write);
             if input > 0.0 || output > 0.0 {
-                let rate = if exchange_rate > 0.0 { exchange_rate } else { 7.2 };
+                let rate = if exchange_rate > 0.0 {
+                    exchange_rate
+                } else {
+                    7.2
+                };
                 Some(PriceQuote {
                     input_usd: round(input * 1_000_000.0),
                     output_usd: round(output * 1_000_000.0),
@@ -599,7 +842,10 @@ async fn fetch_openai_models(
     Ok(items)
 }
 
-async fn fetch_anthropic_models(base: &str, key: &str) -> Result<Vec<(String, String, i64, i64, Option<PriceQuote>)>, String> {
+async fn fetch_anthropic_models(
+    base: &str,
+    key: &str,
+) -> Result<Vec<(String, String, i64, i64, Option<PriceQuote>)>, String> {
     let response = reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
         .build()
@@ -614,18 +860,30 @@ async fn fetch_anthropic_models(base: &str, key: &str) -> Result<Vec<(String, St
     let status = response.status();
     let text = response.text().await.map_err(|error| error.to_string())?;
     if !status.is_success() {
-        return Err(format!("HTTP {status}：{}", text.chars().take(300).collect::<String>()));
+        return Err(format!(
+            "HTTP {status}：{}",
+            text.chars().take(300).collect::<String>()
+        ));
     }
     let raw: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
-    let data = raw.get("data").and_then(Value::as_array).cloned().unwrap_or_default();
+    let data = raw
+        .get("data")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     Ok(data
         .iter()
         .filter_map(|item| {
             let id = item.get("id").and_then(Value::as_str)?;
             Some((
                 id.to_string(),
-                item.get("display_name").and_then(Value::as_str).unwrap_or(id).to_string(),
-                item.get("max_input_tokens").and_then(Value::as_i64).unwrap_or(0),
+                item.get("display_name")
+                    .and_then(Value::as_str)
+                    .unwrap_or(id)
+                    .to_string(),
+                item.get("max_input_tokens")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0),
                 item.get("max_tokens").and_then(Value::as_i64).unwrap_or(0),
                 None,
             ))
@@ -633,8 +891,15 @@ async fn fetch_anthropic_models(base: &str, key: &str) -> Result<Vec<(String, St
         .collect())
 }
 
-async fn fetch_gemini_models(base: &str, key: &str) -> Result<Vec<(String, String, i64, i64, Option<PriceQuote>)>, String> {
-    let url = format!("{}/models?key={}&pageSize=1000", base.trim_end_matches('/'), urlencoding(key));
+async fn fetch_gemini_models(
+    base: &str,
+    key: &str,
+) -> Result<Vec<(String, String, i64, i64, Option<PriceQuote>)>, String> {
+    let url = format!(
+        "{}/models?key={}&pageSize=1000",
+        base.trim_end_matches('/'),
+        urlencoding(key)
+    );
     let response = reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
         .build()
@@ -647,19 +912,37 @@ async fn fetch_gemini_models(base: &str, key: &str) -> Result<Vec<(String, Strin
     let status = response.status();
     let text = response.text().await.map_err(|error| error.to_string())?;
     if !status.is_success() {
-        return Err(format!("HTTP {status}：{}", text.chars().take(300).collect::<String>()));
+        return Err(format!(
+            "HTTP {status}：{}",
+            text.chars().take(300).collect::<String>()
+        ));
     }
     let raw: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
-    let data = raw.get("models").and_then(Value::as_array).cloned().unwrap_or_default();
+    let data = raw
+        .get("models")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     Ok(data
         .iter()
         .filter_map(|item| {
-            let name = item.get("name").and_then(Value::as_str)?.trim_start_matches("models/").to_string();
+            let name = item
+                .get("name")
+                .and_then(Value::as_str)?
+                .trim_start_matches("models/")
+                .to_string();
             Some((
                 name.clone(),
-                item.get("displayName").and_then(Value::as_str).unwrap_or(&name).to_string(),
-                item.get("inputTokenLimit").and_then(Value::as_i64).unwrap_or(0),
-                item.get("outputTokenLimit").and_then(Value::as_i64).unwrap_or(0),
+                item.get("displayName")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&name)
+                    .to_string(),
+                item.get("inputTokenLimit")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0),
+                item.get("outputTokenLimit")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0),
                 None,
             ))
         })
@@ -678,14 +961,25 @@ fn urlencoding(value: &str) -> String {
     output
 }
 
-pub async fn fetch_balance(preset: &ProviderPreset, base_url: &str, key: &str) -> Result<BalanceResult, String> {
+pub async fn fetch_balance(
+    preset: &ProviderPreset,
+    base_url: &str,
+    key: &str,
+) -> Result<BalanceResult, String> {
     if !preset.supports_balance {
-        return Err(format!("{} 没有公开余额接口；余额只能到厂商控制台查看", preset.name));
+        return Err(format!(
+            "{} 没有公开余额接口；余额只能到厂商控制台查看",
+            preset.name
+        ));
     }
     if key.trim().is_empty() {
         return Err("还没有配置 API Key".into());
     }
-    let base = if base_url.trim().is_empty() { &preset.base_url } else { base_url };
+    let base = if base_url.trim().is_empty() {
+        &preset.base_url
+    } else {
+        base_url
+    };
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .build()
@@ -697,8 +991,17 @@ pub async fn fetch_balance(preset: &ProviderPreset, base_url: &str, key: &str) -
             .header("User-Agent", "yebian-production/0.1")
     };
     let (url, provider_label) = match preset.id.as_str() {
-        "deepseek" => (format!("{}/user/balance", base.trim_end_matches('/').trim_end_matches("/v1")), "DeepSeek"),
-        "moonshot" => (format!("{}/users/me/balance", base.trim_end_matches('/')), "Moonshot / Kimi"),
+        "deepseek" => (
+            format!(
+                "{}/user/balance",
+                base.trim_end_matches('/').trim_end_matches("/v1")
+            ),
+            "DeepSeek",
+        ),
+        "moonshot" => (
+            format!("{}/users/me/balance", base.trim_end_matches('/')),
+            "Moonshot / Kimi",
+        ),
         "openrouter" => {
             let root = base.trim_end_matches('/').trim_end_matches("/api/v1");
             (format!("{root}/api/v1/credits"), "OpenRouter")
@@ -709,21 +1012,36 @@ pub async fn fetch_balance(preset: &ProviderPreset, base_url: &str, key: &str) -
     let status = response.status();
     let text = response.text().await.map_err(|error| error.to_string())?;
     if !status.is_success() {
-        return Err(format!("余额接口 {status}：{}", text.chars().take(300).collect::<String>()));
+        return Err(format!(
+            "余额接口 {status}：{}",
+            text.chars().take(300).collect::<String>()
+        ));
     }
     let raw: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
     let mut entries = Vec::new();
     if preset.id == "deepseek" {
-        for info in raw.get("balance_infos").and_then(Value::as_array).cloned().unwrap_or_default() {
+        for info in raw
+            .get("balance_infos")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+        {
             entries.push(BalanceEntry {
                 label: "账户余额".into(),
-                amount: info.get("total_balance").map(value_string).unwrap_or_default(),
+                amount: info
+                    .get("total_balance")
+                    .map(value_string)
+                    .unwrap_or_default(),
                 currency: info.get("currency").map(value_string).unwrap_or_default(),
             });
         }
     } else if preset.id == "moonshot" {
         if let Some(data) = raw.get("data") {
-            for (key, label) in [("available_balance", "可用余额"), ("voucher_balance", "代金券"), ("cash_balance", "现金余额")] {
+            for (key, label) in [
+                ("available_balance", "可用余额"),
+                ("voucher_balance", "代金券"),
+                ("cash_balance", "现金余额"),
+            ] {
                 entries.push(BalanceEntry {
                     label: label.into(),
                     amount: data.get(key).map(value_string).unwrap_or_default(),
@@ -735,9 +1053,21 @@ pub async fn fetch_balance(preset: &ProviderPreset, base_url: &str, key: &str) -
         if let Some(data) = raw.get("data") {
             let total = number(data.get("total_credits"));
             let used = number(data.get("total_usage"));
-            entries.push(BalanceEntry { label: "已购买".into(), amount: format!("{total:.2}"), currency: "USD".into() });
-            entries.push(BalanceEntry { label: "已使用".into(), amount: format!("{used:.2}"), currency: "USD".into() });
-            entries.push(BalanceEntry { label: "剩余".into(), amount: format!("{:.2}", total - used), currency: "USD".into() });
+            entries.push(BalanceEntry {
+                label: "已购买".into(),
+                amount: format!("{total:.2}"),
+                currency: "USD".into(),
+            });
+            entries.push(BalanceEntry {
+                label: "已使用".into(),
+                amount: format!("{used:.2}"),
+                currency: "USD".into(),
+            });
+            entries.push(BalanceEntry {
+                label: "剩余".into(),
+                amount: format!("{:.2}", total - used),
+                currency: "USD".into(),
+            });
         }
     }
     entries.retain(|entry| !entry.amount.is_empty());
@@ -804,7 +1134,11 @@ pub async fn fetch_mimo_asr_usage(
             text.chars().take(300).collect::<String>()
         ));
     }
-    parse_mimo_usage(&text, &start.format("%Y-%m-%d").to_string(), &end.format("%Y-%m-%d").to_string())
+    parse_mimo_usage(
+        &text,
+        &start.format("%Y-%m-%d").to_string(),
+        &end.format("%Y-%m-%d").to_string(),
+    )
 }
 
 fn parse_mimo_usage(
@@ -812,7 +1146,8 @@ fn parse_mimo_usage(
     start_date: &str,
     end_date: &str,
 ) -> Result<AsrUsageSummary, String> {
-    let raw: Value = serde_json::from_str(text).map_err(|error| format!("官方用量 JSON 无效：{error}"))?;
+    let raw: Value =
+        serde_json::from_str(text).map_err(|error| format!("官方用量 JSON 无效：{error}"))?;
     let rows = raw
         .get("data")
         .and_then(Value::as_array)
@@ -849,8 +1184,16 @@ fn parse_mimo_usage(
         entry.1 += requests;
         entry.2 += audio_seconds;
         records.push(AsrUsageRecord {
-            date: row.get("date").and_then(Value::as_str).unwrap_or("").to_string(),
-            name: row.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
+            date: row
+                .get("date")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            name: row
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
             masked_api_key: masked,
             currency: row_currency,
             amount,
@@ -860,12 +1203,14 @@ fn parse_mimo_usage(
     }
     let keys = keys
         .into_iter()
-        .map(|(masked_api_key, (amount, requests, audio_seconds))| AsrUsageKey {
-            masked_api_key,
-            amount,
-            requests,
-            audio_seconds,
-        })
+        .map(
+            |(masked_api_key, (amount, requests, audio_seconds))| AsrUsageKey {
+                masked_api_key,
+                amount,
+                requests,
+                audio_seconds,
+            },
+        )
         .collect();
     Ok(AsrUsageSummary {
         start_date: start_date.into(),
@@ -895,7 +1240,15 @@ pub fn known_asr_price_per_minute(engine: &str, model: &str) -> Option<f64> {
 }
 
 pub fn catalog_id_for(protocol: &str, id: &str) -> String {
-    preset_by_id(id).map(|item| item.catalog_id).unwrap_or_else(|| if protocol == "gemini" { "google".into() } else { id.into() })
+    preset_by_id(id)
+        .map(|item| item.catalog_id)
+        .unwrap_or_else(|| {
+            if protocol == "gemini" {
+                "google".into()
+            } else {
+                id.into()
+            }
+        })
 }
 
 #[cfg(test)]
@@ -904,8 +1257,25 @@ mod tests {
 
     #[test]
     fn presets_cover_all_supported_providers() {
-        let ids = presets().into_iter().map(|item| item.id).collect::<Vec<_>>();
-        for expected in ["deepseek", "openai", "anthropic", "gemini", "openrouter", "moonshot", "zhipu", "siliconflow", "dashscope", "volcengine", "ollama", "lmstudio", "custom"] {
+        let ids = presets()
+            .into_iter()
+            .map(|item| item.id)
+            .collect::<Vec<_>>();
+        for expected in [
+            "deepseek",
+            "openai",
+            "anthropic",
+            "gemini",
+            "openrouter",
+            "moonshot",
+            "zhipu",
+            "siliconflow",
+            "dashscope",
+            "volcengine",
+            "ollama",
+            "lmstudio",
+            "custom",
+        ] {
             assert!(ids.contains(&expected.to_string()), "missing {expected}");
         }
     }
@@ -929,7 +1299,10 @@ mod tests {
         assert!(quote.input_cny > 0.0 && quote.output_cny > 0.0);
         eprintln!(
             "catalog presets={} models={} deepseek input=¥{:.3}/M output=¥{:.3}/M",
-            presets().iter().filter(|preset| !preset.catalog_id.is_empty()).count(),
+            presets()
+                .iter()
+                .filter(|preset| !preset.catalog_id.is_empty())
+                .count(),
             total,
             quote.input_cny,
             quote.output_cny
@@ -967,10 +1340,23 @@ mod tests {
             },
         );
         let catalog = PriceCatalog {
-            cache: CachedCatalog { source: "test".into(), fetched_at: 1, providers: models },
+            cache: CachedCatalog {
+                source: "test".into(),
+                fetched_at: 1,
+                providers: models,
+            },
         };
-        assert_eq!(catalog.price("openai", "gpt-4o", 7.2).unwrap().matched_key, "gpt-4o-2024-08-06");
-        assert_eq!(catalog.price("openai", "gpt-4o-2024-08-06", 7.2).unwrap().input_cny, 18.0);
+        assert_eq!(
+            catalog.price("openai", "gpt-4o", 7.2).unwrap().matched_key,
+            "gpt-4o-2024-08-06"
+        );
+        assert_eq!(
+            catalog
+                .price("openai", "gpt-4o-2024-08-06", 7.2)
+                .unwrap()
+                .input_cny,
+            18.0
+        );
         assert!(catalog.price("openai", "gpt-4o-mini", 7.2).is_none());
         assert!(catalog.price("unknown", "gpt-4o", 7.2).is_none());
     }

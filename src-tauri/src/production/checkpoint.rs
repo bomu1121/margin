@@ -7,7 +7,7 @@
 use std::future::Future;
 use std::path::Path;
 
-use serde::{de::DeserializeOwned, Serialize};
+use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
@@ -30,8 +30,16 @@ impl CostModel {
     pub fn apply(&self, usage: &mut Usage) {
         let mut cost = 0.0;
         if let Some(price) = &self.price {
-            let cache_read = if price.cache_read_priced { price.cache_read_cny } else { price.input_cny };
-            let cache_write = if price.cache_write_priced { price.cache_write_cny } else { price.input_cny };
+            let cache_read = if price.cache_read_priced {
+                price.cache_read_cny
+            } else {
+                price.input_cny
+            };
+            let cache_write = if price.cache_write_priced {
+                price.cache_write_cny
+            } else {
+                price.input_cny
+            };
             cost += usage.uncached_input_tokens as f64 / 1_000_000.0 * price.input_cny;
             cost += usage.cached_tokens as f64 / 1_000_000.0 * cache_read;
             cost += usage.cache_write_tokens as f64 / 1_000_000.0 * cache_write;
@@ -56,7 +64,8 @@ pub fn sha256_bytes(bytes: &[u8]) -> String {
 }
 
 pub fn file_sha256(path: &Path) -> Result<String, String> {
-    let bytes = std::fs::read(path).map_err(|error| format!("读取音频失败（{}）：{error}", path.display()))?;
+    let bytes = std::fs::read(path)
+        .map_err(|error| format!("读取音频失败（{}）：{error}", path.display()))?;
     Ok(sha256_bytes(&bytes))
 }
 
@@ -175,11 +184,21 @@ pub async fn cached_chat(
         "baseUrl": ai.base_url,
         "model": ai.model,
     }))?;
-    memo(store, job_id, step_key, unit_key, "chat", &input_hash, usage, cost, || async {
-        let result = clients::chat(ai, system, user, token).await?;
-        let delta = usage_from_chat(&result);
-        Ok((result, delta))
-    })
+    memo(
+        store,
+        job_id,
+        step_key,
+        unit_key,
+        "chat",
+        &input_hash,
+        usage,
+        cost,
+        || async {
+            let result = clients::chat(ai, system, user, token).await?;
+            let delta = usage_from_chat(&result);
+            Ok((result, delta))
+        },
+    )
     .await
 }
 
@@ -235,15 +254,21 @@ pub async fn cached_vision(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[tokio::test]
     async fn memo_reuses_results_and_accumulates_usage() {
-        let dir = std::env::temp_dir().join(format!("yebian-checkpoint-{}", uuid::Uuid::new_v4().simple()));
+        let dir = std::env::temp_dir().join(format!(
+            "yebian-checkpoint-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let store = ProductionStore::open(&dir.join("yebian.sqlite")).unwrap();
-        let cost = CostModel { price: None, asr_price_per_minute: 0.0 };
+        let cost = CostModel {
+            price: None,
+            asr_price_per_minute: 0.0,
+        };
         let calls = Arc::new(AtomicUsize::new(0));
         let mut usage = Usage::default();
 
@@ -260,7 +285,14 @@ mod tests {
                 let calls = calls.clone();
                 async move {
                     calls.fetch_add(1, Ordering::SeqCst);
-                    Ok(("first".to_string(), Usage { prompt_tokens: 10, completion_tokens: 5, ..Usage::default() }))
+                    Ok((
+                        "first".to_string(),
+                        Usage {
+                            prompt_tokens: 10,
+                            completion_tokens: 5,
+                            ..Usage::default()
+                        },
+                    ))
                 }
             },
         )
@@ -326,7 +358,10 @@ mod tests {
             output_cny: 30.0,
             ..PriceQuote::default()
         };
-        let cost = CostModel { price: Some(quote), asr_price_per_minute: 0.0 };
+        let cost = CostModel {
+            price: Some(quote),
+            asr_price_per_minute: 0.0,
+        };
         let mut usage = Usage {
             uncached_input_tokens: 1_000_000,
             completion_tokens: 1_000_000,

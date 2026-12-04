@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
+use super::Usage;
 use super::checkpoint::{self, CostModel};
 use super::clients::AiConfig;
 use super::history::{CachedPage, HistoryStore};
@@ -22,7 +23,6 @@ use super::prompts;
 use super::source_search;
 use super::store::ProductionStore;
 use super::web_fetch;
-use super::Usage;
 
 const MAX_QUERIES: usize = 4;
 const MAX_HITS: usize = 12;
@@ -124,24 +124,114 @@ struct RegistryWork {
 }
 
 const REGISTRY: &[RegistryWork] = &[
-    RegistryWork { title: "明史", aliases: &["明史", "明书"], author: "张廷玉等", era: "清" },
-    RegistryWork { title: "明实录", aliases: &["明实录", "大明实录"], author: "明官修", era: "明" },
-    RegistryWork { title: "明史纪事本末", aliases: &["明史纪事本末", "明史紀事本末"], author: "谷应泰", era: "清" },
-    RegistryWork { title: "国榷", aliases: &["国榷", "國榷"], author: "谈迁", era: "清" },
-    RegistryWork { title: "清史稿", aliases: &["清史稿"], author: "赵尔巽等", era: "民国" },
-    RegistryWork { title: "清实录", aliases: &["清实录", "大清实录"], author: "清官修", era: "清" },
-    RegistryWork { title: "史记", aliases: &["史记", "史記"], author: "司马迁", era: "西汉" },
-    RegistryWork { title: "汉书", aliases: &["汉书", "漢書"], author: "班固", era: "东汉" },
-    RegistryWork { title: "后汉书", aliases: &["后汉书", "後漢書"], author: "范晔", era: "南朝宋" },
-    RegistryWork { title: "三国志", aliases: &["三国志", "三國志"], author: "陈寿", era: "西晋" },
-    RegistryWork { title: "资治通鉴", aliases: &["资治通鉴", "資治通鑑", "通鉴"], author: "司马光", era: "北宋" },
-    RegistryWork { title: "续资治通鉴长编", aliases: &["续资治通鉴长编", "長編"], author: "李焘", era: "南宋" },
-    RegistryWork { title: "宋史", aliases: &["宋史"], author: "脱脱等", era: "元" },
-    RegistryWork { title: "元史", aliases: &["元史"], author: "宋濂等", era: "明" },
-    RegistryWork { title: "旧唐书", aliases: &["旧唐书", "舊唐書"], author: "刘昫等", era: "后晋" },
-    RegistryWork { title: "新唐书", aliases: &["新唐书", "新唐書"], author: "欧阳修等", era: "北宋" },
-    RegistryWork { title: "明会典", aliases: &["明会典", "大明会典"], author: "明官修", era: "明" },
-    RegistryWork { title: "日知录", aliases: &["日知录", "日知錄"], author: "顾炎武", era: "清" },
+    RegistryWork {
+        title: "明史",
+        aliases: &["明史", "明书"],
+        author: "张廷玉等",
+        era: "清",
+    },
+    RegistryWork {
+        title: "明实录",
+        aliases: &["明实录", "大明实录"],
+        author: "明官修",
+        era: "明",
+    },
+    RegistryWork {
+        title: "明史纪事本末",
+        aliases: &["明史纪事本末", "明史紀事本末"],
+        author: "谷应泰",
+        era: "清",
+    },
+    RegistryWork {
+        title: "国榷",
+        aliases: &["国榷", "國榷"],
+        author: "谈迁",
+        era: "清",
+    },
+    RegistryWork {
+        title: "清史稿",
+        aliases: &["清史稿"],
+        author: "赵尔巽等",
+        era: "民国",
+    },
+    RegistryWork {
+        title: "清实录",
+        aliases: &["清实录", "大清实录"],
+        author: "清官修",
+        era: "清",
+    },
+    RegistryWork {
+        title: "史记",
+        aliases: &["史记", "史記"],
+        author: "司马迁",
+        era: "西汉",
+    },
+    RegistryWork {
+        title: "汉书",
+        aliases: &["汉书", "漢書"],
+        author: "班固",
+        era: "东汉",
+    },
+    RegistryWork {
+        title: "后汉书",
+        aliases: &["后汉书", "後漢書"],
+        author: "范晔",
+        era: "南朝宋",
+    },
+    RegistryWork {
+        title: "三国志",
+        aliases: &["三国志", "三國志"],
+        author: "陈寿",
+        era: "西晋",
+    },
+    RegistryWork {
+        title: "资治通鉴",
+        aliases: &["资治通鉴", "資治通鑑", "通鉴"],
+        author: "司马光",
+        era: "北宋",
+    },
+    RegistryWork {
+        title: "续资治通鉴长编",
+        aliases: &["续资治通鉴长编", "長編"],
+        author: "李焘",
+        era: "南宋",
+    },
+    RegistryWork {
+        title: "宋史",
+        aliases: &["宋史"],
+        author: "脱脱等",
+        era: "元",
+    },
+    RegistryWork {
+        title: "元史",
+        aliases: &["元史"],
+        author: "宋濂等",
+        era: "明",
+    },
+    RegistryWork {
+        title: "旧唐书",
+        aliases: &["旧唐书", "舊唐書"],
+        author: "刘昫等",
+        era: "后晋",
+    },
+    RegistryWork {
+        title: "新唐书",
+        aliases: &["新唐书", "新唐書"],
+        author: "欧阳修等",
+        era: "北宋",
+    },
+    RegistryWork {
+        title: "明会典",
+        aliases: &["明会典", "大明会典"],
+        author: "明官修",
+        era: "明",
+    },
+    RegistryWork {
+        title: "日知录",
+        aliases: &["日知录", "日知錄"],
+        author: "顾炎武",
+        era: "清",
+    },
 ];
 
 /// 先让模型规划“查哪本书/哪一篇”；失败时用 registry + 现有 queries 兜底。
@@ -176,7 +266,9 @@ pub async fn plan_query(
     )
     .await;
     let Ok(result) = result else { return fallback };
-    let Some(mut plan) = parse_plan(&result.content) else { return fallback };
+    let Some(mut plan) = parse_plan(&result.content) else {
+        return fallback;
+    };
     plan.source = "model".into();
     plan.queries = merge_queries(plan.queries, queries);
     if plan.queries.is_empty() {
@@ -188,9 +280,24 @@ pub async fn plan_query(
 fn parse_plan(content: &str) -> Option<HistoryQueryPlan> {
     let raw = super::clients::strip_fence(content);
     let value: Value = serde_json::from_str(&raw).ok()?;
-    let work = value.get("work").and_then(Value::as_str).unwrap_or("").trim().to_string();
-    let section = value.get("section").and_then(Value::as_str).unwrap_or("").trim().to_string();
-    let era = value.get("era").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let work = value
+        .get("work")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let section = value
+        .get("section")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let era = value
+        .get("era")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
     let people = string_list(value.get("people"));
     let mut queries = string_list(value.get("queries"));
     queries.retain(|query| !query.is_empty());
@@ -209,7 +316,10 @@ fn parse_plan(content: &str) -> Option<HistoryQueryPlan> {
 }
 
 fn fallback_plan(claim: &str, queries: &[String], context: &str) -> HistoryQueryPlan {
-    let mut plan = HistoryQueryPlan { source: "fallback".into(), ..Default::default() };
+    let mut plan = HistoryQueryPlan {
+        source: "fallback".into(),
+        ..Default::default()
+    };
     plan.queries = merge_queries(Vec::new(), queries);
     let haystack = format!("{claim} {} {context}", queries.join(" "));
     let works = match_registry(&haystack);
@@ -314,13 +424,17 @@ pub async fn discover(
     for (provider, result) in [("Wikisource", wiki1), ("Wikisource", wiki2)] {
         match result {
             Ok(hits) => discovery.hits.extend(wikisource_hits(hits)),
-            Err(error) => discovery.notes.push(format!("{provider} 检索失败：{error}")),
+            Err(error) => discovery
+                .notes
+                .push(format!("{provider} 检索失败：{error}")),
         }
     }
     for (provider, result) in [("Internet Archive", ia1), ("Internet Archive", ia2)] {
         match result {
             Ok(mut hits) => discovery.hits.append(&mut hits),
-            Err(error) => discovery.notes.push(format!("{provider} 检索失败：{error}")),
+            Err(error) => discovery
+                .notes
+                .push(format!("{provider} 检索失败：{error}")),
         }
     }
     discovery.hits.extend(link_only_hits(plan));
@@ -378,7 +492,15 @@ fn rank_hits(plan: &HistoryQueryPlan, hits: Vec<SourceHit>) -> Vec<SourceHit> {
         let key = if hit.provider == "ctext" {
             format!("ctext:{}", normalize_match(&hit.title))
         } else {
-            format!("{}:{}", hit.provider, if hit.fetch_ref.is_empty() { &hit.url } else { &hit.fetch_ref })
+            format!(
+                "{}:{}",
+                hit.provider,
+                if hit.fetch_ref.is_empty() {
+                    &hit.url
+                } else {
+                    &hit.fetch_ref
+                }
+            )
         };
         if !seen.insert(key) {
             continue;
@@ -406,8 +528,17 @@ fn rank_hits(plan: &HistoryQueryPlan, hits: Vec<SourceHit>) -> Vec<SourceHit> {
         score += overlap.min(10) as i32;
         ranked.push((score, hit));
     }
-    ranked.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.provider.cmp(&right.1.provider)));
-    ranked.into_iter().take(MAX_HITS).map(|(_, hit)| hit).collect()
+    ranked.sort_by(|left, right| {
+        right
+            .0
+            .cmp(&left.0)
+            .then_with(|| left.1.provider.cmp(&right.1.provider))
+    });
+    ranked
+        .into_iter()
+        .take(MAX_HITS)
+        .map(|(_, hit)| hit)
+        .collect()
 }
 
 /// 从规划结果里提取可检索的书名：模型有时返回“《三国志》裴松之注引《江表传》”，
@@ -431,7 +562,9 @@ fn plan_works(plan: &HistoryQueryPlan) -> Vec<String> {
 }
 
 fn push_work(output: &mut Vec<String>, seen: &mut HashSet<String>, raw: &str) {
-    let raw = raw.trim().trim_matches(|ch: char| ch.is_whitespace() || ch == '《' || ch == '》');
+    let raw = raw
+        .trim()
+        .trim_matches(|ch: char| ch.is_whitespace() || ch == '《' || ch == '》');
     let raw = raw.split(['（', '(']).next().unwrap_or(raw).trim();
     let raw = raw.split('·').next().unwrap_or(raw).trim();
     if raw.chars().count() < 2 {
@@ -452,7 +585,11 @@ fn link_only_hits(plan: &HistoryQueryPlan) -> Vec<SourceHit> {
     if subject.trim().is_empty() {
         return Vec::new();
     }
-    let query = plan.queries.first().cloned().unwrap_or_else(|| subject.clone());
+    let query = plan
+        .queries
+        .first()
+        .cloned()
+        .unwrap_or_else(|| subject.clone());
     vec![
         SourceHit {
             provider: "NLC".into(),
@@ -500,17 +637,45 @@ fn link_only_hits(plan: &HistoryQueryPlan) -> Vec<SourceHit> {
 }
 
 async fn search_ctext(work: &str, key: &str) -> Result<Vec<SourceHit>, String> {
-    let url = format!("https://api.ctext.org/searchtexts?title={}&if=zh", encode(work));
-    let value: Value = client(12)?.get(url).send().await.map_err(network_error)?.json().await.map_err(network_error)?;
-    let books = value.get("books").and_then(Value::as_array).cloned().unwrap_or_default();
+    let url = format!(
+        "https://api.ctext.org/searchtexts?title={}&if=zh",
+        encode(work)
+    );
+    let value: Value = client(12)?
+        .get(url)
+        .send()
+        .await
+        .map_err(network_error)?
+        .json()
+        .await
+        .map_err(network_error)?;
+    let books = value
+        .get("books")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     let mut hits = Vec::new();
     for book in books {
-        let title = book.get("title").and_then(Value::as_str).unwrap_or("").trim().to_string();
-        let urn = book.get("urn").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let title = book
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let urn = book
+            .get("urn")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
         if title.is_empty() || urn.is_empty() || !title_matches(work, &title) {
             continue;
         }
-        let authority = if key.trim().is_empty() { Authority::LinkOnly } else { Authority::Transcription };
+        let authority = if key.trim().is_empty() {
+            Authority::LinkOnly
+        } else {
+            Authority::Transcription
+        };
         hits.push(SourceHit {
             provider: "ctext".into(),
             title: title.clone(),
@@ -557,7 +722,14 @@ async fn search_ia(query: &str) -> Result<Vec<SourceHit>, String> {
         "https://archive.org/advancedsearch.php?q={}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=year&fl[]=language&rows=6&page=1&output=json",
         encode(&q)
     );
-    let value: Value = client(20)?.get(url).send().await.map_err(network_error)?.json().await.map_err(network_error)?;
+    let value: Value = client(20)?
+        .get(url)
+        .send()
+        .await
+        .map_err(network_error)?
+        .json()
+        .await
+        .map_err(network_error)?;
     let docs = value
         .get("response")
         .and_then(|item| item.get("docs"))
@@ -566,7 +738,12 @@ async fn search_ia(query: &str) -> Result<Vec<SourceHit>, String> {
         .unwrap_or_default();
     let mut hits = Vec::new();
     for doc in docs {
-        let identifier = doc.get("identifier").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let identifier = doc
+            .get("identifier")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
         if identifier.is_empty() {
             continue;
         }
@@ -583,7 +760,11 @@ async fn search_ia(query: &str) -> Result<Vec<SourceHit>, String> {
         let url = format!("https://archive.org/details/{identifier}");
         hits.push(SourceHit {
             provider: "Internet Archive".into(),
-            title: if title.is_empty() { identifier.clone() } else { title },
+            title: if title.is_empty() {
+                identifier.clone()
+            } else {
+                title
+            },
             url: url.clone(),
             snippet,
             work_title: String::new(),
@@ -610,7 +791,11 @@ pub async fn fetch_hit(
     let cache_key = format!("{}:{}", hit.provider, hit.fetch_ref);
     if let Some(cached) = history.cache_get(&cache_key, CACHE_TTL_MS)? {
         if !cached.text.trim().is_empty() {
-            return Ok(FetchedText { title: cached.title, text: cached.text, url: cached.url });
+            return Ok(FetchedText {
+                title: cached.title,
+                text: cached.text,
+                url: cached.url,
+            });
         }
     }
     let fetched = match hit.fetch_kind {
@@ -635,7 +820,14 @@ async fn fetch_wikisource(title: &str) -> Result<FetchedText, String> {
         "https://zh.wikisource.org/w/api.php?action=parse&page={}&prop=text&format=json&formatversion=2&utf8=1",
         encode(title)
     );
-    let value: Value = client(20)?.get(url).send().await.map_err(network_error)?.json().await.map_err(network_error)?;
+    let value: Value = client(20)?
+        .get(url)
+        .send()
+        .await
+        .map_err(network_error)?
+        .json()
+        .await
+        .map_err(network_error)?;
     if let Some(error) = value.get("error") {
         return Err(format!("Wikisource API：{}", value_text(error.get("info"))));
     }
@@ -669,7 +861,14 @@ async fn fetch_ctext(urn: &str, key: &str) -> Result<FetchedText, String> {
         encode(urn),
         encode(key.trim())
     );
-    let value: Value = client(20)?.get(url).send().await.map_err(network_error)?.json().await.map_err(network_error)?;
+    let value: Value = client(20)?
+        .get(url)
+        .send()
+        .await
+        .map_err(network_error)?
+        .json()
+        .await
+        .map_err(network_error)?;
     if let Some(error) = value.get("error") {
         return Err(format!(
             "ctext API：{} {}",
@@ -677,7 +876,11 @@ async fn fetch_ctext(urn: &str, key: &str) -> Result<FetchedText, String> {
             value_text(error.get("description"))
         ));
     }
-    let title = value.get("title").and_then(Value::as_str).unwrap_or(urn).to_string();
+    let title = value
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or(urn)
+        .to_string();
     let paragraphs = value
         .get("fulltext")
         .and_then(Value::as_array)
@@ -704,7 +907,11 @@ async fn fetch_ia(identifier: &str) -> Result<FetchedText, String> {
         .json()
         .await
         .map_err(network_error)?;
-    let files = value.get("files").and_then(Value::as_array).cloned().unwrap_or_default();
+    let files = value
+        .get("files")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     let text_file = files.iter().find_map(|file| {
         let name = file.get("name").and_then(Value::as_str)?;
         let format = file.get("format").and_then(Value::as_str).unwrap_or("");
@@ -771,7 +978,11 @@ fn client(timeout_secs: u64) -> Result<reqwest::Client, String> {
 
 fn network_error(error: reqwest::Error) -> String {
     let text = error.to_string();
-    text.split(" for url (").next().unwrap_or(&text).trim().to_string()
+    text.split(" for url (")
+        .next()
+        .unwrap_or(&text)
+        .trim()
+        .to_string()
 }
 
 fn encode(value: &str) -> String {
@@ -884,7 +1095,8 @@ mod tests {
     }
 
     #[test]
-    fn parses_query_plan() {        let plan = parse_plan(
+    fn parses_query_plan() {
+        let plan = parse_plan(
             r#"{"work":"明史","section":"卷三百八·严嵩传","people":["严嵩","嘉靖"],"era":"明","queries":["明史 严嵩 窃权罔利","嘉靖 严嵩"]}"#,
         )
         .unwrap();
@@ -982,7 +1194,10 @@ mod tests {
     #[test]
     fn keeps_slash_in_wikisource_page_url() {
         let url = wikisource_page_url("明史/卷三百八");
-        assert!(url.contains("/wiki/%E6%98%8E%E5%8F%B2/%E5%8D%B7%E4%B8%89%E7%99%BE%E5%85%AB"), "{url}");
+        assert!(
+            url.contains("/wiki/%E6%98%8E%E5%8F%B2/%E5%8D%B7%E4%B8%89%E7%99%BE%E5%85%AB"),
+            "{url}"
+        );
         assert!(!url.contains("%2F"));
     }
 
@@ -995,7 +1210,8 @@ mod tests {
 
     #[test]
     fn parses_ctext_book_shape() {
-        let value: Value = serde_json::from_str(r#"{"books":[{"title":"明史","urn":"ctp:wb410835"}]}"#).unwrap();
+        let value: Value =
+            serde_json::from_str(r#"{"books":[{"title":"明史","urn":"ctp:wb410835"}]}"#).unwrap();
         let books = value.get("books").and_then(Value::as_array).unwrap();
         assert_eq!(books[0]["urn"], "ctp:wb410835");
     }
@@ -1006,7 +1222,11 @@ mod tests {
             r#"{"response":{"docs":[{"identifier":"ming-shi","title":"明史","creator":"张廷玉","year":"1739"}]}}"#,
         )
         .unwrap();
-        let docs = value.get("response").and_then(|item| item.get("docs")).and_then(Value::as_array).unwrap();
+        let docs = value
+            .get("response")
+            .and_then(|item| item.get("docs"))
+            .and_then(Value::as_array)
+            .unwrap();
         assert_eq!(docs[0]["identifier"], "ming-shi");
         assert_eq!(value_text(docs[0].get("title")), "明史");
     }
@@ -1030,11 +1250,15 @@ mod tests {
             api_key: if key.is_empty() { "local".into() } else { key },
             retries: settings.retries,
         };
-        let cost = CostModel { price: None, asr_price_per_minute: 0.0 };
+        let cost = CostModel {
+            price: None,
+            asr_price_per_minute: 0.0,
+        };
         let token = CancellationToken::new();
         let all = facts.list_facts("", "", 300).expect("facts");
         let mut usage = Usage::default();
-        let mut ctext_cache: std::collections::HashMap<String, Vec<SourceHit>> = std::collections::HashMap::new();
+        let mut ctext_cache: std::collections::HashMap<String, Vec<SourceHit>> =
+            std::collections::HashMap::new();
         for fact in all.into_iter().filter(|fact| fact.domain == "history") {
             let context = fact
                 .mentions
@@ -1089,7 +1313,9 @@ mod tests {
                     ..Default::default()
                 })
                 .collect::<Vec<_>>();
-            history.replace_candidates(&fact.id, &candidates).expect("replace candidates");
+            history
+                .replace_candidates(&fact.id, &candidates)
+                .expect("replace candidates");
             println!(
                 "{}\t{}\twork={}\tworks={}\tcandidates={}\tctext={}",
                 fact.id,
@@ -1104,7 +1330,8 @@ mod tests {
 
     #[tokio::test]
     #[ignore]
-    async fn live_eval_history_plans() {        let db = std::env::var("YEBIAN_DB").expect("YEBIAN_DB");
+    async fn live_eval_history_plans() {
+        let db = std::env::var("YEBIAN_DB").expect("YEBIAN_DB");
         let path = std::path::Path::new(&db);
         let store = ProductionStore::open(path).expect("production store");
         let facts = crate::production::facts::FactStore::open(path).expect("fact store");
@@ -1118,11 +1345,15 @@ mod tests {
             api_key: if key.is_empty() { "local".into() } else { key },
             retries: settings.retries,
         };
-        let cost = CostModel { price: None, asr_price_per_minute: 0.0 };
+        let cost = CostModel {
+            price: None,
+            asr_price_per_minute: 0.0,
+        };
         let token = CancellationToken::new();
         let facts = facts.list_facts("", "", 300).expect("facts");
         let mut usage = Usage::default();
-        let mut ctext_cache: std::collections::HashMap<String, Vec<SourceHit>> = std::collections::HashMap::new();
+        let mut ctext_cache: std::collections::HashMap<String, Vec<SourceHit>> =
+            std::collections::HashMap::new();
         for fact in facts.into_iter().filter(|fact| fact.domain == "history") {
             let context = fact
                 .mentions
@@ -1172,8 +1403,14 @@ mod tests {
         let hits = search_ctext("明史", "").await.expect("ctext search");
         assert!(hits.iter().any(|hit| hit.title == "明史"), "{hits:?}");
         let hits = search_ctext("三国志", "").await.expect("ctext sanguozhi");
-        assert!(hits.iter().any(|hit| title_matches("三国志", &hit.title)), "{hits:?}");
+        assert!(
+            hits.iter().any(|hit| title_matches("三国志", &hit.title)),
+            "{hits:?}"
+        );
         let hits = search_ctext("资治通鉴", "").await.expect("ctext zizhi");
-        assert!(hits.iter().any(|hit| title_matches("资治通鉴", &hit.title)), "{hits:?}");
+        assert!(
+            hits.iter().any(|hit| title_matches("资治通鉴", &hit.title)),
+            "{hits:?}"
+        );
     }
 }

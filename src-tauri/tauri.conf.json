@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "页边笔记",
+  "productName": "文溯",
   "version": "0.1.0",
   "identifier": "com.yebian.notes",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "页边笔记",
+        "title": "文溯",
         "width": 1440,
         "height": 900,
         "minWidth": 1040,
@@ -46,8 +46,8 @@
       "../sample-vault/.yebian-vault": "sample-vault/.yebian-vault"
     },
     "category": "Productivity",
-    "shortDescription": "本地笔记阅读器：标签、关系图、段落标注。",
-    "longDescription": "页边笔记是本地优先的笔记阅读器：中间读正文，右侧看一跳关系与标注；标注存在本地 SQLite，锚点丢失会明确提示。",
+    "shortDescription": "文溯：本地优先的阅读、成稿、批注与溯源工作台。",
+    "longDescription": "文溯是本地优先的笔记阅读与制作工具：中间读正文，右侧看一跳关系与标注；可从视频、音频或文稿生成可标注笔记，标注存在本地 SQLite，锚点丢失会明确提示。",
     "windows": {
       "nsis": {
         "installMode": "currentUser",

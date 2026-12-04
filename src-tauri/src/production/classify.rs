@@ -36,7 +36,9 @@ fn is_topic_folder(folder: &str) -> bool {
         return false;
     }
     if folder.eq_ignore_ascii_case(WHITEBOARD_FOLDER)
-        || folder.to_ascii_lowercase().starts_with(&format!("{WHITEBOARD_FOLDER}/"))
+        || folder
+            .to_ascii_lowercase()
+            .starts_with(&format!("{WHITEBOARD_FOLDER}/"))
     {
         return false;
     }
@@ -199,8 +201,12 @@ mod tests {
 
     #[test]
     fn accepts_json_inside_a_code_fence() {
-        let content = "```json\n{\"folder\":\"科技\",\"confidence\":\"high\",\"reason\":\"AI 产业\"}\n```";
-        assert_eq!(parse_decision(content, &candidates()).0.as_deref(), Some("科技"));
+        let content =
+            "```json\n{\"folder\":\"科技\",\"confidence\":\"high\",\"reason\":\"AI 产业\"}\n```";
+        assert_eq!(
+            parse_decision(content, &candidates()).0.as_deref(),
+            Some("科技")
+        );
     }
 
     #[test]

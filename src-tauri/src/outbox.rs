@@ -128,6 +128,7 @@ fn publish_package(root: &Path, package: &Path) -> Result<Option<String>, String
             file.artifact_id.clone()
         },
         note_id: file.note_id.clone(),
+        source_key: file.source_key.clone(),
         note_rel_path: rel.clone(),
         title: title_of(&file),
         status: "published".into(),
@@ -293,7 +294,7 @@ fn render_note(file: &ArtifactFile, raw_body: &str) -> String {
     format!("{}\n\n{}\n", lines.join("\n"), body)
 }
 
-fn write_registry(root: &Path, artifact: &StudioArtifact) -> Result<(), String> {
+pub(crate) fn write_registry(root: &Path, artifact: &StudioArtifact) -> Result<(), String> {
     let dir = root.join(REGISTRY_DIR);
     fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
     let name = safe_component(if artifact.artifact_id.is_empty() {

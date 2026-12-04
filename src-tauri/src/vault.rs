@@ -591,6 +591,12 @@ mod plain_text_tests {
 
 /// The `id:` value in front matter, if any.
 pub fn front_id_of(content: &str) -> Option<String> {
+    front_scalar_of(content, "id")
+}
+
+/// Read one plain scalar from YAML front matter. Lists and nested objects are
+/// intentionally ignored; this is for identity fields such as id/title/url.
+pub fn front_scalar_of(content: &str, wanted: &str) -> Option<String> {
     let normalized = content.replace("\r\n", "\n");
     if !normalized.starts_with("---\n") {
         return None;
@@ -599,7 +605,7 @@ pub fn front_id_of(content: &str) -> Option<String> {
     let end = rest.find("\n---")?;
     for line in rest[..end].lines() {
         if let Some((key, value)) = line.split_once(':') {
-            if key.trim() == "id" {
+            if key.trim() == wanted {
                 let value = unquote(value.trim());
                 if !value.is_empty() {
                     return Some(value);

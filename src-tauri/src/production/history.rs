@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde::{Deserialize, Serialize};
 use url::Url;
 use uuid::Uuid;
@@ -437,7 +437,10 @@ pub struct EventInput {
 }
 
 fn lock(store: &HistoryStore) -> Result<std::sync::MutexGuard<'_, Connection>, String> {
-    store.conn.lock().map_err(|_| "history database lock poisoned".to_string())
+    store
+        .conn
+        .lock()
+        .map_err(|_| "history database lock poisoned".to_string())
 }
 
 fn db_err(error: rusqlite::Error) -> String {
@@ -499,11 +502,17 @@ fn t2s_map() -> &'static HashMap<char, char> {
             }
             let mut parts = line.split('\t');
             let Some(key) = parts.next() else { continue };
-            let Some(value) = parts.next().and_then(|item| item.split_whitespace().next()) else { continue };
+            let Some(value) = parts.next().and_then(|item| item.split_whitespace().next()) else {
+                continue;
+            };
             let mut key_chars = key.chars();
-            let (Some(key_char), None) = (key_chars.next(), key_chars.next()) else { continue };
+            let (Some(key_char), None) = (key_chars.next(), key_chars.next()) else {
+                continue;
+            };
             let mut value_chars = value.chars();
-            let (Some(value_char), None) = (value_chars.next(), value_chars.next()) else { continue };
+            let (Some(value_char), None) = (value_chars.next(), value_chars.next()) else {
+                continue;
+            };
             map.entry(key_char).or_insert(value_char);
         }
         map
@@ -512,7 +521,10 @@ fn t2s_map() -> &'static HashMap<char, char> {
 
 fn to_simplified(value: &str) -> String {
     let map = t2s_map();
-    value.chars().map(|ch| *map.get(&ch).unwrap_or(&ch)).collect()
+    value
+        .chars()
+        .map(|ch| *map.get(&ch).unwrap_or(&ch))
+        .collect()
 }
 
 fn normalize(value: &str) -> String {
@@ -535,9 +547,32 @@ fn is_number_or_date_char(ch: char) -> bool {
     ch.is_ascii_digit()
         || matches!(
             ch,
-            '零' | '〇' | '○' | '一' | '二' | '三' | '四' | '五' | '六' | '七' | '八' | '九'
-                | '十' | '百' | '千' | '万' | '亿' | '年' | '月' | '日' | '号' | '时' | '時'
-                | '分' | '秒' | '点' | '點'
+            '零' | '〇'
+                | '○'
+                | '一'
+                | '二'
+                | '三'
+                | '四'
+                | '五'
+                | '六'
+                | '七'
+                | '八'
+                | '九'
+                | '十'
+                | '百'
+                | '千'
+                | '万'
+                | '亿'
+                | '年'
+                | '月'
+                | '日'
+                | '号'
+                | '时'
+                | '時'
+                | '分'
+                | '秒'
+                | '点'
+                | '點'
         )
 }
 
@@ -611,8 +646,12 @@ fn relation_or_default(value: &str) -> &str {
 
 fn historical_status_or_empty(value: &str) -> &str {
     match value {
-        "direct_source" | "indirect_source" | "source_variant" | "needs_research"
-        | "modern_scholarship" | "disputed_interpretation" => value,
+        "direct_source"
+        | "indirect_source"
+        | "source_variant"
+        | "needs_research"
+        | "modern_scholarship"
+        | "disputed_interpretation" => value,
         _ => "",
     }
 }
@@ -776,17 +815,34 @@ impl HistoryStore {
             ",
         )
         .map_err(db_err)?;
-        let _ = conn.execute("ALTER TABLE facts ADD COLUMN domain TEXT NOT NULL DEFAULT 'general'", []);
-        let _ = conn.execute("ALTER TABLE facts ADD COLUMN event_id TEXT NOT NULL DEFAULT ''", []);
-        let _ = conn.execute("ALTER TABLE facts ADD COLUMN historical_status TEXT NOT NULL DEFAULT ''", []);
-        let _ = conn.execute("ALTER TABLE facts ADD COLUMN claim_kind TEXT NOT NULL DEFAULT ''", []);
-        let _ = conn.execute("ALTER TABLE source_passages ADD COLUMN ordinal INTEGER NOT NULL DEFAULT 0", []);
+        let _ = conn.execute(
+            "ALTER TABLE facts ADD COLUMN domain TEXT NOT NULL DEFAULT 'general'",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE facts ADD COLUMN event_id TEXT NOT NULL DEFAULT ''",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE facts ADD COLUMN historical_status TEXT NOT NULL DEFAULT ''",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE facts ADD COLUMN claim_kind TEXT NOT NULL DEFAULT ''",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE source_passages ADD COLUMN ordinal INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
         let _ = conn.execute("CREATE INDEX IF NOT EXISTS idx_source_passages_ordinal ON source_passages(source_id, ordinal)", []);
         // This index depends on `ordinal`, which older databases may not have
         // until the ALTER above runs. Creating it inside the initial batch made
         // startup fail before the migration could add the column.
         let _ = conn.execute("CREATE INDEX IF NOT EXISTS idx_source_passages_chapter ON source_passages(source_id, chapter, ordinal)", []);
-        let store = Self { conn: Arc::new(Mutex::new(conn)) };
+        let store = Self {
+            conn: Arc::new(Mutex::new(conn)),
+        };
         store.migrate_legacy_evidence()?;
         store.migrate_domains()?;
         store.ensure_passage_fts()?;
@@ -796,7 +852,11 @@ impl HistoryStore {
     fn ensure_passage_fts(&self) -> Result<(), String> {
         let conn = lock(self)?;
         let version: Option<String> = conn
-            .query_row("SELECT value FROM history_meta WHERE key = 'passage_fts_version'", [], |row| row.get(0))
+            .query_row(
+                "SELECT value FROM history_meta WHERE key = 'passage_fts_version'",
+                [],
+                |row| row.get(0),
+            )
             .optional()
             .map_err(db_err)?;
         if version.as_deref() == Some("1") {
@@ -808,8 +868,11 @@ impl HistoryStore {
         if rows > 0 {
             // COUNT(*) on an external-content FTS table reads the content table,
             // so use an explicit version marker instead of checking the index.
-            conn.execute("INSERT INTO source_passages_fts(source_passages_fts) VALUES('rebuild')", [])
-                .map_err(db_err)?;
+            conn.execute(
+                "INSERT INTO source_passages_fts(source_passages_fts) VALUES('rebuild')",
+                [],
+            )
+            .map_err(db_err)?;
         }
         conn.execute(
             "INSERT INTO history_meta(key, value) VALUES('passage_fts_version', '1')
@@ -825,7 +888,11 @@ impl HistoryStore {
     fn migrate_domains(&self) -> Result<(), String> {
         let mut conn = lock(self)?;
         let version: Option<String> = conn
-            .query_row("SELECT value FROM history_meta WHERE key = 'domain_version'", [], |row| row.get(0))
+            .query_row(
+                "SELECT value FROM history_meta WHERE key = 'domain_version'",
+                [],
+                |row| row.get(0),
+            )
             .optional()
             .map_err(db_err)?;
         if version.as_deref() == Some("1") {
@@ -838,8 +905,11 @@ impl HistoryStore {
             [],
         )
         .map_err(db_err)?;
-        tx.execute("INSERT OR REPLACE INTO history_meta (key, value) VALUES ('domain_version', '1')", [])
-            .map_err(db_err)?;
+        tx.execute(
+            "INSERT OR REPLACE INTO history_meta (key, value) VALUES ('domain_version', '1')",
+            [],
+        )
+        .map_err(db_err)?;
         tx.commit().map_err(db_err)?;
         Ok(())
     }
@@ -847,7 +917,11 @@ impl HistoryStore {
     fn migrate_legacy_evidence(&self) -> Result<(), String> {
         let mut conn = lock(self)?;
         let version: Option<String> = conn
-            .query_row("SELECT value FROM history_meta WHERE key = 'source_version'", [], |row| row.get(0))
+            .query_row(
+                "SELECT value FROM history_meta WHERE key = 'source_version'",
+                [],
+                |row| row.get(0),
+            )
             .optional()
             .map_err(db_err)?;
         if version.as_deref() == Some("3") {
@@ -869,14 +943,23 @@ impl HistoryStore {
             [],
         )
         .map_err(db_err)?;
-        tx.execute("DELETE FROM sources WHERE source_type = 'web'", []).map_err(db_err)?;
-        tx.execute("INSERT OR REPLACE INTO history_meta (key, value) VALUES ('source_version', '3')", [])
+        tx.execute("DELETE FROM sources WHERE source_type = 'web'", [])
             .map_err(db_err)?;
+        tx.execute(
+            "INSERT OR REPLACE INTO history_meta (key, value) VALUES ('source_version', '3')",
+            [],
+        )
+        .map_err(db_err)?;
         tx.commit().map_err(db_err)?;
         Ok(())
     }
 
-    pub fn list_sources(&self, query: &str, source_type: &str, limit: usize) -> Result<Vec<Source>, String> {
+    pub fn list_sources(
+        &self,
+        query: &str,
+        source_type: &str,
+        limit: usize,
+    ) -> Result<Vec<Source>, String> {
         let conn = lock(self)?;
         let mut statement = conn
             .prepare(
@@ -897,32 +980,35 @@ impl HistoryStore {
             )
             .map_err(db_err)?;
         let rows = statement
-            .query_map(params![query.trim(), source_type, limit.clamp(1, 300) as i64], |row| {
-                Ok(Source {
-                    id: row.get(0)?,
-                    work_title: row.get(1)?,
-                    section_title: row.get(2)?,
-                    author: row.get(3)?,
-                    compiler: row.get(4)?,
-                    era: row.get(5)?,
-                    source_type: row.get(6)?,
-                    edition: row.get(7)?,
-                    publisher: row.get(8)?,
-                    publish_year: row.get(9)?,
-                    volume: row.get(10)?,
-                    repository: row.get(11)?,
-                    url: row.get(12)?,
-                    scan_url: row.get(13)?,
-                    call_number: row.get(14)?,
-                    language: row.get(15)?,
-                    authenticity_note: row.get(16)?,
-                    passage_count: row.get(17)?,
-                    citation_count: row.get(18)?,
-                    fact_count: row.get(19)?,
-                    created_at: row.get(20)?,
-                    updated_at: row.get(21)?,
-                })
-            })
+            .query_map(
+                params![query.trim(), source_type, limit.clamp(1, 300) as i64],
+                |row| {
+                    Ok(Source {
+                        id: row.get(0)?,
+                        work_title: row.get(1)?,
+                        section_title: row.get(2)?,
+                        author: row.get(3)?,
+                        compiler: row.get(4)?,
+                        era: row.get(5)?,
+                        source_type: row.get(6)?,
+                        edition: row.get(7)?,
+                        publisher: row.get(8)?,
+                        publish_year: row.get(9)?,
+                        volume: row.get(10)?,
+                        repository: row.get(11)?,
+                        url: row.get(12)?,
+                        scan_url: row.get(13)?,
+                        call_number: row.get(14)?,
+                        language: row.get(15)?,
+                        authenticity_note: row.get(16)?,
+                        passage_count: row.get(17)?,
+                        citation_count: row.get(18)?,
+                        fact_count: row.get(19)?,
+                        created_at: row.get(20)?,
+                        updated_at: row.get(21)?,
+                    })
+                },
+            )
             .map_err(db_err)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(db_err)?;
@@ -977,7 +1063,9 @@ impl HistoryStore {
 
     pub fn get_source(&self, id: &str) -> Result<Option<SourceDetail>, String> {
         let conn = lock(self)?;
-        let Some(source) = Self::source_summary(&conn, id)? else { return Ok(None) };
+        let Some(source) = Self::source_summary(&conn, id)? else {
+            return Ok(None);
+        };
         let mut passage_stmt = conn
             .prepare(
                 "SELECT id, source_id, volume, chapter, page, original_text, translation,
@@ -1031,7 +1119,9 @@ impl HistoryStore {
             .map_err(db_err)?;
         drop(fact_stmt);
         let mut facts = Vec::new();
-        for (citation_id, fact_id, text, status, historical_status, relation, quote, locator) in cited {
+        for (citation_id, fact_id, text, status, historical_status, relation, quote, locator) in
+            cited
+        {
             let note_ids = note_ids_for_fact(&conn, &fact_id)?;
             facts.push(SourceCitedFact {
                 citation_id,
@@ -1045,7 +1135,11 @@ impl HistoryStore {
                 note_ids,
             });
         }
-        Ok(Some(SourceDetail { source, passages, facts }))
+        Ok(Some(SourceDetail {
+            source,
+            passages,
+            facts,
+        }))
     }
 
     /// Paged source reader for the UI. A full work can have hundreds of
@@ -1060,7 +1154,9 @@ impl HistoryStore {
         let limit = limit.clamp(1, 200);
         let offset = offset.min(10_000_000);
         let conn = lock(self)?;
-        let Some(source) = Self::source_summary(&conn, id)? else { return Ok(None) };
+        let Some(source) = Self::source_summary(&conn, id)? else {
+            return Ok(None);
+        };
         let term = query.trim();
         let normalized = normalize(term);
         let fts = fts_phrase(term);
@@ -1179,7 +1275,9 @@ impl HistoryStore {
     ) -> Result<Option<SourceReaderPage>, String> {
         let page_size = page_size.clamp(50, 400);
         let conn = lock(self)?;
-        let Some(source) = Self::source_summary(&conn, id)? else { return Ok(None) };
+        let Some(source) = Self::source_summary(&conn, id)? else {
+            return Ok(None);
+        };
         let term = query.trim();
         let normalized = normalize(term);
         let fts = fts_phrase(term);
@@ -1265,7 +1363,10 @@ impl HistoryStore {
             .collect::<Result<Vec<_>, _>>()
             .map_err(db_err)?;
         drop(statement);
-        let current_chapter = texts.first().map(|(_, chapter)| chapter.clone()).unwrap_or_default();
+        let current_chapter = texts
+            .first()
+            .map(|(_, chapter)| chapter.clone())
+            .unwrap_or_default();
         let mut paragraphs = Vec::new();
         let mut current = String::new();
         for (text, _) in texts {
@@ -1331,7 +1432,11 @@ impl HistoryStore {
             return Err("史料书名不能为空".into());
         }
         let now = now_ms();
-        let id = if input.id.trim().is_empty() { new_id("src") } else { input.id.trim().to_string() };
+        let id = if input.id.trim().is_empty() {
+            new_id("src")
+        } else {
+            input.id.trim().to_string()
+        };
         let conn = lock(self)?;
         let source_type = source_type_or_default(input.source_type.trim());
         conn.execute(
@@ -1412,7 +1517,11 @@ impl HistoryStore {
             ..SourceInput::default()
         })?;
         let passages = super::history_ingest::split_passages_limited(text, 100_000);
-        let chapter_title = if chapter.trim().is_empty() { section_title.trim() } else { chapter.trim() };
+        let chapter_title = if chapter.trim().is_empty() {
+            section_title.trim()
+        } else {
+            chapter.trim()
+        };
         let now = now_ms();
         let conn = lock(self)?;
         let tx = conn.unchecked_transaction().map_err(db_err)?;
@@ -1458,7 +1567,12 @@ impl HistoryStore {
 
     /// Search imported local full texts by work title and a note quote.
     /// Returns passages scored by 4-character overlap, with an exact-match bonus.
-    pub fn local_passages(&self, work_title: &str, quote: &str, limit: usize) -> Result<Vec<LocalPassageHit>, String> {
+    pub fn local_passages(
+        &self,
+        work_title: &str,
+        quote: &str,
+        limit: usize,
+    ) -> Result<Vec<LocalPassageHit>, String> {
         let work = work_title.trim();
         let normalized = normalize(quote);
         let chars = normalized.chars().collect::<Vec<_>>();
@@ -1514,12 +1628,17 @@ impl HistoryStore {
         drop(stmt);
         let mut scored = Vec::new();
         let mut seen = HashSet::new();
-        for (passage_id, source_id, work_title, section_title, volume, page, url, text) in hits.drain(..) {
+        for (passage_id, source_id, work_title, section_title, volume, page, url, text) in
+            hits.drain(..)
+        {
             if !seen.insert(passage_id.clone()) {
                 continue;
             }
             let normalized_text = normalize(&text);
-            let mut score = grams.iter().map(|gram| normalized_text.matches(gram).count() * gram.chars().count()).sum::<usize>();
+            let mut score = grams
+                .iter()
+                .map(|gram| normalized_text.matches(gram).count() * gram.chars().count())
+                .sum::<usize>();
             let exact = normalized_text.contains(&normalized);
             if exact {
                 score += 1_000;
@@ -1548,7 +1667,11 @@ impl HistoryStore {
     /// Search every imported work for passages that share both long phrases and
     /// a probable personal name with the note quote. Paraphrases produce plenty
     /// of common trigrams, so a plain overlap score would attach unrelated text.
-    pub fn local_candidates(&self, quote: &str, limit: usize) -> Result<Vec<LocalPassageHit>, String> {
+    pub fn local_candidates(
+        &self,
+        quote: &str,
+        limit: usize,
+    ) -> Result<Vec<LocalPassageHit>, String> {
         let normalized = normalize(quote);
         let chars = normalized.chars().collect::<Vec<_>>();
         if chars.len() < 3 {
@@ -1605,12 +1728,26 @@ impl HistoryStore {
             .filter(|name| name.chars().count() == 2)
             .flat_map(|name| name.chars())
             .collect::<HashSet<_>>();
-        for (passage_id, source_id, work_title, section_title, volume, page, url, text, normalized_text) in hits {
+        for (
+            passage_id,
+            source_id,
+            work_title,
+            section_title,
+            volume,
+            page,
+            url,
+            text,
+            normalized_text,
+        ) in hits
+        {
             if !seen.insert(passage_id.clone()) {
                 continue;
             }
             let exact = normalized_text.contains(&normalized);
-            let long_hits = grams4.iter().filter(|gram| normalized_text.contains(*gram)).count();
+            let long_hits = grams4
+                .iter()
+                .filter(|gram| normalized_text.contains(*gram))
+                .count();
             let meaningful_hits = grams4
                 .iter()
                 .filter(|gram| {
@@ -1619,15 +1756,24 @@ impl HistoryStore {
                         && gram.chars().filter(|ch| !name_chars.contains(ch)).count() >= 2
                 })
                 .count();
-            let short_hits = grams3.iter().filter(|gram| normalized_text.contains(*gram)).count();
+            let short_hits = grams3
+                .iter()
+                .filter(|gram| normalized_text.contains(*gram))
+                .count();
             let name_hit = names.iter().any(|name| normalized_text.contains(name));
             // A shared personal name alone is not evidence; require either three
             // long phrases that are not name-only, or one such phrase plus a name.
-            let accepted = exact || (short_hits >= 2 && (meaningful_hits >= 3 || (meaningful_hits >= 1 && name_hit)));
+            let accepted = exact
+                || (short_hits >= 2
+                    && (meaningful_hits >= 3 || (meaningful_hits >= 1 && name_hit)));
             if !accepted {
                 continue;
             }
-            let score = meaningful_hits * 10 + long_hits * 2 + short_hits * 3 + if name_hit { 5 } else { 0 } + if exact { 1_000 } else { 0 };
+            let score = meaningful_hits * 10
+                + long_hits * 2
+                + short_hits * 3
+                + if name_hit { 5 } else { 0 }
+                + if exact { 1_000 } else { 0 };
             scored.push(LocalPassageHit {
                 source_id,
                 passage_id,
@@ -1657,14 +1803,22 @@ impl HistoryStore {
         }
         let conn = lock(self)?;
         let exists: Option<String> = conn
-            .query_row("SELECT id FROM sources WHERE id = ?1", params![source_id], |row| row.get(0))
+            .query_row(
+                "SELECT id FROM sources WHERE id = ?1",
+                params![source_id],
+                |row| row.get(0),
+            )
             .optional()
             .map_err(db_err)?;
         if exists.is_none() {
             return Err("史料不存在".into());
         }
         let now = now_ms();
-        let id = if input.id.trim().is_empty() { new_id("passage") } else { input.id.trim().to_string() };
+        let id = if input.id.trim().is_empty() {
+            new_id("passage")
+        } else {
+            input.id.trim().to_string()
+        };
         let normalized = normalize(original);
         conn.execute(
             "INSERT INTO source_passages
@@ -1715,23 +1869,41 @@ impl HistoryStore {
         }
         let conn = lock(self)?;
         let fact_exists: Option<String> = conn
-            .query_row("SELECT id FROM facts WHERE id = ?1", params![fact_id], |row| row.get(0))
+            .query_row(
+                "SELECT id FROM facts WHERE id = ?1",
+                params![fact_id],
+                |row| row.get(0),
+            )
             .optional()
             .map_err(db_err)?;
         if fact_exists.is_none() {
             return Err("事实不存在".into());
         }
         let original: Option<String> = conn
-            .query_row("SELECT original_text FROM source_passages WHERE id = ?1", params![passage_id], |row| row.get(0))
+            .query_row(
+                "SELECT original_text FROM source_passages WHERE id = ?1",
+                params![passage_id],
+                |row| row.get(0),
+            )
             .optional()
             .map_err(db_err)?;
-        let Some(original) = original else { return Err("原文段落不存在".into()) };
-        let quote = if input.quote.trim().is_empty() { original.trim().to_string() } else { input.quote.trim().to_string() };
+        let Some(original) = original else {
+            return Err("原文段落不存在".into());
+        };
+        let quote = if input.quote.trim().is_empty() {
+            original.trim().to_string()
+        } else {
+            input.quote.trim().to_string()
+        };
         if !original.contains(&quote) {
             return Err("引文必须是原文段落的逐字子串；请从原文中复制".into());
         }
         let now = now_ms();
-        let id = if input.id.trim().is_empty() { new_id("cite") } else { input.id.trim().to_string() };
+        let id = if input.id.trim().is_empty() {
+            new_id("cite")
+        } else {
+            input.id.trim().to_string()
+        };
         let relation = relation_or_default(input.relation.trim());
         conn.execute(
             "INSERT INTO citations
@@ -1807,8 +1979,11 @@ impl HistoryStore {
         let now = now_ms();
         let mut conn = lock(self)?;
         let tx = conn.transaction().map_err(db_err)?;
-        tx.execute("DELETE FROM history_search_candidates WHERE fact_id = ?1", params![fact_id])
-            .map_err(db_err)?;
+        tx.execute(
+            "DELETE FROM history_search_candidates WHERE fact_id = ?1",
+            params![fact_id],
+        )
+        .map_err(db_err)?;
         for item in candidates {
             tx.execute(
                 "INSERT INTO history_search_candidates
@@ -1823,7 +1998,11 @@ impl HistoryStore {
                     item.url,
                     item.snippet,
                     item.authority,
-                    if item.status.trim().is_empty() { "candidate" } else { item.status.trim() },
+                    if item.status.trim().is_empty() {
+                        "candidate"
+                    } else {
+                        item.status.trim()
+                    },
                     item.reason,
                     item.work_title,
                     item.section_title,
@@ -1873,7 +2052,11 @@ impl HistoryStore {
         Ok(rows)
     }
 
-    pub fn list_candidates(&self, status: &str, limit: usize) -> Result<Vec<HistoryCandidate>, String> {
+    pub fn list_candidates(
+        &self,
+        status: &str,
+        limit: usize,
+    ) -> Result<Vec<HistoryCandidate>, String> {
         let conn = lock(self)?;
         let mut statement = conn
             .prepare(
@@ -1939,10 +2122,16 @@ impl HistoryStore {
         .map_err(db_err)
     }
 
-    pub fn search_candidates(&self, query: &str, limit: usize) -> Result<Vec<HistoryCandidate>, String> {
+    pub fn search_candidates(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<HistoryCandidate>, String> {
         let all = self.list_candidates("candidate", 500)?;
         let tokens = query
-            .split(|ch: char| ch.is_whitespace() || matches!(ch, '，' | '、' | ',' | '；' | ';' | '/' | '|'))
+            .split(|ch: char| {
+                ch.is_whitespace() || matches!(ch, '，' | '、' | ',' | '；' | ';' | '/' | '|')
+            })
             .map(|token| token.trim().to_lowercase())
             .filter(|token| !token.is_empty())
             .collect::<Vec<_>>();
@@ -1953,13 +2142,18 @@ impl HistoryStore {
         let mut scored = all
             .into_iter()
             .filter_map(|item| {
-                let hay = format!("{} {} {}", item.title, item.work_title, item.snippet).to_lowercase();
+                let hay =
+                    format!("{} {} {}", item.title, item.work_title, item.snippet).to_lowercase();
                 let score = tokens.iter().filter(|token| hay.contains(*token)).count();
                 (score > 0).then_some((score, item.created_at, item))
             })
             .collect::<Vec<_>>();
         scored.sort_by(|left, right| right.0.cmp(&left.0).then(right.1.cmp(&left.1)));
-        Ok(scored.into_iter().take(limit).map(|(_, _, item)| item).collect())
+        Ok(scored
+            .into_iter()
+            .take(limit)
+            .map(|(_, _, item)| item)
+            .collect())
     }
 
     pub fn note_citation(&self, id: &str) -> Result<NoteCitation, String> {
@@ -2013,7 +2207,12 @@ impl HistoryStore {
         Ok(rows)
     }
 
-    pub fn set_note_citation_original(&self, id: &str, text: &str, url: Option<&str>) -> Result<NoteCitation, String> {
+    pub fn set_note_citation_original(
+        &self,
+        id: &str,
+        text: &str,
+        url: Option<&str>,
+    ) -> Result<NoteCitation, String> {
         let text = text.trim();
         if text.is_empty() {
             return Err("原文不能为空".into());
@@ -2095,7 +2294,8 @@ impl HistoryStore {
         Ok(())
     }
 
-    pub fn add_note_citation(&self, input: NoteCitationInput) -> Result<NoteCitation, String> {        let note_id = input.note_id.trim();
+    pub fn add_note_citation(&self, input: NoteCitationInput) -> Result<NoteCitation, String> {
+        let note_id = input.note_id.trim();
         let note_quote = input.note_quote.trim();
         if note_id.is_empty() || note_quote.is_empty() {
             return Err("缺少笔记 id 或笔记原句".into());
@@ -2117,20 +2317,38 @@ impl HistoryStore {
         if !passage_id.is_empty() {
             let (passage, source) = self.passage_with_source(&passage_id)?;
             work_title = source.work_title.clone();
-            section_title = if passage.chapter.is_empty() { source.section_title.clone() } else { passage.chapter.clone() };
+            section_title = if passage.chapter.is_empty() {
+                source.section_title.clone()
+            } else {
+                passage.chapter.clone()
+            };
             author = source.author.clone();
-            volume = if passage.volume.is_empty() { source.volume.clone() } else { passage.volume.clone() };
+            volume = if passage.volume.is_empty() {
+                source.volume.clone()
+            } else {
+                passage.volume.clone()
+            };
             page = passage.page.clone();
             original_text = passage.original_text.clone();
             locator = passage.locator.clone();
-            if url.is_empty() { url = if !source.url.is_empty() { source.url.clone() } else { source.scan_url.clone() }; }
+            if url.is_empty() {
+                url = if !source.url.is_empty() {
+                    source.url.clone()
+                } else {
+                    source.scan_url.clone()
+                };
+            }
             source_id = source.id;
             status = "found".into();
         } else if !input.candidate_id.trim().is_empty() {
             let candidate = self
                 .candidate_by_id(input.candidate_id.trim())?
                 .ok_or_else(|| "候选来源不存在".to_string())?;
-            work_title = if candidate.work_title.is_empty() { candidate.title.clone() } else { candidate.work_title.clone() };
+            work_title = if candidate.work_title.is_empty() {
+                candidate.title.clone()
+            } else {
+                candidate.work_title.clone()
+            };
             section_title = candidate.section_title.clone();
             url = candidate.url.clone();
             snippet = candidate.snippet.clone();
@@ -2139,7 +2357,12 @@ impl HistoryStore {
         }
 
         if status.is_empty() {
-            status = if original_text.is_empty() { "candidate" } else { "found" }.into();
+            status = if original_text.is_empty() {
+                "candidate"
+            } else {
+                "found"
+            }
+            .into();
         }
         if work_title.is_empty() && original_text.is_empty() {
             return Err("出处至少要有书名或原文".into());
@@ -2229,7 +2452,8 @@ impl HistoryStore {
             return Err("候选不存在".into());
         }
         drop(conn);
-        self.candidate_by_id(id)?.ok_or_else(|| "候选更新后读取失败".to_string())
+        self.candidate_by_id(id)?
+            .ok_or_else(|| "候选更新后读取失败".to_string())
     }
 
     pub fn cache_get(&self, key: &str, max_age_ms: i64) -> Result<Option<CachedPage>, String> {
@@ -2263,7 +2487,14 @@ impl HistoryStore {
              ON CONFLICT(key) DO UPDATE SET
                provider = excluded.provider, url = excluded.url, title = excluded.title,
                text = excluded.text, fetched_at = excluded.fetched_at",
-            params![page.key, page.provider, page.url, page.title, page.text, page.fetched_at],
+            params![
+                page.key,
+                page.provider,
+                page.url,
+                page.title,
+                page.text,
+                page.fetched_at
+            ],
         )
         .map_err(db_err)?;
         Ok(())
@@ -2317,19 +2548,25 @@ impl HistoryStore {
 
     pub fn delete_citation(&self, id: &str) -> Result<(), String> {
         let conn = lock(self)?;
-        conn.execute("DELETE FROM citations WHERE id = ?1", params![id]).map_err(db_err)?;
+        conn.execute("DELETE FROM citations WHERE id = ?1", params![id])
+            .map_err(db_err)?;
         Ok(())
     }
 
     pub fn delete_passage(&self, id: &str) -> Result<(), String> {
         let conn = lock(self)?;
         let citations: i64 = conn
-            .query_row("SELECT COUNT(*) FROM citations WHERE passage_id = ?1", params![id], |row| row.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM citations WHERE passage_id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
             .map_err(db_err)?;
         if citations > 0 {
             return Err(format!("这段原文还有 {citations} 条引用，先解除引用再删除"));
         }
-        conn.execute("DELETE FROM source_passages WHERE id = ?1", params![id]).map_err(db_err)?;
+        conn.execute("DELETE FROM source_passages WHERE id = ?1", params![id])
+            .map_err(db_err)?;
         Ok(())
     }
 
@@ -2345,8 +2582,13 @@ impl HistoryStore {
         if citations > 0 {
             return Err(format!("这份史料还有 {citations} 条引用，先解除引用再删除"));
         }
-        conn.execute("DELETE FROM source_passages WHERE source_id = ?1", params![id]).map_err(db_err)?;
-        conn.execute("DELETE FROM sources WHERE id = ?1", params![id]).map_err(db_err)?;
+        conn.execute(
+            "DELETE FROM source_passages WHERE source_id = ?1",
+            params![id],
+        )
+        .map_err(db_err)?;
+        conn.execute("DELETE FROM sources WHERE id = ?1", params![id])
+            .map_err(db_err)?;
         Ok(())
     }
 
@@ -2452,7 +2694,14 @@ impl HistoryStore {
                     note_ids.push(note_id.clone());
                 }
             }
-            facts_out.push(EventFact { id: fact_id, text, status, historical_status, claim_kind, note_ids: notes });
+            facts_out.push(EventFact {
+                id: fact_id,
+                text,
+                status,
+                historical_status,
+                claim_kind,
+                note_ids: notes,
+            });
         }
         let mut source_stmt = conn
             .prepare(
@@ -2475,7 +2724,12 @@ impl HistoryStore {
                 sources.push(source);
             }
         }
-        Ok(Some(EventDetail { event, facts: facts_out, sources, note_ids }))
+        Ok(Some(EventDetail {
+            event,
+            facts: facts_out,
+            sources,
+            note_ids,
+        }))
     }
 
     pub fn save_event(&self, input: EventInput) -> Result<HistoryEvent, String> {
@@ -2484,7 +2738,11 @@ impl HistoryStore {
             return Err("事件名不能为空".into());
         }
         let now = now_ms();
-        let id = if input.id.trim().is_empty() { new_id("event") } else { input.id.trim().to_string() };
+        let id = if input.id.trim().is_empty() {
+            new_id("event")
+        } else {
+            input.id.trim().to_string()
+        };
         let conn = lock(self)?;
         conn.execute(
             "INSERT INTO history_events
@@ -2521,14 +2779,22 @@ impl HistoryStore {
         let conn = lock(self)?;
         if !event_id.trim().is_empty() {
             let exists: Option<String> = conn
-                .query_row("SELECT id FROM history_events WHERE id = ?1", params![event_id], |row| row.get(0))
+                .query_row(
+                    "SELECT id FROM history_events WHERE id = ?1",
+                    params![event_id],
+                    |row| row.get(0),
+                )
                 .optional()
                 .map_err(db_err)?;
             if exists.is_none() {
                 return Err("事件不存在".into());
             }
         }
-        let domain = if event_id.trim().is_empty() { "general" } else { "history" };
+        let domain = if event_id.trim().is_empty() {
+            "general"
+        } else {
+            "history"
+        };
         conn.execute(
             "UPDATE facts SET event_id = ?2, domain = ?3, updated_at = ?4 WHERE id = ?1",
             params![fact_id, event_id.trim(), domain, now_ms()],
@@ -2537,7 +2803,12 @@ impl HistoryStore {
         Ok(())
     }
 
-    pub fn set_fact_history(&self, fact_id: &str, historical_status: &str, claim_kind: &str) -> Result<(), String> {
+    pub fn set_fact_history(
+        &self,
+        fact_id: &str,
+        historical_status: &str,
+        claim_kind: &str,
+    ) -> Result<(), String> {
         let status = historical_status_or_empty(historical_status.trim());
         if !historical_status.trim().is_empty() && status.is_empty() {
             return Err("未知的历史状态".into());
@@ -2556,7 +2827,9 @@ impl HistoryStore {
 
 fn note_ids_for_fact(conn: &Connection, fact_id: &str) -> Result<Vec<String>, String> {
     let mut statement = conn
-        .prepare("SELECT DISTINCT note_id FROM note_fact_mentions WHERE fact_id = ?1 ORDER BY note_id")
+        .prepare(
+            "SELECT DISTINCT note_id FROM note_fact_mentions WHERE fact_id = ?1 ORDER BY note_id",
+        )
         .map_err(db_err)?;
     let rows = statement
         .query_map(params![fact_id], |row| row.get::<_, String>(0))
@@ -2572,7 +2845,11 @@ mod tests {
     use crate::production::facts::{FactEvidenceInput, FactStore};
 
     fn temp_dir(prefix: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("yebian-history-{}-{}", prefix, Uuid::new_v4().simple()));
+        let dir = std::env::temp_dir().join(format!(
+            "yebian-history-{}-{}",
+            prefix,
+            Uuid::new_v4().simple()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -2594,7 +2871,9 @@ mod tests {
         let dir = temp_dir("candidates");
         let path = dir.join("history.sqlite");
         let facts = FactStore::open(&path).unwrap();
-        let fact_id = facts.record_candidate("note-a", "run-a", "测试候选事实。", "", "", &[]).unwrap();
+        let fact_id = facts
+            .record_candidate("note-a", "run-a", "测试候选事实。", "", "", &[])
+            .unwrap();
         let history = HistoryStore::open(&path).unwrap();
         let first = HistoryCandidateInput {
             provider: "ctext".into(),
@@ -2617,7 +2896,9 @@ mod tests {
             section_title: "卷三百八".into(),
             ..Default::default()
         };
-        let saved = history.replace_candidates(&fact_id, &[first, second]).unwrap();
+        let saved = history
+            .replace_candidates(&fact_id, &[first, second])
+            .unwrap();
         assert_eq!(saved.len(), 2);
         assert_eq!(saved[0].provider, "ctext");
         assert_eq!(saved[1].status, "cited");
@@ -2662,7 +2943,9 @@ mod tests {
         let dir = temp_dir("citation");
         let path = dir.join("history.sqlite");
         let facts = FactStore::open(&path).unwrap();
-        let fact_id = facts.record_candidate("note-a", "run-a", "周瑜判断曹军不过十五六万。", "", "", &[]).unwrap();
+        let fact_id = facts
+            .record_candidate("note-a", "run-a", "周瑜判断曹军不过十五六万。", "", "", &[])
+            .unwrap();
         let history = HistoryStore::open(&path).unwrap();
         let source = history.save_source(source_input("三国志")).unwrap();
         let passage = history
@@ -2690,15 +2973,17 @@ mod tests {
         let detail = history.get_source(&source.id).unwrap().expect("source");
         assert_eq!(detail.passages.len(), 1);
         assert_eq!(detail.facts.len(), 1);
-        assert!(history
-            .save_citation(CitationInput {
-                fact_id,
-                passage_id: passage.id,
-                relation: "supports".into(),
-                quote: "这句话不在原文里".into(),
-                ..Default::default()
-            })
-            .is_err());
+        assert!(
+            history
+                .save_citation(CitationInput {
+                    fact_id,
+                    passage_id: passage.id,
+                    relation: "supports".into(),
+                    quote: "这句话不在原文里".into(),
+                    ..Default::default()
+                })
+                .is_err()
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -2707,7 +2992,9 @@ mod tests {
         let dir = temp_dir("event");
         let path = dir.join("history.sqlite");
         let facts = FactStore::open(&path).unwrap();
-        let fact_id = facts.record_candidate("note-a", "run-a", "赤壁之战发生于建安十三年。", "", "", &[]).unwrap();
+        let fact_id = facts
+            .record_candidate("note-a", "run-a", "赤壁之战发生于建安十三年。", "", "", &[])
+            .unwrap();
         let history = HistoryStore::open(&path).unwrap();
         let event = history
             .save_event(EventInput {
@@ -2730,7 +3017,9 @@ mod tests {
         let dir = temp_dir("migration");
         let path = dir.join("history.sqlite");
         let facts = FactStore::open(&path).unwrap();
-        let fact_id = facts.record_candidate("note-a", "run-a", "测试迁移事实。", "", "", &[]).unwrap();
+        let fact_id = facts
+            .record_candidate("note-a", "run-a", "测试迁移事实。", "", "", &[])
+            .unwrap();
         facts
             .record_verification(
                 &fact_id,
@@ -2749,7 +3038,15 @@ mod tests {
         let history = HistoryStore::open(&path).unwrap();
         assert!(history.list_sources("", "", 10).unwrap().is_empty());
         assert!(history.fact_citations(&fact_id).unwrap().is_empty());
-        assert_eq!(facts.get_fact(&fact_id).unwrap().expect("fact").evidence.len(), 1);
+        assert_eq!(
+            facts
+                .get_fact(&fact_id)
+                .unwrap()
+                .expect("fact")
+                .evidence
+                .len(),
+            1
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -2758,7 +3055,9 @@ mod tests {
         let dir = temp_dir("candidate-search");
         let path = dir.join("history.sqlite");
         let facts = FactStore::open(&path).unwrap();
-        let fact_id = facts.record_candidate("note-a", "run-a", "薛安都事迹。", "", "", &[]).unwrap();
+        let fact_id = facts
+            .record_candidate("note-a", "run-a", "薛安都事迹。", "", "", &[])
+            .unwrap();
         let history = HistoryStore::open(&path).unwrap();
         history
             .replace_candidates(
@@ -2802,7 +3101,12 @@ mod tests {
         assert_eq!(rows[0].work_title, "宋书");
         let punctuated = history.search_candidates("宋书，薛安都", 10).unwrap();
         assert_eq!(punctuated[0].work_title, "宋书");
-        assert!(history.search_candidates("完全不存在的词", 10).unwrap().is_empty());
+        assert!(
+            history
+                .search_candidates("完全不存在的词", 10)
+                .unwrap()
+                .is_empty()
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -2871,11 +3175,17 @@ mod tests {
                 "",
                 "范晔",
                 "南朝宋",
-                &format!("{}建安二十二年，大疫。{}", "前文。".repeat(30), "后文。".repeat(30)),
+                &format!(
+                    "{}建安二十二年，大疫。{}",
+                    "前文。".repeat(30),
+                    "后文。".repeat(30)
+                ),
             )
             .unwrap();
         assert!(report.passages >= 1);
-        let hits = history.local_passages("后汉书·五行志", "建安二十二年，大疫。", 3).unwrap();
+        let hits = history
+            .local_passages("后汉书·五行志", "建安二十二年，大疫。", 3)
+            .unwrap();
         assert!(!hits.is_empty());
         assert!(hits[0].original_text.contains("建安二十二年"));
         let page = history
@@ -2904,7 +3214,14 @@ mod tests {
             "前文。".repeat(30)
         );
         history
-            .import_local_work("资治通鉴", "宋纪", "卷第一百三十二", "司马光", "北宋", &text)
+            .import_local_work(
+                "资治通鉴",
+                "宋纪",
+                "卷第一百三十二",
+                "司马光",
+                "北宋",
+                &text,
+            )
             .unwrap();
         let hits = history
             .local_candidates("一个月后，即467年正月，张永只能率军向南撤退", 3)
@@ -2917,7 +3234,10 @@ mod tests {
             .unwrap();
         assert!(unrelated.is_empty());
         let paraphrase = history
-            .local_candidates("他从努尔哈赤手里接过的后金，虽不能说是烂摊子，但问题很多", 3)
+            .local_candidates(
+                "他从努尔哈赤手里接过的后金，虽不能说是烂摊子，但问题很多",
+                3,
+            )
             .unwrap();
         assert!(paraphrase.is_empty());
         let names_only = history

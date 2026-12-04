@@ -5,7 +5,7 @@ use chrono::{Datelike, Local, TimeZone};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
 use super::{
@@ -247,22 +247,92 @@ impl ProductionStore {
             ",
         )
         .map_err(db_err)?;
-        ensure_column(&conn, "production_jobs", "provider", "TEXT NOT NULL DEFAULT ''")?;
-        ensure_column(&conn, "production_jobs", "model", "TEXT NOT NULL DEFAULT ''")?;
-        ensure_column(&conn, "production_jobs", "vault_path", "TEXT NOT NULL DEFAULT ''")?;
-        ensure_column(&conn, "production_jobs", "config_json", "TEXT NOT NULL DEFAULT ''")?;
-        ensure_column(&conn, "production_jobs", "checkpoint_at", "INTEGER NOT NULL DEFAULT 0")?;
-        ensure_column(&conn, "production_jobs", "auto", "INTEGER NOT NULL DEFAULT 0")?;
-        ensure_column(&conn, "production_jobs", "retry_count", "INTEGER NOT NULL DEFAULT 0")?;
-        ensure_column(&conn, "production_jobs", "next_retry_at", "INTEGER NOT NULL DEFAULT 0")?;
-        ensure_column(&conn, "production_jobs", "last_error_kind", "TEXT NOT NULL DEFAULT ''")?;
+        ensure_column(
+            &conn,
+            "production_jobs",
+            "provider",
+            "TEXT NOT NULL DEFAULT ''",
+        )?;
+        ensure_column(
+            &conn,
+            "production_jobs",
+            "model",
+            "TEXT NOT NULL DEFAULT ''",
+        )?;
+        ensure_column(
+            &conn,
+            "production_jobs",
+            "vault_path",
+            "TEXT NOT NULL DEFAULT ''",
+        )?;
+        ensure_column(
+            &conn,
+            "production_jobs",
+            "config_json",
+            "TEXT NOT NULL DEFAULT ''",
+        )?;
+        ensure_column(
+            &conn,
+            "production_jobs",
+            "checkpoint_at",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        ensure_column(
+            &conn,
+            "production_jobs",
+            "auto",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        ensure_column(
+            &conn,
+            "production_jobs",
+            "retry_count",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        ensure_column(
+            &conn,
+            "production_jobs",
+            "next_retry_at",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        ensure_column(
+            &conn,
+            "production_jobs",
+            "last_error_kind",
+            "TEXT NOT NULL DEFAULT ''",
+        )?;
         // The note engine replaced the webview pending-task handoff.
         let _ = conn.execute("DROP TABLE IF EXISTS production_agent_tasks", []);
-        ensure_column(&conn, "production_subscriptions", "last_message", "TEXT NOT NULL DEFAULT ''")?;
-        ensure_column(&conn, "production_seen_videos", "attempts", "INTEGER NOT NULL DEFAULT 0")?;
-        ensure_column(&conn, "production_seen_videos", "last_error", "TEXT NOT NULL DEFAULT ''")?;
-        ensure_column(&conn, "production_seen_videos", "next_attempt_at", "INTEGER NOT NULL DEFAULT 0")?;
-        ensure_column(&conn, "production_seen_videos", "finished_at", "INTEGER NOT NULL DEFAULT 0")?;
+        ensure_column(
+            &conn,
+            "production_subscriptions",
+            "last_message",
+            "TEXT NOT NULL DEFAULT ''",
+        )?;
+        ensure_column(
+            &conn,
+            "production_seen_videos",
+            "attempts",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        ensure_column(
+            &conn,
+            "production_seen_videos",
+            "last_error",
+            "TEXT NOT NULL DEFAULT ''",
+        )?;
+        ensure_column(
+            &conn,
+            "production_seen_videos",
+            "next_attempt_at",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        ensure_column(
+            &conn,
+            "production_seen_videos",
+            "finished_at",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
         migrate_auto_daily_cap(&conn)?;
         // Existing auto jobs were created before the dedicated column existed.
         // Their options_json still carries the flag, so backfill once instead
@@ -295,18 +365,26 @@ impl ProductionStore {
             [],
         )
         .map_err(db_err)?;
-        Ok(Self { conn: Arc::new(Mutex::new(conn)) })
+        Ok(Self {
+            conn: Arc::new(Mutex::new(conn)),
+        })
     }
 
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, Connection>, String> {
-        self.conn.lock().map_err(|_| "production database lock poisoned".to_string())
+        self.conn
+            .lock()
+            .map_err(|_| "production database lock poisoned".to_string())
     }
 
     pub fn get_setting(&self, key: &str) -> Result<Option<String>, String> {
         let conn = self.lock()?;
-        conn.query_row("SELECT value FROM settings WHERE key = ?1", params![key], |row| row.get(0))
-            .optional()
-            .map_err(db_err)
+        conn.query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            params![key],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(db_err)
     }
 
     pub fn set_setting(&self, key: &str, value: &str) -> Result<(), String> {
@@ -328,7 +406,10 @@ impl ProductionStore {
     }
 
     fn setting_or(&self, key: &str, fallback: &str) -> String {
-        self.get_setting(key).ok().flatten().unwrap_or_else(|| fallback.to_string())
+        self.get_setting(key)
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| fallback.to_string())
     }
 
     fn setting_number(&self, key: &str, fallback: f64) -> f64 {
@@ -353,27 +434,36 @@ impl ProductionStore {
             .ok()
             .flatten()
             .and_then(|raw| serde_json::from_str(&raw).ok());
-        let cookies = self.get_setting("production.bili.cookies").ok().flatten().unwrap_or_default();
+        let cookies = self
+            .get_setting("production.bili.cookies")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
         let ai_provider = self.setting_or("production.ai.provider", "deepseek");
         let asr_engine = self.setting_or("production.asr.engine", "mimo");
         let asr_model = self.setting_or("production.asr.model", DEFAULT_ASR_MODEL);
-        let asr_price_per_minute = crate::production::providers::known_asr_price_per_minute(
-            &asr_engine,
-            &asr_model,
-        )
-        .unwrap_or(0.0);
+        let asr_price_per_minute =
+            crate::production::providers::known_asr_price_per_minute(&asr_engine, &asr_model)
+                .unwrap_or(0.0);
         ProductionSettings {
             has_ai_key: !self.ai_key(&ai_provider).is_empty(),
             ai_provider,
             ai_protocol: self.setting_or("production.ai.protocol", "openai"),
             ai_base_url: self.setting_or("production.ai.base_url", DEFAULT_AI_BASE),
             ai_model: self.setting_or("production.ai.model", DEFAULT_AI_MODEL),
-            ai_exchange_rate: self.setting_number("production.ai.exchange_rate", 7.2).max(0.01),
+            ai_exchange_rate: self
+                .setting_number("production.ai.exchange_rate", 7.2)
+                .max(0.01),
             monthly_budget_cny: self.setting_number("production.monthly_budget_cny", 0.0),
             asr_engine,
             asr_base_url: self.setting_or("production.asr.base_url", DEFAULT_ASR_BASE),
             asr_model,
-            has_asr_key: !self.get_setting("production.asr.api_key").ok().flatten().unwrap_or_default().is_empty(),
+            has_asr_key: !self
+                .get_setting("production.asr.api_key")
+                .ok()
+                .flatten()
+                .unwrap_or_default()
+                .is_empty(),
             asr_fallback_base_url: self.setting_or("production.asr.fallback.base_url", ""),
             asr_fallback_model: self.setting_or("production.asr.fallback.model", "whisper-small"),
             has_asr_fallback_key: !self
@@ -384,18 +474,27 @@ impl ProductionStore {
                 .is_empty(),
             asr_price_per_minute,
             search_provider: self.setting_or("production.search.provider", "deepseek"),
-            has_search_key: !self.get_setting("production.search.api_key").ok().flatten().unwrap_or_default().is_empty(),
+            has_search_key: !self
+                .get_setting("production.search.api_key")
+                .ok()
+                .flatten()
+                .unwrap_or_default()
+                .is_empty(),
             has_ctext_key: !self
                 .get_setting("production.history.ctext_api_key")
                 .ok()
                 .flatten()
                 .unwrap_or_default()
                 .is_empty(),
-            search_max_results: self.setting_number("production.search.max_results", 5.0).max(1.0) as u32,
+            search_max_results: self
+                .setting_number("production.search.max_results", 5.0)
+                .max(1.0) as u32,
             rag_enabled: self.setting_bool("production.rag.enabled", true),
-            rag_base_url: self.setting_or("production.rag.base_url", "https://api.siliconflow.cn/v1"),
+            rag_base_url: self
+                .setting_or("production.rag.base_url", "https://api.siliconflow.cn/v1"),
             rag_embedding_model: self.setting_or("production.rag.embedding_model", "BAAI/bge-m3"),
-            rag_rerank_model: self.setting_or("production.rag.rerank_model", "BAAI/bge-reranker-v2-m3"),
+            rag_rerank_model: self
+                .setting_or("production.rag.rerank_model", "BAAI/bge-reranker-v2-m3"),
             has_rag_key: !self
                 .get_setting("production.rag.api_key")
                 .ok()
@@ -420,7 +519,10 @@ impl ProductionStore {
                     .is_empty()
             }),
             bili_logged_in: !cookies.is_empty(),
-            bili_name: account.as_ref().map(|item| item.name.clone()).unwrap_or_default(),
+            bili_name: account
+                .as_ref()
+                .map(|item| item.name.clone())
+                .unwrap_or_default(),
             bili_mid: account.as_ref().map(|item| item.mid).unwrap_or(0),
             default_template: self.setting_or("production.default_template", "ai-note"),
             retries: self.setting_number("production.retries", 2.0).max(0.0) as u32,
@@ -447,22 +549,70 @@ impl ProductionStore {
             ("production.asr.engine", input.asr_engine.clone()),
             ("production.asr.base_url", input.asr_base_url.clone()),
             ("production.asr.model", input.asr_model.clone()),
-            ("production.asr.fallback.base_url", input.asr_fallback_base_url.clone()),
-            ("production.asr.fallback.model", input.asr_fallback_model.clone()),
-            ("production.asr.fallback.api_key", input.asr_fallback_key.clone().filter(|value| !value.trim().is_empty())),
+            (
+                "production.asr.fallback.base_url",
+                input.asr_fallback_base_url.clone(),
+            ),
+            (
+                "production.asr.fallback.model",
+                input.asr_fallback_model.clone(),
+            ),
+            (
+                "production.asr.fallback.api_key",
+                input
+                    .asr_fallback_key
+                    .clone()
+                    .filter(|value| !value.trim().is_empty()),
+            ),
             ("production.search.provider", input.search_provider.clone()),
-            ("production.default_template", input.default_template.clone()),
+            (
+                "production.default_template",
+                input.default_template.clone(),
+            ),
             ("production.default_prompt", input.default_prompt.clone()),
             ("production.ffmpeg_path", input.ffmpeg_path.clone()),
-            ("production.asr.api_key", input.asr_key.clone().filter(|value| !value.trim().is_empty())),
-            ("production.search.api_key", input.search_key.clone().filter(|value| !value.trim().is_empty())),
-            ("production.history.ctext_api_key", input.ctext_key.clone().filter(|value| !value.trim().is_empty())),
-            ("production.ai.exchange_rate", input.ai_exchange_rate.map(|value| value.to_string())),
-            ("production.monthly_budget_cny", input.monthly_budget_cny.map(|value| value.to_string())),
-            ("production.asr.price_per_minute", input.asr_price_per_minute.map(|value| value.to_string())),
+            (
+                "production.asr.api_key",
+                input
+                    .asr_key
+                    .clone()
+                    .filter(|value| !value.trim().is_empty()),
+            ),
+            (
+                "production.search.api_key",
+                input
+                    .search_key
+                    .clone()
+                    .filter(|value| !value.trim().is_empty()),
+            ),
+            (
+                "production.history.ctext_api_key",
+                input
+                    .ctext_key
+                    .clone()
+                    .filter(|value| !value.trim().is_empty()),
+            ),
+            (
+                "production.ai.exchange_rate",
+                input.ai_exchange_rate.map(|value| value.to_string()),
+            ),
+            (
+                "production.monthly_budget_cny",
+                input.monthly_budget_cny.map(|value| value.to_string()),
+            ),
+            (
+                "production.asr.price_per_minute",
+                input.asr_price_per_minute.map(|value| value.to_string()),
+            ),
             ("production.rag.base_url", input.rag_base_url.clone()),
-            ("production.rag.embedding_model", input.rag_embedding_model.clone()),
-            ("production.rag.rerank_model", input.rag_rerank_model.clone()),
+            (
+                "production.rag.embedding_model",
+                input.rag_embedding_model.clone(),
+            ),
+            (
+                "production.rag.rerank_model",
+                input.rag_rerank_model.clone(),
+            ),
             (
                 "production.visual.judge.base_url",
                 input.visual_base_url.clone(),
@@ -474,8 +624,15 @@ impl ProductionStore {
                 self.set_setting(key, value.trim())?;
             }
         }
-        if let Some(key) = input.ai_key.as_ref().filter(|value| !value.trim().is_empty()) {
-            let provider = input.ai_provider.clone().unwrap_or_else(|| self.setting_or("production.ai.provider", "deepseek"));
+        if let Some(key) = input
+            .ai_key
+            .as_ref()
+            .filter(|value| !value.trim().is_empty())
+        {
+            let provider = input
+                .ai_provider
+                .clone()
+                .unwrap_or_else(|| self.setting_or("production.ai.provider", "deepseek"));
             self.set_setting(&format!("production.ai.api_key.{provider}"), key.trim())?;
         }
         if let Some(value) = input.search_max_results {
@@ -493,7 +650,11 @@ impl ProductionStore {
         if let Some(value) = input.rag_enabled {
             self.set_setting("production.rag.enabled", if value { "1" } else { "0" })?;
         }
-        if let Some(key) = input.rag_key.as_ref().filter(|value| !value.trim().is_empty()) {
+        if let Some(key) = input
+            .rag_key
+            .as_ref()
+            .filter(|value| !value.trim().is_empty())
+        {
             self.set_setting("production.rag.api_key", key.trim())?;
         }
         if let Some(value) = input.visual_enabled {
@@ -510,7 +671,10 @@ impl ProductionStore {
             self.set_setting("production.visual.judge.api_key", key.trim())?;
         }
         if let Some(fields) = &input.default_fields {
-            self.set_setting("production.default_fields", &serde_json::to_string(fields).map_err(|e| e.to_string())?)?;
+            self.set_setting(
+                "production.default_fields",
+                &serde_json::to_string(fields).map_err(|e| e.to_string())?,
+            )?;
         }
         if let Some(items) = &input.glossary {
             if items.len() > 100 {
@@ -532,7 +696,9 @@ impl ProductionStore {
                     .filter(|value| !value.is_empty())
                     .collect();
                 if aliases.len() > 20 || aliases.iter().any(|value| value.chars().count() > 80) {
-                    return Err(format!("术语「{canonical}」的别名最多 20 个、每个最多 80 字"));
+                    return Err(format!(
+                        "术语「{canonical}」的别名最多 20 个、每个最多 80 字"
+                    ));
                 }
                 let context: Vec<String> = item
                     .context
@@ -541,7 +707,9 @@ impl ProductionStore {
                     .filter(|value| !value.is_empty())
                     .collect();
                 if context.len() > 20 || context.iter().any(|value| value.chars().count() > 80) {
-                    return Err(format!("术语「{canonical}」的上下文词最多 20 个、每个最多 80 字"));
+                    return Err(format!(
+                        "术语「{canonical}」的上下文词最多 20 个、每个最多 80 字"
+                    ));
                 }
                 terms.push(super::terms::GlossaryTerm {
                     canonical: canonical.to_string(),
@@ -552,26 +720,210 @@ impl ProductionStore {
             }
             self.set_setting(
                 "production.glossary",
-                &serde_json::to_string(&super::terms::Glossary { terms }).map_err(|e| e.to_string())?,
+                &serde_json::to_string(&super::terms::Glossary { terms })
+                    .map_err(|e| e.to_string())?,
             )?;
         }
         Ok(())
     }
 
     pub fn note_id_for(template_id: &str, source: &SourceSpec) -> String {
-        stable_note_id(template_id, &source_key(source))
+        let _ = template_id;
+        stable_note_id(&source_key(source))
     }
 
-    pub fn create_job(&self, root: &Path, request: StartJobRequest, template: &TemplateInfo) -> Result<Job, String> {
+    pub fn source_key_for(source: &SourceSpec) -> String {
+        source_key(source)
+    }
+
+    /// Resolve the note that should receive the next revision for this source.
+    /// The template is deliberately not part of the identity: AI 成稿、技术笔记
+    /// 和旧式流水线读同一段素材时，都应该落在同一篇笔记的历史里。
+    pub fn resolve_note_id(&self, root: &Path, template_id: &str, source: &SourceSpec) -> String {
+        let key = source_key(source);
+        if let Some(note_id) = self.existing_note_for_source(root, &source.kind, &key) {
+            return note_id;
+        }
+        let legacy = legacy_note_id(template_id, &key);
+        if crate::artifact::registry_for_note(root, &legacy).is_some() {
+            return legacy;
+        }
+        stable_note_id(&key)
+    }
+
+    fn existing_note_for_source(&self, root: &Path, kind: &str, key: &str) -> Option<String> {
+        let registry: HashMap<String, crate::artifact::StudioArtifact> =
+            crate::artifact::read_registry(root)
+                .into_iter()
+                .map(|artifact| (artifact.note_id.clone(), artifact))
+                .collect();
+        let mut matches: Vec<&crate::artifact::StudioArtifact> = registry
+            .values()
+            .filter(|artifact| {
+                let same_key = artifact.source_key == key && !key.is_empty();
+                let same_url = kind == "bili"
+                    && artifact.source.as_ref().is_some_and(|source| {
+                        !source.url.is_empty() && source.url == source_url_from_key(key)
+                    });
+                let has_note =
+                    !artifact.note_rel_path.is_empty() && root.join(&artifact.note_rel_path).is_file();
+                (same_key || same_url) && has_note
+            })
+            .collect();
+        matches.sort_by(|left, right| left.generated_at.cmp(&right.generated_at));
+        if let Some(artifact) = matches.first() {
+            return Some(artifact.note_id.clone());
+        }
+        let conn = self.lock().ok()?;
+        let mut statement = conn
+            .prepare(
+                "SELECT note_id, source_json FROM production_jobs
+                 WHERE vault_path = ?1 AND source_kind = ?2 ORDER BY created_at ASC",
+            )
+            .ok()?;
+        let rows = statement
+            .query_map(params![root.to_string_lossy().to_string(), kind], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .ok()?;
+        for row in rows.flatten() {
+            let (note_id, raw) = row;
+            if note_id.trim().is_empty() || !registry.contains_key(&note_id) {
+                continue;
+            }
+            if let Ok(existing) = serde_json::from_str::<SourceSpec>(&raw) {
+                if source_key(&existing) == key {
+                    return Some(note_id);
+                }
+            }
+        }
+        None
+    }
+
+    /// All note ids that read the same source, including duplicates created
+    /// before the source-only identity. Old files stay where they are; the
+    /// reading pane uses this list to show their revisions together.
+    pub fn source_note_ids(&self, root: &Path, note_id: &str) -> Vec<String> {
+        let registry = crate::artifact::read_registry(root);
+        let current = registry.iter().find(|artifact| artifact.note_id == note_id);
+        let mut key = current
+            .map(|artifact| artifact.source_key.clone())
+            .unwrap_or_default();
+        let kind = current
+            .and_then(|artifact| artifact.source.as_ref())
+            .map(|source| source.kind.clone())
+            .unwrap_or_default();
+        let url = current
+            .and_then(|artifact| artifact.source.as_ref())
+            .map(|source| source.url.clone())
+            .unwrap_or_default();
+        if key.is_empty() {
+            if let Ok(Some(job_id)) = self.latest_job_for_note(note_id) {
+                if let Ok(Some(job)) = self.get_job(&job_id) {
+                    key = source_key(&job.source);
+                }
+            }
+        }
+
+        let mut found: HashMap<String, i64> = HashMap::new();
+        for artifact in &registry {
+            if artifact.note_id == note_id {
+                continue;
+            }
+            let same_key = !key.is_empty() && artifact.source_key == key;
+            let same_url = !url.is_empty()
+                && artifact
+                    .source
+                    .as_ref()
+                    .is_some_and(|source| source.url == url);
+            if !(same_key || same_url) {
+                continue;
+            }
+            // Archived duplicates keep their outbox/manual revisions after the
+            // visible file moves to the trash. Identity is the registry entry,
+            // not whether the Markdown file still exists.
+            if artifact.note_rel_path.is_empty() {
+                continue;
+            }
+            let at = chrono::DateTime::parse_from_rfc3339(&artifact.generated_at)
+                .map(|date| date.timestamp_millis())
+                .unwrap_or(0);
+            found
+                .entry(artifact.note_id.clone())
+                .and_modify(|current| *current = (*current).min(at))
+                .or_insert(at);
+        }
+
+        if !key.is_empty() {
+            if let Ok(conn) = self.lock() {
+                let query = if kind.is_empty() {
+                    "SELECT note_id, source_json, created_at FROM production_jobs WHERE vault_path = ?1"
+                } else {
+                    "SELECT note_id, source_json, created_at FROM production_jobs WHERE vault_path = ?1 AND source_kind = ?2"
+                };
+                if let Ok(mut statement) = conn.prepare(query) {
+                    let vault = root.to_string_lossy().to_string();
+                    let map_row = |row: &rusqlite::Row<'_>| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, String>(1)?,
+                            row.get::<_, i64>(2)?,
+                        ))
+                    };
+                    let rows = if kind.is_empty() {
+                        statement.query_map(params![vault], map_row)
+                    } else {
+                        statement.query_map(params![vault, kind], map_row)
+                    };
+                    if let Ok(rows) = rows {
+                        for (existing_id, raw, created_at) in rows.flatten() {
+                            if existing_id.is_empty() || existing_id == note_id {
+                                continue;
+                            }
+                            let Some(artifact) = registry.iter().find(|item| item.note_id == existing_id) else {
+                                continue;
+                            };
+                            if artifact.note_rel_path.is_empty() {
+                                continue;
+                            }
+                            let Ok(existing) = serde_json::from_str::<SourceSpec>(&raw) else {
+                                continue;
+                            };
+                            if source_key(&existing) == key {
+                                found
+                                    .entry(existing_id)
+                                    .and_modify(|current| *current = (*current).min(created_at))
+                                    .or_insert(created_at);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut siblings: Vec<(i64, String)> =
+            found.into_iter().map(|(id, at)| (at, id)).collect();
+        siblings.sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
+        let mut ids = vec![note_id.to_string()];
+        ids.extend(siblings.into_iter().map(|(_, id)| id));
+        ids
+    }
+
+    pub fn create_job(
+        &self,
+        root: &Path,
+        request: StartJobRequest,
+        template: &TemplateInfo,
+    ) -> Result<Job, String> {
         let id = format!("run_{}", uuid::Uuid::new_v4().simple());
         let timestamp = now_ms();
         let source_key = source_key(&request.source);
         let note_id = if !request.options.trace_note_id.trim().is_empty() {
             request.options.trace_note_id.trim().to_string()
         } else if request.options.conflict_action == "keep_both" {
-            stable_note_id(&request.template_id, &format!("{source_key}|keep_both|{timestamp}"))
+            stable_note_id(&format!("{source_key}|keep_both|{timestamp}"))
         } else {
-            stable_note_id(&request.template_id, &source_key)
+            self.resolve_note_id(root, &request.template_id, &request.source)
         };
         let note_rel_path = request.options.trace_note_path.trim().to_string();
         let title = if request.title.trim().is_empty() {
@@ -630,7 +982,10 @@ impl ProductionStore {
             note_id,
             note_rel_path,
             result: None,
-            usage: Usage { currency: "CNY".into(), ..Usage::default() },
+            usage: Usage {
+                currency: "CNY".into(),
+                ..Usage::default()
+            },
             created_at: timestamp,
             updated_at: timestamp,
             started_at: 0,
@@ -689,7 +1044,11 @@ impl ProductionStore {
         self.list_jobs_for_vault(limit, None)
     }
 
-    pub fn list_jobs_for_vault(&self, limit: usize, vault: Option<&str>) -> Result<Vec<Job>, String> {
+    pub fn list_jobs_for_vault(
+        &self,
+        limit: usize,
+        vault: Option<&str>,
+    ) -> Result<Vec<Job>, String> {
         let conn = self.lock()?;
         let mut statement = conn
             .prepare(
@@ -821,7 +1180,11 @@ impl ProductionStore {
         let conn = self.lock()?;
         conn.execute(
             "UPDATE production_jobs SET source_json = ?2, updated_at = ?3 WHERE id = ?1",
-            params![id, serde_json::to_string(source).map_err(|e| e.to_string())?, now_ms()],
+            params![
+                id,
+                serde_json::to_string(source).map_err(|e| e.to_string())?,
+                now_ms()
+            ],
         )
         .map_err(db_err)?;
         Ok(())
@@ -853,7 +1216,13 @@ impl ProductionStore {
         Ok(())
     }
 
-    pub fn set_step(&self, job_id: &str, index: usize, status: &str, detail: &str) -> Result<(), String> {
+    pub fn set_step(
+        &self,
+        job_id: &str,
+        index: usize,
+        status: &str,
+        detail: &str,
+    ) -> Result<(), String> {
         let conn = self.lock()?;
         conn.execute(
             "UPDATE production_steps SET status = ?3, detail = ?4 WHERE job_id = ?1 AND idx = ?2",
@@ -861,7 +1230,11 @@ impl ProductionStore {
         )
         .map_err(db_err)?;
         let total: i64 = conn
-            .query_row("SELECT COUNT(*) FROM production_steps WHERE job_id = ?1", params![job_id], |row| row.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM production_steps WHERE job_id = ?1",
+                params![job_id],
+                |row| row.get(0),
+            )
             .map_err(db_err)?;
         let done: i64 = conn
             .query_row(
@@ -879,7 +1252,11 @@ impl ProductionStore {
             .optional()
             .map_err(db_err)?
             .unwrap_or_default();
-        let percent = if total > 0 { (done * 100 / total).min(99) } else { 0 };
+        let percent = if total > 0 {
+            (done * 100 / total).min(99)
+        } else {
+            0
+        };
         conn.execute(
             "UPDATE production_jobs SET progress = ?2, current_step = ?3, updated_at = ?4 WHERE id = ?1",
             params![job_id, percent, current, now_ms()],
@@ -898,7 +1275,13 @@ impl ProductionStore {
         Ok(())
     }
 
-    pub fn finish(&self, job_id: &str, result: &JobResult, usage: &Usage, note_rel_path: &str) -> Result<(), String> {
+    pub fn finish(
+        &self,
+        job_id: &str,
+        result: &JobResult,
+        usage: &Usage,
+        note_rel_path: &str,
+    ) -> Result<(), String> {
         let conn = self.lock()?;
         let timestamp = now_ms();
         conn.execute(
@@ -925,7 +1308,11 @@ impl ProductionStore {
     pub fn fail(&self, job_id: &str, error: &str) -> Result<(), String> {
         let conn = self.lock()?;
         let current: String = conn
-            .query_row("SELECT status FROM production_jobs WHERE id = ?1", params![job_id], |row| row.get(0))
+            .query_row(
+                "SELECT status FROM production_jobs WHERE id = ?1",
+                params![job_id],
+                |row| row.get(0),
+            )
             .optional()
             .map_err(db_err)?
             .unwrap_or_default();
@@ -983,17 +1370,24 @@ impl ProductionStore {
         let mut conn = self.lock()?;
         let tx = conn.transaction().map_err(db_err)?;
         let timestamp = now_ms();
-        let changed = tx.execute(
-            "UPDATE production_jobs SET status = 'queued', progress = 0, current_step = '',
+        let changed = tx
+            .execute(
+                "UPDATE production_jobs SET status = 'queued', progress = 0, current_step = '',
                     error = '', result_json = '', usage_json = '{}', started_at = 0,
                     finished_at = 0, updated_at = ?2, provider = ?3, model = ?4,
                     config_json = '', checkpoint_at = 0, next_retry_at = 0,
                     last_error_kind = '',
                     vault_path = CASE WHEN vault_path = '' THEN ?5 ELSE vault_path END
              WHERE id = ?1 AND status IN ('error','cancelled','interrupted','success')",
-            params![id, timestamp, settings.ai_provider, settings.ai_model, root.to_string_lossy().to_string()],
-        )
-        .map_err(db_err)?;
+                params![
+                    id,
+                    timestamp,
+                    settings.ai_provider,
+                    settings.ai_model,
+                    root.to_string_lossy().to_string()
+                ],
+            )
+            .map_err(db_err)?;
         if changed == 0 {
             return Err("任务当前状态不能重跑（可能正在运行或已完成）".into());
         }
@@ -1042,7 +1436,12 @@ impl ProductionStore {
         Ok(())
     }
 
-    pub fn retry_candidates(&self, vault: &str, now: i64, limit: usize) -> Result<Vec<String>, String> {
+    pub fn retry_candidates(
+        &self,
+        vault: &str,
+        now: i64,
+        limit: usize,
+    ) -> Result<Vec<String>, String> {
         let conn = self.lock()?;
         let mut statement = conn
             .prepare(
@@ -1117,24 +1516,46 @@ impl ProductionStore {
 
     pub fn delete_job(&self, id: &str) -> Result<(), String> {
         let conn = self.lock()?;
-        conn.execute("DELETE FROM production_checkpoints WHERE job_id = ?1", params![id]).map_err(db_err)?;
-        conn.execute("DELETE FROM production_steps WHERE job_id = ?1", params![id]).map_err(db_err)?;
-        conn.execute("DELETE FROM production_logs WHERE job_id = ?1", params![id]).map_err(db_err)?;
-        conn.execute("DELETE FROM production_jobs WHERE id = ?1", params![id]).map_err(db_err)?;
+        conn.execute(
+            "DELETE FROM production_checkpoints WHERE job_id = ?1",
+            params![id],
+        )
+        .map_err(db_err)?;
+        conn.execute(
+            "DELETE FROM production_steps WHERE job_id = ?1",
+            params![id],
+        )
+        .map_err(db_err)?;
+        conn.execute("DELETE FROM production_logs WHERE job_id = ?1", params![id])
+            .map_err(db_err)?;
+        conn.execute("DELETE FROM production_jobs WHERE id = ?1", params![id])
+            .map_err(db_err)?;
         Ok(())
     }
 
-    pub fn job_ids_with_status(&self, statuses: &[&str], vault: Option<&str>) -> Result<Vec<String>, String> {
+    pub fn job_ids_with_status(
+        &self,
+        statuses: &[&str],
+        vault: Option<&str>,
+    ) -> Result<Vec<String>, String> {
         if statuses.is_empty() {
             return Ok(Vec::new());
         }
         let placeholders = vec!["?"; statuses.len()].join(",");
-        let vault_clause = if vault.is_some() { " AND vault_path = ?" } else { "" };
-        let sql = format!("SELECT id FROM production_jobs WHERE status IN ({placeholders}){vault_clause} ORDER BY created_at");
+        let vault_clause = if vault.is_some() {
+            " AND vault_path = ?"
+        } else {
+            ""
+        };
+        let sql = format!(
+            "SELECT id FROM production_jobs WHERE status IN ({placeholders}){vault_clause} ORDER BY created_at"
+        );
         let conn = self.lock()?;
         let mut statement = conn.prepare(&sql).map_err(db_err)?;
         let mut bind: Vec<&str> = statuses.to_vec();
-        if let Some(vault) = vault { bind.push(vault); }
+        if let Some(vault) = vault {
+            bind.push(vault);
+        }
         let params = rusqlite::params_from_iter(bind);
         let ids = statement
             .query_map(params, |row| row.get::<_, String>(0))
@@ -1148,10 +1569,20 @@ impl ProductionStore {
         let mut conn = self.lock()?;
         let tx = conn.transaction().map_err(db_err)?;
         for id in ids {
-            tx.execute("DELETE FROM production_checkpoints WHERE job_id = ?1", params![id]).map_err(db_err)?;
-            tx.execute("DELETE FROM production_steps WHERE job_id = ?1", params![id]).map_err(db_err)?;
-            tx.execute("DELETE FROM production_logs WHERE job_id = ?1", params![id]).map_err(db_err)?;
-            tx.execute("DELETE FROM production_jobs WHERE id = ?1", params![id]).map_err(db_err)?;
+            tx.execute(
+                "DELETE FROM production_checkpoints WHERE job_id = ?1",
+                params![id],
+            )
+            .map_err(db_err)?;
+            tx.execute(
+                "DELETE FROM production_steps WHERE job_id = ?1",
+                params![id],
+            )
+            .map_err(db_err)?;
+            tx.execute("DELETE FROM production_logs WHERE job_id = ?1", params![id])
+                .map_err(db_err)?;
+            tx.execute("DELETE FROM production_jobs WHERE id = ?1", params![id])
+                .map_err(db_err)?;
         }
         tx.commit().map_err(db_err)?;
         Ok(ids.len())
@@ -1254,7 +1685,12 @@ impl ProductionStore {
 
     /// Incremental log fetch for the live run page: only rows newer than
     /// `after_id`, oldest first.
-    pub fn logs_after(&self, job_id: &str, after_id: i64, limit: usize) -> Result<Vec<LogEntry>, String> {
+    pub fn logs_after(
+        &self,
+        job_id: &str,
+        after_id: i64,
+        limit: usize,
+    ) -> Result<Vec<LogEntry>, String> {
         let conn = self.lock()?;
         let mut statement = conn
             .prepare(
@@ -1277,11 +1713,24 @@ impl ProductionStore {
             .map_err(db_err)
     }
 
-    pub fn log(&self, job_id: &str, step_index: Option<usize>, level: &str, message: &str) -> Result<(), String> {        let conn = self.lock()?;
+    pub fn log(
+        &self,
+        job_id: &str,
+        step_index: Option<usize>,
+        level: &str,
+        message: &str,
+    ) -> Result<(), String> {
+        let conn = self.lock()?;
         conn.execute(
             "INSERT INTO production_logs (job_id, step_index, level, message, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![job_id, step_index.map(|value| value as i64), level, truncate(message, 8000), now_ms()],
+            params![
+                job_id,
+                step_index.map(|value| value as i64),
+                level,
+                truncate(message, 8000),
+                now_ms()
+            ],
         )
         .map_err(db_err)?;
         Ok(())
@@ -1312,7 +1761,14 @@ impl ProductionStore {
         Ok(())
     }
 
-    pub fn node_finish(&self, job_id: &str, key: &str, status: &str, summary: &str, error: &str) -> Result<(), String> {
+    pub fn node_finish(
+        &self,
+        job_id: &str,
+        key: &str,
+        status: &str,
+        summary: &str,
+        error: &str,
+    ) -> Result<(), String> {
         let conn = self.lock()?;
         let (tokens, cost) = self.usage_totals(&conn, job_id)?;
         conn.execute(
@@ -1322,7 +1778,16 @@ impl ProductionStore {
                cost = MAX(0, ?6 - base_cost),
                summary = ?7, error = ?8
              WHERE job_id = ?1 AND node_key = ?2",
-            params![job_id, key, status, now_ms(), tokens, cost, truncate(summary, 400), truncate(error, 800)],
+            params![
+                job_id,
+                key,
+                status,
+                now_ms(),
+                tokens,
+                cost,
+                truncate(summary, 400),
+                truncate(error, 800)
+            ],
         )
         .map_err(db_err)?;
         Ok(())
@@ -1330,14 +1795,27 @@ impl ProductionStore {
 
     fn usage_totals(&self, conn: &Connection, job_id: &str) -> Result<(i64, f64), String> {
         let raw: Option<String> = conn
-            .query_row("SELECT usage_json FROM production_jobs WHERE id = ?1", params![job_id], |row| row.get(0))
+            .query_row(
+                "SELECT usage_json FROM production_jobs WHERE id = ?1",
+                params![job_id],
+                |row| row.get(0),
+            )
             .optional()
             .map_err(db_err)?;
         let Some(raw) = raw else { return Ok((0, 0.0)) };
         let value: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
-        let prompt = value.get("promptTokens").and_then(|v| v.as_i64()).unwrap_or(0);
-        let completion = value.get("completionTokens").and_then(|v| v.as_i64()).unwrap_or(0);
-        let cost = value.get("estimatedCost").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let prompt = value
+            .get("promptTokens")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+        let completion = value
+            .get("completionTokens")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+        let cost = value
+            .get("estimatedCost")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0);
         Ok((prompt + completion, cost))
     }
 
@@ -1538,7 +2016,8 @@ impl ProductionStore {
         if provider.is_empty() || model.is_empty() {
             return Err("服务商和模型 ID 不能为空".into());
         }
-        if !input_cny.is_finite() || !output_cny.is_finite() || input_cny < 0.0 || output_cny < 0.0 {
+        if !input_cny.is_finite() || !output_cny.is_finite() || input_cny < 0.0 || output_cny < 0.0
+        {
             return Err("手动价目必须是 0 或正数".into());
         }
         let updated_at = now_ms();
@@ -1575,24 +2054,40 @@ impl ProductionStore {
     pub fn job_config(&self, job_id: &str) -> Result<Option<JobConfig>, String> {
         let conn = self.lock()?;
         let raw: Option<String> = conn
-            .query_row("SELECT config_json FROM production_jobs WHERE id = ?1", params![job_id], |row| row.get(0))
+            .query_row(
+                "SELECT config_json FROM production_jobs WHERE id = ?1",
+                params![job_id],
+                |row| row.get(0),
+            )
             .optional()
             .map_err(db_err)?;
-        let Some(raw) = raw.filter(|value| !value.trim().is_empty()) else { return Ok(None) };
-        serde_json::from_str(&raw).map(Some).map_err(|error| format!("任务配置无法解析：{error}"))
+        let Some(raw) = raw.filter(|value| !value.trim().is_empty()) else {
+            return Ok(None);
+        };
+        serde_json::from_str(&raw)
+            .map(Some)
+            .map_err(|error| format!("任务配置无法解析：{error}"))
     }
 
     pub fn set_job_config(&self, job_id: &str, config: &JobConfig) -> Result<(), String> {
         let conn = self.lock()?;
         conn.execute(
             "UPDATE production_jobs SET config_json = ?2, updated_at = ?3 WHERE id = ?1",
-            params![job_id, serde_json::to_string(config).map_err(|e| e.to_string())?, now_ms()],
+            params![
+                job_id,
+                serde_json::to_string(config).map_err(|e| e.to_string())?,
+                now_ms()
+            ],
         )
         .map_err(db_err)?;
         Ok(())
     }
 
-    pub fn checkpoint(&self, job_id: &str, unit_key: &str) -> Result<Option<CheckpointRow>, String> {
+    pub fn checkpoint(
+        &self,
+        job_id: &str,
+        unit_key: &str,
+    ) -> Result<Option<CheckpointRow>, String> {
         let conn = self.lock()?;
         conn.query_row(
             "SELECT job_id, unit_key, step_key, kind, input_hash, payload_json, usage_json,
@@ -1635,7 +2130,17 @@ impl ProductionStore {
                usage_json = excluded.usage_json,
                payload_bytes = excluded.payload_bytes,
                updated_at = excluded.updated_at",
-            params![job_id, unit_key, step_key, kind, input_hash, payload_json, usage_json, payload_bytes, timestamp],
+            params![
+                job_id,
+                unit_key,
+                step_key,
+                kind,
+                input_hash,
+                payload_json,
+                usage_json,
+                payload_bytes,
+                timestamp
+            ],
         )
         .map_err(db_err)?;
         tx.execute(
@@ -1666,10 +2171,16 @@ impl ProductionStore {
 
     pub fn clear_checkpoints(&self, job_id: &str) -> Result<(), String> {
         let conn = self.lock()?;
-        conn.execute("DELETE FROM production_checkpoints WHERE job_id = ?1", params![job_id])
-            .map_err(db_err)?;
-        conn.execute("UPDATE production_jobs SET checkpoint_at = 0 WHERE id = ?1", params![job_id])
-            .map_err(db_err)?;
+        conn.execute(
+            "DELETE FROM production_checkpoints WHERE job_id = ?1",
+            params![job_id],
+        )
+        .map_err(db_err)?;
+        conn.execute(
+            "UPDATE production_jobs SET checkpoint_at = 0 WHERE id = ?1",
+            params![job_id],
+        )
+        .map_err(db_err)?;
         Ok(())
     }
 
@@ -1690,7 +2201,11 @@ impl ProductionStore {
         let conn = self.lock()?;
         conn.execute(
             "UPDATE production_jobs SET usage_json = ?2, updated_at = ?3 WHERE id = ?1",
-            params![job_id, serde_json::to_string(usage).map_err(|e| e.to_string())?, now_ms()],
+            params![
+                job_id,
+                serde_json::to_string(usage).map_err(|e| e.to_string())?,
+                now_ms()
+            ],
         )
         .map_err(db_err)?;
         Ok(())
@@ -1754,7 +2269,11 @@ impl ProductionStore {
                 });
             }
             let version_count: i64 = tx
-                .query_row("SELECT COUNT(*) FROM production_prompt_versions WHERE prompt_id = ?1", params![id], |row| row.get(0))
+                .query_row(
+                    "SELECT COUNT(*) FROM production_prompt_versions WHERE prompt_id = ?1",
+                    params![id],
+                    |row| row.get(0),
+                )
                 .map_err(db_err)?;
             if version_count == 0 {
                 tx.execute(
@@ -1779,7 +2298,15 @@ impl ProductionStore {
             )
             .map_err(db_err)?;
             tx.commit().map_err(db_err)?;
-            Ok(PromptEntry { id, name, description, system: entry.system.clone(), builtin: false, created_at: old_created, updated_at: timestamp })
+            Ok(PromptEntry {
+                id,
+                name,
+                description,
+                system: entry.system.clone(),
+                builtin: false,
+                created_at: old_created,
+                updated_at: timestamp,
+            })
         } else {
             tx.execute(
                 "INSERT INTO production_prompts (id, name, description, system, created_at, updated_at)
@@ -1794,7 +2321,15 @@ impl ProductionStore {
             )
             .map_err(db_err)?;
             tx.commit().map_err(db_err)?;
-            Ok(PromptEntry { id, name, description, system: entry.system.clone(), builtin: false, created_at: timestamp, updated_at: timestamp })
+            Ok(PromptEntry {
+                id,
+                name,
+                description,
+                system: entry.system.clone(),
+                builtin: false,
+                created_at: timestamp,
+                updated_at: timestamp,
+            })
         }
     }
 
@@ -1821,11 +2356,14 @@ impl ProductionStore {
             .map_err(db_err)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(db_err)?;
-        Ok(rows.into_iter().map(|mut item| {
-            item.chars = item.system.chars().count();
-            item.system.clear();
-            item
-        }).collect())
+        Ok(rows
+            .into_iter()
+            .map(|mut item| {
+                item.chars = item.system.chars().count();
+                item.system.clear();
+                item
+            })
+            .collect())
     }
 
     pub fn prompt_version(&self, prompt_id: &str, version: i64) -> Result<PromptVersion, String> {
@@ -1840,16 +2378,31 @@ impl ProductionStore {
             .map_err(db_err)?
             .ok_or_else(|| "提示词版本不存在".to_string())?;
         let chars = system.chars().count();
-        Ok(PromptVersion { version, name, description, system, chars, created_at })
+        Ok(PromptVersion {
+            version,
+            name,
+            description,
+            system,
+            chars,
+            created_at,
+        })
     }
 
-    pub fn restore_prompt_version(&self, prompt_id: &str, version: i64) -> Result<PromptEntry, String> {
+    pub fn restore_prompt_version(
+        &self,
+        prompt_id: &str,
+        version: i64,
+    ) -> Result<PromptEntry, String> {
         let saved = self.prompt_version(prompt_id, version)?;
         let timestamp = now_ms();
         let mut conn = self.lock()?;
         let tx = conn.transaction().map_err(db_err)?;
         let created_at: i64 = tx
-            .query_row("SELECT created_at FROM production_prompts WHERE id = ?1", params![prompt_id], |row| row.get(0))
+            .query_row(
+                "SELECT created_at FROM production_prompts WHERE id = ?1",
+                params![prompt_id],
+                |row| row.get(0),
+            )
             .optional()
             .map_err(db_err)?
             .ok_or_else(|| "提示词不存在".to_string())?;
@@ -1868,14 +2421,27 @@ impl ProductionStore {
         )
         .map_err(db_err)?;
         tx.commit().map_err(db_err)?;
-        Ok(PromptEntry { id: prompt_id.into(), name: saved.name, description: saved.description, system: saved.system, builtin: false, created_at, updated_at: timestamp })
+        Ok(PromptEntry {
+            id: prompt_id.into(),
+            name: saved.name,
+            description: saved.description,
+            system: saved.system,
+            builtin: false,
+            created_at,
+            updated_at: timestamp,
+        })
     }
 
     pub fn delete_prompt(&self, id: &str) -> Result<(), String> {
         let mut conn = self.lock()?;
         let tx = conn.transaction().map_err(db_err)?;
-        tx.execute("DELETE FROM production_prompt_versions WHERE prompt_id = ?1", params![id]).map_err(db_err)?;
-        tx.execute("DELETE FROM production_prompts WHERE id = ?1", params![id]).map_err(db_err)?;
+        tx.execute(
+            "DELETE FROM production_prompt_versions WHERE prompt_id = ?1",
+            params![id],
+        )
+        .map_err(db_err)?;
+        tx.execute("DELETE FROM production_prompts WHERE id = ?1", params![id])
+            .map_err(db_err)?;
         tx.commit().map_err(db_err)?;
         Ok(())
     }
@@ -1944,16 +2510,19 @@ impl ProductionStore {
                 actual_jobs += 1;
             }
             let job_spend = match actual {
-                Some(ai_cost) => {
-                    ai_cost + job.usage.audio_seconds / 60.0 * asr_price_per_minute
-                }
+                Some(ai_cost) => ai_cost + job.usage.audio_seconds / 60.0 * asr_price_per_minute,
                 None => job.usage.estimated_cost,
             };
             spend += job_spend;
-            if job_tokens == 0 && job.usage.estimated_cost <= 0.0 && job.usage.provider_cost <= 0.0 {
+            if job_tokens == 0 && job.usage.estimated_cost <= 0.0 && job.usage.provider_cost <= 0.0
+            {
                 continue;
             }
-            let key = if job.model.is_empty() { "未知模型".to_string() } else { job.model.clone() };
+            let key = if job.model.is_empty() {
+                "未知模型".to_string()
+            } else {
+                job.model.clone()
+            };
             let entry = by_model.entry(key).or_insert((0.0, 0, 0));
             entry.0 += job_spend;
             entry.1 += job_tokens;
@@ -1987,7 +2556,11 @@ impl ProductionStore {
                 if event_tokens == 0 && cost <= 0.0 {
                     continue;
                 }
-                let key = if model.is_empty() { "未知模型".to_string() } else { model };
+                let key = if model.is_empty() {
+                    "未知模型".to_string()
+                } else {
+                    model
+                };
                 let entry = by_model.entry(key).or_insert((0.0, 0, 0));
                 entry.0 += cost;
                 entry.1 += event_tokens;
@@ -2025,16 +2598,24 @@ impl ProductionStore {
 
         let mut models = by_model
             .into_iter()
-            .map(|(model, (spend, tokens, jobs))| serde_json::json!({
-                "model": model,
-                "spendCny": round_money(spend),
-                "tokens": tokens,
-                "jobs": jobs
-            }))
+            .map(|(model, (spend, tokens, jobs))| {
+                serde_json::json!({
+                    "model": model,
+                    "spendCny": round_money(spend),
+                    "tokens": tokens,
+                    "jobs": jobs
+                })
+            })
             .collect::<Vec<_>>();
         models.sort_by(|a, b| {
-            b.get("spendCny").and_then(serde_json::Value::as_f64).unwrap_or(0.0)
-                .partial_cmp(&a.get("spendCny").and_then(serde_json::Value::as_f64).unwrap_or(0.0))
+            b.get("spendCny")
+                .and_then(serde_json::Value::as_f64)
+                .unwrap_or(0.0)
+                .partial_cmp(
+                    &a.get("spendCny")
+                        .and_then(serde_json::Value::as_f64)
+                        .unwrap_or(0.0),
+                )
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
         Ok(serde_json::json!({
@@ -2054,9 +2635,11 @@ impl ProductionStore {
 
     pub fn list_subscriptions(&self, vault: &str) -> Result<Vec<Subscription>, String> {
         let conn = self.lock()?;
-        let mut statement = conn.prepare(&subscription_select(
-            "WHERE s.vault_path = ?1 ORDER BY s.created_at DESC",
-        )).map_err(db_err)?;
+        let mut statement = conn
+            .prepare(&subscription_select(
+                "WHERE s.vault_path = ?1 ORDER BY s.created_at DESC",
+            ))
+            .map_err(db_err)?;
         let rows = statement
             .query_map(params![vault], subscription_from_row)
             .map_err(db_err)?
@@ -2076,7 +2659,11 @@ impl ProductionStore {
         .map_err(db_err)
     }
 
-    pub fn subscription_by_mid(&self, vault: &str, mid: i64) -> Result<Option<Subscription>, String> {
+    pub fn subscription_by_mid(
+        &self,
+        vault: &str,
+        mid: i64,
+    ) -> Result<Option<Subscription>, String> {
         let conn = self.lock()?;
         conn.query_row(
             &subscription_select("WHERE s.vault_path = ?1 AND s.mid = ?2"),
@@ -2087,7 +2674,11 @@ impl ProductionStore {
         .map_err(db_err)
     }
 
-    pub fn save_subscription(&self, vault: &str, input: &SubscriptionInput) -> Result<Subscription, String> {
+    pub fn save_subscription(
+        &self,
+        vault: &str,
+        input: &SubscriptionInput,
+    ) -> Result<Subscription, String> {
         if input.mid <= 0 {
             return Err("没有识别到 UP 主 UID".into());
         }
@@ -2097,7 +2688,8 @@ impl ProductionStore {
         } else {
             input.id.trim().to_string()
         };
-        let filters_json = serde_json::to_string(&input.filters).map_err(|error| error.to_string())?;
+        let filters_json =
+            serde_json::to_string(&input.filters).map_err(|error| error.to_string())?;
         let interval = input.interval_minutes.clamp(10, 24 * 60) as i64;
         let existing_by_mid: Option<String> = {
             let conn = self.lock()?;
@@ -2184,7 +2776,12 @@ impl ProductionStore {
             .ok_or_else(|| "订阅保存后读取失败".to_string())
     }
 
-    pub fn set_subscription_enabled(&self, vault: &str, id: &str, enabled: bool) -> Result<(), String> {
+    pub fn set_subscription_enabled(
+        &self,
+        vault: &str,
+        id: &str,
+        enabled: bool,
+    ) -> Result<(), String> {
         let conn = self.lock()?;
         let changed = conn
             .execute(
@@ -2232,10 +2829,12 @@ impl ProductionStore {
 
     pub fn due_subscriptions(&self, vault: &str, now: i64) -> Result<Vec<Subscription>, String> {
         let conn = self.lock()?;
-        let mut statement = conn.prepare(&subscription_select(
-            "WHERE s.vault_path = ?1 AND s.enabled = 1 AND s.next_check_at <= ?2
+        let mut statement = conn
+            .prepare(&subscription_select(
+                "WHERE s.vault_path = ?1 AND s.enabled = 1 AND s.next_check_at <= ?2
              ORDER BY s.next_check_at ASC LIMIT 8",
-        )).map_err(db_err)?;
+            ))
+            .map_err(db_err)?;
         let rows = statement
             .query_map(params![vault, now], subscription_from_row)
             .map_err(db_err)?
@@ -2473,7 +3072,11 @@ impl ProductionStore {
             let target = match job_status.as_str() {
                 "success" => Some(("success", String::new(), 0i64)),
                 "error" | "interrupted" => Some((
-                    if seen_status == "blocked" { "blocked" } else { "failed" },
+                    if seen_status == "blocked" {
+                        "blocked"
+                    } else {
+                        "failed"
+                    },
                     error.unwrap_or_default(),
                     next_retry.unwrap_or(now).max(now),
                 )),
@@ -2483,7 +3086,9 @@ impl ProductionStore {
                 // queued before the job was written: put it back in the queue.
                 _ => Some(("pending", String::new(), now)),
             };
-            let Some((status, message, next_at)) = target else { continue };
+            let Some((status, message, next_at)) = target else {
+                continue;
+            };
             if status == seen_status && status != "pending" {
                 continue;
             }
@@ -2566,7 +3171,12 @@ impl ProductionStore {
         Ok(count as u32)
     }
 
-    pub fn recent_seen(&self, vault: &str, mid: i64, limit: usize) -> Result<Vec<SeenVideo>, String> {
+    pub fn recent_seen(
+        &self,
+        vault: &str,
+        mid: i64,
+        limit: usize,
+    ) -> Result<Vec<SeenVideo>, String> {
         let conn = self.lock()?;
         let mut statement = conn
             .prepare(
@@ -2619,15 +3229,23 @@ impl ProductionStore {
             .query_row("SELECT COUNT(*) FROM production_jobs", [], |row| row.get(0))
             .map_err(db_err)?;
         let finished: i64 = conn
-            .query_row("SELECT COUNT(*) FROM production_jobs WHERE status = 'success'", [], |row| row.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM production_jobs WHERE status = 'success'",
+                [],
+                |row| row.get(0),
+            )
             .map_err(db_err)?;
         drop(conn);
         let temp = dir_bytes(&root.join(".yebian").join("production-tmp"));
         let outbox = dir_bytes(&root.join(".yebian").join("outbox"));
         let checkpoint_bytes: i64 = {
             let conn = self.lock()?;
-            conn.query_row("SELECT COALESCE(SUM(payload_bytes), 0) FROM production_checkpoints", [], |row| row.get(0))
-                .map_err(db_err)?
+            conn.query_row(
+                "SELECT COALESCE(SUM(payload_bytes), 0) FROM production_checkpoints",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(db_err)?
         };
         Ok(serde_json::json!({
             "jobs": total,
@@ -2810,13 +3428,24 @@ fn migrate_subscription_chain(conn: &Connection) -> Result<(), String> {
     Ok(())
 }
 
-fn migrate_ai_key(conn: &Connection) -> Result<(), String> {    let legacy: Option<String> = conn
-        .query_row("SELECT value FROM settings WHERE key = 'production.ai.api_key'", [], |row| row.get(0))
+fn migrate_ai_key(conn: &Connection) -> Result<(), String> {
+    let legacy: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'production.ai.api_key'",
+            [],
+            |row| row.get(0),
+        )
         .optional()
         .map_err(db_err)?;
-    let Some(legacy) = legacy.filter(|value| !value.trim().is_empty()) else { return Ok(()) };
+    let Some(legacy) = legacy.filter(|value| !value.trim().is_empty()) else {
+        return Ok(());
+    };
     let provider: String = conn
-        .query_row("SELECT value FROM settings WHERE key = 'production.ai.provider'", [], |row| row.get(0))
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'production.ai.provider'",
+            [],
+            |row| row.get(0),
+        )
         .optional()
         .map_err(db_err)?
         .unwrap_or_else(|| "deepseek".to_string());
@@ -2827,8 +3456,11 @@ fn migrate_ai_key(conn: &Connection) -> Result<(), String> {    let legacy: Opti
         params![key, legacy],
     )
     .map_err(db_err)?;
-    conn.execute("DELETE FROM settings WHERE key = 'production.ai.api_key'", [])
-        .map_err(db_err)?;
+    conn.execute(
+        "DELETE FROM settings WHERE key = 'production.ai.api_key'",
+        [],
+    )
+    .map_err(db_err)?;
     Ok(())
 }
 
@@ -2914,14 +3546,19 @@ fn row_to_checkpoint(row: &rusqlite::Row<'_>) -> rusqlite::Result<CheckpointRow>
 fn steps_for(template: &TemplateInfo, source: &SourceSpec, options: &JobOptions) -> Vec<JobStep> {
     let multiple = source.kind == "favorites" || source.videos.len() > 1 || source.pages.len() > 1;
     let operation = options.note_mode.trim() == "operation";
-    let engine_terms = super::engine_mode::resolve(&template.id)
-        .is_some_and(|mode| mode.capabilities.terms);
+    let engine_terms =
+        super::engine_mode::resolve(&template.id).is_some_and(|mode| mode.capabilities.terms);
     let mut seeds = templates::steps_for(&template.id, &source.kind, multiple);
     let mut at = seeds
         .iter()
         .position(|step| step.key == "transcribe")
         .map(|index| index + 1)
-        .or_else(|| seeds.iter().position(|step| step.key == "source").map(|index| index + 1))
+        .or_else(|| {
+            seeds
+                .iter()
+                .position(|step| step.key == "source")
+                .map(|index| index + 1)
+        })
         .unwrap_or(0);
     if options.screen_reader.trim() == "vision"
         && !matches!(source.kind.as_str(), "text")
@@ -2971,17 +3608,32 @@ fn source_key(source: &SourceSpec) -> String {
         }
         "file" => source.path.clone(),
         "bili" => format!("{}|{:?}", source.url, source.pages),
-        "favorites" => source.videos.iter().map(|item| item.bvid.clone()).collect::<Vec<_>>().join(","),
+        "favorites" => source
+            .videos
+            .iter()
+            .map(|item| item.bvid.clone())
+            .collect::<Vec<_>>()
+            .join(","),
         _ => source.kind.clone(),
     }
 }
 
-fn stable_note_id(template_id: &str, source_key: &str) -> String {
+fn legacy_note_id(template_id: &str, source_key: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(template_id.as_bytes());
     hasher.update(b"\0");
     hasher.update(source_key.as_bytes());
     format!("yn-{}", hex::encode(&hasher.finalize()[..12]))
+}
+
+fn stable_note_id(source_key: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(source_key.as_bytes());
+    format!("yn-{}", hex::encode(&hasher.finalize()[..12]))
+}
+
+fn source_url_from_key(key: &str) -> &str {
+    key.split('|').next().unwrap_or("")
 }
 
 fn truncate(value: &str, limit: usize) -> String {
@@ -2998,7 +3650,9 @@ fn round_money(value: f64) -> f64 {
 
 fn dir_bytes(path: &Path) -> u64 {
     let mut total = 0u64;
-    let Ok(entries) = std::fs::read_dir(path) else { return 0 };
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return 0;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if let Ok(meta) = entry.metadata() {
@@ -3012,7 +3666,12 @@ fn dir_bytes(path: &Path) -> u64 {
     total
 }
 
-fn ensure_column(conn: &Connection, table: &str, column: &str, definition: &str) -> Result<(), String> {
+fn ensure_column(
+    conn: &Connection,
+    table: &str,
+    column: &str,
+    definition: &str,
+) -> Result<(), String> {
     let exists: bool = conn
         .prepare(&format!("PRAGMA table_info({table})"))
         .map_err(db_err)?
@@ -3021,8 +3680,11 @@ fn ensure_column(conn: &Connection, table: &str, column: &str, definition: &str)
         .filter_map(Result::ok)
         .any(|name| name == column);
     if !exists {
-        conn.execute(&format!("ALTER TABLE {table} ADD COLUMN {column} {definition}"), [])
-            .map_err(db_err)?;
+        conn.execute(
+            &format!("ALTER TABLE {table} ADD COLUMN {column} {definition}"),
+            [],
+        )
+        .map_err(db_err)?;
     }
     Ok(())
 }
@@ -3033,7 +3695,10 @@ mod tests {
     use crate::production::{JobOptions, StartJobRequest, templates};
 
     fn temp_db() -> (std::path::PathBuf, ProductionStore) {
-        let dir = std::env::temp_dir().join(format!("yebian-production-{}", uuid::Uuid::new_v4().simple()));
+        let dir = std::env::temp_dir().join(format!(
+            "yebian-production-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let store = ProductionStore::open(&dir.join("yebian.sqlite")).unwrap();
         (dir, store)
@@ -3057,7 +3722,10 @@ mod tests {
         let (dir, store) = temp_db();
         let template = templates::template("text-note").unwrap();
         let job = store.create_job(&dir, request(), &template).unwrap();
-        assert_eq!(job.steps.first().map(|step| step.key.as_str()), Some("source"));
+        assert_eq!(
+            job.steps.first().map(|step| step.key.as_str()),
+            Some("source")
+        );
         assert!(job.steps.iter().all(|step| step.key != "transcribe"));
         let listed = store.list_jobs(10).unwrap();
         assert_eq!(listed.len(), 1);
@@ -3069,7 +3737,17 @@ mod tests {
             summary: "测试".into(),
             ..JobResult::default()
         };
-        store.finish(&job.id, &result, &Usage { currency: "CNY".into(), ..Usage::default() }, "ScribeFlow/测试笔记.md").unwrap();
+        store
+            .finish(
+                &job.id,
+                &result,
+                &Usage {
+                    currency: "CNY".into(),
+                    ..Usage::default()
+                },
+                "ScribeFlow/测试笔记.md",
+            )
+            .unwrap();
         let saved = store.get_job(&job.id).unwrap().unwrap();
         assert_eq!(saved.status, "success");
         assert_eq!(saved.note_rel_path, "ScribeFlow/测试笔记.md");
@@ -3084,15 +3762,17 @@ mod tests {
         assert_eq!(settings.default_fields, vec!["人物", "事件"]);
         assert!(settings.visual_enabled);
         assert!(!settings.has_visual_key);
-        store.save_settings(&SaveSettings {
-            ai_key: Some("sk-test".into()),
-            default_fields: Some(vec!["人物".into(), "公司".into()]),
-            visual_enabled: Some(false),
-            visual_base_url: Some("https://vision.example/v1".into()),
-            visual_model: Some("Qwen/Qwen3-VL-32B-Instruct".into()),
-            visual_key: Some("vk-test".into()),
-            ..SaveSettings::default()
-        }).unwrap();
+        store
+            .save_settings(&SaveSettings {
+                ai_key: Some("sk-test".into()),
+                default_fields: Some(vec!["人物".into(), "公司".into()]),
+                visual_enabled: Some(false),
+                visual_base_url: Some("https://vision.example/v1".into()),
+                visual_model: Some("Qwen/Qwen3-VL-32B-Instruct".into()),
+                visual_key: Some("vk-test".into()),
+                ..SaveSettings::default()
+            })
+            .unwrap();
         let updated = store.settings();
         assert!(updated.has_ai_key);
         assert_eq!(updated.default_fields, vec!["人物", "公司"]);
@@ -3100,15 +3780,17 @@ mod tests {
         assert_eq!(updated.visual_base_url, "https://vision.example/v1");
         assert_eq!(updated.visual_model, "Qwen/Qwen3-VL-32B-Instruct");
         assert!(updated.has_visual_key);
-        let saved = store.save_prompt(&PromptEntry {
-            id: String::new(),
-            name: "自定义".into(),
-            description: "测试".into(),
-            system: "你是测试".into(),
-            builtin: false,
-            created_at: 0,
-            updated_at: 0,
-        }).unwrap();
+        let saved = store
+            .save_prompt(&PromptEntry {
+                id: String::new(),
+                name: "自定义".into(),
+                description: "测试".into(),
+                system: "你是测试".into(),
+                builtin: false,
+                created_at: 0,
+                updated_at: 0,
+            })
+            .unwrap();
         assert_eq!(store.list_prompts().unwrap().len(), 1);
         store.delete_prompt(&saved.id).unwrap();
         assert!(store.list_prompts().unwrap().is_empty());
@@ -3158,24 +3840,30 @@ mod tests {
     #[test]
     fn ai_key_is_scoped_to_its_provider() {
         let (dir, store) = temp_db();
-        store.save_settings(&SaveSettings {
-            ai_provider: Some("deepseek".into()),
-            ai_key: Some("sk-deepseek".into()),
-            ..SaveSettings::default()
-        }).unwrap();
+        store
+            .save_settings(&SaveSettings {
+                ai_provider: Some("deepseek".into()),
+                ai_key: Some("sk-deepseek".into()),
+                ..SaveSettings::default()
+            })
+            .unwrap();
         assert_eq!(store.ai_key("deepseek"), "sk-deepseek");
         assert!(store.settings().has_ai_key);
-        store.save_settings(&SaveSettings {
-            ai_provider: Some("openai".into()),
-            ..SaveSettings::default()
-        }).unwrap();
+        store
+            .save_settings(&SaveSettings {
+                ai_provider: Some("openai".into()),
+                ..SaveSettings::default()
+            })
+            .unwrap();
         assert_eq!(store.ai_key("deepseek"), "sk-deepseek");
         assert_eq!(store.ai_key("openai"), "");
         assert!(!store.settings().has_ai_key);
-        store.save_settings(&SaveSettings {
-            ai_key: Some("sk-openai".into()),
-            ..SaveSettings::default()
-        }).unwrap();
+        store
+            .save_settings(&SaveSettings {
+                ai_key: Some("sk-openai".into()),
+                ..SaveSettings::default()
+            })
+            .unwrap();
         assert_eq!(store.ai_key("openai"), "sk-openai");
         assert!(store.settings().has_ai_key);
         let _ = std::fs::remove_dir_all(dir);
@@ -3184,8 +3872,12 @@ mod tests {
     #[test]
     fn migrates_legacy_ai_key_to_the_saved_provider() {
         let (dir, store) = temp_db();
-        store.set_setting("production.ai.provider", "deepseek").unwrap();
-        store.set_setting("production.ai.api_key", "sk-legacy").unwrap();
+        store
+            .set_setting("production.ai.provider", "deepseek")
+            .unwrap();
+        store
+            .set_setting("production.ai.api_key", "sk-legacy")
+            .unwrap();
         drop(store);
         let reopened = ProductionStore::open(&dir.join("yebian.sqlite")).unwrap();
         assert_eq!(reopened.ai_key("deepseek"), "sk-legacy");
@@ -3208,38 +3900,185 @@ mod tests {
     }
 
     #[test]
+    fn templates_share_one_note_and_legacy_registry_is_reused() {
+        let (dir, store) = temp_db();
+        let source = SourceSpec {
+            kind: "bili".into(),
+            url: "same-video".into(),
+            ..SourceSpec::default()
+        };
+        let key = ProductionStore::source_key_for(&source);
+        assert_eq!(
+            ProductionStore::note_id_for("ai-note", &source),
+            ProductionStore::note_id_for("tech-note", &source)
+        );
+
+        let legacy = legacy_note_id("ai-note", &key);
+        let note_rel = "待整理/同源笔记.md";
+        std::fs::create_dir_all(dir.join("待整理")).unwrap();
+        std::fs::write(dir.join(note_rel), "# 同源笔记\n\n正文").unwrap();
+        let registry = dir.join(crate::artifact::REGISTRY_DIR);
+        std::fs::create_dir_all(&registry).unwrap();
+        let artifact = crate::artifact::StudioArtifact {
+            artifact_id: legacy.clone(),
+            note_id: legacy.clone(),
+            source_key: key.clone(),
+            note_rel_path: note_rel.into(),
+            title: "同源笔记".into(),
+            status: "published".into(),
+            revision: 1,
+            generated_at: "2026-01-01T00:00:00Z".into(),
+            source: Some(crate::artifact::ArtifactSource {
+                kind: "bili".into(),
+                label: "B站".into(),
+                url: source.url.clone(),
+                ..Default::default()
+            }),
+            run: None,
+            usage: None,
+            assets: Vec::new(),
+            note_exists: true,
+            annotation_count: 0,
+            derived: false,
+            error: None,
+        };
+        std::fs::write(
+            registry.join(format!("{legacy}.json")),
+            serde_json::to_string(&artifact).unwrap(),
+        )
+        .unwrap();
+
+        assert_eq!(store.resolve_note_id(&dir, "tech-note", &source), legacy);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn same_source_duplicates_are_grouped_without_merging_files() {
+        let (dir, store) = temp_db();
+        let current = "yn-current";
+        let same_url_old = "yn-same-url";
+        let same_key_old = "yn-same-key";
+        let unrelated = "yn-unrelated";
+        let url = "https://www.bilibili.com/video/BV1dup";
+        let key = "https://www.bilibili.com/video/BV1dup|dup-video";
+        std::fs::create_dir_all(dir.join("待整理")).unwrap();
+        let registry = dir.join(crate::artifact::REGISTRY_DIR);
+        std::fs::create_dir_all(&registry).unwrap();
+
+        let make_artifact = |note_id: &str, source_key: &str, url: &str| {
+            let note_rel = format!("待整理/{note_id}.md");
+            std::fs::write(dir.join(&note_rel), format!("# {note_id}\n\n正文")).unwrap();
+            crate::artifact::StudioArtifact {
+                artifact_id: note_id.into(),
+                note_id: note_id.into(),
+                source_key: source_key.into(),
+                note_rel_path: note_rel,
+                title: note_id.into(),
+                status: "published".into(),
+                revision: 1,
+                generated_at: "2026-01-01T00:00:00Z".into(),
+                source: Some(crate::artifact::ArtifactSource {
+                    kind: "bili".into(),
+                    label: "B站".into(),
+                    url: url.into(),
+                    ..Default::default()
+                }),
+                run: None,
+                usage: None,
+                assets: Vec::new(),
+                note_exists: true,
+                annotation_count: 0,
+                derived: false,
+                error: None,
+            }
+        };
+
+        for artifact in [
+            make_artifact(current, key, url),
+            make_artifact(same_url_old, "", url),
+            make_artifact(same_key_old, key, ""),
+            make_artifact(unrelated, "other-key", "https://example.com/other"),
+        ] {
+            std::fs::write(
+                registry.join(format!("{}.json", artifact.note_id)),
+                serde_json::to_string(&artifact).unwrap(),
+            )
+            .unwrap();
+        }
+
+        let ids = store.source_note_ids(&dir, current);
+        assert_eq!(ids.first().map(String::as_str), Some(current));
+        assert!(ids.iter().any(|id| id == same_url_old));
+        assert!(ids.iter().any(|id| id == same_key_old));
+        assert!(!ids.iter().any(|id| id == unrelated));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn usage_summary_groups_current_month_and_marks_unpriced_jobs() {
         let (dir, store) = temp_db();
         let template = templates::template("text-note").unwrap();
-        store.save_settings(&SaveSettings {
-            monthly_budget_cny: Some(4.0),
-            ..SaveSettings::default()
-        }).unwrap();
+        store
+            .save_settings(&SaveSettings {
+                monthly_budget_cny: Some(4.0),
+                ..SaveSettings::default()
+            })
+            .unwrap();
         for (index, cost, priced) in [(1, 1.5, true), (2, 0.5, false)] {
             let mut req = request();
             req.title = format!("用量测试 {index}");
             let job = store.create_job(&dir, req, &template).unwrap();
             store.start_job(&job.id).unwrap();
-            store.finish(
-                &job.id,
-                &JobResult { body: "# 测试".into(), ..JobResult::default() },
-                &Usage {
-                    prompt_tokens: 600,
-                    completion_tokens: 400,
-                    estimated_cost: cost,
-                    currency: "CNY".into(),
-                    priced,
-                    ..Usage::default()
-                },
-                "ScribeFlow/测试.md",
-            ).unwrap();
+            store
+                .finish(
+                    &job.id,
+                    &JobResult {
+                        body: "# 测试".into(),
+                        ..JobResult::default()
+                    },
+                    &Usage {
+                        prompt_tokens: 600,
+                        completion_tokens: 400,
+                        estimated_cost: cost,
+                        currency: "CNY".into(),
+                        priced,
+                        ..Usage::default()
+                    },
+                    "ScribeFlow/测试.md",
+                )
+                .unwrap();
         }
         let summary = store.usage_summary().unwrap();
-        assert_eq!(summary.get("jobs").and_then(|value| value.as_u64()), Some(2));
-        assert_eq!(summary.get("pricedJobs").and_then(|value| value.as_u64()), Some(1));
-        assert_eq!(summary.get("tokens").and_then(|value| value.as_u64()), Some(2000));
-        assert!((summary.get("spendCny").and_then(|value| value.as_f64()).unwrap() - 2.0).abs() < 0.001);
-        assert!((summary.get("percent").and_then(|value| value.as_f64()).unwrap() - 50.0).abs() < 0.001);
+        assert_eq!(
+            summary.get("jobs").and_then(|value| value.as_u64()),
+            Some(2)
+        );
+        assert_eq!(
+            summary.get("pricedJobs").and_then(|value| value.as_u64()),
+            Some(1)
+        );
+        assert_eq!(
+            summary.get("tokens").and_then(|value| value.as_u64()),
+            Some(2000)
+        );
+        assert!(
+            (summary
+                .get("spendCny")
+                .and_then(|value| value.as_f64())
+                .unwrap()
+                - 2.0)
+                .abs()
+                < 0.001
+        );
+        assert!(
+            (summary
+                .get("percent")
+                .and_then(|value| value.as_f64())
+                .unwrap()
+                - 50.0)
+                .abs()
+                < 0.001
+        );
 
         store
             .record_usage_event(
@@ -3258,20 +4097,47 @@ mod tests {
             )
             .unwrap();
         let summary = store.usage_summary().unwrap();
-        assert_eq!(summary.get("usageEvents").and_then(|value| value.as_u64()), Some(1));
+        assert_eq!(
+            summary.get("usageEvents").and_then(|value| value.as_u64()),
+            Some(1)
+        );
         let recent = summary
             .get("recentEvents")
             .and_then(|value| value.as_array())
             .expect("recentEvents");
         assert_eq!(recent.len(), 1);
-        assert_eq!(recent[0].get("label").and_then(|value| value.as_str()), Some("地图定位"));
         assert_eq!(
-            recent[0].get("promptTokens").and_then(|value| value.as_u64()),
+            recent[0].get("label").and_then(|value| value.as_str()),
+            Some("地图定位")
+        );
+        assert_eq!(
+            recent[0]
+                .get("promptTokens")
+                .and_then(|value| value.as_u64()),
             Some(500)
         );
-        assert_eq!(summary.get("tokens").and_then(|value| value.as_u64()), Some(2800));
-        assert!((summary.get("spendCny").and_then(|value| value.as_f64()).unwrap() - 2.2).abs() < 0.001);
-        assert!((summary.get("percent").and_then(|value| value.as_f64()).unwrap() - 55.0).abs() < 0.001);
+        assert_eq!(
+            summary.get("tokens").and_then(|value| value.as_u64()),
+            Some(2800)
+        );
+        assert!(
+            (summary
+                .get("spendCny")
+                .and_then(|value| value.as_f64())
+                .unwrap()
+                - 2.2)
+                .abs()
+                < 0.001
+        );
+        assert!(
+            (summary
+                .get("percent")
+                .and_then(|value| value.as_f64())
+                .unwrap()
+                - 55.0)
+                .abs()
+                < 0.001
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -3281,50 +4147,73 @@ mod tests {
         let template = templates::template("text-note").unwrap();
         let job = store.create_job(&dir, request(), &template).unwrap();
         store.start_job(&job.id).unwrap();
-        store.finish(
-            &job.id,
-            &JobResult { body: "# 测试".into(), ..JobResult::default() },
-            &Usage {
-                prompt_tokens: 600,
-                completion_tokens: 400,
-                estimated_cost: 1.00,
-                currency: "CNY".into(),
-                priced: true,
-                audio_seconds: 60.0,
-                provider_cost: 0.01,
-                provider_currency: "USD".into(),
-                ..Usage::default()
-            },
-            "ScribeFlow/测试.md",
-        ).unwrap();
+        store
+            .finish(
+                &job.id,
+                &JobResult {
+                    body: "# 测试".into(),
+                    ..JobResult::default()
+                },
+                &Usage {
+                    prompt_tokens: 600,
+                    completion_tokens: 400,
+                    estimated_cost: 1.00,
+                    currency: "CNY".into(),
+                    priced: true,
+                    audio_seconds: 60.0,
+                    provider_cost: 0.01,
+                    provider_currency: "USD".into(),
+                    ..Usage::default()
+                },
+                "ScribeFlow/测试.md",
+            )
+            .unwrap();
         let summary = store.usage_summary().unwrap();
-        assert_eq!(summary.get("actualJobs").and_then(|value| value.as_u64()), Some(1));
-        assert_eq!(summary.get("pricedJobs").and_then(|value| value.as_u64()), Some(1));
-        assert!((summary.get("spendCny").and_then(|value| value.as_f64()).unwrap() - 0.0803).abs() < 0.001);
+        assert_eq!(
+            summary.get("actualJobs").and_then(|value| value.as_u64()),
+            Some(1)
+        );
+        assert_eq!(
+            summary.get("pricedJobs").and_then(|value| value.as_u64()),
+            Some(1)
+        );
+        assert!(
+            (summary
+                .get("spendCny")
+                .and_then(|value| value.as_f64())
+                .unwrap()
+                - 0.0803)
+                .abs()
+                < 0.001
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn keeps_prompt_versions_and_restores_as_a_new_version() {
         let (dir, store) = temp_db();
-        let first = store.save_prompt(&PromptEntry {
-            id: String::new(),
-            name: "版本测试".into(),
-            description: "v1".into(),
-            system: "你是第一版".into(),
-            builtin: false,
-            created_at: 0,
-            updated_at: 0,
-        }).unwrap();
-        let second = store.save_prompt(&PromptEntry {
-            id: first.id.clone(),
-            name: "版本测试".into(),
-            description: "v2".into(),
-            system: "你是第二版".into(),
-            builtin: false,
-            created_at: 0,
-            updated_at: 0,
-        }).unwrap();
+        let first = store
+            .save_prompt(&PromptEntry {
+                id: String::new(),
+                name: "版本测试".into(),
+                description: "v1".into(),
+                system: "你是第一版".into(),
+                builtin: false,
+                created_at: 0,
+                updated_at: 0,
+            })
+            .unwrap();
+        let second = store
+            .save_prompt(&PromptEntry {
+                id: first.id.clone(),
+                name: "版本测试".into(),
+                description: "v2".into(),
+                system: "你是第二版".into(),
+                builtin: false,
+                created_at: 0,
+                updated_at: 0,
+            })
+            .unwrap();
         assert_eq!(first.id, second.id);
         let versions = store.list_prompt_versions(&first.id).unwrap();
         assert_eq!(versions.len(), 2);
@@ -3347,12 +4236,33 @@ mod tests {
 
         let done = store.create_job(&dir, request(), &template).unwrap();
         store.start_job(&done.id).unwrap();
-        store.finish(&done.id, &JobResult::default(), &Usage { currency: "CNY".into(), ..Usage::default() }, "").unwrap();
+        store
+            .finish(
+                &done.id,
+                &JobResult::default(),
+                &Usage {
+                    currency: "CNY".into(),
+                    ..Usage::default()
+                },
+                "",
+            )
+            .unwrap();
 
         let failed = store.create_job(&dir, request(), &template).unwrap();
         store.start_job(&failed.id).unwrap();
         store.fail(&failed.id, "injected").unwrap();
-        store.save_checkpoint(&failed.id, "refine:item:0:part:0", "refine", "text", "hash", r#"ok"#, "{}", 4).unwrap();
+        store
+            .save_checkpoint(
+                &failed.id,
+                "refine:item:0:part:0",
+                "refine",
+                "text",
+                "hash",
+                r#"ok"#,
+                "{}",
+                4,
+            )
+            .unwrap();
 
         assert_eq!(store.clear_finished(&dir.to_string_lossy()).unwrap(), 1);
         assert!(store.get_job(&done.id).unwrap().is_none());
@@ -3363,7 +4273,9 @@ mod tests {
         let protected = store.protected_temp_jobs().unwrap();
         assert!(protected.contains(&failed.id));
         assert!(protected.contains(&queued.id));
-        let ids = store.job_ids_with_status(&["error"], Some(&dir.to_string_lossy())).unwrap();
+        let ids = store
+            .job_ids_with_status(&["error"], Some(&dir.to_string_lossy()))
+            .unwrap();
         assert_eq!(ids, vec![failed.id.clone()]);
         assert_eq!(store.delete_jobs(&ids).unwrap(), 1);
         assert!(store.get_job(&failed.id).unwrap().is_none());
@@ -3375,15 +4287,28 @@ mod tests {
     fn keeps_manual_model_prices_and_overwrites_by_provider_and_model() {
         let (dir, store) = temp_db();
         assert!(store.list_model_prices(None).unwrap().is_empty());
-        let first = store.set_model_price("custom", "my-model", 10.0, 30.0).unwrap();
+        let first = store
+            .set_model_price("custom", "my-model", 10.0, 30.0)
+            .unwrap();
         assert_eq!(first.input_cny, 10.0);
-        store.set_model_price("custom", "my-model", 12.5, 40.0).unwrap();
-        store.set_model_price("openai", "my-model", 1.0, 2.0).unwrap();
+        store
+            .set_model_price("custom", "my-model", 12.5, 40.0)
+            .unwrap();
+        store
+            .set_model_price("openai", "my-model", 1.0, 2.0)
+            .unwrap();
         let custom = store.list_model_prices(Some("custom")).unwrap();
         assert_eq!(custom.len(), 1);
         assert_eq!(custom[0].input_cny, 12.5);
         assert_eq!(custom[0].output_cny, 40.0);
-        assert_eq!(store.model_price("openai", "my-model").unwrap().unwrap().input_cny, 1.0);
+        assert_eq!(
+            store
+                .model_price("openai", "my-model")
+                .unwrap()
+                .unwrap()
+                .input_cny,
+            1.0
+        );
         assert!(store.set_model_price("custom", "bad", -1.0, 2.0).is_err());
         assert!(store.set_model_price("", "bad", 1.0, 2.0).is_err());
         store.delete_model_price("custom", "my-model").unwrap();
@@ -3400,7 +4325,16 @@ mod tests {
         assert_eq!(job.vault_path, dir.to_string_lossy());
         assert!(store.job_config(&job.id).unwrap().is_some());
         store
-            .save_checkpoint(&job.id, "refine:item:0:part:0", "refine", "text", "hash", r#"ok"#, "{}", 4)
+            .save_checkpoint(
+                &job.id,
+                "refine:item:0:part:0",
+                "refine",
+                "text",
+                "hash",
+                r#"ok"#,
+                "{}",
+                4,
+            )
             .unwrap();
         assert_eq!(store.list_checkpoints(&job.id).unwrap().len(), 1);
         store.start_job(&job.id).unwrap();
@@ -3426,7 +4360,10 @@ mod tests {
             .finish(
                 &job.id,
                 &JobResult::default(),
-                &Usage { currency: "CNY".into(), ..Usage::default() },
+                &Usage {
+                    currency: "CNY".into(),
+                    ..Usage::default()
+                },
                 "待整理/旧笔记.md",
             )
             .unwrap();
@@ -3456,15 +4393,31 @@ mod tests {
         let video = templates::template("video-note").unwrap();
         let mut options = JobOptions::default();
         options.note_mode = "operation".into();
-        let video_source = SourceSpec { kind: "bili".into(), ..SourceSpec::default() };
+        let video_source = SourceSpec {
+            kind: "bili".into(),
+            ..SourceSpec::default()
+        };
         let keys: Vec<String> = steps_for(&video, &video_source, &options)
             .into_iter()
             .map(|step| step.key)
             .collect();
-        assert_eq!(keys, ["source", "transcribe", "terms", "refine", "prompt", "publish"]);
+        assert_eq!(
+            keys,
+            [
+                "source",
+                "transcribe",
+                "terms",
+                "refine",
+                "prompt",
+                "publish"
+            ]
+        );
 
         let text = templates::template("text-note").unwrap();
-        let text_source = SourceSpec { kind: "text".into(), ..SourceSpec::default() };
+        let text_source = SourceSpec {
+            kind: "text".into(),
+            ..SourceSpec::default()
+        };
         let keys: Vec<String> = steps_for(&text, &text_source, &options)
             .into_iter()
             .map(|step| step.key)
@@ -3482,25 +4435,56 @@ mod tests {
     #[test]
     fn tech_note_steps_include_screen_and_terms() {
         let template = templates::template("tech-note").unwrap();
-        let source = SourceSpec { kind: "bili".into(), ..SourceSpec::default() };
+        let source = SourceSpec {
+            kind: "bili".into(),
+            ..SourceSpec::default()
+        };
         let keys: Vec<String> = steps_for(&template, &source, &JobOptions::default())
             .into_iter()
             .map(|step| step.key)
             .collect();
-        assert_eq!(keys, ["source", "transcribe", "screen", "terms", "agent_note", "visual", "publish"]);
+        assert_eq!(
+            keys,
+            [
+                "source",
+                "transcribe",
+                "screen",
+                "terms",
+                "agent_note",
+                "visual",
+                "publish"
+            ]
+        );
     }
 
     #[test]
     fn ai_note_steps_include_terms_before_the_agent() {
         let template = templates::template("ai-note").unwrap();
-        let video = SourceSpec { kind: "bili".into(), ..SourceSpec::default() };
+        let video = SourceSpec {
+            kind: "bili".into(),
+            ..SourceSpec::default()
+        };
         let keys: Vec<String> = steps_for(&template, &video, &JobOptions::default())
             .into_iter()
             .map(|step| step.key)
             .collect();
-        assert_eq!(keys, ["source", "transcribe", "terms", "agent_note", "visual", "publish", "cites"]);
+        assert_eq!(
+            keys,
+            [
+                "source",
+                "transcribe",
+                "terms",
+                "agent_note",
+                "visual",
+                "publish",
+                "cites"
+            ]
+        );
 
-        let text = SourceSpec { kind: "text".into(), ..SourceSpec::default() };
+        let text = SourceSpec {
+            kind: "text".into(),
+            ..SourceSpec::default()
+        };
         let keys: Vec<String> = steps_for(&template, &text, &JobOptions::default())
             .into_iter()
             .map(|step| step.key)
@@ -3526,15 +4510,24 @@ mod tests {
         assert!(!job.steps.is_empty());
         {
             let conn = Connection::open(dir.join("yebian.sqlite")).unwrap();
-            conn.execute("DELETE FROM production_steps WHERE job_id = ?1", params![job.id])
-                .unwrap();
+            conn.execute(
+                "DELETE FROM production_steps WHERE job_id = ?1",
+                params![job.id],
+            )
+            .unwrap();
         }
         let rebuilt = store
             .ensure_steps(&job.id, &job.template_id, &job.source, &job.options)
             .unwrap();
         assert_eq!(
-            rebuilt.iter().map(|step| step.key.as_str()).collect::<Vec<_>>(),
-            job.steps.iter().map(|step| step.key.as_str()).collect::<Vec<_>>()
+            rebuilt
+                .iter()
+                .map(|step| step.key.as_str())
+                .collect::<Vec<_>>(),
+            job.steps
+                .iter()
+                .map(|step| step.key.as_str())
+                .collect::<Vec<_>>()
         );
         assert!(rebuilt.iter().all(|step| step.status == "pending"));
         let _ = std::fs::remove_dir_all(dir);
@@ -3559,8 +4552,16 @@ mod tests {
         assert_eq!(stored.retry_count, 1);
         assert_eq!(stored.next_retry_at, due);
         assert_eq!(stored.last_error_kind, "transient");
-        assert!(reopened.retry_candidates(&vault, due - 1, 10).unwrap().is_empty());
-        assert_eq!(reopened.retry_candidates(&vault, due, 10).unwrap(), vec![job.id.clone()]);
+        assert!(
+            reopened
+                .retry_candidates(&vault, due - 1, 10)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            reopened.retry_candidates(&vault, due, 10).unwrap(),
+            vec![job.id.clone()]
+        );
         assert_eq!(reopened.min_auto_retry_at(&vault).unwrap(), due);
         let (done, failed, _last_success) = reopened.auto_stats(&vault, 0).unwrap();
         assert_eq!(done, 0);
@@ -3591,11 +4592,17 @@ mod tests {
         let mut auto_request = request();
         auto_request.options.auto = true;
         let job = store
-            .create_job(&dir, auto_request, &templates::template("text-note").unwrap())
+            .create_job(
+                &dir,
+                auto_request,
+                &templates::template("text-note").unwrap(),
+            )
             .unwrap();
-        assert!(store
-            .insert_seen(&vault, sub.mid, &video, "queued", &job.id, &job.note_id)
-            .unwrap());
+        assert!(
+            store
+                .insert_seen(&vault, sub.mid, &video, "queued", &job.id, &job.note_id)
+                .unwrap()
+        );
         store.fail(&job.id, "找不到可用的 ffmpeg").unwrap();
         assert!(store.reconcile_seen(&vault).unwrap() >= 1);
 
@@ -3614,9 +4621,14 @@ mod tests {
         assert_eq!(seen.status, "failed");
         assert!(seen.last_error.contains("ffmpeg"));
 
-        store.mark_seen_result(&job.id, "success", "", 0, true).unwrap();
+        store
+            .mark_seen_result(&job.id, "success", "", 0, true)
+            .unwrap();
         let refreshed = store.recent_seen(&vault, sub.mid, 10).unwrap();
-        let seen = refreshed.iter().find(|item| item.bvid == video.bvid).unwrap();
+        let seen = refreshed
+            .iter()
+            .find(|item| item.bvid == video.bvid)
+            .unwrap();
         assert_eq!(seen.status, "success");
         assert_eq!(seen.attempts, 1);
         assert!(seen.finished_at > 0);
@@ -3633,15 +4645,31 @@ mod tests {
             duration: 60,
             ..Default::default()
         };
-        assert!(store.insert_seen(&vault, 1, &video, "pending", "", "").unwrap());
+        assert!(
+            store
+                .insert_seen(&vault, 1, &video, "pending", "", "")
+                .unwrap()
+        );
         let due = now_ms() + 10 * 60_000;
         store
-            .mark_seen_failure(&vault, 1, &video.bvid, "blocked", "还没有配置 AI API Key", due)
+            .mark_seen_failure(
+                &vault,
+                1,
+                &video.bvid,
+                "blocked",
+                "还没有配置 AI API Key",
+                due,
+            )
             .unwrap();
         // A dependency backoff has no job row; reconciliation must not reset it
         // to "pending now" on every maintenance tick.
         assert_eq!(store.reconcile_seen(&vault).unwrap(), 0);
-        assert!(store.pending_videos(&vault, due - 1, 10).unwrap().is_empty());
+        assert!(
+            store
+                .pending_videos(&vault, due - 1, 10)
+                .unwrap()
+                .is_empty()
+        );
         let due_now = store.pending_videos(&vault, due + 1, 10).unwrap();
         assert_eq!(due_now.len(), 1);
         assert_eq!(due_now[0].status, "blocked");
@@ -3652,7 +4680,8 @@ mod tests {
 
     #[test]
     fn raises_legacy_daily_cap_once_then_respects_user_choice() {
-        let dir = std::env::temp_dir().join(format!("yebian-cap-{}", uuid::Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yebian-cap-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("yebian.sqlite");
         {
@@ -3665,15 +4694,23 @@ mod tests {
         }
         let store = ProductionStore::open(&path).unwrap();
         assert_eq!(
-            store.get_setting("production.auto.max_per_day").unwrap().as_deref(),
+            store
+                .get_setting("production.auto.max_per_day")
+                .unwrap()
+                .as_deref(),
             Some("50")
         );
         // If the user explicitly goes back to 10, the one-shot marker keeps it.
-        store.set_setting("production.auto.max_per_day", "10").unwrap();
+        store
+            .set_setting("production.auto.max_per_day", "10")
+            .unwrap();
         drop(store);
         let reopened = ProductionStore::open(&path).unwrap();
         assert_eq!(
-            reopened.get_setting("production.auto.max_per_day").unwrap().as_deref(),
+            reopened
+                .get_setting("production.auto.max_per_day")
+                .unwrap()
+                .as_deref(),
             Some("10")
         );
         let _ = std::fs::remove_dir_all(dir);
@@ -3697,10 +4734,16 @@ mod tests {
             )
             .unwrap();
         let conn = store.lock().unwrap();
-        conn.execute("DELETE FROM settings WHERE key = 'production.subscription_chain'", [])
-            .unwrap();
-        conn.execute("UPDATE production_subscriptions SET template_id = 'video-note'", [])
-            .unwrap();
+        conn.execute(
+            "DELETE FROM settings WHERE key = 'production.subscription_chain'",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE production_subscriptions SET template_id = 'video-note'",
+            [],
+        )
+        .unwrap();
         migrate_subscription_chain(&conn).unwrap();
         let template: String = conn
             .query_row(
@@ -3722,8 +4765,11 @@ mod tests {
         assert_eq!(prompt, "速览版");
         // The marker makes the migration one-shot; a later deliberate choice
         // of video-note must not be overwritten on the next startup.
-        conn.execute("UPDATE production_subscriptions SET template_id = 'video-note'", [])
-            .unwrap();
+        conn.execute(
+            "UPDATE production_subscriptions SET template_id = 'video-note'",
+            [],
+        )
+        .unwrap();
         migrate_subscription_chain(&conn).unwrap();
         let kept: String = conn
             .query_row(
@@ -3742,8 +4788,11 @@ mod tests {
         let (dir, store) = temp_db();
         {
             let conn = store.lock().unwrap();
-            conn.execute("DELETE FROM settings WHERE key = 'production.default_template_v2'", [])
-                .unwrap();
+            conn.execute(
+                "DELETE FROM settings WHERE key = 'production.default_template_v2'",
+                [],
+            )
+            .unwrap();
             conn.execute(
                 "INSERT INTO settings (key, value) VALUES ('production.default_template', 'video-note')
                  ON CONFLICT(key) DO UPDATE SET value = 'video-note'",
@@ -3811,8 +4860,16 @@ mod tests {
             pubdate: 1_700_000_000,
             ..Default::default()
         };
-        assert!(store.insert_seen(&vault, sub.mid, &video, "baseline", "", "").unwrap());
-        assert!(!store.insert_seen(&vault, sub.mid, &video, "queued", "run-1", "note-1").unwrap());
+        assert!(
+            store
+                .insert_seen(&vault, sub.mid, &video, "baseline", "", "")
+                .unwrap()
+        );
+        assert!(
+            !store
+                .insert_seen(&vault, sub.mid, &video, "queued", "run-1", "note-1")
+                .unwrap()
+        );
         assert!(store.seen_exists(&vault, sub.mid, &video.bvid).unwrap());
         let queued = crate::production::BiliVideoRef {
             bvid: "BV1test00002".into(),
@@ -3821,7 +4878,11 @@ mod tests {
             pubdate: 1_700_000_100,
             ..Default::default()
         };
-        assert!(store.insert_seen(&vault, sub.mid, &queued, "queued", "run-2", "note-2").unwrap());
+        assert!(
+            store
+                .insert_seen(&vault, sub.mid, &queued, "queued", "run-2", "note-2")
+                .unwrap()
+        );
         let refreshed = store.get_subscription(&sub.id).unwrap().unwrap();
         assert_eq!(refreshed.seen_count, 2);
         assert_eq!(refreshed.queued_count, 1);
@@ -3832,11 +4893,18 @@ mod tests {
         let mut auto_request = request();
         auto_request.options.auto = true;
         let auto_job = store
-            .create_job(&dir, auto_request, &templates::template("text-note").unwrap())
+            .create_job(
+                &dir,
+                auto_request,
+                &templates::template("text-note").unwrap(),
+            )
             .unwrap();
         assert!(auto_job.auto);
         assert_eq!(store.queued_auto_today(&vault).unwrap(), 1);
-        assert_eq!(store.due_subscriptions(&vault, now_ms() + 1).unwrap().len(), 1);
+        assert_eq!(
+            store.due_subscriptions(&vault, now_ms() + 1).unwrap().len(),
+            1
+        );
 
         store
             .record_subscription_check(&sub.id, 123, 456, "错误", "没有新视频", 2)

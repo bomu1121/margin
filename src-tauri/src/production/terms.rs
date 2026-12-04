@@ -297,7 +297,12 @@ fn normalize_term(text: &str, term: &GlossaryTerm) -> (String, Vec<TermChange>, 
     let mut current = text.to_string();
     let mut changes = Vec::new();
     let mut reviews = Vec::new();
-    for alias in term.aliases.iter().map(|item| item.trim()).filter(|item| !item.is_empty()) {
+    for alias in term
+        .aliases
+        .iter()
+        .map(|item| item.trim())
+        .filter(|item| !item.is_empty())
+    {
         let mut output = String::with_capacity(current.len());
         let mut cursor = 0usize;
         let lower = current.to_lowercase();
@@ -310,7 +315,11 @@ fn normalize_term(text: &str, term: &GlossaryTerm) -> (String, Vec<TermChange>, 
             if !boundary_ok(&current, start, end, alias) {
                 continue;
             }
-            let context = format!("{}{}", prefix_window(&current, start), suffix_window(&current, end));
+            let context = format!(
+                "{}{}",
+                prefix_window(&current, start),
+                suffix_window(&current, end)
+            );
             let allowed = !term.ambiguous || has_context(&context, &term.context);
             if !allowed {
                 if !reviewed {
@@ -358,7 +367,11 @@ pub fn normalize(text: &str, glossary: &Glossary) -> TermReport {
         changes.append(&mut term_changes);
         reviews.append(&mut term_reviews);
     }
-    TermReport { text: current, changes, reviews }
+    TermReport {
+        text: current,
+        changes,
+        reviews,
+    }
 }
 
 #[cfg(test)]
@@ -371,7 +384,8 @@ mod tests {
 
     #[test]
     fn saved_glossary_replaces_builtins() {
-        let dir = std::env::temp_dir().join(format!("yebian-glossary-{}", uuid::Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yebian-glossary-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = ProductionStore::open(&dir.join("yebian.sqlite")).unwrap();
         store
@@ -436,7 +450,8 @@ mod tests {
 
     #[test]
     fn legacy_default_glossary_gets_new_terms() {
-        let dir = std::env::temp_dir().join(format!("yebian-glossary-{}", uuid::Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yebian-glossary-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = ProductionStore::open(&dir.join("yebian.sqlite")).unwrap();
         store
@@ -446,21 +461,37 @@ mod tests {
             )
             .unwrap();
         let glossary = load_glossary(&store, &[]);
-        assert!(glossary.terms.iter().any(|item| item.canonical == "CC Switch"));
-        assert!(glossary.terms.iter().any(|item| item.canonical == "Claude Code"));
+        assert!(
+            glossary
+                .terms
+                .iter()
+                .any(|item| item.canonical == "CC Switch")
+        );
+        assert!(
+            glossary
+                .terms
+                .iter()
+                .any(|item| item.canonical == "Claude Code")
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn normalizes_cc_switch_and_cloud_code() {
-        let report = normalize("打开 c c switch，再启动 cloud code。", &glossary(builtin_terms()));
+        let report = normalize(
+            "打开 c c switch，再启动 cloud code。",
+            &glossary(builtin_terms()),
+        );
         assert!(report.text.contains("CC Switch"), "{}", report.text);
         assert!(report.text.contains("Claude Code"), "{}", report.text);
     }
 
     #[test]
     fn ambiguous_alias_uses_context_before_the_term() {
-        let report = normalize("以智谱官方 EPL 为例，先去官网生成一个密钥。", &glossary(builtin_terms()));
+        let report = normalize(
+            "以智谱官方 EPL 为例，先去官网生成一个密钥。",
+            &glossary(builtin_terms()),
+        );
         assert!(report.text.contains("智谱官方 API"), "{}", report.text);
         assert!(!report.text.contains("EPL"), "{}", report.text);
 
@@ -487,7 +518,11 @@ mod tests {
             &glossary(builtin_terms()),
         );
         assert!(report.text.contains("VLOC"), "{}", report.text);
-        assert!(report.changes[0].context.contains("巨无霸"), "{}", report.changes[0].context);
+        assert!(
+            report.changes[0].context.contains("巨无霸"),
+            "{}",
+            report.changes[0].context
+        );
         assert!(!report.text.contains("VLOCC"), "{}", report.text);
 
         let unrelated = normalize("VLOCC 是另一个缩写。", &glossary(builtin_terms()));
@@ -496,10 +531,7 @@ mod tests {
     }
     #[test]
     fn normalizes_ambiguous_history_name_with_context() {
-        let report = normalize(
-            "刘秀亲征陇右，韦敖逃奔西城。",
-            &glossary(builtin_terms()),
-        );
+        let report = normalize("刘秀亲征陇右，韦敖逃奔西城。", &glossary(builtin_terms()));
         assert!(report.text.contains("隗嚣"), "{}", report.text);
         assert!(!report.text.contains("韦敖"), "{}", report.text);
 

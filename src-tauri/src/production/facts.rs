@@ -7,9 +7,9 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use url::Url;
 use uuid::Uuid;
@@ -178,7 +178,10 @@ pub struct FactEvidenceInput {
 }
 
 fn lock(store: &FactStore) -> Result<std::sync::MutexGuard<'_, Connection>, String> {
-    store.conn.lock().map_err(|_| "facts database lock poisoned".to_string())
+    store
+        .conn
+        .lock()
+        .map_err(|_| "facts database lock poisoned".to_string())
 }
 
 fn db_err(error: rusqlite::Error) -> String {
@@ -287,11 +290,16 @@ fn status_for_verdict(verdict: &str) -> &'static str {
 }
 
 fn count_rows(conn: &Connection, sql: &str, id: &str) -> i64 {
-    conn.query_row(sql, params![id], |row| row.get(0)).unwrap_or(0)
+    conn.query_row(sql, params![id], |row| row.get(0))
+        .unwrap_or(0)
 }
 
 fn split_snapshot_children(snapshot: &Value) -> Vec<Value> {
-    snapshot.get("children").and_then(Value::as_array).cloned().unwrap_or_default()
+    snapshot
+        .get("children")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// Children of an active split are verification units, not reading units.
@@ -318,12 +326,22 @@ fn active_split_child_ids(conn: &Connection) -> Result<HashSet<String>, String> 
 /// Existing atomic facts are never deleted, so they do not block undo.
 fn split_can_undo(conn: &Connection, snapshot: &Value) -> bool {
     for child in split_snapshot_children(snapshot) {
-        if child.get("existed").and_then(Value::as_bool).unwrap_or(false) {
+        if child
+            .get("existed")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
             continue;
         }
-        let Some(child_id) = child.get("id").and_then(Value::as_str) else { return false };
+        let Some(child_id) = child.get("id").and_then(Value::as_str) else {
+            return false;
+        };
         let exists: Option<String> = conn
-            .query_row("SELECT id FROM facts WHERE id = ?1", params![child_id], |row| row.get(0))
+            .query_row(
+                "SELECT id FROM facts WHERE id = ?1",
+                params![child_id],
+                |row| row.get(0),
+            )
             .optional()
             .unwrap_or(None);
         if exists.is_none() {
@@ -334,13 +352,41 @@ fn split_can_undo(conn: &Connection, snapshot: &Value) -> bool {
             .and_then(Value::as_array)
             .map(|items| items.len() as i64)
             .unwrap_or(0);
-        let untouched = count_rows(conn, "SELECT COUNT(*) FROM note_fact_mentions WHERE fact_id = ?1", child_id) <= inserted_mentions
-            && count_rows(conn, "SELECT COUNT(*) FROM fact_evidence WHERE fact_id = ?1", child_id) == 0
-            && count_rows(conn, "SELECT COUNT(*) FROM citations WHERE fact_id = ?1", child_id) == 0
-            && count_rows(conn, "SELECT COUNT(*) FROM fact_checks WHERE fact_id = ?1", child_id) == 0
-            && count_rows(conn, "SELECT COUNT(*) FROM fact_reviews WHERE fact_id = ?1", child_id) == 0
-            && count_rows(conn, "SELECT COUNT(*) FROM fact_relations WHERE fact_id = ?1 OR other_fact_id = ?1", child_id) == 0
-            && count_rows(conn, "SELECT COUNT(*) FROM history_search_candidates WHERE fact_id = ?1", child_id) == 0;
+        let untouched = count_rows(
+            conn,
+            "SELECT COUNT(*) FROM note_fact_mentions WHERE fact_id = ?1",
+            child_id,
+        ) <= inserted_mentions
+            && count_rows(
+                conn,
+                "SELECT COUNT(*) FROM fact_evidence WHERE fact_id = ?1",
+                child_id,
+            ) == 0
+            && count_rows(
+                conn,
+                "SELECT COUNT(*) FROM citations WHERE fact_id = ?1",
+                child_id,
+            ) == 0
+            && count_rows(
+                conn,
+                "SELECT COUNT(*) FROM fact_checks WHERE fact_id = ?1",
+                child_id,
+            ) == 0
+            && count_rows(
+                conn,
+                "SELECT COUNT(*) FROM fact_reviews WHERE fact_id = ?1",
+                child_id,
+            ) == 0
+            && count_rows(
+                conn,
+                "SELECT COUNT(*) FROM fact_relations WHERE fact_id = ?1 OR other_fact_id = ?1",
+                child_id,
+            ) == 0
+            && count_rows(
+                conn,
+                "SELECT COUNT(*) FROM history_search_candidates WHERE fact_id = ?1",
+                child_id,
+            ) == 0;
         if !untouched {
             return false;
         }
@@ -368,11 +414,17 @@ fn load_split(conn: &Connection, split_id: &str) -> Result<Option<FactSplit>, St
         )
         .optional()
         .map_err(db_err)?;
-    let Some((id, parent_id, child_ids_json, parent_status, snapshot_json, split_at, undone_at)) = row else {
+    let Some((id, parent_id, child_ids_json, parent_status, snapshot_json, split_at, undone_at)) =
+        row
+    else {
         return Ok(None);
     };
     let parent_text = conn
-        .query_row("SELECT text FROM facts WHERE id = ?1", params![parent_id], |row| row.get(0))
+        .query_row(
+            "SELECT text FROM facts WHERE id = ?1",
+            params![parent_id],
+            |row| row.get(0),
+        )
         .optional()
         .map_err(db_err)?
         .unwrap_or_default();
@@ -392,15 +444,26 @@ fn load_split(conn: &Connection, split_id: &str) -> Result<Option<FactSplit>, St
             .unwrap_or_default();
         let existed = snapshots.iter().any(|item| {
             item.get("id").and_then(Value::as_str) == Some(child_id.as_str())
-                && item.get("existed").and_then(Value::as_bool).unwrap_or(false)
+                && item
+                    .get("existed")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
         });
         children.push(FactSplitChild {
             id: child_id.clone(),
             text: state.0,
             status: state.1,
             existed,
-            evidence_count: count_rows(conn, "SELECT COUNT(*) FROM fact_evidence WHERE fact_id = ?1", &child_id),
-            citation_count: count_rows(conn, "SELECT COUNT(*) FROM citations WHERE fact_id = ?1", &child_id),
+            evidence_count: count_rows(
+                conn,
+                "SELECT COUNT(*) FROM fact_evidence WHERE fact_id = ?1",
+                &child_id,
+            ),
+            citation_count: count_rows(
+                conn,
+                "SELECT COUNT(*) FROM citations WHERE fact_id = ?1",
+                &child_id,
+            ),
         });
     }
     let can_undo = undone_at == 0 && split_can_undo(conn, &snapshot);
@@ -463,9 +526,8 @@ fn relation_for(left: &str, right: &str) -> Option<(&'static str, f64)> {
     }
     let left_numbers = numbers(left);
     let right_numbers = numbers(right);
-    let numeric_conflict = !left_numbers.is_empty()
-        && !right_numbers.is_empty()
-        && left_numbers != right_numbers;
+    let numeric_conflict =
+        !left_numbers.is_empty() && !right_numbers.is_empty() && left_numbers != right_numbers;
     let relation = if numeric_conflict && confidence >= CONFLICT_THRESHOLD {
         "contradicts"
     } else if confidence >= SAME_AS_THRESHOLD {
@@ -476,12 +538,19 @@ fn relation_for(left: &str, right: &str) -> Option<(&'static str, f64)> {
     Some((relation, confidence))
 }
 
-fn link_related(conn: &Connection, fact_id: &str, normalized: &str, now: i64) -> Result<(), String> {
+fn link_related(
+    conn: &Connection,
+    fact_id: &str,
+    normalized: &str,
+    now: i64,
+) -> Result<(), String> {
     let mut statement = conn
         .prepare("SELECT id, normalized FROM facts WHERE id != ?1")
         .map_err(db_err)?;
     let rows = statement
-        .query_map(params![fact_id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+        .query_map(params![fact_id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
         .map_err(db_err)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(db_err)?;
@@ -489,7 +558,8 @@ fn link_related(conn: &Connection, fact_id: &str, normalized: &str, now: i64) ->
     let mut candidates = rows
         .into_iter()
         .filter_map(|(other_id, other_normalized)| {
-            relation_for(normalized, &other_normalized).map(|(relation, confidence)| (confidence, relation, other_id))
+            relation_for(normalized, &other_normalized)
+                .map(|(relation, confidence)| (confidence, relation, other_id))
         })
         .collect::<Vec<_>>();
     candidates.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
@@ -670,7 +740,9 @@ impl FactStore {
             ",
         )
         .map_err(db_err)?;
-        let store = Self { conn: Arc::new(Mutex::new(conn)) };
+        let store = Self {
+            conn: Arc::new(Mutex::new(conn)),
+        };
         // Old traces were seeded without run_id and across all historical runs.
         // Rebuild once from the latest trace of each note; later runs keep facts.
         let needs_seed = {
@@ -687,10 +759,22 @@ impl FactStore {
                 "ALTER TABLE fact_merges ADD COLUMN undone_at INTEGER NOT NULL DEFAULT 0",
                 [],
             );
-            let _ = conn.execute("ALTER TABLE facts ADD COLUMN domain TEXT NOT NULL DEFAULT 'general'", []);
-            let _ = conn.execute("ALTER TABLE facts ADD COLUMN event_id TEXT NOT NULL DEFAULT ''", []);
-            let _ = conn.execute("ALTER TABLE facts ADD COLUMN historical_status TEXT NOT NULL DEFAULT ''", []);
-            let _ = conn.execute("ALTER TABLE facts ADD COLUMN claim_kind TEXT NOT NULL DEFAULT ''", []);
+            let _ = conn.execute(
+                "ALTER TABLE facts ADD COLUMN domain TEXT NOT NULL DEFAULT 'general'",
+                [],
+            );
+            let _ = conn.execute(
+                "ALTER TABLE facts ADD COLUMN event_id TEXT NOT NULL DEFAULT ''",
+                [],
+            );
+            let _ = conn.execute(
+                "ALTER TABLE facts ADD COLUMN historical_status TEXT NOT NULL DEFAULT ''",
+                [],
+            );
+            let _ = conn.execute(
+                "ALTER TABLE facts ADD COLUMN claim_kind TEXT NOT NULL DEFAULT ''",
+                [],
+            );
             let version: Option<String> = conn
                 .query_row(
                     "SELECT value FROM fact_meta WHERE key = 'seed_version'",
@@ -753,7 +837,15 @@ impl FactStore {
         section: &str,
         queries: &[String],
     ) -> Result<String, String> {
-        self.record_candidate_with_domain(note_id, run_id, claim, source_quote, section, queries, "general")
+        self.record_candidate_with_domain(
+            note_id,
+            run_id,
+            claim,
+            source_quote,
+            section,
+            queries,
+            "general",
+        )
     }
 
     /// `domain` 只有 `history` 和 `general` 两档。
@@ -776,7 +868,11 @@ impl FactStore {
         if normalized.is_empty() {
             return Err("事实没有有效字符".into());
         }
-        let domain = if domain == "history" { "history" } else { "general" };
+        let domain = if domain == "history" {
+            "history"
+        } else {
+            "general"
+        };
         let id = fact_id_for(claim);
         let now = now_ms();
         let mut conn = lock(self)?;
@@ -802,13 +898,25 @@ impl FactStore {
             params![id, domain],
         )
         .map_err(db_err)?;
-        let quote = if source_quote.trim().is_empty() { claim } else { source_quote.trim() };
+        let quote = if source_quote.trim().is_empty() {
+            claim
+        } else {
+            source_quote.trim()
+        };
         tx.execute(
             "INSERT INTO note_fact_mentions
               (id, fact_id, note_id, run_id, quote, section, block_id, stance, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, '', 'asserts', ?7)
              ON CONFLICT(fact_id, note_id, quote) DO UPDATE SET run_id = excluded.run_id",
-            params![format!("mention_{}", Uuid::new_v4().simple()), id, note_id, run_id, quote, section, now],
+            params![
+                format!("mention_{}", Uuid::new_v4().simple()),
+                id,
+                note_id,
+                run_id,
+                quote,
+                section,
+                now
+            ],
         )
         .map_err(db_err)?;
         link_related(&tx, &id, &normalized, now)?;
@@ -835,7 +943,11 @@ impl FactStore {
         let mut conn = lock(self)?;
         let tx = conn.transaction().map_err(db_err)?;
         let exists: Option<String> = tx
-            .query_row("SELECT id FROM facts WHERE id = ?1", params![fact_id], |row| row.get(0))
+            .query_row(
+                "SELECT id FROM facts WHERE id = ?1",
+                params![fact_id],
+                |row| row.get(0),
+            )
             .optional()
             .map_err(db_err)?;
         if exists.is_none() {
@@ -846,8 +958,11 @@ impl FactStore {
             params![fact_id, status, now],
         )
         .map_err(db_err)?;
-        tx.execute("DELETE FROM fact_evidence WHERE fact_id = ?1", params![fact_id])
-            .map_err(db_err)?;
+        tx.execute(
+            "DELETE FROM fact_evidence WHERE fact_id = ?1",
+            params![fact_id],
+        )
+        .map_err(db_err)?;
         for item in evidence {
             if item.source_url.trim().is_empty() {
                 continue;
@@ -860,7 +975,13 @@ impl FactStore {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?5)
                  ON CONFLICT(url) DO UPDATE SET title = excluded.title,
                    domain = excluded.domain, updated_at = excluded.updated_at",
-                params![source_id, item.source_url.trim(), item.title.trim(), domain, now],
+                params![
+                    source_id,
+                    item.source_url.trim(),
+                    item.title.trim(),
+                    domain,
+                    now
+                ],
             )
             .map_err(db_err)?;
             tx.execute(
@@ -943,11 +1064,29 @@ impl FactStore {
             .optional()
             .map_err(db_err)?
             .ok_or_else(|| "要合并的事实不存在".to_string())?;
-        let (target_text, target_status, target_normalized, target_queries, target_created, target_updated, target_last) = target;
-        let (source_text, source_status, source_normalized, source_queries, source_created, source_updated, source_last) = source;
+        let (
+            target_text,
+            target_status,
+            target_normalized,
+            target_queries,
+            target_created,
+            target_updated,
+            target_last,
+        ) = target;
+        let (
+            source_text,
+            source_status,
+            source_normalized,
+            source_queries,
+            source_created,
+            source_updated,
+            source_last,
+        ) = source;
         let relation = relation_for(&target_normalized, &source_normalized);
         let Some(("same_as", confidence)) = relation else {
-            let confidence = relation.map(|(_, value)| value).unwrap_or_else(|| similarity(&target_normalized, &source_normalized));
+            let confidence = relation
+                .map(|(_, value)| value)
+                .unwrap_or_else(|| similarity(&target_normalized, &source_normalized));
             return Err(format!(
                 "两条事实不是“同一事实”候选（词面相似度 {:.0}%，数值集合不一致或文本差异过大）；不能合并",
                 confidence * 100.0
@@ -1049,14 +1188,20 @@ impl FactStore {
                     "INSERT INTO note_fact_mentions
                       (id, fact_id, note_id, run_id, quote, section, block_id, stance, created_at)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                    params![new_id, target_id, note_id, run_id, quote, section, block_id, stance, created_at],
+                    params![
+                        new_id, target_id, note_id, run_id, quote, section, block_id, stance,
+                        created_at
+                    ],
                 )
                 .map_err(db_err)?;
                 moved_mentions.push(new_id);
             }
         }
-        tx.execute("DELETE FROM note_fact_mentions WHERE fact_id = ?1", params![source_id])
-            .map_err(db_err)?;
+        tx.execute(
+            "DELETE FROM note_fact_mentions WHERE fact_id = ?1",
+            params![source_id],
+        )
+        .map_err(db_err)?;
 
         let mut moved_evidence = Vec::new();
         for (_, source_ref, relation, quote, created_at, _url, _title, _domain) in &evidence {
@@ -1080,12 +1225,18 @@ impl FactStore {
                 moved_evidence.push(new_id);
             }
         }
-        tx.execute("DELETE FROM fact_evidence WHERE fact_id = ?1", params![source_id])
-            .map_err(db_err)?;
+        tx.execute(
+            "DELETE FROM fact_evidence WHERE fact_id = ?1",
+            params![source_id],
+        )
+        .map_err(db_err)?;
 
         let moved_checks = checks.iter().map(|item| item.0.clone()).collect::<Vec<_>>();
-        tx.execute("UPDATE fact_checks SET fact_id = ?2 WHERE fact_id = ?1", params![source_id, target_id])
-            .map_err(db_err)?;
+        tx.execute(
+            "UPDATE fact_checks SET fact_id = ?2 WHERE fact_id = ?1",
+            params![source_id, target_id],
+        )
+        .map_err(db_err)?;
         tx.execute(
             "DELETE FROM fact_relations WHERE fact_id = ?1 OR other_fact_id = ?1",
             params![source_id],
@@ -1161,7 +1312,8 @@ impl FactStore {
         link_related(&tx, target_id, &target_normalized, now)?;
         tx.commit().map_err(db_err)?;
         drop(conn);
-        self.get_fact(target_id)?.ok_or_else(|| "合并完成但读取事实失败".to_string())
+        self.get_fact(target_id)?
+            .ok_or_else(|| "合并完成但读取事实失败".to_string())
     }
 
     pub fn list_merges(&self, limit: usize) -> Result<Vec<FactMerge>, String> {
@@ -1231,22 +1383,37 @@ impl FactStore {
         input: &ConflictResolutionInput,
     ) -> Result<FactConflictResolution, String> {
         let resolution = match input.resolution.trim() {
-            "different_scope" | "keep_both" | "one_side_wrong" | "needs_research" => input.resolution.trim(),
+            "different_scope" | "keep_both" | "one_side_wrong" | "needs_research" => {
+                input.resolution.trim()
+            }
             _ => return Err("冲突处理方式不合法".into()),
         };
-        if input.fact_a.trim().is_empty() || input.fact_b.trim().is_empty() || input.fact_a == input.fact_b {
+        if input.fact_a.trim().is_empty()
+            || input.fact_b.trim().is_empty()
+            || input.fact_a == input.fact_b
+        {
             return Err("冲突事实不合法".into());
         }
         let (fact_a, fact_b) = if input.fact_a < input.fact_b {
-            (input.fact_a.trim().to_string(), input.fact_b.trim().to_string())
+            (
+                input.fact_a.trim().to_string(),
+                input.fact_b.trim().to_string(),
+            )
         } else {
-            (input.fact_b.trim().to_string(), input.fact_a.trim().to_string())
+            (
+                input.fact_b.trim().to_string(),
+                input.fact_a.trim().to_string(),
+            )
         };
         let now = now_ms();
         let conn = lock(self)?;
         for fact_id in [&fact_a, &fact_b] {
             let exists: Option<String> = conn
-                .query_row("SELECT id FROM facts WHERE id = ?1", params![fact_id], |row| row.get(0))
+                .query_row(
+                    "SELECT id FROM facts WHERE id = ?1",
+                    params![fact_id],
+                    |row| row.get(0),
+                )
                 .optional()
                 .map_err(db_err)?;
             if exists.is_none() {
@@ -1307,7 +1474,12 @@ impl FactStore {
         Ok(rows)
     }
 
-    pub fn set_review(&self, fact_id: &str, status: &str, note: &str) -> Result<Option<FactReview>, String> {
+    pub fn set_review(
+        &self,
+        fact_id: &str,
+        status: &str,
+        note: &str,
+    ) -> Result<Option<FactReview>, String> {
         let status = status.trim();
         if !matches!(status, "" | "reviewed" | "needs_split") {
             return Err("事实整理状态不合法".into());
@@ -1315,12 +1487,19 @@ impl FactStore {
         let now = now_ms();
         let conn = lock(self)?;
         if status.is_empty() {
-            conn.execute("DELETE FROM fact_reviews WHERE fact_id = ?1", params![fact_id])
-                .map_err(db_err)?;
+            conn.execute(
+                "DELETE FROM fact_reviews WHERE fact_id = ?1",
+                params![fact_id],
+            )
+            .map_err(db_err)?;
             return Ok(None);
         }
         let exists: Option<String> = conn
-            .query_row("SELECT id FROM facts WHERE id = ?1", params![fact_id], |row| row.get(0))
+            .query_row(
+                "SELECT id FROM facts WHERE id = ?1",
+                params![fact_id],
+                |row| row.get(0),
+            )
             .optional()
             .map_err(db_err)?;
         if exists.is_none() {
@@ -1375,12 +1554,17 @@ impl FactStore {
             }
             cleaned.push(text.to_string());
         }
-        let parent = self.get_fact(parent_id)?.ok_or_else(|| "事实不存在".to_string())?;
+        let parent = self
+            .get_fact(parent_id)?
+            .ok_or_else(|| "事实不存在".to_string())?;
         if parent.status == "split" {
             return Err("这条事实已经拆分过".into());
         }
         let parent_normalized = normalize(&parent.text);
-        if cleaned.iter().any(|text| normalize(text) == parent_normalized) {
+        if cleaned
+            .iter()
+            .any(|text| normalize(text) == parent_normalized)
+        {
             return Err("子事实不能与原事实完全相同".into());
         }
 
@@ -1492,17 +1676,33 @@ impl FactStore {
                     inserted_mentions.push(mention_id);
                 }
             }
-            let evidence_count = count_rows(&tx, "SELECT COUNT(*) FROM fact_evidence WHERE fact_id = ?1", &child_id);
-            let citation_count = count_rows(&tx, "SELECT COUNT(*) FROM citations WHERE fact_id = ?1", &child_id);
+            let evidence_count = count_rows(
+                &tx,
+                "SELECT COUNT(*) FROM fact_evidence WHERE fact_id = ?1",
+                &child_id,
+            );
+            let citation_count = count_rows(
+                &tx,
+                "SELECT COUNT(*) FROM citations WHERE fact_id = ?1",
+                &child_id,
+            );
             let child_text: String = if existed {
-                tx.query_row("SELECT text FROM facts WHERE id = ?1", params![child_id], |row| row.get(0))
-                    .map_err(db_err)?
+                tx.query_row(
+                    "SELECT text FROM facts WHERE id = ?1",
+                    params![child_id],
+                    |row| row.get(0),
+                )
+                .map_err(db_err)?
             } else {
                 text.clone()
             };
             let child_status: String = if existed {
-                tx.query_row("SELECT status FROM facts WHERE id = ?1", params![child_id], |row| row.get(0))
-                    .map_err(db_err)?
+                tx.query_row(
+                    "SELECT status FROM facts WHERE id = ?1",
+                    params![child_id],
+                    |row| row.get(0),
+                )
+                .map_err(db_err)?
             } else {
                 "candidate".into()
             };
@@ -1604,7 +1804,13 @@ impl FactStore {
                 "SELECT parent_fact_id, snapshot_json, undone_at
                  FROM fact_splits WHERE id = ?1",
                 params![split_id],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, i64>(2)?)),
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, i64>(2)?,
+                    ))
+                },
             )
             .optional()
             .map_err(db_err)?;
@@ -1614,7 +1820,8 @@ impl FactStore {
         if undone_at != 0 {
             return Err("这次拆分已经撤销".into());
         }
-        let snapshot: Value = serde_json::from_str(&snapshot_json).map_err(|error| error.to_string())?;
+        let snapshot: Value =
+            serde_json::from_str(&snapshot_json).map_err(|error| error.to_string())?;
         if !split_can_undo(&conn, &snapshot) {
             return Err("子事实已经有新增的证据、核验、关系或检索候选，不能直接撤销拆分".into());
         }
@@ -1641,13 +1848,21 @@ impl FactStore {
             if let Some(mentions) = child.get("mentions").and_then(Value::as_array) {
                 for mention in mentions {
                     if let Some(mention_id) = mention.as_str() {
-                        tx.execute("DELETE FROM note_fact_mentions WHERE id = ?1", params![mention_id])
-                            .map_err(db_err)?;
+                        tx.execute(
+                            "DELETE FROM note_fact_mentions WHERE id = ?1",
+                            params![mention_id],
+                        )
+                        .map_err(db_err)?;
                     }
                 }
             }
-            if !child.get("existed").and_then(Value::as_bool).unwrap_or(false) {
-                tx.execute("DELETE FROM facts WHERE id = ?1", params![child_id]).map_err(db_err)?;
+            if !child
+                .get("existed")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
+                tx.execute("DELETE FROM facts WHERE id = ?1", params![child_id])
+                    .map_err(db_err)?;
             }
         }
         tx.execute(
@@ -1657,9 +1872,15 @@ impl FactStore {
         .map_err(db_err)?;
         match snapshot.get("review") {
             Some(value) if !value.is_null() => {
-                let status = value.get("status").and_then(Value::as_str).unwrap_or("reviewed");
+                let status = value
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .unwrap_or("reviewed");
                 let note = value.get("note").and_then(Value::as_str).unwrap_or("");
-                let updated_at = value.get("updatedAt").and_then(Value::as_i64).unwrap_or(now);
+                let updated_at = value
+                    .get("updatedAt")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(now);
                 tx.execute(
                     "INSERT INTO fact_reviews (fact_id, status, note, updated_at)
                      VALUES (?1, ?2, ?3, ?4)
@@ -1670,8 +1891,11 @@ impl FactStore {
                 .map_err(db_err)?;
             }
             _ => {
-                tx.execute("DELETE FROM fact_reviews WHERE fact_id = ?1", params![parent_id])
-                    .map_err(db_err)?;
+                tx.execute(
+                    "DELETE FROM fact_reviews WHERE fact_id = ?1",
+                    params![parent_id],
+                )
+                .map_err(db_err)?;
             }
         }
         tx.execute(
@@ -1695,12 +1919,14 @@ impl FactStore {
                 "SELECT target_fact_id, source_fact_id, snapshot_json, undone_at
                  FROM fact_merges WHERE id = ?1",
                 params![merge_id],
-                |row| Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, i64>(3)?,
-                )),
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, i64>(3)?,
+                    ))
+                },
             )
             .optional()
             .map_err(db_err)?
@@ -1711,55 +1937,125 @@ impl FactStore {
         }
         let snapshot = serde_json::from_str::<serde_json::Value>(&snapshot_json)
             .map_err(|_| "合并快照无法解析".to_string())?;
-        if snapshot.get("version").and_then(|value| value.as_u64()).unwrap_or(0) < 2 {
+        if snapshot
+            .get("version")
+            .and_then(|value| value.as_u64())
+            .unwrap_or(0)
+            < 2
+        {
             return Err("这条合并记录来自旧版本，缺少完整快照，不能安全撤销".into());
         }
-        let source_state = snapshot.get("source").ok_or_else(|| "合并快照缺少源事实".to_string())?;
-        let target_state = snapshot.get("target").ok_or_else(|| "合并快照缺少保留事实".to_string())?;
-        let source_text = source_state.get("text").and_then(|value| value.as_str()).unwrap_or("");
-        let source_status = source_state.get("status").and_then(|value| value.as_str()).unwrap_or("candidate");
-        let source_queries = source_state.get("queries").and_then(|value| value.as_str()).unwrap_or("[]");
-        let source_created = source_state.get("createdAt").and_then(|value| value.as_i64()).unwrap_or(now);
-        let source_updated = source_state.get("updatedAt").and_then(|value| value.as_i64()).unwrap_or(now);
-        let source_last = source_state.get("lastCheckedAt").and_then(|value| value.as_i64()).unwrap_or(0);
-        let target_status = target_state.get("status").and_then(|value| value.as_str()).unwrap_or("candidate");
-        let target_updated = target_state.get("updatedAt").and_then(|value| value.as_i64()).unwrap_or(now);
-        let target_last = target_state.get("lastCheckedAt").and_then(|value| value.as_i64()).unwrap_or(0);
+        let source_state = snapshot
+            .get("source")
+            .ok_or_else(|| "合并快照缺少源事实".to_string())?;
+        let target_state = snapshot
+            .get("target")
+            .ok_or_else(|| "合并快照缺少保留事实".to_string())?;
+        let source_text = source_state
+            .get("text")
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
+        let source_status = source_state
+            .get("status")
+            .and_then(|value| value.as_str())
+            .unwrap_or("candidate");
+        let source_queries = source_state
+            .get("queries")
+            .and_then(|value| value.as_str())
+            .unwrap_or("[]");
+        let source_created = source_state
+            .get("createdAt")
+            .and_then(|value| value.as_i64())
+            .unwrap_or(now);
+        let source_updated = source_state
+            .get("updatedAt")
+            .and_then(|value| value.as_i64())
+            .unwrap_or(now);
+        let source_last = source_state
+            .get("lastCheckedAt")
+            .and_then(|value| value.as_i64())
+            .unwrap_or(0);
+        let target_status = target_state
+            .get("status")
+            .and_then(|value| value.as_str())
+            .unwrap_or("candidate");
+        let target_updated = target_state
+            .get("updatedAt")
+            .and_then(|value| value.as_i64())
+            .unwrap_or(now);
+        let target_last = target_state
+            .get("lastCheckedAt")
+            .and_then(|value| value.as_i64())
+            .unwrap_or(0);
         if source_text.trim().is_empty() {
             return Err("合并快照里的源事实为空".into());
         }
         let target_exists: Option<String> = tx
-            .query_row("SELECT id FROM facts WHERE id = ?1", params![target_id], |row| row.get(0))
+            .query_row(
+                "SELECT id FROM facts WHERE id = ?1",
+                params![target_id],
+                |row| row.get(0),
+            )
             .optional()
             .map_err(db_err)?;
         if target_exists.is_none() {
             return Err("保留事实已不存在，无法撤销".into());
         }
         let source_exists: Option<String> = tx
-            .query_row("SELECT id FROM facts WHERE id = ?1", params![source_id], |row| row.get(0))
+            .query_row(
+                "SELECT id FROM facts WHERE id = ?1",
+                params![source_id],
+                |row| row.get(0),
+            )
             .optional()
             .map_err(db_err)?;
         if source_exists.is_some() {
             return Err("源事实已经存在，无法重复撤销".into());
         }
 
-        let moved = snapshot.get("moved").ok_or_else(|| "合并快照缺少移动记录".to_string())?;
-        for id in moved.get("mentions").and_then(|value| value.as_array()).into_iter().flatten() {
+        let moved = snapshot
+            .get("moved")
+            .ok_or_else(|| "合并快照缺少移动记录".to_string())?;
+        for id in moved
+            .get("mentions")
+            .and_then(|value| value.as_array())
+            .into_iter()
+            .flatten()
+        {
             if let Some(id) = id.as_str() {
-                tx.execute("DELETE FROM note_fact_mentions WHERE id = ?1 AND fact_id = ?2", params![id, target_id])
-                    .map_err(db_err)?;
+                tx.execute(
+                    "DELETE FROM note_fact_mentions WHERE id = ?1 AND fact_id = ?2",
+                    params![id, target_id],
+                )
+                .map_err(db_err)?;
             }
         }
-        for id in moved.get("evidence").and_then(|value| value.as_array()).into_iter().flatten() {
+        for id in moved
+            .get("evidence")
+            .and_then(|value| value.as_array())
+            .into_iter()
+            .flatten()
+        {
             if let Some(id) = id.as_str() {
-                tx.execute("DELETE FROM fact_evidence WHERE id = ?1 AND fact_id = ?2", params![id, target_id])
-                    .map_err(db_err)?;
+                tx.execute(
+                    "DELETE FROM fact_evidence WHERE id = ?1 AND fact_id = ?2",
+                    params![id, target_id],
+                )
+                .map_err(db_err)?;
             }
         }
-        for id in moved.get("checks").and_then(|value| value.as_array()).into_iter().flatten() {
+        for id in moved
+            .get("checks")
+            .and_then(|value| value.as_array())
+            .into_iter()
+            .flatten()
+        {
             if let Some(id) = id.as_str() {
-                tx.execute("DELETE FROM fact_checks WHERE id = ?1 AND fact_id = ?2", params![id, target_id])
-                    .map_err(db_err)?;
+                tx.execute(
+                    "DELETE FROM fact_checks WHERE id = ?1 AND fact_id = ?2",
+                    params![id, target_id],
+                )
+                .map_err(db_err)?;
             }
         }
 
@@ -1767,12 +2063,32 @@ impl FactStore {
             "INSERT INTO facts
               (id, text, normalized, status, queries_json, created_at, updated_at, last_checked_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![source_id, source_text, normalize(source_text), source_status, source_queries, source_created, source_updated, source_last],
+            params![
+                source_id,
+                source_text,
+                normalize(source_text),
+                source_status,
+                source_queries,
+                source_created,
+                source_updated,
+                source_last
+            ],
         )
         .map_err(db_err)?;
-        for item in snapshot.get("mentions").and_then(|value| value.as_array()).into_iter().flatten() {
-            let note_id = item.get("noteId").and_then(|value| value.as_str()).unwrap_or("");
-            let quote = item.get("quote").and_then(|value| value.as_str()).unwrap_or("");
+        for item in snapshot
+            .get("mentions")
+            .and_then(|value| value.as_array())
+            .into_iter()
+            .flatten()
+        {
+            let note_id = item
+                .get("noteId")
+                .and_then(|value| value.as_str())
+                .unwrap_or("");
+            let quote = item
+                .get("quote")
+                .and_then(|value| value.as_str())
+                .unwrap_or("");
             if note_id.is_empty() || quote.is_empty() {
                 continue;
             }
@@ -1784,22 +2100,43 @@ impl FactStore {
                     format!("mention_{}", Uuid::new_v4().simple()),
                     source_id,
                     note_id,
-                    item.get("runId").and_then(|value| value.as_str()).unwrap_or(""),
+                    item.get("runId")
+                        .and_then(|value| value.as_str())
+                        .unwrap_or(""),
                     quote,
-                    item.get("section").and_then(|value| value.as_str()).unwrap_or(""),
-                    item.get("blockId").and_then(|value| value.as_str()).unwrap_or(""),
-                    item.get("stance").and_then(|value| value.as_str()).unwrap_or("asserts"),
-                    item.get("createdAt").and_then(|value| value.as_i64()).unwrap_or(now)
+                    item.get("section")
+                        .and_then(|value| value.as_str())
+                        .unwrap_or(""),
+                    item.get("blockId")
+                        .and_then(|value| value.as_str())
+                        .unwrap_or(""),
+                    item.get("stance")
+                        .and_then(|value| value.as_str())
+                        .unwrap_or("asserts"),
+                    item.get("createdAt")
+                        .and_then(|value| value.as_i64())
+                        .unwrap_or(now)
                 ],
             )
             .map_err(db_err)?;
         }
-        for item in snapshot.get("evidence").and_then(|value| value.as_array()).into_iter().flatten() {
-            let source_ref = item.get("sourceId").and_then(|value| value.as_str()).unwrap_or("");
+        for item in snapshot
+            .get("evidence")
+            .and_then(|value| value.as_array())
+            .into_iter()
+            .flatten()
+        {
+            let source_ref = item
+                .get("sourceId")
+                .and_then(|value| value.as_str())
+                .unwrap_or("");
             if source_ref.is_empty() {
                 continue;
             }
-            let quote = item.get("quote").and_then(|value| value.as_str()).unwrap_or("");
+            let quote = item
+                .get("quote")
+                .and_then(|value| value.as_str())
+                .unwrap_or("");
             tx.execute(
                 "INSERT OR IGNORE INTO fact_sources (id, url, title, domain, created_at, updated_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
@@ -1820,14 +2157,23 @@ impl FactStore {
                     evidence_id_for(&source_id, source_ref, quote),
                     source_id,
                     source_ref,
-                    item.get("relation").and_then(|value| value.as_str()).unwrap_or("mention"),
+                    item.get("relation")
+                        .and_then(|value| value.as_str())
+                        .unwrap_or("mention"),
                     quote,
-                    item.get("createdAt").and_then(|value| value.as_i64()).unwrap_or(now)
+                    item.get("createdAt")
+                        .and_then(|value| value.as_i64())
+                        .unwrap_or(now)
                 ],
             )
             .map_err(db_err)?;
         }
-        for item in snapshot.get("checks").and_then(|value| value.as_array()).into_iter().flatten() {
+        for item in snapshot
+            .get("checks")
+            .and_then(|value| value.as_array())
+            .into_iter()
+            .flatten()
+        {
             tx.execute(
                 "INSERT INTO fact_checks
                   (id, fact_id, verdict, provider, model, queries_json, evidence_json, checked_at)
@@ -1835,12 +2181,24 @@ impl FactStore {
                 params![
                     format!("check_{}", Uuid::new_v4().simple()),
                     source_id,
-                    item.get("verdict").and_then(|value| value.as_str()).unwrap_or(""),
-                    item.get("provider").and_then(|value| value.as_str()).unwrap_or(""),
-                    item.get("model").and_then(|value| value.as_str()).unwrap_or(""),
-                    item.get("queries").and_then(|value| value.as_str()).unwrap_or("[]"),
-                    item.get("evidence").and_then(|value| value.as_str()).unwrap_or("[]"),
-                    item.get("checkedAt").and_then(|value| value.as_i64()).unwrap_or(now)
+                    item.get("verdict")
+                        .and_then(|value| value.as_str())
+                        .unwrap_or(""),
+                    item.get("provider")
+                        .and_then(|value| value.as_str())
+                        .unwrap_or(""),
+                    item.get("model")
+                        .and_then(|value| value.as_str())
+                        .unwrap_or(""),
+                    item.get("queries")
+                        .and_then(|value| value.as_str())
+                        .unwrap_or("[]"),
+                    item.get("evidence")
+                        .and_then(|value| value.as_str())
+                        .unwrap_or("[]"),
+                    item.get("checkedAt")
+                        .and_then(|value| value.as_i64())
+                        .unwrap_or(now)
                 ],
             )
             .map_err(db_err)?;
@@ -1850,20 +2208,27 @@ impl FactStore {
             params![target_id, target_status, target_last, target_updated],
         )
         .map_err(db_err)?;
-        tx.execute("UPDATE fact_merges SET undone_at = ?2 WHERE id = ?1", params![merge_id, now])
-            .map_err(db_err)?;
+        tx.execute(
+            "UPDATE fact_merges SET undone_at = ?2 WHERE id = ?1",
+            params![merge_id, now],
+        )
+        .map_err(db_err)?;
         tx.execute(
             "DELETE FROM fact_relations WHERE fact_id = ?1 OR other_fact_id = ?1 OR fact_id = ?2 OR other_fact_id = ?2",
             params![target_id, source_id],
         )
         .map_err(db_err)?;
-        let target_normalized = target_state.get("normalized").and_then(|value| value.as_str()).unwrap_or("");
+        let target_normalized = target_state
+            .get("normalized")
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
         let source_normalized = normalize(source_text);
         link_related(&tx, &target_id, target_normalized, now)?;
         link_related(&tx, &source_id, &source_normalized, now)?;
         tx.commit().map_err(db_err)?;
         drop(conn);
-        self.get_fact(&target_id)?.ok_or_else(|| "撤销完成但读取事实失败".to_string())
+        self.get_fact(&target_id)?
+            .ok_or_else(|| "撤销完成但读取事实失败".to_string())
     }
 
     pub fn facts_for_note(&self, note_id: &str, run_id: &str) -> Result<Vec<Fact>, String> {
@@ -1890,7 +2255,8 @@ impl FactStore {
                     created_at: row.get(3)?,
                     updated_at: row.get(4)?,
                     last_checked_at: row.get(5)?,
-                    queries: serde_json::from_str::<Vec<String>>(&row.get::<_, String>(6)?).unwrap_or_default(),
+                    queries: serde_json::from_str::<Vec<String>>(&row.get::<_, String>(6)?)
+                        .unwrap_or_default(),
                     note_count: row.get(7)?,
                     domain: row.get(8)?,
                     event_id: row.get(9)?,
@@ -1973,26 +2339,30 @@ impl FactStore {
             )
             .map_err(db_err)?;
         let rows = statement
-            .query_map(params![status, query.trim(), limit.clamp(1, 300) as i64], |row| {
-                Ok(Fact {
-                    id: row.get(0)?,
-                    text: row.get(1)?,
-                    status: row.get(2)?,
-                    created_at: row.get(3)?,
-                    updated_at: row.get(4)?,
-                    last_checked_at: row.get(5)?,
-                    queries: serde_json::from_str::<Vec<String>>(&row.get::<_, String>(6)?).unwrap_or_default(),
-                    note_count: row.get(7)?,
-                    domain: row.get(8)?,
-                    event_id: row.get(9)?,
-                    historical_status: row.get(10)?,
-                    claim_kind: row.get(11)?,
-                    citation_count: 0,
-                    mentions: Vec::new(),
-                    evidence: Vec::new(),
-                    related: Vec::new(),
-                })
-            })
+            .query_map(
+                params![status, query.trim(), limit.clamp(1, 300) as i64],
+                |row| {
+                    Ok(Fact {
+                        id: row.get(0)?,
+                        text: row.get(1)?,
+                        status: row.get(2)?,
+                        created_at: row.get(3)?,
+                        updated_at: row.get(4)?,
+                        last_checked_at: row.get(5)?,
+                        queries: serde_json::from_str::<Vec<String>>(&row.get::<_, String>(6)?)
+                            .unwrap_or_default(),
+                        note_count: row.get(7)?,
+                        domain: row.get(8)?,
+                        event_id: row.get(9)?,
+                        historical_status: row.get(10)?,
+                        claim_kind: row.get(11)?,
+                        citation_count: 0,
+                        mentions: Vec::new(),
+                        evidence: Vec::new(),
+                        related: Vec::new(),
+                    })
+                },
+            )
             .map_err(db_err)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(db_err)?;
@@ -2045,7 +2415,11 @@ impl FactStore {
         Ok(facts)
     }
 
-    pub fn candidate_facts_for_claim(&self, claim: &str, limit: usize) -> Result<Vec<FactCandidate>, String> {
+    pub fn candidate_facts_for_claim(
+        &self,
+        claim: &str,
+        limit: usize,
+    ) -> Result<Vec<FactCandidate>, String> {
         let normalized = normalize(claim);
         if normalized.is_empty() {
             return Ok(Vec::new());
@@ -2082,7 +2456,12 @@ impl FactStore {
                 })
             })
             .collect::<Vec<_>>();
-        candidates.sort_by(|left, right| right.confidence.partial_cmp(&left.confidence).unwrap_or(std::cmp::Ordering::Equal));
+        candidates.sort_by(|left, right| {
+            right
+                .confidence
+                .partial_cmp(&left.confidence)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         candidates.truncate(limit.clamp(1, 12));
         Ok(candidates)
     }
@@ -2095,7 +2474,14 @@ impl FactStore {
         claim: &str,
         source_quote: &str,
     ) -> Result<(), String> {
-        self.record_mention_for_fact_with_domain(fact_id, note_id, run_id, claim, source_quote, "general")
+        self.record_mention_for_fact_with_domain(
+            fact_id,
+            note_id,
+            run_id,
+            claim,
+            source_quote,
+            "general",
+        )
     }
 
     pub fn record_mention_for_fact_with_domain(
@@ -2107,12 +2493,24 @@ impl FactStore {
         source_quote: &str,
         domain: &str,
     ) -> Result<(), String> {
-        let domain = if domain == "history" { "history" } else { "general" };
+        let domain = if domain == "history" {
+            "history"
+        } else {
+            "general"
+        };
         let now = now_ms();
-        let quote = if source_quote.trim().is_empty() { claim.trim() } else { source_quote.trim() };
+        let quote = if source_quote.trim().is_empty() {
+            claim.trim()
+        } else {
+            source_quote.trim()
+        };
         let mut conn = lock(self)?;
         let exists: Option<String> = conn
-            .query_row("SELECT id FROM facts WHERE id = ?1", params![fact_id], |row| row.get(0))
+            .query_row(
+                "SELECT id FROM facts WHERE id = ?1",
+                params![fact_id],
+                |row| row.get(0),
+            )
             .optional()
             .map_err(db_err)?;
         if exists.is_none() {
@@ -2123,7 +2521,14 @@ impl FactStore {
               (id, fact_id, note_id, run_id, quote, section, block_id, stance, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, '', '', 'asserts', ?6)
              ON CONFLICT(fact_id, note_id, quote) DO UPDATE SET run_id = excluded.run_id",
-            params![format!("mention_{}", Uuid::new_v4().simple()), fact_id, note_id, run_id, quote, now],
+            params![
+                format!("mention_{}", Uuid::new_v4().simple()),
+                fact_id,
+                note_id,
+                run_id,
+                quote,
+                now
+            ],
         )
         .map_err(db_err)?;
         conn.execute(
@@ -2149,8 +2554,11 @@ impl FactStore {
             .map_err(db_err)?;
         let rows = statement
             .query_map(params![fact_id, limit.clamp(1, 100) as i64], |row| {
-                let queries: Vec<String> = serde_json::from_str::<Vec<String>>(&row.get::<_, String>(4)?).unwrap_or_default();
-                let evidence: Vec<serde_json::Value> = serde_json::from_str(&row.get::<_, String>(5)?).unwrap_or_default();
+                let queries: Vec<String> =
+                    serde_json::from_str::<Vec<String>>(&row.get::<_, String>(4)?)
+                        .unwrap_or_default();
+                let evidence: Vec<serde_json::Value> =
+                    serde_json::from_str(&row.get::<_, String>(5)?).unwrap_or_default();
                 Ok(FactCheck {
                     id: row.get(0)?,
                     verdict: row.get(1)?,
@@ -2186,7 +2594,8 @@ impl FactStore {
             return Err("事实不存在".into());
         }
         drop(conn);
-        self.get_fact(id)?.ok_or_else(|| "事实更新后读取失败".to_string())
+        self.get_fact(id)?
+            .ok_or_else(|| "事实更新后读取失败".to_string())
     }
 
     pub fn get_fact(&self, id: &str) -> Result<Option<Fact>, String> {
@@ -2205,7 +2614,10 @@ impl FactStore {
             .map_err(db_err)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(db_err)?;
-        Ok(ids.into_iter().filter(|id| !split_children.contains(id)).count())
+        Ok(ids
+            .into_iter()
+            .filter(|id| !split_children.contains(id))
+            .count())
     }
 
     /// Import old `production_jobs.result_json.trace[]` into facts. This only
@@ -2213,10 +2625,15 @@ impl FactStore {
     fn rebuild_relations(&self) -> Result<(), String> {
         let mut conn = lock(self)?;
         let tx = conn.transaction().map_err(db_err)?;
-        tx.execute("DELETE FROM fact_relations", []).map_err(db_err)?;
-        let mut statement = tx.prepare("SELECT id, normalized FROM facts").map_err(db_err)?;
+        tx.execute("DELETE FROM fact_relations", [])
+            .map_err(db_err)?;
+        let mut statement = tx
+            .prepare("SELECT id, normalized FROM facts")
+            .map_err(db_err)?;
         let rows = statement
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
             .map_err(db_err)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(db_err)?;
@@ -2253,7 +2670,13 @@ impl FactStore {
             )
             .map_err(db_err)?;
         let rows = statement
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?)))
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
             .map_err(db_err)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(db_err)?;
@@ -2262,10 +2685,17 @@ impl FactStore {
             if note_id.trim().is_empty() {
                 continue;
             }
-            let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else { continue };
-            let Some(items) = value.get("trace").and_then(serde_json::Value::as_array) else { continue };
+            let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else {
+                continue;
+            };
+            let Some(items) = value.get("trace").and_then(serde_json::Value::as_array) else {
+                continue;
+            };
             for item in items {
-                let claim = item.get("claim").and_then(serde_json::Value::as_str).unwrap_or_default();
+                let claim = item
+                    .get("claim")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default();
                 if claim.trim().is_empty() {
                     continue;
                 }
@@ -2283,17 +2713,35 @@ impl FactStore {
                       (id, fact_id, note_id, run_id, quote, section, block_id, stance, created_at)
                      VALUES (?1, ?2, ?3, ?4, ?5, '', '', 'asserts', ?6)
                      ON CONFLICT(fact_id, note_id, quote) DO UPDATE SET run_id = excluded.run_id",
-                    params![format!("mention_{}", Uuid::new_v4().simple()), id, note_id, run_id, claim.trim(), now],
+                    params![
+                        format!("mention_{}", Uuid::new_v4().simple()),
+                        id,
+                        note_id,
+                        run_id,
+                        claim.trim(),
+                        now
+                    ],
                 );
-                if let Some(source) = item.get("source").and_then(serde_json::Value::as_str).filter(|value| !value.is_empty()) {
+                if let Some(source) = item
+                    .get("source")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|value| !value.is_empty())
+                {
                     let source_id = source_id_for(source);
-                    let title = item.get("claim").and_then(serde_json::Value::as_str).unwrap_or("");
+                    let title = item
+                        .get("claim")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("");
                     let _ = conn.execute(
                         "INSERT OR IGNORE INTO fact_sources (id, url, title, domain, created_at, updated_at)
                          VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
                         params![source_id, source, title, domain_of(source), now],
                     );
-                    let quote = clean_quote(item.get("quote").and_then(serde_json::Value::as_str).unwrap_or(""));
+                    let quote = clean_quote(
+                        item.get("quote")
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or(""),
+                    );
                     let _ = conn.execute(
                         "INSERT OR IGNORE INTO fact_evidence
                           (id, fact_id, source_id, relation, quote, created_at)
@@ -2303,11 +2751,18 @@ impl FactStore {
                             id,
                             source_id,
                             {
-                                let verdict = item.get("verdict").and_then(serde_json::Value::as_str).unwrap_or("");
-                                let relation = item.get("relation").and_then(serde_json::Value::as_str).unwrap_or("");
+                                let verdict = item
+                                    .get("verdict")
+                                    .and_then(serde_json::Value::as_str)
+                                    .unwrap_or("");
+                                let relation = item
+                                    .get("relation")
+                                    .and_then(serde_json::Value::as_str)
+                                    .unwrap_or("");
                                 if matches!(relation, "supports" | "contradicts" | "context") {
                                     relation
-                                } else if verdict.contains("可印证") || verdict.contains("非权威") {
+                                } else if verdict.contains("可印证") || verdict.contains("非权威")
+                                {
                                     "supports"
                                 } else if verdict.contains("争议") {
                                     "contradicts"
@@ -2322,9 +2777,13 @@ impl FactStore {
                 }
             }
         }
-        let mut statement = conn.prepare("SELECT id, normalized FROM facts").map_err(db_err)?;
+        let mut statement = conn
+            .prepare("SELECT id, normalized FROM facts")
+            .map_err(db_err)?;
         let facts = statement
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
             .map_err(db_err)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(db_err)?;
@@ -2342,10 +2801,15 @@ mod tests {
 
     #[test]
     fn set_domain_validates_and_persists() {
-        let dir = std::env::temp_dir().join(format!("yebian-facts-set-domain-{}", Uuid::new_v4().simple()));
+        let dir = std::env::temp_dir().join(format!(
+            "yebian-facts-set-domain-{}",
+            Uuid::new_v4().simple()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let store = FactStore::open(&dir.join("facts.sqlite")).unwrap();
-        let id = store.record_candidate("note-a", "run-a", "一条可以改归类的事实。", "", "", &[]).unwrap();
+        let id = store
+            .record_candidate("note-a", "run-a", "一条可以改归类的事实。", "", "", &[])
+            .unwrap();
         assert_eq!(store.get_fact(&id).unwrap().unwrap().domain, "general");
         let fact = store.set_domain(&id, "history").unwrap();
         assert_eq!(fact.domain, "history");
@@ -2356,7 +2820,8 @@ mod tests {
 
     #[test]
     fn split_reuses_existing_child_and_keeps_evidence_on_parent() {
-        let dir = std::env::temp_dir().join(format!("yebian-facts-split-{}", Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yebian-facts-split-{}", Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = FactStore::open(&dir.join("facts.sqlite")).unwrap();
         let parent = store
@@ -2387,7 +2852,9 @@ mod tests {
                 }],
             )
             .unwrap();
-        store.set_review(&parent, "needs_split", "三个断言").unwrap();
+        store
+            .set_review(&parent, "needs_split", "三个断言")
+            .unwrap();
 
         let split = store
             .split(
@@ -2399,16 +2866,27 @@ mod tests {
             )
             .unwrap();
         assert_eq!(split.children.len(), 2);
-        let reused = split.children.iter().find(|child| child.existed).expect("reused child");
+        let reused = split
+            .children
+            .iter()
+            .find(|child| child.existed)
+            .expect("reused child");
         assert_eq!(reused.id, existing);
         assert_eq!(reused.evidence_count, 0);
         assert_eq!(store.get_fact(&parent).unwrap().unwrap().status, "split");
         assert_eq!(store.get_fact(&parent).unwrap().unwrap().evidence.len(), 1);
-        let active = store.split_for_fact(&parent).unwrap().expect("active split");
+        let active = store
+            .split_for_fact(&parent)
+            .unwrap()
+            .expect("active split");
         assert!(active.can_undo);
 
         let note_facts = store.facts_for_note("note-a", "run-a").unwrap();
-        assert_eq!(note_facts.len(), 1, "reading layer keeps the parent composite, hides split children");
+        assert_eq!(
+            note_facts.len(),
+            1,
+            "reading layer keeps the parent composite, hides split children"
+        );
         assert_eq!(note_facts[0].id, parent);
         assert_eq!(note_facts[0].status, "split");
         assert_eq!(store.fact_count_for_note("note-a").unwrap(), 1);
@@ -2417,7 +2895,10 @@ mod tests {
 
     #[test]
     fn undo_split_removes_new_children_and_restores_parent() {
-        let dir = std::env::temp_dir().join(format!("yebian-facts-split-undo-{}", Uuid::new_v4().simple()));
+        let dir = std::env::temp_dir().join(format!(
+            "yebian-facts-split-undo-{}",
+            Uuid::new_v4().simple()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let store = FactStore::open(&dir.join("facts.sqlite")).unwrap();
         let parent = store
@@ -2426,11 +2907,19 @@ mod tests {
         let existing = store
             .record_candidate("note-b", "run-b", "父亲是总统。", "", "", &[])
             .unwrap();
-        store.set_review(&parent, "needs_split", "两个断言").unwrap();
+        store
+            .set_review(&parent, "needs_split", "两个断言")
+            .unwrap();
         let split = store
             .split(&parent, &["父亲是总统。".into(), "祖父是合伙人。".into()])
             .unwrap();
-        let created = split.children.iter().find(|child| !child.existed).expect("new child").id.clone();
+        let created = split
+            .children
+            .iter()
+            .find(|child| !child.existed)
+            .expect("new child")
+            .id
+            .clone();
 
         let undone = store.undo_split(&split.id).unwrap();
         assert!(undone.undone_at > 0);
@@ -2448,34 +2937,51 @@ mod tests {
 
     #[test]
     fn split_rejects_invalid_children_and_double_split() {
-        let dir = std::env::temp_dir().join(format!("yebian-facts-split-invalid-{}", Uuid::new_v4().simple()));
+        let dir = std::env::temp_dir().join(format!(
+            "yebian-facts-split-invalid-{}",
+            Uuid::new_v4().simple()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let store = FactStore::open(&dir.join("facts.sqlite")).unwrap();
         let parent = store
             .record_candidate("note-a", "run-a", "父亲是总统，祖父是合伙人。", "", "", &[])
             .unwrap();
         assert!(store.split(&parent, &["只有一条".into()]).is_err());
-        assert!(store
-            .split(&parent, &["父亲是总统。".into(), "父亲是总统。".into()])
-            .is_err());
-        assert!(store
-            .split(&parent, &["父亲是总统。".into(), "父亲是总统，祖父是合伙人。".into()])
-            .is_err());
-        let eight = (1..=9).map(|index| format!("子事实第 {index} 条。")).collect::<Vec<_>>();
+        assert!(
+            store
+                .split(&parent, &["父亲是总统。".into(), "父亲是总统。".into()])
+                .is_err()
+        );
+        assert!(
+            store
+                .split(
+                    &parent,
+                    &["父亲是总统。".into(), "父亲是总统，祖父是合伙人。".into()]
+                )
+                .is_err()
+        );
+        let eight = (1..=9)
+            .map(|index| format!("子事实第 {index} 条。"))
+            .collect::<Vec<_>>();
         assert!(store.split(&parent, &eight).is_err());
         let split = store
             .split(&parent, &["父亲是总统。".into(), "祖父是合伙人。".into()])
             .unwrap();
-        assert!(store
-            .split(&parent, &["另一个子事实。".into(), "再一个子事实。".into()])
-            .is_err());
+        assert!(
+            store
+                .split(&parent, &["另一个子事实。".into(), "再一个子事实。".into()])
+                .is_err()
+        );
         assert!(store.undo_split(&split.id).is_ok());
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn undo_split_refuses_after_a_new_child_gets_evidence() {
-        let dir = std::env::temp_dir().join(format!("yebian-facts-split-refuse-{}", Uuid::new_v4().simple()));
+        let dir = std::env::temp_dir().join(format!(
+            "yebian-facts-split-refuse-{}",
+            Uuid::new_v4().simple()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let store = FactStore::open(&dir.join("facts.sqlite")).unwrap();
         let parent = store
@@ -2509,11 +3015,16 @@ mod tests {
 
     #[test]
     fn conflict_resolution_and_review_round_trip() {
-        let dir = std::env::temp_dir().join(format!("yebian-facts-curation-{}", Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yebian-facts-curation-{}", Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = FactStore::open(&dir.join("facts.sqlite")).unwrap();
-        let first = store.record_candidate("note-a", "run-a", "2026年选举花费120亿美元。", "", "", &[]).unwrap();
-        let second = store.record_candidate("note-b", "run-b", "2026年选举花费130亿美元。", "", "", &[]).unwrap();
+        let first = store
+            .record_candidate("note-a", "run-a", "2026年选举花费120亿美元。", "", "", &[])
+            .unwrap();
+        let second = store
+            .record_candidate("note-b", "run-b", "2026年选举花费130亿美元。", "", "", &[])
+            .unwrap();
 
         let saved = store
             .save_conflict_resolution(&ConflictResolutionInput {
@@ -2535,16 +3046,21 @@ mod tests {
         assert_eq!(saved.fact_a, expected_a);
         assert_eq!(saved.fact_b, expected_b);
         assert_eq!(list[0].fact_a, expected_a);
-        assert!(store
-            .save_conflict_resolution(&ConflictResolutionInput {
-                fact_a: first.clone(),
-                fact_b: second.clone(),
-                resolution: "invalid".into(),
-                note: String::new(),
-            })
-            .is_err());
+        assert!(
+            store
+                .save_conflict_resolution(&ConflictResolutionInput {
+                    fact_a: first.clone(),
+                    fact_b: second.clone(),
+                    resolution: "invalid".into(),
+                    note: String::new(),
+                })
+                .is_err()
+        );
 
-        let review = store.set_review(&first, "needs_split", "含两个数字").unwrap().unwrap();
+        let review = store
+            .set_review(&first, "needs_split", "含两个数字")
+            .unwrap()
+            .unwrap();
         assert_eq!(review.status, "needs_split");
         assert_eq!(store.list_reviews().unwrap().len(), 1);
         assert!(store.set_review(&first, "", "").unwrap().is_none());
@@ -2553,7 +3069,8 @@ mod tests {
 
     #[test]
     fn history_domain_persists_and_is_not_downgraded() {
-        let dir = std::env::temp_dir().join(format!("yebian-facts-domain-{}", Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yebian-facts-domain-{}", Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = FactStore::open(&dir.join("facts.sqlite")).unwrap();
         let claim = "严嵩无他才略，唯一意媚上，窃权罔利。";
@@ -2572,11 +3089,16 @@ mod tests {
 
     #[test]
     fn history_mention_upgrades_general_fact() {
-        let dir = std::env::temp_dir().join(format!("yebian-facts-domain-mention-{}", Uuid::new_v4().simple()));
+        let dir = std::env::temp_dir().join(format!(
+            "yebian-facts-domain-mention-{}",
+            Uuid::new_v4().simple()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let store = FactStore::open(&dir.join("facts.sqlite")).unwrap();
         let claim = "周瑜判断曹军不过十五六万。";
-        let id = store.record_candidate("note-a", "run-a", claim, "", "", &[]).unwrap();
+        let id = store
+            .record_candidate("note-a", "run-a", claim, "", "", &[])
+            .unwrap();
         assert_eq!(store.get_fact(&id).unwrap().unwrap().domain, "general");
         store
             .record_mention_for_fact_with_domain(&id, "note-b", "run-b", claim, "", "history")
@@ -2586,23 +3108,35 @@ mod tests {
 
     #[test]
     fn evidence_quotes_strip_html_markup() {
-        let dir = std::env::temp_dir().join(format!("yebian-facts-quote-{}", Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yebian-facts-quote-{}", Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = FactStore::open(&dir.join("facts.sqlite")).unwrap();
-        let id = store.record_candidate("note-a", "run-a", "1.8 million children received subsidies.", "", "", &[]).unwrap();
-        store.record_verification(
-            &id,
-            "外部可印证",
-            "deepseek",
-            "deepseek-v4-flash",
-            &[],
-            &[FactEvidenceInput {
-                source_url: "https://example.com/report".into(),
-                title: "report".into(),
-                quote: "1.8 million<sup>9</sup> children &amp; families".into(),
-                relation: "supports".into(),
-            }],
-        ).unwrap();
+        let id = store
+            .record_candidate(
+                "note-a",
+                "run-a",
+                "1.8 million children received subsidies.",
+                "",
+                "",
+                &[],
+            )
+            .unwrap();
+        store
+            .record_verification(
+                &id,
+                "外部可印证",
+                "deepseek",
+                "deepseek-v4-flash",
+                &[],
+                &[FactEvidenceInput {
+                    source_url: "https://example.com/report".into(),
+                    title: "report".into(),
+                    quote: "1.8 million<sup>9</sup> children &amp; families".into(),
+                    relation: "supports".into(),
+                }],
+            )
+            .unwrap();
         let fact = store.get_fact(&id).unwrap().expect("fact");
         assert_eq!(fact.evidence[0].quote, "1.8 million children & families");
         let _ = std::fs::remove_dir_all(dir);
@@ -2610,18 +3144,34 @@ mod tests {
 
     #[test]
     fn a_matched_claim_attaches_to_the_existing_fact_without_creating_another() {
-        let dir = std::env::temp_dir().join(format!("yebian-facts-match-{}", Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yebian-facts-match-{}", Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = FactStore::open(&dir.join("facts.sqlite")).unwrap();
         let fact = store
-            .record_candidate("note-a", "run-a", "美国每年为低收入家庭儿童提供的托育补贴约120亿美元。", "约120亿美元", "", &[])
+            .record_candidate(
+                "note-a",
+                "run-a",
+                "美国每年为低收入家庭儿童提供的托育补贴约120亿美元。",
+                "约120亿美元",
+                "",
+                &[],
+            )
             .unwrap();
-        let candidates = store.candidate_facts_for_claim("美国每年为低收入家庭孩子提供的托育补贴约为120亿美元。", 5).unwrap();
+        let candidates = store
+            .candidate_facts_for_claim("美国每年为低收入家庭孩子提供的托育补贴约为120亿美元。", 5)
+            .unwrap();
         assert_eq!(candidates.len(), 1);
         assert_eq!(candidates[0].id, fact);
         assert_eq!(candidates[0].relation, "same_as");
         store
-            .record_mention_for_fact(&fact, "note-b", "run-b", "美国每年为低收入家庭孩子提供的托育补贴约为120亿美元。", "约为120亿美元")
+            .record_mention_for_fact(
+                &fact,
+                "note-b",
+                "run-b",
+                "美国每年为低收入家庭孩子提供的托育补贴约为120亿美元。",
+                "约为120亿美元",
+            )
             .unwrap();
         let facts = store.facts_for_note("note-b", "run-b").unwrap();
         assert_eq!(facts.len(), 1);
@@ -2633,12 +3183,15 @@ mod tests {
 
     #[test]
     fn reopening_the_store_does_not_reseed_or_wipe_existing_facts() {
-        let dir = std::env::temp_dir().join(format!("yebian-facts-reopen-{}", Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yebian-facts-reopen-{}", Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("facts.sqlite");
         let id = {
             let store = FactStore::open(&path).unwrap();
-            store.record_candidate("note-a", "run-a", "重新打开不应清空的事实。", "", "", &[]).unwrap()
+            store
+                .record_candidate("note-a", "run-a", "重新打开不应清空的事实。", "", "", &[])
+                .unwrap()
         };
         let reopened = FactStore::open(&path).unwrap();
         assert!(reopened.get_fact(&id).unwrap().is_some());
@@ -2650,8 +3203,26 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("yebian-facts-{}", Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = FactStore::open(&dir.join("facts.sqlite")).unwrap();
-        let first = store.record_candidate("note-a", "run-a", "2026 年选举花费 120 亿美元。", "2026 年选举花费 120 亿美元。", "", &[]).unwrap();
-        let second = store.record_candidate("note-b", "run-b", "2026年选举花费120亿美元", "2026年选举花费120亿美元", "", &[]).unwrap();
+        let first = store
+            .record_candidate(
+                "note-a",
+                "run-a",
+                "2026 年选举花费 120 亿美元。",
+                "2026 年选举花费 120 亿美元。",
+                "",
+                &[],
+            )
+            .unwrap();
+        let second = store
+            .record_candidate(
+                "note-b",
+                "run-b",
+                "2026年选举花费120亿美元",
+                "2026年选举花费120亿美元",
+                "",
+                &[],
+            )
+            .unwrap();
         assert_eq!(first, second);
         assert_eq!(store.fact_count_for_note("note-a").unwrap(), 1);
         let facts = store.facts_for_note("note-b", "").unwrap();
@@ -2663,11 +3234,19 @@ mod tests {
 
     #[test]
     fn similar_claims_link_both_ways_but_shared_numbers_do_not() {
-        let dir = std::env::temp_dir().join(format!("yebian-facts-related-{}", Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yebian-facts-related-{}", Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = FactStore::open(&dir.join("facts.sqlite")).unwrap();
         let bush_war = store
-            .record_candidate("note-a", "run-a", "小布什政府将美国带入阿富汗战争和伊拉克战争。", "", "", &[])
+            .record_candidate(
+                "note-a",
+                "run-a",
+                "小布什政府将美国带入阿富汗战争和伊拉克战争。",
+                "",
+                "",
+                &[],
+            )
             .unwrap();
         let bush_iraq = store
             .record_candidate(
@@ -2680,10 +3259,24 @@ mod tests {
             )
             .unwrap();
         let election_cost = store
-            .record_candidate("note-c", "run-c", "2026年美国中期选举耗资超过120亿美元。", "", "", &[])
+            .record_candidate(
+                "note-c",
+                "run-c",
+                "2026年美国中期选举耗资超过120亿美元。",
+                "",
+                "",
+                &[],
+            )
             .unwrap();
         let child_subsidy = store
-            .record_candidate("note-d", "run-d", "美国每年为低收入家庭儿童提供的托育补贴约120亿美元。", "", "", &[])
+            .record_candidate(
+                "note-d",
+                "run-d",
+                "美国每年为低收入家庭儿童提供的托育补贴约120亿美元。",
+                "",
+                "",
+                &[],
+            )
             .unwrap();
 
         let related_to_bush = store.get_fact(&bush_war).unwrap().expect("bush fact");
@@ -2696,21 +3289,52 @@ mod tests {
         assert_eq!(reverse.related[0].other_id, bush_war);
 
         let cost = store.get_fact(&election_cost).unwrap().expect("cost fact");
-        assert!(cost.related.is_empty(), "shared 120亿美元 must not imply related: {:?}", cost.related);
-        let subsidy = store.get_fact(&child_subsidy).unwrap().expect("subsidy fact");
+        assert!(
+            cost.related.is_empty(),
+            "shared 120亿美元 must not imply related: {:?}",
+            cost.related
+        );
+        let subsidy = store
+            .get_fact(&child_subsidy)
+            .unwrap()
+            .expect("subsidy fact");
         assert!(subsidy.related.is_empty());
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn a_verbatim_claim_moves_its_mention_to_the_latest_run() {
-        let dir = std::env::temp_dir().join(format!("yebian-facts-rerun-{}", Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yebian-facts-rerun-{}", Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = FactStore::open(&dir.join("facts.sqlite")).unwrap();
         let claim = "美国全国有400万条含铅水管。";
-        store.record_candidate("note-a", "run-old", claim, "美国全国有400万条含铅水管。", "", &[]).unwrap();
-        store.record_candidate("note-a", "run-new", claim, "美国全国有400万条含铅水管。", "", &[]).unwrap();
-        assert!(store.facts_for_note("note-a", "run-old").unwrap().is_empty());
+        store
+            .record_candidate(
+                "note-a",
+                "run-old",
+                claim,
+                "美国全国有400万条含铅水管。",
+                "",
+                &[],
+            )
+            .unwrap();
+        store
+            .record_candidate(
+                "note-a",
+                "run-new",
+                claim,
+                "美国全国有400万条含铅水管。",
+                "",
+                &[],
+            )
+            .unwrap();
+        assert!(
+            store
+                .facts_for_note("note-a", "run-old")
+                .unwrap()
+                .is_empty()
+        );
         let latest = store.facts_for_note("note-a", "run-new").unwrap();
         assert_eq!(latest.len(), 1);
         assert_eq!(latest[0].mentions.len(), 1);
@@ -2720,14 +3344,29 @@ mod tests {
 
     #[test]
     fn numeric_difference_is_a_conflict_candidate_and_blocks_merge() {
-        let dir = std::env::temp_dir().join(format!("yebian-facts-conflict-{}", Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yebian-facts-conflict-{}", Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = FactStore::open(&dir.join("facts.sqlite")).unwrap();
         let four = store
-            .record_candidate("note-a", "run-a", "美国全国有400万条含铅水管。", "", "", &[])
+            .record_candidate(
+                "note-a",
+                "run-a",
+                "美国全国有400万条含铅水管。",
+                "",
+                "",
+                &[],
+            )
             .unwrap();
         let three = store
-            .record_candidate("note-b", "run-b", "美国全国有300万条含铅水管。", "", "", &[])
+            .record_candidate(
+                "note-b",
+                "run-b",
+                "美国全国有300万条含铅水管。",
+                "",
+                "",
+                &[],
+            )
             .unwrap();
         let fact = store.get_fact(&four).unwrap().expect("fact");
         assert_eq!(fact.related.len(), 1);
@@ -2742,37 +3381,66 @@ mod tests {
 
     #[test]
     fn merge_moves_evidence_mentions_checks_and_writes_audit() {
-        let dir = std::env::temp_dir().join(format!("yebian-facts-merge-{}", Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yebian-facts-merge-{}", Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = FactStore::open(&dir.join("facts.sqlite")).unwrap();
         let target = store
-            .record_candidate("note-a", "run-a", "美国每年为低收入家庭儿童提供的托育补贴约120亿美元。", "约120亿美元", "", &[])
+            .record_candidate(
+                "note-a",
+                "run-a",
+                "美国每年为低收入家庭儿童提供的托育补贴约120亿美元。",
+                "约120亿美元",
+                "",
+                &[],
+            )
             .unwrap();
         let source = store
-            .record_candidate("note-b", "run-b", "美国每年为低收入家庭儿童提供的托育补贴约为120亿美元。", "约为120亿美元", "", &[])
+            .record_candidate(
+                "note-b",
+                "run-b",
+                "美国每年为低收入家庭儿童提供的托育补贴约为120亿美元。",
+                "约为120亿美元",
+                "",
+                &[],
+            )
             .unwrap();
-        store.record_verification(
-            &source,
-            "外部可印证",
-            "deepseek",
-            "deepseek-v4-flash",
-            &["US child care subsidy 12 billion".into()],
-            &[FactEvidenceInput {
-                source_url: "https://example.com/childcare".into(),
-                title: "child care".into(),
-                quote: "about 12 billion a year".into(),
-                relation: "supports".into(),
-            }],
-        ).unwrap();
+        store
+            .record_verification(
+                &source,
+                "外部可印证",
+                "deepseek",
+                "deepseek-v4-flash",
+                &["US child care subsidy 12 billion".into()],
+                &[FactEvidenceInput {
+                    source_url: "https://example.com/childcare".into(),
+                    title: "child care".into(),
+                    quote: "about 12 billion a year".into(),
+                    relation: "supports".into(),
+                }],
+            )
+            .unwrap();
         let merged = store.merge(&target, &source).unwrap();
         assert_eq!(merged.mentions.len(), 2);
         assert_eq!(merged.evidence.len(), 1);
         assert_eq!(merged.status, "verified");
         assert!(store.get_fact(&source).unwrap().is_none());
         let conn = lock(&store).unwrap();
-        let checks: i64 = conn.query_row("SELECT COUNT(*) FROM fact_checks WHERE fact_id = ?1", params![target], |row| row.get(0)).unwrap();
+        let checks: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM fact_checks WHERE fact_id = ?1",
+                params![target],
+                |row| row.get(0),
+            )
+            .unwrap();
         let audits: i64 = conn.query_row("SELECT COUNT(*) FROM fact_merges WHERE target_fact_id = ?1 AND source_fact_id = ?2", params![target, source], |row| row.get(0)).unwrap();
-        let snapshot: String = conn.query_row("SELECT snapshot_json FROM fact_merges WHERE source_fact_id = ?1", params![source], |row| row.get(0)).unwrap();
+        let snapshot: String = conn
+            .query_row(
+                "SELECT snapshot_json FROM fact_merges WHERE source_fact_id = ?1",
+                params![source],
+                |row| row.get(0),
+            )
+            .unwrap();
         assert_eq!(checks, 1);
         assert_eq!(audits, 1);
         assert!(snapshot.contains("note-b"));
@@ -2782,28 +3450,45 @@ mod tests {
 
     #[test]
     fn undo_merge_restores_source_and_target_state() {
-        let dir = std::env::temp_dir().join(format!("yebian-facts-undo-{}", Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yebian-facts-undo-{}", Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = FactStore::open(&dir.join("facts.sqlite")).unwrap();
         let target = store
-            .record_candidate("note-a", "run-a", "美国每年为低收入家庭儿童提供的托育补贴约120亿美元。", "", "", &[])
+            .record_candidate(
+                "note-a",
+                "run-a",
+                "美国每年为低收入家庭儿童提供的托育补贴约120亿美元。",
+                "",
+                "",
+                &[],
+            )
             .unwrap();
         let source = store
-            .record_candidate("note-b", "run-b", "美国每年为低收入家庭儿童提供的托育补贴约为120亿美元。", "", "", &[])
+            .record_candidate(
+                "note-b",
+                "run-b",
+                "美国每年为低收入家庭儿童提供的托育补贴约为120亿美元。",
+                "",
+                "",
+                &[],
+            )
             .unwrap();
-        store.record_verification(
-            &source,
-            "外部可印证",
-            "deepseek",
-            "deepseek-v4-flash",
-            &["US child care subsidy 12 billion".into()],
-            &[FactEvidenceInput {
-                source_url: "https://example.com/childcare".into(),
-                title: "child care".into(),
-                quote: "about 12 billion a year".into(),
-                relation: "supports".into(),
-            }],
-        ).unwrap();
+        store
+            .record_verification(
+                &source,
+                "外部可印证",
+                "deepseek",
+                "deepseek-v4-flash",
+                &["US child care subsidy 12 billion".into()],
+                &[FactEvidenceInput {
+                    source_url: "https://example.com/childcare".into(),
+                    title: "child care".into(),
+                    quote: "about 12 billion a year".into(),
+                    relation: "supports".into(),
+                }],
+            )
+            .unwrap();
         store.merge(&target, &source).unwrap();
         let merges = store.list_merges(10).unwrap();
         assert_eq!(merges.len(), 1);
@@ -2825,14 +3510,31 @@ mod tests {
 
     #[test]
     fn merge_rejects_low_similarity_and_keeps_both_facts() {
-        let dir = std::env::temp_dir().join(format!("yebian-facts-merge-guard-{}", Uuid::new_v4().simple()));
+        let dir = std::env::temp_dir().join(format!(
+            "yebian-facts-merge-guard-{}",
+            Uuid::new_v4().simple()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let store = FactStore::open(&dir.join("facts.sqlite")).unwrap();
         let target = store
-            .record_candidate("note-a", "run-a", "美国每年为低收入家庭儿童提供的托育补贴约120亿美元。", "", "", &[])
+            .record_candidate(
+                "note-a",
+                "run-a",
+                "美国每年为低收入家庭儿童提供的托育补贴约120亿美元。",
+                "",
+                "",
+                &[],
+            )
             .unwrap();
         let other = store
-            .record_candidate("note-b", "run-b", "2026年美国中期选举耗资超过120亿美元。", "", "", &[])
+            .record_candidate(
+                "note-b",
+                "run-b",
+                "2026年美国中期选举耗资超过120亿美元。",
+                "",
+                "",
+                &[],
+            )
             .unwrap();
         let error = store.merge(&target, &other).unwrap_err();
         assert!(error.contains("相似度"), "{error}");
@@ -2843,39 +3545,70 @@ mod tests {
 
     #[test]
     fn a_later_fact_links_to_an_existing_fact_even_with_a_larger_id() {
-        let dir = std::env::temp_dir().join(format!("yebian-facts-order-{}", Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yebian-facts-order-{}", Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = FactStore::open(&dir.join("facts.sqlite")).unwrap();
         let older = "美国每年为低收入家庭儿童提供的托育补贴约120亿美元。";
         let newer = "美国每年为低收入家庭儿童提供的托育补贴约为120亿美元。";
-        let (first, second) = if fact_id_for(older) < fact_id_for(newer) { (older, newer) } else { (newer, older) };
-        let first_id = store.record_candidate("note-a", "run-a", first, "", "", &[]).unwrap();
-        let second_id = store.record_candidate("note-b", "run-b", second, "", "", &[]).unwrap();
-        assert!(fact_id_for(first) < fact_id_for(second), "fixture must create the larger-id fact second");
-        let related = store.get_fact(&second_id).unwrap().expect("second fact").related;
-        assert!(related.iter().any(|item| item.other_id == first_id), "{related:?}");
+        let (first, second) = if fact_id_for(older) < fact_id_for(newer) {
+            (older, newer)
+        } else {
+            (newer, older)
+        };
+        let first_id = store
+            .record_candidate("note-a", "run-a", first, "", "", &[])
+            .unwrap();
+        let second_id = store
+            .record_candidate("note-b", "run-b", second, "", "", &[])
+            .unwrap();
+        assert!(
+            fact_id_for(first) < fact_id_for(second),
+            "fixture must create the larger-id fact second"
+        );
+        let related = store
+            .get_fact(&second_id)
+            .unwrap()
+            .expect("second fact")
+            .related;
+        assert!(
+            related.iter().any(|item| item.other_id == first_id),
+            "{related:?}"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn verification_updates_status_and_evidence() {
-        let dir = std::env::temp_dir().join(format!("yebian-facts-verify-{}", Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yebian-facts-verify-{}", Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = FactStore::open(&dir.join("facts.sqlite")).unwrap();
-        let id = store.record_candidate("note-a", "run-a", "2026 年选举花费 120 亿美元。", "2026年选举花费120亿美元", "", &[]).unwrap();
-        store.record_verification(
-            &id,
-            "外部可印证",
-            "deepseek",
-            "deepseek-v4-flash",
-            &["2026 选举 120 亿美元".into()],
-            &[FactEvidenceInput {
-                source_url: "https://example.com/report".into(),
-                title: "report".into(),
-                quote: "the election cost 12 billion".into(),
-                relation: "supports".into(),
-            }],
-        ).unwrap();
+        let id = store
+            .record_candidate(
+                "note-a",
+                "run-a",
+                "2026 年选举花费 120 亿美元。",
+                "2026年选举花费120亿美元",
+                "",
+                &[],
+            )
+            .unwrap();
+        store
+            .record_verification(
+                &id,
+                "外部可印证",
+                "deepseek",
+                "deepseek-v4-flash",
+                &["2026 选举 120 亿美元".into()],
+                &[FactEvidenceInput {
+                    source_url: "https://example.com/report".into(),
+                    title: "report".into(),
+                    quote: "the election cost 12 billion".into(),
+                    relation: "supports".into(),
+                }],
+            )
+            .unwrap();
         let facts = store.facts_for_note("note-a", "run-a").unwrap();
         assert_eq!(facts[0].status, "verified");
         assert_eq!(facts[0].evidence.len(), 1);
@@ -2897,10 +3630,22 @@ mod tests {
             quote: "other".into(),
             relation: "contradicts".into(),
         };
-        assert_eq!(status_for_verification("存在争议", &[supports.clone()]), "verified");
-        assert_eq!(status_for_verification("外部可印证", &[contradicts.clone()]), "disputed");
-        assert_eq!(status_for_verification("仅非权威来源", &[supports.clone()]), "candidate");
+        assert_eq!(
+            status_for_verification("存在争议", &[supports.clone()]),
+            "verified"
+        );
+        assert_eq!(
+            status_for_verification("外部可印证", &[contradicts.clone()]),
+            "disputed"
+        );
+        assert_eq!(
+            status_for_verification("仅非权威来源", &[supports.clone()]),
+            "candidate"
+        );
         assert_eq!(status_for_verification("存在争议", &[]), "candidate");
-        assert_eq!(status_for_verification("未找到外部出处", &[]), "unsupported");
+        assert_eq!(
+            status_for_verification("未找到外部出处", &[]),
+            "unsupported"
+        );
     }
 }

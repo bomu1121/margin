@@ -8,15 +8,15 @@
 //! - 串行检查、请求间隔至少 2 秒、遇到 412/-352 暂停，避免把账号打进风控。
 
 use std::path::Path;
-use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Emitter};
 
-use super::retry;
-use super::store::{now_ms, ProductionStore};
 use super::clients;
+use super::retry;
+use super::store::{ProductionStore, now_ms};
 use super::{
     BiliVideoRef, JobOptions, ProductionService, SourceSpec, StartJobRequest, Subscription,
     SubscriptionCheckResult, SubscriptionFilters, SubscriptionInput,
@@ -138,9 +138,8 @@ fn video_source(video: &BiliVideoRef) -> SourceSpec {
     }
 }
 
-fn note_exists(root: &Path, template_id: &str, source: &SourceSpec) -> bool {
-    let note_id = ProductionStore::note_id_for(template_id, source);
-    crate::artifact::registry_for_note(root, &note_id)
+fn note_exists(root: &Path, note_id: &str) -> bool {
+    crate::artifact::registry_for_note(root, note_id)
         .map(|item| !item.note_rel_path.is_empty() && root.join(&item.note_rel_path).is_file())
         .unwrap_or(false)
 }
@@ -159,14 +158,9 @@ fn record_failure(service: &ProductionService, sub: &Subscription, error: &str) 
         RISK_UNTIL_MS.store(now_ms() + RISK_COOLDOWN_SECS * 1000, Ordering::Relaxed);
     }
     let next = failure_delay(error, failures, sub.interval_minutes);
-    let _ = service.store().record_subscription_check(
-        &sub.id,
-        now_ms(),
-        next,
-        error,
-        "",
-        failures,
-    );
+    let _ = service
+        .store()
+        .record_subscription_check(&sub.id, now_ms(), next, error, "", failures);
     error.to_string()
 }
 
@@ -203,11 +197,17 @@ fn observe_candidates(
     let vault = root.to_string_lossy().to_string();
     let mut report = ObserveReport::default();
     for video in videos {
-        if store.seen_exists(&vault, sub.mid, &video.bvid).unwrap_or(false) {
+        if store
+            .seen_exists(&vault, sub.mid, &video.bvid)
+            .unwrap_or(false)
+        {
             continue;
         }
         if skip_before_ms > 0 && video.pubdate > 0 && video.pubdate * 1000 < skip_before_ms {
-            if store.insert_seen(&vault, sub.mid, video, "baseline", "", "").unwrap_or(false) {
+            if store
+                .insert_seen(&vault, sub.mid, video, "baseline", "", "")
+                .unwrap_or(false)
+            {
                 report.baseline += 1;
             }
             continue;
@@ -222,8 +222,8 @@ fn observe_candidates(
             continue;
         }
         let source = video_source(video);
-        let note_id = ProductionStore::note_id_for(&sub.template_id, &source);
-        if note_exists(root, &sub.template_id, &source) {
+        let note_id = store.resolve_note_id(root, &sub.template_id, &source);
+        if note_exists(root, &note_id) {
             if store
                 .insert_seen(&vault, sub.mid, video, "skipped_existing", "", &note_id)
                 .unwrap_or(false)
@@ -258,7 +258,10 @@ fn drain_locked(service: &ProductionService, root: &Path, limit: usize) -> Drain
     let (_, blockers) = service.processing_blockers();
     if !blockers.is_empty() {
         report.blockers = blockers.len();
-        report.blocked_message = blockers.first().map(|item| item.message.clone()).unwrap_or_default();
+        report.blocked_message = blockers
+            .first()
+            .map(|item| item.message.clone())
+            .unwrap_or_default();
         return report;
     }
     let auto = service.auto_settings();
@@ -279,7 +282,14 @@ fn drain_locked(service: &ProductionService, root: &Path, limit: usize) -> Drain
     for video in pending {
         let Some(sub) = store.subscription_by_mid(&vault, video.mid).ok().flatten() else {
             // The subscription was deleted; do not retry this video forever.
-            let _ = store.mark_seen(&vault, video.mid, &video.bvid, "cancelled", "", &video.note_id);
+            let _ = store.mark_seen(
+                &vault,
+                video.mid,
+                &video.bvid,
+                "cancelled",
+                "",
+                &video.note_id,
+            );
             continue;
         };
         if !sub.enabled {
@@ -303,9 +313,16 @@ fn drain_locked(service: &ProductionService, root: &Path, limit: usize) -> Drain
             // 属于订阅 UP，先写成订阅名，pipeline 运行前还会再校验一次。
             first.author = sub.name.clone();
         }
-        let note_id = ProductionStore::note_id_for(&sub.template_id, &source);
-        if note_exists(root, &sub.template_id, &source) {
-            let _ = store.mark_seen(&vault, video.mid, &video.bvid, "skipped_existing", "", &note_id);
+        let note_id = store.resolve_note_id(root, &sub.template_id, &source);
+        if note_exists(root, &note_id) {
+            let _ = store.mark_seen(
+                &vault,
+                video.mid,
+                &video.bvid,
+                "skipped_existing",
+                "",
+                &note_id,
+            );
             continue;
         }
         // Register one job per video before spawning. The next tick will see
@@ -319,12 +336,14 @@ fn drain_locked(service: &ProductionService, root: &Path, limit: usize) -> Drain
         };
         match service.start(root, request) {
             Ok(job) => {
-                let _ = store.mark_seen(&vault, video.mid, &video.bvid, "queued", &job.id, &note_id);
+                let _ =
+                    store.mark_seen(&vault, video.mid, &video.bvid, "queued", &job.id, &note_id);
                 report.created += 1;
             }
             Err(error) => {
                 let kind = retry::classify(&error);
-                let next = now_ms().saturating_add(retry::delay_ms(kind, video.attempts.saturating_add(1)));
+                let next = now_ms()
+                    .saturating_add(retry::delay_ms(kind, video.attempts.saturating_add(1)));
                 let _ = store.mark_seen_failure(
                     &vault,
                     video.mid,
@@ -394,7 +413,10 @@ async fn baseline(
     let store = service.store();
     let now = now_ms();
     let selected = baseline_candidates(videos, backfill);
-    let selected_ids = selected.iter().map(|video| video.bvid.as_str()).collect::<std::collections::HashSet<_>>();
+    let selected_ids = selected
+        .iter()
+        .map(|video| video.bvid.as_str())
+        .collect::<std::collections::HashSet<_>>();
     for video in videos {
         if selected_ids.contains(video.bvid.as_str()) {
             continue;
@@ -451,7 +473,9 @@ async fn check_locked(
         && auto.monthly_budget_cny > 0.0
         && auto.monthly_spend_cny >= auto.monthly_budget_cny
     {
-        return Err("本月预算已用完，自动检查已暂停；调整预算或关闭「预算用完时暂停」后继续".into());
+        return Err(
+            "本月预算已用完，自动检查已暂停；调整预算或关闭「预算用完时暂停」后继续".into(),
+        );
     }
     let cookies = match cookies(service) {
         Ok(cookies) => cookies,
@@ -659,7 +683,8 @@ pub async fn maintain(
 }
 
 pub fn parse_mid(query: &str) -> Result<i64, String> {
-    clients::parse_up_mid(query).ok_or_else(|| "只支持 UID 或 space.bilibili.com 空间链接".to_string())
+    clients::parse_up_mid(query)
+        .ok_or_else(|| "只支持 UID 或 space.bilibili.com 空间链接".to_string())
 }
 
 pub fn allowed_by_filters(filters: &SubscriptionFilters, title: &str, duration: i64) -> bool {
@@ -690,18 +715,39 @@ mod tests {
     #[test]
     fn baseline_takes_newest_backfill_in_descending_order() {
         let videos = vec![
-            BiliVideoRef { bvid: "old".into(), pubdate: 10, ..Default::default() },
-            BiliVideoRef { bvid: "new".into(), pubdate: 30, ..Default::default() },
-            BiliVideoRef { bvid: "mid".into(), pubdate: 20, ..Default::default() },
+            BiliVideoRef {
+                bvid: "old".into(),
+                pubdate: 10,
+                ..Default::default()
+            },
+            BiliVideoRef {
+                bvid: "new".into(),
+                pubdate: 30,
+                ..Default::default()
+            },
+            BiliVideoRef {
+                bvid: "mid".into(),
+                pubdate: 20,
+                ..Default::default()
+            },
         ];
         let picked = baseline_candidates(&videos, 2);
-        assert_eq!(picked.iter().map(|video| video.bvid.as_str()).collect::<Vec<_>>(), vec!["new", "mid"]);
+        assert_eq!(
+            picked
+                .iter()
+                .map(|video| video.bvid.as_str())
+                .collect::<Vec<_>>(),
+            vec!["new", "mid"]
+        );
     }
 
     #[test]
     fn parses_space_uid_and_rejects_video_urls() {
         assert_eq!(parse_mid("946974").unwrap(), 946974);
-        assert_eq!(parse_mid("https://space.bilibili.com/946974/video").unwrap(), 946974);
+        assert_eq!(
+            parse_mid("https://space.bilibili.com/946974/video").unwrap(),
+            946974
+        );
         assert!(parse_mid("https://www.bilibili.com/video/BV1xx").is_err());
     }
 

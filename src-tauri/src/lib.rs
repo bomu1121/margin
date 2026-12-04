@@ -1354,10 +1354,66 @@ fn production_versions(state: State<'_, AppState>, note_id: String) -> Result<Ve
     state.production.versions(&root, &note_id)
 }
 
+#[tauri::command(async)]
+fn production_duplicate_notes(
+    state: State<'_, AppState>,
+    note_id: String,
+) -> Result<Vec<production::DuplicateNote>, String> {
+    let root = vault_root(&state)?;
+    let mut notes = state.production.duplicate_notes(&root, &note_id)?;
+    for note in &mut notes {
+        note.annotation_count = state
+            .store
+            .list_annotations(&note.note_id)
+            .map(|items| items.len())
+            .unwrap_or(0);
+    }
+    Ok(notes)
+}
+
+#[tauri::command(async)]
+fn production_consolidate_versions(
+    state: State<'_, AppState>,
+    note_id: String,
+) -> Result<production::VersionConsolidationReport, String> {
+    let root = vault_root(&state)?;
+    let duplicates = state.production.duplicate_notes(&root, &note_id)?;
+    let mut blocked = Vec::new();
+    for duplicate in duplicates {
+        if duplicate.note_id == note_id {
+            continue;
+        }
+        let has_annotations = state
+            .store
+            .list_annotations(&duplicate.note_id)
+            .map(|items| !items.is_empty())
+            .unwrap_or(true);
+        if has_annotations && !blocked.contains(&duplicate.note_id) {
+            blocked.push(duplicate.note_id);
+        }
+    }
+    state
+        .production
+        .consolidate_versions(&root, &note_id, &blocked)
+}
+
 #[tauri::command]
 fn production_version_content(state: State<'_, AppState>, note_id: String, version_id: String) -> Result<String, String> {
     let root = vault_root(&state)?;
     state.production.version_content(&root, &note_id, &version_id)
+}
+
+#[tauri::command(async)]
+fn production_version_annotate(
+    state: State<'_, AppState>,
+    note_id: String,
+    version_id: String,
+    note: String,
+) -> Result<(), String> {
+    let root = vault_root(&state)?;
+    state
+        .production
+        .annotate_version(&root, &note_id, &version_id, &note)
 }
 
 #[tauri::command(async)]
@@ -2192,12 +2248,12 @@ fn show_main_window(app: &AppHandle) {
 
 /// 托盘是“关掉窗口后自动检查还能继续”的前提；不注册系统服务。
 fn install_tray(app: &tauri::App) -> tauri::Result<tauri::tray::TrayIcon> {
-    let show = MenuItem::with_id(app, "show", "打开页边笔记", true, None::<&str>)?;
+    let show = MenuItem::with_id(app, "show", "打开文溯", true, None::<&str>)?;
     let whiteboard = MenuItem::with_id(app, "whiteboard", "打开白板", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &whiteboard, &quit])?;
     let mut builder = TrayIconBuilder::new()
-        .tooltip("页边笔记 · UP 更新自动制作")
+        .tooltip("文溯 · UP更新自动制作")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -2525,7 +2581,10 @@ pub fn run() {
             production_artifact_text,
             production_test_model,
             production_versions,
+            production_duplicate_notes,
+            production_consolidate_versions,
             production_version_content,
+            production_version_annotate,
             production_restore_version,
             production_conflict_check,
             production_start,

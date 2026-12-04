@@ -8,14 +8,14 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use super::checkpoint::{self, CostModel};
 use super::clients::{self, AiConfig, SearchConfig, SearchHit};
-use super::prompts;
 use super::facts::{FactCandidate, FactEvidenceInput, FactStore};
+use super::prompts;
 use super::store::ProductionStore;
 use super::web_fetch;
 use super::{TraceItem, Usage};
@@ -85,22 +85,61 @@ pub async fn verify_fact(
         source_quote: String::new(),
         domain: "general".into(),
     };
-    let evidence = search_claims(store, &job_key, 0, search, std::slice::from_ref(&claim), max_sources.clamp(1, 10) as usize, usage, cost, token).await?;
+    let evidence = search_claims(
+        store,
+        &job_key,
+        0,
+        search,
+        std::slice::from_ref(&claim),
+        max_sources.clamp(1, 10) as usize,
+        usage,
+        cost,
+        token,
+    )
+    .await?;
     let evidence = fetch_evidence(store, &job_key, 0, evidence, usage, cost, token).await;
-    let mut items = verify_claims(store, &job_key, 0, ai, &evidence, max_sources.clamp(1, 10) as usize, usage, cost, token).await?;
-    let item = items.pop().ok_or_else(|| "事实核验没有返回结果".to_string())?;
-    let evidence_inputs = evidence.first().map(|source| {
-        source.hits.iter()
-            .filter(|hit| !item.source.is_empty() && normalize_url(&hit.url) == normalize_url(&item.source))
-            .map(|hit| FactEvidenceInput {
-                source_url: hit.url.clone(),
-                title: hit.title.clone(),
-                quote: item.quote.clone(),
-                relation: evidence_relation(&item),
-            })
-            .collect::<Vec<_>>()
-    }).unwrap_or_default();
-    facts.record_verification(fact_id, &item.verdict, &search.provider, &ai.model, &queries, &evidence_inputs)?;
+    let mut items = verify_claims(
+        store,
+        &job_key,
+        0,
+        ai,
+        &evidence,
+        max_sources.clamp(1, 10) as usize,
+        usage,
+        cost,
+        token,
+    )
+    .await?;
+    let item = items
+        .pop()
+        .ok_or_else(|| "事实核验没有返回结果".to_string())?;
+    let evidence_inputs = evidence
+        .first()
+        .map(|source| {
+            source
+                .hits
+                .iter()
+                .filter(|hit| {
+                    !item.source.is_empty()
+                        && normalize_url(&hit.url) == normalize_url(&item.source)
+                })
+                .map(|hit| FactEvidenceInput {
+                    source_url: hit.url.clone(),
+                    title: hit.title.clone(),
+                    quote: item.quote.clone(),
+                    relation: evidence_relation(&item),
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    facts.record_verification(
+        fact_id,
+        &item.verdict,
+        &search.provider,
+        &ai.model,
+        &queries,
+        &evidence_inputs,
+    )?;
     Ok(item)
 }
 
@@ -123,23 +162,40 @@ pub async fn run(
 ) -> Result<Vec<TraceItem>, String> {
     let max_claims = max_claims.clamp(3, 20) as usize;
     let max_sources = max_sources.clamp(1, 10) as usize;
-    let claims = extract_claims(store, job_id, ai, title, body, max_claims, usage, cost, token)
-        .await
-        .unwrap_or_else(|error| {
-            let _ = store.log(job_id, Some(step_index), "warn", &format!("主张抽取失败，使用启发式兜底：{error}"));
-            fallback_claims(body, title, max_claims)
-        });
+    let claims = extract_claims(
+        store, job_id, ai, title, body, max_claims, usage, cost, token,
+    )
+    .await
+    .unwrap_or_else(|error| {
+        let _ = store.log(
+            job_id,
+            Some(step_index),
+            "warn",
+            &format!("主张抽取失败，使用启发式兜底：{error}"),
+        );
+        fallback_claims(body, title, max_claims)
+    });
     let claims = if claims.is_empty() {
         let fallback = fallback_claims(body, title, max_claims);
         if !fallback.is_empty() {
-            let _ = store.log(job_id, Some(step_index), "warn", "模型没有返回可核查主张，使用正文启发式兜底");
+            let _ = store.log(
+                job_id,
+                Some(step_index),
+                "warn",
+                "模型没有返回可核查主张，使用正文启发式兜底",
+            );
         }
         fallback
     } else {
         claims
     };
     if claims.is_empty() {
-        let _ = store.log(job_id, Some(step_index), "warn", "正文没有提取到可外部核查的主张");
+        let _ = store.log(
+            job_id,
+            Some(step_index),
+            "warn",
+            "正文没有提取到可外部核查的主张",
+        );
         return Ok(Vec::new());
     }
     let _ = store.log(
@@ -152,17 +208,31 @@ pub async fn run(
     let matches = if note_id.trim().is_empty() {
         vec![None; claims.len()]
     } else {
-        match match_existing_claims(store, facts, job_id, ai, &claims, usage, cost, token, step_index).await {
+        match match_existing_claims(
+            store, facts, job_id, ai, &claims, usage, cost, token, step_index,
+        )
+        .await
+        {
             Ok(items) => items,
             Err(error) => {
-                let _ = store.log(job_id, Some(step_index), "warn", &format!("事实归并判断失败，本次全部作为新事实：{error}"));
+                let _ = store.log(
+                    job_id,
+                    Some(step_index),
+                    "warn",
+                    &format!("事实归并判断失败，本次全部作为新事实：{error}"),
+                );
                 vec![None; claims.len()]
             }
         }
     };
     let matched_count = matches.iter().filter(|item| item.is_some()).count();
     if matched_count > 0 {
-        let _ = store.log(job_id, Some(step_index), "info", &format!("归并到已有事实：{matched_count} 条"));
+        let _ = store.log(
+            job_id,
+            Some(step_index),
+            "info",
+            &format!("归并到已有事实：{matched_count} 条"),
+        );
     }
 
     let mut fact_ids = HashMap::new();
@@ -173,7 +243,14 @@ pub async fn run(
     for (index, claim) in claims.iter().enumerate() {
         let mut attached = false;
         if let Some(fact_id) = matches.get(index).and_then(|item| item.as_deref()) {
-            match facts.record_mention_for_fact_with_domain(fact_id, note_id, job_id, &claim.claim, &claim.source_quote, &claim.domain) {
+            match facts.record_mention_for_fact_with_domain(
+                fact_id,
+                note_id,
+                job_id,
+                &claim.claim,
+                &claim.source_quote,
+                &claim.domain,
+            ) {
                 Ok(()) => {
                     let existing = facts.get_fact(fact_id).ok().flatten();
                     let verdict = existing
@@ -192,7 +269,12 @@ pub async fn run(
                     attached = true;
                 }
                 Err(error) => {
-                    let _ = store.log(job_id, Some(step_index), "warn", &format!("归并提及失败，改走新事实：{error}"));
+                    let _ = store.log(
+                        job_id,
+                        Some(step_index),
+                        "warn",
+                        &format!("归并提及失败，改走新事实：{error}"),
+                    );
                 }
             }
         }
@@ -204,23 +286,55 @@ pub async fn run(
 
     if !note_id.trim().is_empty() {
         for claim in &pending_claims {
-            match facts.record_candidate_with_domain(note_id, job_id, &claim.claim, &claim.source_quote, "", &claim.queries, &claim.domain) {
-                Ok(id) => { fact_ids.insert(normalize_claim(&claim.claim), id); }
-                Err(error) => { let _ = store.log(job_id, Some(step_index), "warn", &format!("事实入库失败：{error}")); }
+            match facts.record_candidate_with_domain(
+                note_id,
+                job_id,
+                &claim.claim,
+                &claim.source_quote,
+                "",
+                &claim.queries,
+                &claim.domain,
+            ) {
+                Ok(id) => {
+                    fact_ids.insert(normalize_claim(&claim.claim), id);
+                }
+                Err(error) => {
+                    let _ = store.log(
+                        job_id,
+                        Some(step_index),
+                        "warn",
+                        &format!("事实入库失败：{error}"),
+                    );
+                }
             }
         }
         let _ = store.log(
             job_id,
             Some(step_index),
             "info",
-            &format!("新事实候选 {} 条；归并复用 {} 条", fact_ids.len(), matched_count),
+            &format!(
+                "新事实候选 {} 条；归并复用 {} 条",
+                fact_ids.len(),
+                matched_count
+            ),
         );
     }
 
     let evidence = if pending_claims.is_empty() {
         Vec::new()
     } else {
-        search_claims(store, job_id, step_index, search, &pending_claims, max_sources, usage, cost, token).await?
+        search_claims(
+            store,
+            job_id,
+            step_index,
+            search,
+            &pending_claims,
+            max_sources,
+            usage,
+            cost,
+            token,
+        )
+        .await?
     };
     let evidence = if evidence.is_empty() {
         Vec::new()
@@ -233,21 +347,39 @@ pub async fn run(
             job_id,
             Some(step_index),
             "info",
-            &format!("检索/抓取完成：{} 条新主张有候选证据，开始分批核查", with_hits),
+            &format!(
+                "检索/抓取完成：{} 条新主张有候选证据，开始分批核查",
+                with_hits
+            ),
         );
     }
 
     let verified_items = if evidence.is_empty() {
         Vec::new()
     } else {
-        verify_claims(store, job_id, step_index, ai, &evidence, max_sources, usage, cost, token).await?
+        verify_claims(
+            store,
+            job_id,
+            step_index,
+            ai,
+            &evidence,
+            max_sources,
+            usage,
+            cost,
+            token,
+        )
+        .await?
     };
     for (item, source) in verified_items.iter().zip(evidence.iter()) {
-        let Some(fact_id) = fact_ids.get(&normalize_claim(&item.claim)) else { continue };
+        let Some(fact_id) = fact_ids.get(&normalize_claim(&item.claim)) else {
+            continue;
+        };
         let evidence_inputs = source
             .hits
             .iter()
-            .filter(|hit| !item.source.is_empty() && normalize_url(&hit.url) == normalize_url(&item.source))
+            .filter(|hit| {
+                !item.source.is_empty() && normalize_url(&hit.url) == normalize_url(&item.source)
+            })
             .map(|hit| FactEvidenceInput {
                 source_url: hit.url.clone(),
                 title: hit.title.clone(),
@@ -263,7 +395,12 @@ pub async fn run(
             &source.queries,
             &evidence_inputs,
         ) {
-            let _ = store.log(job_id, Some(step_index), "warn", &format!("事实核验入库失败：{error}"));
+            let _ = store.log(
+                job_id,
+                Some(step_index),
+                "warn",
+                &format!("事实核验入库失败：{error}"),
+            );
         }
     }
 
@@ -335,7 +472,12 @@ pub async fn run(
                 }
             }
             Err(error) => {
-                let _ = store.log(job_id, Some(step_index), "warn", &format!("史料自动入库失败：{error}"));
+                let _ = store.log(
+                    job_id,
+                    Some(step_index),
+                    "warn",
+                    &format!("史料自动入库失败：{error}"),
+                );
             }
         }
     }
@@ -353,12 +495,19 @@ pub async fn run(
         })
         .collect::<Vec<_>>();
 
-    let verified = result.iter().filter(|item| item.verdict.contains("可印证")).count();
+    let verified = result
+        .iter()
+        .filter(|item| item.verdict.contains("可印证"))
+        .count();
     let _ = store.log(
         job_id,
         Some(step_index),
         "info",
-        &format!("溯源完成：{} 条主张，{} 条外部可印证", result.len(), verified),
+        &format!(
+            "溯源完成：{} 条主张，{} 条外部可印证",
+            result.len(),
+            verified
+        ),
     );
     Ok(result)
 }
@@ -386,7 +535,9 @@ async fn match_existing_claims(
     let mut candidates: Vec<Vec<FactCandidate>> = Vec::with_capacity(claims.len());
     let mut has_candidates = false;
     for claim in claims {
-        let list = facts.candidate_facts_for_claim(&claim.claim, 5).unwrap_or_default();
+        let list = facts
+            .candidate_facts_for_claim(&claim.claim, 5)
+            .unwrap_or_default();
         has_candidates |= !list.is_empty();
         candidates.push(list);
     }
@@ -428,10 +579,20 @@ async fn match_existing_claims(
                 if item.index >= claims.len() {
                     continue;
                 }
-                let Some(fact_id) = item.fact_id else { continue };
-                let allowed = candidates.get(item.index).map(|list| list.iter().any(|candidate| candidate.id == fact_id)).unwrap_or(false);
+                let Some(fact_id) = item.fact_id else {
+                    continue;
+                };
+                let allowed = candidates
+                    .get(item.index)
+                    .map(|list| list.iter().any(|candidate| candidate.id == fact_id))
+                    .unwrap_or(false);
                 if !allowed {
-                    let _ = store.log(job_id, Some(step_index), "warn", &format!("事实归并返回了候选外 id，已忽略：{fact_id}"));
+                    let _ = store.log(
+                        job_id,
+                        Some(step_index),
+                        "warn",
+                        &format!("事实归并返回了候选外 id，已忽略：{fact_id}"),
+                    );
                     continue;
                 }
                 decisions[item.index] = Some(fact_id.clone());
@@ -439,10 +600,19 @@ async fn match_existing_claims(
                     job_id,
                     Some(step_index),
                     "info",
-                    &format!("归并：主张 {} -> 已有事实 {}", item.index + 1, fact_id.rsplit('_').next().unwrap_or(&fact_id)),
+                    &format!(
+                        "归并：主张 {} -> 已有事实 {}",
+                        item.index + 1,
+                        fact_id.rsplit('_').next().unwrap_or(&fact_id)
+                    ),
                 );
                 if !item.reason.is_empty() {
-                    let _ = store.log(job_id, Some(step_index), "info", &format!("归并理由：{}", item.reason));
+                    let _ = store.log(
+                        job_id,
+                        Some(step_index),
+                        "info",
+                        &format!("归并理由：{}", item.reason),
+                    );
                 }
             }
         }
@@ -452,7 +622,10 @@ async fn match_existing_claims(
         if slot.is_some() {
             continue;
         }
-        if let Some(candidate) = candidates.get(index).and_then(|list| list.iter().find(|item| item.relation == "same_as")) {
+        if let Some(candidate) = candidates
+            .get(index)
+            .and_then(|list| list.iter().find(|item| item.relation == "same_as"))
+        {
             *slot = Some(candidate.id.clone());
         }
     }
@@ -492,7 +665,9 @@ async fn extract_claims(
 
 fn parse_claims(content: &str, body: &str, max_claims: usize) -> Vec<TraceClaim> {
     let raw = clients::strip_fence(content);
-    let Ok(value) = serde_json::from_str::<Value>(&raw) else { return Vec::new() };
+    let Ok(value) = serde_json::from_str::<Value>(&raw) else {
+        return Vec::new();
+    };
     let items = value
         .as_array()
         .cloned()
@@ -507,7 +682,8 @@ fn parse_claims(content: &str, body: &str, max_claims: usize) -> Vec<TraceClaim>
             .unwrap_or_default()
             .trim()
             .to_string();
-        if claim.chars().count() < 8 || !claim_grounded(&claim, body) || !seen.insert(claim.clone()) {
+        if claim.chars().count() < 8 || !claim_grounded(&claim, body) || !seen.insert(claim.clone())
+        {
             continue;
         }
         let source_quote = item
@@ -536,12 +712,21 @@ fn parse_claims(content: &str, body: &str, max_claims: usize) -> Vec<TraceClaim>
         }
         let valid_quote = !source_quote.is_empty()
             && normalize_quote(body).contains(&normalize_quote(&source_quote));
-        let source_quote = if valid_quote { source_quote } else { claim.clone() };
+        let source_quote = if valid_quote {
+            source_quote
+        } else {
+            claim.clone()
+        };
         let domain = match item.get("domain").and_then(Value::as_str).unwrap_or("") {
             "history" => "history",
             _ => "general",
         };
-        claims.push(TraceClaim { claim, queries, source_quote, domain: domain.to_string() });
+        claims.push(TraceClaim {
+            claim,
+            queries,
+            source_quote,
+            domain: domain.to_string(),
+        });
         if claims.len() >= max_claims {
             break;
         }
@@ -556,7 +741,10 @@ fn claim_grounded(claim: &str, body: &str) -> bool {
         .filter(|value| value.len() >= 2)
         .collect::<Vec<_>>();
     if !digits.is_empty() {
-        let found = digits.iter().filter(|number| body.contains(**number)).count();
+        let found = digits
+            .iter()
+            .filter(|number| body.contains(**number))
+            .count();
         if found == 0 || (digits.len() >= 2 && found * 3 < digits.len()) {
             return false;
         }
@@ -575,7 +763,10 @@ fn claim_grounded(claim: &str, body: &str) -> bool {
     if pairs.is_empty() {
         return false;
     }
-    let found = pairs.iter().filter(|pair| body.contains(pair.as_str())).count();
+    let found = pairs
+        .iter()
+        .filter(|pair| body.contains(pair.as_str()))
+        .count();
     let ratio = found as f32 / pairs.len() as f32;
     if pairs.len() < 4 {
         ratio >= 0.6
@@ -588,7 +779,11 @@ fn fallback_claims(body: &str, title: &str, max_claims: usize) -> Vec<TraceClaim
     let mut claims = Vec::new();
     let mut seen = HashSet::new();
     for line in body.lines() {
-        let mut text = line.trim().trim_start_matches(['-', '*', '>', '#', ' ']).trim().to_string();
+        let mut text = line
+            .trim()
+            .trim_start_matches(['-', '*', '>', '#', ' '])
+            .trim()
+            .to_string();
         if text.starts_with("**") {
             text = text.trim_matches('*').trim().to_string();
         }
@@ -597,7 +792,9 @@ fn fallback_claims(body: &str, title: &str, max_claims: usize) -> Vec<TraceClaim
             continue;
         }
         let has_signal = text.chars().any(|ch| ch.is_ascii_digit())
-            || ["年", "美国", "政府", "选举", "战争", "亿美元", "万人"].iter().any(|word| text.contains(word));
+            || ["年", "美国", "政府", "选举", "战争", "亿美元", "万人"]
+                .iter()
+                .any(|word| text.contains(word));
         if !has_signal || !seen.insert(text.clone()) {
             continue;
         }
@@ -648,7 +845,11 @@ async fn search_claims(
             job_id,
             Some(step_index),
             "info",
-            &format!("主张 {} 检索词：{}", claim_index + 1, claim.queries.join(" | ")),
+            &format!(
+                "主张 {} 检索词：{}",
+                claim_index + 1,
+                claim.queries.join(" | ")
+            ),
         );
         for query in claim.queries.iter().take(MAX_QUERIES_PER_CLAIM) {
             let query = query.chars().take(128).collect::<String>();
@@ -695,7 +896,12 @@ async fn search_claims(
                         job_id,
                         Some(step_index),
                         "warn",
-                        &format!("主张 {} 的检索「{}」失败：{}", claim_index + 1, query, error),
+                        &format!(
+                            "主张 {} 的检索「{}」失败：{}",
+                            claim_index + 1,
+                            query,
+                            error
+                        ),
                     );
                 }
             }
@@ -747,12 +953,17 @@ fn rank_hits(claim: &str, hits: Vec<SearchHit>, max_sources: usize) -> Vec<Searc
         .filter(|(_, hit)| !hit.url.trim().is_empty())
         .filter(|(_, hit)| seen.insert(normalize_url(&hit.url)))
         .map(|(index, hit)| {
-            let score = authority_score(&hit.url) as usize * 30 + overlap_score(claim, &format!("{} {}", hit.title, hit.content));
+            let score = authority_score(&hit.url) as usize * 30
+                + overlap_score(claim, &format!("{} {}", hit.title, hit.content));
             (score, index, hit)
         })
         .collect::<Vec<_>>();
     ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    ranked.into_iter().take(max_sources).map(|(_, _, hit)| hit).collect()
+    ranked
+        .into_iter()
+        .take(max_sources)
+        .map(|(_, _, hit)| hit)
+        .collect()
 }
 
 fn normalize_url(url: &str) -> String {
@@ -760,22 +971,44 @@ fn normalize_url(url: &str) -> String {
 }
 
 fn authority_score(url: &str) -> i32 {
-    let Ok(parsed) = Url::parse(url) else { return 0 };
+    let Ok(parsed) = Url::parse(url) else {
+        return 0;
+    };
     let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
     if host.ends_with(".gov")
         || host.ends_with(".gov.cn")
         || host.ends_with(".edu")
         || host.ends_with(".edu.cn")
-        || ["who.int", "un.org", "imf.org", "worldbank.org", "oecd.org", "europa.eu"]
-            .iter()
-            .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
+        || [
+            "who.int",
+            "un.org",
+            "imf.org",
+            "worldbank.org",
+            "oecd.org",
+            "europa.eu",
+        ]
+        .iter()
+        .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
     {
         return 4;
     }
     if [
-        "reuters.com", "apnews.com", "bbc.com", "bbc.co.uk", "nytimes.com", "wsj.com",
-        "ft.com", "xinhuanet.com", "news.cn", "people.com.cn", "thepaper.cn", "caixin.com",
-        "chinadaily.com.cn", "cctv.com", "cnr.cn", "gmw.cn",
+        "reuters.com",
+        "apnews.com",
+        "bbc.com",
+        "bbc.co.uk",
+        "nytimes.com",
+        "wsj.com",
+        "ft.com",
+        "xinhuanet.com",
+        "news.cn",
+        "people.com.cn",
+        "thepaper.cn",
+        "caixin.com",
+        "chinadaily.com.cn",
+        "cctv.com",
+        "cnr.cn",
+        "gmw.cn",
     ]
     .iter()
     .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
@@ -783,8 +1016,18 @@ fn authority_score(url: &str) -> i32 {
         return 3;
     }
     if [
-        "sohu.com", "163.com", "sina.com.cn", "qq.com", "toutiao.com", "baijiahao.baidu.com",
-        "zhihu.com", "weibo.com", "bilibili.com", "douyin.com", "csdn.net", "jianshu.com",
+        "sohu.com",
+        "163.com",
+        "sina.com.cn",
+        "qq.com",
+        "toutiao.com",
+        "baijiahao.baidu.com",
+        "zhihu.com",
+        "weibo.com",
+        "bilibili.com",
+        "douyin.com",
+        "csdn.net",
+        "jianshu.com",
     ]
     .iter()
     .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
@@ -838,7 +1081,9 @@ async fn fetch_evidence(
             if attempts >= MAX_FETCHES || token.is_cancelled() || Instant::now() >= deadline {
                 break 'passes;
             }
-            let Some(hit) = item.hits.get_mut(pass) else { continue };
+            let Some(hit) = item.hits.get_mut(pass) else {
+                continue;
+            };
             let url = hit.url.trim().to_string();
             if url.is_empty() {
                 continue;
@@ -863,7 +1108,9 @@ async fn fetch_evidence(
                 usage,
                 cost,
                 || async {
-                    match tokio::time::timeout(Duration::from_secs(70), web_fetch::fetch(&url)).await {
+                    match tokio::time::timeout(Duration::from_secs(70), web_fetch::fetch(&url))
+                        .await
+                    {
                         Ok(Ok(page)) => Ok((page, Usage::default())),
                         Ok(Err(error)) => Err(error),
                         Err(_) => Err("抓取来源超时（70 秒）".into()),
@@ -874,15 +1121,17 @@ async fn fetch_evidence(
             match result {
                 Ok(page) => {
                     fetched += 1;
-                    let excerpt = page.text.chars().take(MAX_FETCH_TEXT_CHARS).collect::<String>();
+                    let excerpt = page
+                        .text
+                        .chars()
+                        .take(MAX_FETCH_TEXT_CHARS)
+                        .collect::<String>();
                     hit.content = format!(
                         "{}
 
 [网页正文 {}
 {}]",
-                        hit.content,
-                        page.url,
-                        excerpt
+                        hit.content, page.url, excerpt
                     );
                     if hit.title.trim().is_empty() && !page.title.trim().is_empty() {
                         hit.title = page.title;
@@ -900,7 +1149,12 @@ async fn fetch_evidence(
                         job_id,
                         Some(step_index),
                         "warn",
-                        &format!("抓取主张 {} 的来源失败（{}）：{}", claim_index + 1, url, error),
+                        &format!(
+                            "抓取主张 {} 的来源失败（{}）：{}",
+                            claim_index + 1,
+                            url,
+                            error
+                        ),
                     );
                 }
             }
@@ -910,7 +1164,10 @@ async fn fetch_evidence(
         job_id,
         Some(step_index),
         "info",
-        &format!("正文抓取：成功 {} / 尝试 {}（失败 {}）", fetched, attempts, failed),
+        &format!(
+            "正文抓取：成功 {} / 尝试 {}（失败 {}）",
+            fetched, attempts, failed
+        ),
     );
     evidence
 }
@@ -975,7 +1232,11 @@ async fn verify_claims(
                     job_id,
                     Some(step_index),
                     "warn",
-                    &format!("核查主张 {}-{} 失败：{error}", batch_start + 1, batch_start + batch.len()),
+                    &format!(
+                        "核查主张 {}-{} 失败：{error}",
+                        batch_start + 1,
+                        batch_start + batch.len()
+                    ),
                 );
                 for (offset, item) in batch.iter().enumerate() {
                     results[batch_start + offset] = Some(not_found(&item.claim));
@@ -1024,7 +1285,10 @@ async fn verify_claims(
             ),
         );
     }
-    Ok(results.into_iter().map(|item| item.unwrap_or_else(|| not_found(""))).collect())
+    Ok(results
+        .into_iter()
+        .map(|item| item.unwrap_or_else(|| not_found("")))
+        .collect())
 }
 
 fn not_found(claim: &str) -> TraceItem {
@@ -1046,7 +1310,11 @@ fn verification_user(batch: &[ClaimEvidence], max_sources: usize) -> String {
             continue;
         }
         for (hit_index, hit) in item.hits.iter().take(max_sources).enumerate() {
-            let content = hit.content.chars().take(MAX_EVIDENCE_CHARS).collect::<String>();
+            let content = hit
+                .content
+                .chars()
+                .take(MAX_EVIDENCE_CHARS)
+                .collect::<String>();
             out.push_str(&format!(
                 "[{}] 标题：{}\nURL：{}\n摘要：{}\n",
                 hit_index + 1,
@@ -1063,7 +1331,9 @@ fn verification_user(batch: &[ClaimEvidence], max_sources: usize) -> String {
 
 fn parse_trace_items(content: &str) -> Vec<TraceItem> {
     let raw = clients::strip_fence(content);
-    let Ok(value) = serde_json::from_str::<Value>(&raw) else { return Vec::new() };
+    let Ok(value) = serde_json::from_str::<Value>(&raw) else {
+        return Vec::new();
+    };
     let items = value
         .as_array()
         .cloned()
@@ -1072,7 +1342,11 @@ fn parse_trace_items(content: &str) -> Vec<TraceItem> {
     items
         .iter()
         .filter_map(|item| {
-            let claim = item.get("claim").and_then(Value::as_str)?.trim().to_string();
+            let claim = item
+                .get("claim")
+                .and_then(Value::as_str)?
+                .trim()
+                .to_string();
             if claim.is_empty() {
                 return None;
             }
@@ -1090,7 +1364,12 @@ fn parse_trace_items(content: &str) -> Vec<TraceItem> {
                     .unwrap_or_default()
                     .trim()
                     .to_string(),
-                source: item.get("source").and_then(Value::as_str).unwrap_or_default().trim().to_string(),
+                source: item
+                    .get("source")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string(),
                 quote: item
                     .get("quote")
                     .and_then(Value::as_str)
@@ -1172,7 +1451,10 @@ fn validate_trace_item(item: &mut TraceItem, evidence: &ClaimEvidence, max_sourc
     ) {
         item.verdict = "未核查".into();
     }
-    if !matches!(item.relation.as_str(), "supports" | "contradicts" | "context") {
+    if !matches!(
+        item.relation.as_str(),
+        "supports" | "contradicts" | "context"
+    ) {
         item.relation = relation_for_verdict(&item.verdict).into();
     }
     if matches!(item.verdict.as_str(), "未找到外部出处" | "未核查") {
@@ -1215,7 +1497,10 @@ mod tests {
         let body = "2026年美国中期选举耗资超过120亿美元。";
         assert!(claim_grounded("2026年美国中期选举耗资超过120亿美元", body));
         assert!(!claim_grounded("美国贸易战对企鹅加征10%关税", body));
-        assert!(!claim_grounded("有美国议员称加州山火是太空激光装置导致的", body));
+        assert!(!claim_grounded(
+            "有美国议员称加州山火是太空激光装置导致的",
+            body
+        ));
     }
 
     #[test]
@@ -1232,8 +1517,16 @@ mod tests {
     #[test]
     fn ranks_authoritative_hit_over_self_media_for_same_overlap() {
         let hits = vec![
-            SearchHit { title: "新闻".into(), url: "https://sohu.com/a".into(), content: "2026 中期选举 120亿美元".into() },
-            SearchHit { title: "新闻".into(), url: "https://www.reuters.com/a".into(), content: "2026 中期选举 120亿美元".into() },
+            SearchHit {
+                title: "新闻".into(),
+                url: "https://sohu.com/a".into(),
+                content: "2026 中期选举 120亿美元".into(),
+            },
+            SearchHit {
+                title: "新闻".into(),
+                url: "https://www.reuters.com/a".into(),
+                content: "2026 中期选举 120亿美元".into(),
+            },
         ];
         let ranked = rank_hits("2026 中期选举耗资超过120亿美元", hits, 2);
         assert_eq!(ranked[0].url, "https://www.reuters.com/a");

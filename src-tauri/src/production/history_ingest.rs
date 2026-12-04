@@ -16,14 +16,16 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
+use super::Usage;
 use super::checkpoint::{self, CostModel};
 use super::clients::AiConfig;
 use super::facts::FactStore;
-use super::history::{CitationInput, HistoryCandidate, HistoryCandidateInput, HistoryStore, PassageInput, SourceInput};
+use super::history::{
+    CitationInput, HistoryCandidate, HistoryCandidateInput, HistoryStore, PassageInput, SourceInput,
+};
 use super::history_search::{self, Authority, FetchKind, SourceHit};
 use super::prompts;
 use super::store::ProductionStore;
-use super::Usage;
 
 const MIN_QUOTE_CHARS: usize = 8;
 const MIN_DETERMINISTIC_OVERLAP: usize = 6;
@@ -97,7 +99,10 @@ pub async fn ingest_fact_history(
         return Ok(report);
     }
 
-    let plan = history_search::plan_query(store, fact_id, claim, queries, context, ai, usage, cost, token).await;
+    let plan = history_search::plan_query(
+        store, fact_id, claim, queries, context, ai, usage, cost, token,
+    )
+    .await;
     report.plan_source = plan.source.clone();
     report.work = plan.work.clone();
     report.section = plan.section.clone();
@@ -144,7 +149,9 @@ pub async fn ingest_fact_history(
                     "",
                     "",
                 ));
-                report.notes.push(format!("抓取《{}》失败：{error}", hit.title));
+                report
+                    .notes
+                    .push(format!("抓取《{}》失败：{error}", hit.title));
                 continue;
             }
         };
@@ -158,7 +165,9 @@ pub async fn ingest_fact_history(
                 "",
                 "",
             ));
-            report.notes.push(format!("《{}》没有切出可用原文", hit.title));
+            report
+                .notes
+                .push(format!("《{}》没有切出可用原文", hit.title));
             continue;
         }
         let decision = match choose_quote(
@@ -183,7 +192,9 @@ pub async fn ingest_fact_history(
                     "",
                     "",
                 ));
-                report.notes.push(format!("《{}》挑原文失败：{error}", hit.title));
+                report
+                    .notes
+                    .push(format!("《{}》挑原文失败：{error}", hit.title));
                 continue;
             }
         };
@@ -195,7 +206,9 @@ pub async fn ingest_fact_history(
                 "",
                 "",
             ));
-            report.notes.push(format!("《{}》没有找到能支撑主张的逐字原文", hit.title));
+            report
+                .notes
+                .push(format!("《{}》没有找到能支撑主张的逐字原文", hit.title));
             continue;
         };
         if !decision.passage.contains(&decision.quote) {
@@ -206,7 +219,9 @@ pub async fn ingest_fact_history(
                 "",
                 "",
             ));
-            report.notes.push(format!("《{}》的引文不是原文子串，已拒绝", hit.title));
+            report
+                .notes
+                .push(format!("《{}》的引文不是原文子串，已拒绝", hit.title));
             continue;
         }
 
@@ -230,14 +245,22 @@ pub async fn ingest_fact_history(
         } else {
             plan.section.clone()
         };
-        let source_ref = if hit.fetch_ref.trim().is_empty() { &hit.url } else { &hit.fetch_ref };
+        let source_ref = if hit.fetch_ref.trim().is_empty() {
+            &hit.url
+        } else {
+            &hit.fetch_ref
+        };
         let source_id = source_id_for(&hit.provider, source_ref);
         let source = match history.save_source(SourceInput {
             id: source_id,
             work_title,
             section_title,
             source_type: "primary".into(),
-            edition: if hit.edition.trim().is_empty() { hit.provider.clone() } else { hit.edition.clone() },
+            edition: if hit.edition.trim().is_empty() {
+                hit.provider.clone()
+            } else {
+                hit.edition.clone()
+            },
             repository: hit.provider.clone(),
             url: hit.url.clone(),
             scan_url: hit.scan_url.clone(),
@@ -321,7 +344,9 @@ pub async fn ingest_fact_history(
         report.notes.push("没有拿到任何史料候选".into());
     }
     if report.citations_created == 0 {
-        report.notes.push("本轮没有新增史料引用；不会用网页摘要代替原文".into());
+        report
+            .notes
+            .push("本轮没有新增史料引用；不会用网页摘要代替原文".into());
     }
     tidy_notes(&mut report.notes);
     Ok(report)
@@ -408,7 +433,11 @@ pub async fn import_pasted_candidate(
     } else {
         section_title.clone()
     };
-    let source_ref = if candidate.url.trim().is_empty() { &candidate.id } else { &candidate.url };
+    let source_ref = if candidate.url.trim().is_empty() {
+        &candidate.id
+    } else {
+        &candidate.url
+    };
     let source = history.save_source(SourceInput {
         id: source_id_for(&candidate.provider, source_ref),
         work_title,
@@ -535,11 +564,27 @@ async fn choose_quote(
     token: &CancellationToken,
 ) -> Result<Option<QuoteDecision>, String> {
     let deterministic = deterministic_quote(claim, passages);
-    if deterministic.as_ref().map(|item| overlap_len(claim, &item.quote) >= 12).unwrap_or(false) {
+    if deterministic
+        .as_ref()
+        .map(|item| overlap_len(claim, &item.quote) >= 12)
+        .unwrap_or(false)
+    {
         return Ok(deterministic);
     }
     if let Some(ai) = ai {
-        match model_quote(store, fact_id, claim, source_title, passages, ai, usage, cost, token).await {
+        match model_quote(
+            store,
+            fact_id,
+            claim,
+            source_title,
+            passages,
+            ai,
+            usage,
+            cost,
+            token,
+        )
+        .await
+        {
             Ok(Some(decision)) => return Ok(Some(decision)),
             Ok(None) => {}
             Err(error) => {
@@ -593,7 +638,11 @@ async fn model_quote(
     Ok(parse_quote_reply(&result.content, &ranked, source_title))
 }
 
-fn parse_quote_reply(content: &str, ranked: &[(usize, String)], source_title: &str) -> Option<QuoteDecision> {
+fn parse_quote_reply(
+    content: &str,
+    ranked: &[(usize, String)],
+    source_title: &str,
+) -> Option<QuoteDecision> {
     let raw = super::clients::strip_fence(content);
     let reply = serde_json::from_str::<QuoteReply>(&raw).ok()?;
     if reply.passage == 0 || reply.passage > ranked.len() {
@@ -628,7 +677,9 @@ fn deterministic_quote(claim: &str, passages: &[String]) -> Option<QuoteDecision
     if score < MIN_DETERMINISTIC_OVERLAP {
         return None;
     }
-    let confidence = (score as f64 / normalize_match(claim).chars().count().max(1) as f64).min(0.95).max(0.55);
+    let confidence = (score as f64 / normalize_match(claim).chars().count().max(1) as f64)
+        .min(0.95)
+        .max(0.55);
     Some(QuoteDecision {
         passage: passage.clone(),
         quote: passage,
@@ -680,7 +731,11 @@ pub(crate) fn split_passages_limited(text: &str, max_passages: usize) -> Vec<Str
 }
 
 fn push_passage(output: &mut Vec<String>, current: &mut String) {
-    let value = current.trim().trim_start_matches(['#', '*', '-', '>', ' ']).trim().to_string();
+    let value = current
+        .trim()
+        .trim_start_matches(['#', '*', '-', '>', ' '])
+        .trim()
+        .to_string();
     current.clear();
     if !value.is_empty() {
         output.push(value);
@@ -695,7 +750,9 @@ fn split_long_passage(passage: &str) -> Vec<String> {
     let mut current = String::new();
     for ch in passage.chars() {
         current.push(ch);
-        if current.chars().count() >= MAX_PASSAGE_CHARS.saturating_sub(80) && matches!(ch, '，' | ',' | '、' | '：' | ':') {
+        if current.chars().count() >= MAX_PASSAGE_CHARS.saturating_sub(80)
+            && matches!(ch, '，' | ',' | '、' | '：' | ':')
+        {
             output.push(current.trim().to_string());
             current.clear();
         } else if current.chars().count() >= MAX_PASSAGE_CHARS {
@@ -727,12 +784,19 @@ fn split_work_title(title: &str) -> (String, String) {
 }
 
 fn source_id_for(provider: &str, reference: &str) -> String {
-    let normalized = format!("{}:{}", provider.trim().to_lowercase(), reference.trim().trim_end_matches('/').to_lowercase());
+    let normalized = format!(
+        "{}:{}",
+        provider.trim().to_lowercase(),
+        reference.trim().trim_end_matches('/').to_lowercase()
+    );
     format!("src_auto_{}", short_hash(&normalized))
 }
 
 fn passage_id_for(source_id: &str, text: &str) -> String {
-    format!("passage_auto_{}", short_hash(&format!("{source_id}\n{text}")))
+    format!(
+        "passage_auto_{}",
+        short_hash(&format!("{source_id}\n{text}"))
+    )
 }
 
 fn short_hash(value: &str) -> String {
@@ -781,12 +845,16 @@ fn best_overlap_len(left: &str, right: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::production::history::HistoryStore;
     use crate::production::facts::FactStore;
+    use crate::production::history::HistoryStore;
     use uuid::Uuid;
 
     fn temp_dir(prefix: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("yebian-history-ingest-{}-{}", prefix, Uuid::new_v4().simple()));
+        let dir = std::env::temp_dir().join(format!(
+            "yebian-history-ingest-{}-{}",
+            prefix,
+            Uuid::new_v4().simple()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -809,23 +877,29 @@ mod tests {
             "卷三百八",
         )
         .is_none());
-        assert!(parse_quote_reply(
-            r#"{"passage":2,"quote":"唯一意媚上","relation":"supports","confidence":0.9}"#,
-            &ranked,
-            "卷三百八",
-        )
-        .is_none());
-        assert!(parse_quote_reply(
-            r#"{"passage":1,"quote":"太短","relation":"supports","confidence":0.9}"#,
-            &ranked,
-            "卷三百八",
-        )
-        .is_none());
+        assert!(
+            parse_quote_reply(
+                r#"{"passage":2,"quote":"唯一意媚上","relation":"supports","confidence":0.9}"#,
+                &ranked,
+                "卷三百八",
+            )
+            .is_none()
+        );
+        assert!(
+            parse_quote_reply(
+                r#"{"passage":1,"quote":"太短","relation":"supports","confidence":0.9}"#,
+                &ranked,
+                "卷三百八",
+            )
+            .is_none()
+        );
     }
 
     #[test]
     fn splits_chinese_page_into_passages() {
-        let passages = split_passages("这是第一句完整的原文。这是第二句完整的原文！这是第三句完整的原文？\n这是第四句完整的原文；这是第五句完整的原文");
+        let passages = split_passages(
+            "这是第一句完整的原文。这是第二句完整的原文！这是第三句完整的原文？\n这是第四句完整的原文；这是第五句完整的原文",
+        );
         assert_eq!(
             passages,
             vec![
@@ -843,23 +917,37 @@ mod tests {
         let text = "甲乙丙丁戊己庚".repeat(200);
         let passages = split_passages(&text);
         assert!(passages.len() > 1);
-        assert!(passages.iter().all(|piece| piece.chars().count() <= MAX_PASSAGE_CHARS));
+        assert!(
+            passages
+                .iter()
+                .all(|piece| piece.chars().count() <= MAX_PASSAGE_CHARS)
+        );
         assert!(passages.concat().chars().count() >= 1300);
     }
 
     #[test]
     fn deterministic_quote_requires_real_overlap() {
         let passages = vec!["严嵩无他才略，唯一意媚上，窃权罔利。".to_string()];
-        let decision = deterministic_quote("严嵩无他才略，唯一意媚上，窃权罔利。", &passages).unwrap();
+        let decision =
+            deterministic_quote("严嵩无他才略，唯一意媚上，窃权罔利。", &passages).unwrap();
         assert_eq!(decision.quote, "严嵩无他才略，唯一意媚上，窃权罔利。");
         assert!(deterministic_quote("这段原文完全不相关。", &passages).is_none());
     }
 
     #[test]
     fn splits_wikisource_title() {
-        assert_eq!(split_work_title("明史/卷三百八"), ("明史".into(), "卷三百八".into()));
-        assert_eq!(split_work_title("三国志·吴书·周瑜传"), ("三国志".into(), "吴书·周瑜传".into()));
-        assert_eq!(split_work_title("单页标题"), ("单页标题".into(), String::new()));
+        assert_eq!(
+            split_work_title("明史/卷三百八"),
+            ("明史".into(), "卷三百八".into())
+        );
+        assert_eq!(
+            split_work_title("三国志·吴书·周瑜传"),
+            ("三国志".into(), "吴书·周瑜传".into())
+        );
+        assert_eq!(
+            split_work_title("单页标题"),
+            ("单页标题".into(), String::new())
+        );
     }
 
     #[test]
@@ -885,7 +973,15 @@ mod tests {
         let history = HistoryStore::open(&path).unwrap();
         let store = ProductionStore::open(&path).unwrap();
         let fact_id = facts
-            .record_candidate_with_domain("note-a", "run-a", "严嵩无他才略，唯一意媚上，窃权罔利。", "", "", &[], "history")
+            .record_candidate_with_domain(
+                "note-a",
+                "run-a",
+                "严嵩无他才略，唯一意媚上，窃权罔利。",
+                "",
+                "",
+                &[],
+                "history",
+            )
             .unwrap();
         let candidate = history
             .replace_candidates(
@@ -905,7 +1001,10 @@ mod tests {
             .unwrap()
             .remove(0);
         let mut usage = Usage::default();
-        let cost = CostModel { price: None, asr_price_per_minute: 0.0 };
+        let cost = CostModel {
+            price: None,
+            asr_price_per_minute: 0.0,
+        };
         let token = CancellationToken::new();
         let updated = import_pasted_candidate(
             &store,
@@ -935,7 +1034,15 @@ mod tests {
         let history = HistoryStore::open(&path).unwrap();
         let store = ProductionStore::open(&path).unwrap();
         let fact_id = facts
-            .record_candidate_with_domain("note-a", "run-a", "严嵩无他才略，唯一意媚上，窃权罔利。", "", "", &[], "history")
+            .record_candidate_with_domain(
+                "note-a",
+                "run-a",
+                "严嵩无他才略，唯一意媚上，窃权罔利。",
+                "",
+                "",
+                &[],
+                "history",
+            )
             .unwrap();
         let candidate = history
             .replace_candidates(
@@ -952,7 +1059,10 @@ mod tests {
             .unwrap()
             .remove(0);
         let mut usage = Usage::default();
-        let cost = CostModel { price: None, asr_price_per_minute: 0.0 };
+        let cost = CostModel {
+            price: None,
+            asr_price_per_minute: 0.0,
+        };
         let token = CancellationToken::new();
         let error = import_pasted_candidate(
             &store,
@@ -971,7 +1081,14 @@ mod tests {
         .unwrap_err();
         assert!(error.contains("没有找到"));
         assert_eq!(history.fact_citations(&fact_id).unwrap().len(), 0);
-        assert_eq!(history.candidate_by_id(&candidate.id).unwrap().unwrap().status, "rejected");
+        assert_eq!(
+            history
+                .candidate_by_id(&candidate.id)
+                .unwrap()
+                .unwrap()
+                .status,
+            "rejected"
+        );
     }
 
     #[test]
@@ -981,7 +1098,15 @@ mod tests {
         let facts = FactStore::open(&path).unwrap();
         let history = HistoryStore::open(&path).unwrap();
         let fact_id = facts
-            .record_candidate_with_domain("note-a", "run-a", "严嵩无他才略，唯一意媚上，窃权罔利。", "", "", &[], "history")
+            .record_candidate_with_domain(
+                "note-a",
+                "run-a",
+                "严嵩无他才略，唯一意媚上，窃权罔利。",
+                "",
+                "",
+                &[],
+                "history",
+            )
             .unwrap();
         let (work, section) = split_work_title("明史/卷三百八");
         let source = history

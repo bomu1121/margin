@@ -93,7 +93,8 @@ pub fn resolve_and_store(store: &ProductionStore) -> Result<String, String> {
 fn same_path(left: &str, right: &str) -> bool {
     let left = left.replace('\\', "/");
     let right = right.replace('\\', "/");
-    left.trim_end_matches('/').eq_ignore_ascii_case(right.trim_end_matches('/'))
+    left.trim_end_matches('/')
+        .eq_ignore_ascii_case(right.trim_end_matches('/'))
 }
 
 fn usable_ffmpeg(candidate: &Path) -> bool {
@@ -131,7 +132,11 @@ fn ffmpeg_candidates(configured: &str) -> Vec<PathBuf> {
     }
     if let Ok(value) = std::env::var("FFMPEG_PATH") {
         if !value.trim().is_empty() {
-            add_candidate(&mut out, &mut seen, PathBuf::from(value.trim().trim_matches('"')));
+            add_candidate(
+                &mut out,
+                &mut seen,
+                PathBuf::from(value.trim().trim_matches('"')),
+            );
         }
     }
     add_candidate(&mut out, &mut seen, PathBuf::from("ffmpeg"));
@@ -153,7 +158,11 @@ fn ffmpeg_candidates(configured: &str) -> Vec<PathBuf> {
             add_candidate(&mut out, &mut seen, root.join("ffmpeg/bin/ffmpeg.exe"));
             add_candidate(&mut out, &mut seen, root.join("scoop/shims/ffmpeg.exe"));
         }
-        add_candidate(&mut out, &mut seen, PathBuf::from("C:/ffmpeg/bin/ffmpeg.exe"));
+        add_candidate(
+            &mut out,
+            &mut seen,
+            PathBuf::from("C:/ffmpeg/bin/ffmpeg.exe"),
+        );
         collect_ffmpeg_under(Path::new("C:/ffmpeg"), 4, &mut out, &mut seen);
         add_candidate(
             &mut out,
@@ -163,7 +172,11 @@ fn ffmpeg_candidates(configured: &str) -> Vec<PathBuf> {
     }
     #[cfg(not(windows))]
     {
-        for path in ["/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/opt/homebrew/bin/ffmpeg"] {
+        for path in [
+            "/usr/bin/ffmpeg",
+            "/usr/local/bin/ffmpeg",
+            "/opt/homebrew/bin/ffmpeg",
+        ] {
             add_candidate(&mut out, &mut seen, PathBuf::from(path));
         }
     }
@@ -187,11 +200,16 @@ fn collect_ffmpeg_under(
     if depth == 0 {
         return;
     }
-    let Ok(entries) = std::fs::read_dir(root) else { return };
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_file() {
-            let name = path.file_name().and_then(|value| value.to_str()).unwrap_or_default();
+            let name = path
+                .file_name()
+                .and_then(|value| value.to_str())
+                .unwrap_or_default();
             if name.eq_ignore_ascii_case("ffmpeg.exe") {
                 add_candidate(out, seen, path);
             }
@@ -217,9 +235,13 @@ pub async fn prepare_asr_parts(
     if engine != "mimo" {
         return Ok(vec![source.to_path_buf()]);
     }
-    let dir = job_temp_dir(root, job_id).join("asr-parts").join(format!("item-{index}"));
+    let dir = job_temp_dir(root, job_id)
+        .join("asr-parts")
+        .join(format!("item-{index}"));
     let _ = tokio::fs::remove_dir_all(&dir).await;
-    tokio::fs::create_dir_all(&dir).await.map_err(|error| error.to_string())?;
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|error| error.to_string())?;
     let ffmpeg = resolve_ffmpeg(ffmpeg_path)?;
     let pattern = dir.join("part-%03d.mp3");
     let mut command = Command::new(&ffmpeg);
@@ -272,16 +294,29 @@ pub async fn prepare_asr_parts(
         let stderr = String::from_utf8_lossy(&stderr);
         return Err(format!(
             "ffmpeg 音频分段失败（exit {}，ffmpeg {}）：{}",
-            status.code().map(|code| code.to_string()).unwrap_or_else(|| "terminated".into()),
+            status
+                .code()
+                .map(|code| code.to_string())
+                .unwrap_or_else(|| "terminated".into()),
             ffmpeg.display(),
             stderr.trim().chars().take(300).collect::<String>()
         ));
     }
     let mut parts = Vec::new();
-    let mut entries = tokio::fs::read_dir(&dir).await.map_err(|error| error.to_string())?;
-    while let Some(entry) = entries.next_entry().await.map_err(|error| error.to_string())? {
+    let mut entries = tokio::fs::read_dir(&dir)
+        .await
+        .map_err(|error| error.to_string())?;
+    while let Some(entry) = entries
+        .next_entry()
+        .await
+        .map_err(|error| error.to_string())?
+    {
         let path = entry.path();
-        if path.extension().map(|value| value.to_string_lossy() == "mp3").unwrap_or(false) {
+        if path
+            .extension()
+            .map(|value| value.to_string_lossy() == "mp3")
+            .unwrap_or(false)
+        {
             parts.push(path);
         }
     }
@@ -309,7 +344,10 @@ pub async fn prepare_audio(
     let supported = if mimo {
         matches!(extension.as_str(), "mp3" | "wav")
     } else {
-        matches!(extension.as_str(), "mp3" | "m4a" | "wav" | "aac" | "ogg" | "flac")
+        matches!(
+            extension.as_str(),
+            "mp3" | "m4a" | "wav" | "aac" | "ogg" | "flac"
+        )
     };
     if supported {
         let size_ok = !mimo
@@ -326,7 +364,9 @@ pub async fn prepare_audio(
         job_temp_dir(root, job_id).join(format!("audio-{index}.wav"))
     };
     if let Some(parent) = output.parent() {
-        tokio::fs::create_dir_all(parent).await.map_err(|error| error.to_string())?;
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|error| error.to_string())?;
     }
     let ffmpeg = resolve_ffmpeg(ffmpeg_path)?;
     let mut command = Command::new(&ffmpeg);
@@ -378,7 +418,10 @@ pub async fn prepare_audio(
         let stderr = String::from_utf8_lossy(&stderr);
         return Err(format!(
             "ffmpeg 提取音频失败（exit {}，ffmpeg {}）：{}",
-            status.code().map(|code| code.to_string()).unwrap_or_else(|| "terminated".into()),
+            status
+                .code()
+                .map(|code| code.to_string())
+                .unwrap_or_else(|| "terminated".into()),
             ffmpeg.display(),
             stderr.trim().chars().take(500).collect::<String>()
         ));
@@ -399,7 +442,10 @@ mod tests {
         match resolve_ffmpeg("") {
             Ok(_) => {
                 let resolved = resolve_ffmpeg(configured).expect("fallback to PATH/install root");
-                assert!(usable_ffmpeg(&resolved), "resolved path must execute: {resolved:?}");
+                assert!(
+                    usable_ffmpeg(&resolved),
+                    "resolved path must execute: {resolved:?}"
+                );
             }
             Err(_) => {
                 // CI machines without ffmpeg should fail with an actionable
@@ -421,6 +467,10 @@ mod tests {
             .iter()
             .map(|path| path.to_string_lossy().to_ascii_lowercase())
             .collect::<HashSet<_>>();
-        assert_eq!(keys.len(), candidates.len(), "candidate list must be unique");
+        assert_eq!(
+            keys.len(),
+            candidates.len(),
+            "candidate list must be unique"
+        );
     }
 }

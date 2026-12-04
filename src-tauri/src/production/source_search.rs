@@ -69,7 +69,11 @@ fn wikisource_url(title: &str) -> String {
 fn network_error(error: reqwest::Error) -> String {
     // reqwest 会把完整 URL（含长 query）塞进 Display；UI 只需要原因。
     let text = error.to_string();
-    text.split(" for url (").next().unwrap_or(&text).trim().to_string()
+    text.split(" for url (")
+        .next()
+        .unwrap_or(&text)
+        .trim()
+        .to_string()
 }
 
 fn strip_html(value: &str) -> String {
@@ -97,18 +101,29 @@ fn strip_html(value: &str) -> String {
 fn value_text(value: Option<&Value>) -> String {
     match value {
         Some(Value::String(text)) => text.clone(),
-        Some(Value::Array(items)) => items.iter().filter_map(|item| item.as_str()).collect::<Vec<_>>().join("、"),
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(|item| item.as_str())
+            .collect::<Vec<_>>()
+            .join("、"),
         _ => String::new(),
     }
 }
 
-pub(crate) async fn search_wikisource(query: &str, limit: usize) -> Result<Vec<SourceSearchHit>, String> {
+pub(crate) async fn search_wikisource(
+    query: &str,
+    limit: usize,
+) -> Result<Vec<SourceSearchHit>, String> {
     let endpoint = format!(
         "https://zh.wikisource.org/w/api.php?action=query&list=search&srsearch={}&srlimit={}&format=json&utf8=1",
         encode(query),
         limit
     );
-    let response = client()?.get(endpoint).send().await.map_err(network_error)?;
+    let response = client()?
+        .get(endpoint)
+        .send()
+        .await
+        .map_err(network_error)?;
     if !response.status().is_success() {
         return Err(format!("Wikisource HTTP {}", response.status()));
     }
@@ -126,7 +141,8 @@ pub(crate) async fn search_wikisource(query: &str, limit: usize) -> Result<Vec<S
                         return None;
                     }
                     let url = wikisource_url(&title);
-                    let snippet = strip_html(item.get("snippet").and_then(Value::as_str).unwrap_or(""));
+                    let snippet =
+                        strip_html(item.get("snippet").and_then(Value::as_str).unwrap_or(""));
                     Some(SourceSearchHit {
                         provider: "Wikisource".into(),
                         title,
@@ -141,13 +157,20 @@ pub(crate) async fn search_wikisource(query: &str, limit: usize) -> Result<Vec<S
     Ok(hits)
 }
 
-async fn search_internet_archive(query: &str, limit: usize) -> Result<Vec<SourceSearchHit>, String> {
+async fn search_internet_archive(
+    query: &str,
+    limit: usize,
+) -> Result<Vec<SourceSearchHit>, String> {
     let endpoint = format!(
         "https://archive.org/advancedsearch.php?q={}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=year&rows={}&page=1&output=json",
         encode(query),
         limit
     );
-    let response = client()?.get(endpoint).send().await.map_err(network_error)?;
+    let response = client()?
+        .get(endpoint)
+        .send()
+        .await
+        .map_err(network_error)?;
     if !response.status().is_success() {
         return Err(format!("Internet Archive HTTP {}", response.status()));
     }
@@ -167,10 +190,18 @@ async fn search_internet_archive(query: &str, limit: usize) -> Result<Vec<Source
                     let title = value_text(item.get("title"));
                     let creator = value_text(item.get("creator"));
                     let year = value_text(item.get("year"));
-                    let snippet = [creator, year].into_iter().filter(|value| !value.is_empty()).collect::<Vec<_>>().join(" · ");
+                    let snippet = [creator, year]
+                        .into_iter()
+                        .filter(|value| !value.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(" · ");
                     Some(SourceSearchHit {
                         provider: "Internet Archive".into(),
-                        title: if title.is_empty() { identifier.to_string() } else { title },
+                        title: if title.is_empty() {
+                            identifier.to_string()
+                        } else {
+                            title
+                        },
                         url: format!("https://archive.org/details/{identifier}"),
                         snippet,
                         source_type: "scan_candidate".into(),
@@ -218,7 +249,9 @@ fn external_links(query: &str) -> Vec<SourceSearchLink> {
         SourceSearchLink {
             provider: "hathitrust".into(),
             label: "HathiTrust".into(),
-            url: format!("https://babel.hathitrust.org/cgi/ls?q1={encoded};a=srchls;anyall1=all;lmt=ft"),
+            url: format!(
+                "https://babel.hathitrust.org/cgi/ls?q1={encoded};a=srchls;anyall1=all;lmt=ft"
+            ),
             note: "外文/世界史全文；注意版权与 Full view".into(),
         },
     ]
@@ -267,14 +300,21 @@ mod tests {
     #[test]
     fn builds_external_links_with_encoded_query() {
         let links = external_links("赤壁 之战");
-        assert!(links.iter().any(|link| link.provider == "ctext" && link.url.contains("%E8%B5%A4%E5%A3%81")));
+        assert!(
+            links
+                .iter()
+                .any(|link| link.provider == "ctext" && link.url.contains("%E8%B5%A4%E5%A3%81"))
+        );
         assert!(links.iter().any(|link| link.provider == "hathitrust"));
     }
 
     #[test]
     fn keeps_title_slashes_in_wikisource_path() {
         let url = wikisource_url("明史/卷三百八");
-        assert!(url.contains("/wiki/%E6%98%8E%E5%8F%B2/%E5%8D%B7%E4%B8%89%E7%99%BE%E5%85%AB"), "{url}");
+        assert!(
+            url.contains("/wiki/%E6%98%8E%E5%8F%B2/%E5%8D%B7%E4%B8%89%E7%99%BE%E5%85%AB"),
+            "{url}"
+        );
         assert!(!url.contains("%2F"));
     }
 }

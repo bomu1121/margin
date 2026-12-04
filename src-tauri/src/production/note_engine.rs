@@ -14,11 +14,13 @@ use std::process::Command;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use super::clients::{self, AiConfig, ChatMessage, SearchConfig, ToolCall, ToolChatResult, ToolSpec};
 use super::Usage;
+use super::clients::{
+    self, AiConfig, ChatMessage, SearchConfig, ToolCall, ToolChatResult, ToolSpec,
+};
 
 /// The built-in ZCode `general-purpose` subagent prompt, read from
 /// `~/.zcode/cli/agents/<sess>/agent_*/metadata.json` on 2026-11-19.
@@ -63,7 +65,8 @@ const ENVIRONMENT_NOTE: &str = r#"## 本机环境
 
 const MAX_REPAIR_ROUNDS: usize = 2;
 
-pub const DEFAULT_TASK: &str = "把素材写成一份可直接阅读的笔记，保存到 note.md。只使用素材里的信息，不编造数字、书名、链接。";
+pub const DEFAULT_TASK: &str =
+    "把素材写成一份可直接阅读的笔记，保存到 note.md。只使用素材里的信息，不编造数字、书名、链接。";
 
 /// Analogy, story and concrete example are part of the argument, not
 /// decoration. Keep this rule outside custom prompts so a brief that says
@@ -224,16 +227,28 @@ fn noop_turn(_: &NoteTurn) {}
 
 impl NoteEngineHooks<'static> {
     pub fn noop() -> Self {
-        Self { log: &noop_log, turn: &noop_turn }
+        Self {
+            log: &noop_log,
+            turn: &noop_turn,
+        }
     }
 }
 
 pub fn workspace(root: &Path, job_id: &str) -> PathBuf {
     let safe: String = job_id
         .chars()
-        .map(|ch| if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' { ch } else { '_' })
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
+                ch
+            } else {
+                '_'
+            }
+        })
         .collect();
-    root.join(".yebian").join("runs").join(safe).join("note-engine")
+    root.join(".yebian")
+        .join("runs")
+        .join(safe)
+        .join("note-engine")
 }
 
 fn prepare(workspace: &Path, material: &str) -> Result<(), String> {
@@ -323,7 +338,9 @@ fn tool_specs(include_search: bool, mut extra: Vec<ToolSpec>) -> Vec<ToolSpec> {
     if include_search {
         tools.push(ToolSpec {
             name: "search_web".into(),
-            description: "联网检索公开网页，返回标题、URL 和摘要。用于核实事实或补充资料；引用时保留 URL。".into(),
+            description:
+                "联网检索公开网页，返回标题、URL 和摘要。用于核实事实或补充资料；引用时保留 URL。"
+                    .into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -339,16 +356,25 @@ fn tool_specs(include_search: bool, mut extra: Vec<ToolSpec>) -> Vec<ToolSpec> {
 }
 
 fn text_arg(args: &Value, key: &str) -> String {
-    args.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
+    args.get(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
 }
 
 fn int_arg(args: &Value, key: &str) -> Option<usize> {
-    args.get(key).and_then(Value::as_u64).map(|value| value as usize)
+    args.get(key)
+        .and_then(Value::as_u64)
+        .map(|value| value as usize)
 }
 
 fn resolve_path(root: &Path, input: &str) -> Result<PathBuf, String> {
     let trimmed = input.trim();
-    let relative = if trimmed.is_empty() { PathBuf::new() } else { Path::new(trimmed).to_path_buf() };
+    let relative = if trimmed.is_empty() {
+        PathBuf::new()
+    } else {
+        Path::new(trimmed).to_path_buf()
+    };
     for component in relative.components() {
         match component {
             Component::Normal(_) | Component::CurDir => {}
@@ -380,7 +406,11 @@ fn tool_read_file(root: &Path, args: &Value) -> String {
     let limit = int_arg(args, "limit").unwrap_or(12_000).clamp(500, 40_000);
     let slice: String = text.chars().skip(offset).take(limit).collect();
     let end = offset + slice.chars().count();
-    let suffix = if end < total { format!("\n…（{end}/{total}，继续用 offset={end} 读）") } else { String::new() };
+    let suffix = if end < total {
+        format!("\n…（{end}/{total}，继续用 offset={end} 读）")
+    } else {
+        String::new()
+    };
     format!("{} · {} B\n{}{}", path, bytes.len(), slice, suffix)
 }
 
@@ -459,7 +489,11 @@ fn tool_list_dir(root: &Path, args: &Value) -> String {
         items.truncate(200);
         items.push("…（超过 200 条，已截断）".into());
     }
-    let shown = if path.trim().is_empty() { ".".to_string() } else { path };
+    let shown = if path.trim().is_empty() {
+        ".".to_string()
+    } else {
+        path
+    };
     format!("{}\n{}", shown, items.join("\n"))
 }
 
@@ -520,10 +554,16 @@ fn tool_bash(root: &Path, args: &Value) -> String {
         }
         text.push_str(&decode_process_output(&output.stderr));
     }
-    let code = output.status.code().map(|value| value.to_string()).unwrap_or_else(|| "?".into());
+    let code = output
+        .status
+        .code()
+        .map(|value| value.to_string())
+        .unwrap_or_else(|| "?".into());
     let clipped: String = text.chars().take(20_000).collect();
-    format!("exit {code}
-{clipped}")
+    format!(
+        "exit {code}
+{clipped}"
+    )
 }
 
 async fn tool_fetch_url(args: &Value) -> String {
@@ -553,8 +593,10 @@ async fn tool_fetch_url(args: &Value) -> String {
         Err(error) => return format!("读取网页失败：{error}"),
     };
     let clipped: String = text.chars().take(20_000).collect();
-    format!("{status}
-{clipped}")
+    format!(
+        "{status}
+{clipped}"
+    )
 }
 
 fn execute_tool(root: &Path, call: &ToolCall) -> (String, Option<Value>) {
@@ -588,7 +630,10 @@ async fn execute_tool_async(
         let Some(session) = mcp else {
             return ("没有可用的 MCP server".into(), Some(args));
         };
-        return (session.call(&call.function.name, args.clone(), token).await, Some(args));
+        return (
+            session.call(&call.function.name, args.clone(), token).await,
+            Some(args),
+        );
     }
     if call.function.name == "fetch_url" {
         let args = serde_json::from_str::<Value>(&call.function.arguments).ok();
@@ -606,7 +651,10 @@ async fn execute_tool_async(
         return ("工具参数不是合法 JSON".into(), None);
     };
     let Some(config) = search else {
-        return ("没有配置联网检索 Key；只抓取素材里的链接。".into(), Some(args));
+        return (
+            "没有配置联网检索 Key；只抓取素材里的链接。".into(),
+            Some(args),
+        );
     };
     let query = text_arg(&args, "query");
     if query.trim().is_empty() {
@@ -649,7 +697,11 @@ fn build_run_json(
     started_at: i64,
     rounds: usize,
 ) -> String {
-    let phases = if status == "done" { vec!["idle", "model", "done"] } else { vec!["idle", "model", "failed"] };
+    let phases = if status == "done" {
+        vec!["idle", "model", "done"]
+    } else {
+        vec!["idle", "model", "failed"]
+    };
     json!({
         "id": format!("engine_{started_at}"),
         "status": status,
@@ -684,7 +736,16 @@ fn failure(
     let error = message.into();
     NoteEngineFailure {
         error: error.clone(),
-        run_json: build_run_json("failed", Some(&error), task, turns, usage, draft, started_at, rounds),
+        run_json: build_run_json(
+            "failed",
+            Some(&error),
+            task,
+            turns,
+            usage,
+            draft,
+            started_at,
+            rounds,
+        ),
         usage: usage.to_usage(),
         draft: draft.to_string(),
     }
@@ -711,7 +772,15 @@ pub async fn run(
     let task = task.unwrap_or(DEFAULT_TASK).to_string();
     let workspace = workspace(root, job_id);
     if let Err(error) = prepare(&workspace, material) {
-        return Err(failure(error, &task, &[], &EngineUsage::default(), "", started_at, 0));
+        return Err(failure(
+            error,
+            &task,
+            &[],
+            &EngineUsage::default(),
+            "",
+            started_at,
+            0,
+        ));
     }
     let system = system_prompt();
     let user = format!(
@@ -735,7 +804,15 @@ pub async fn run(
 
     for round in 0..options.max_rounds {
         if token.is_cancelled() {
-            return Err(failure("已取消", &task, &turns, &total, &last_content, started_at, rounds));
+            return Err(failure(
+                "已取消",
+                &task,
+                &turns,
+                &total,
+                &last_content,
+                started_at,
+                rounds,
+            ));
         }
         rounds = round + 1;
         (hooks.log)(&format!("引擎第 {} 回合：请求模型", rounds));
@@ -761,14 +838,17 @@ pub async fn run(
                     &last_content,
                     started_at,
                     rounds,
-                ))
+                ));
             }
         };
         let model_ms = model_start.elapsed().as_millis() as u64;
         total.add(&response);
         if total.prompt_tokens > options.max_prompt_tokens {
             return Err(failure(
-                format!("token 预算耗尽：{} / {}", total.prompt_tokens, options.max_prompt_tokens),
+                format!(
+                    "token 预算耗尽：{} / {}",
+                    total.prompt_tokens, options.max_prompt_tokens
+                ),
                 &task,
                 &turns,
                 &total,
@@ -788,7 +868,11 @@ pub async fn run(
             args: None,
             observation: String::new(),
             note: None,
-            content: if response.content.is_empty() { None } else { Some(response.content.clone()) },
+            content: if response.content.is_empty() {
+                None
+            } else {
+                Some(response.content.clone())
+            },
             reasoning: response.reasoning_content.clone(),
             usage: Some(turn_usage),
             model_ms,
@@ -803,7 +887,13 @@ pub async fn run(
             let candidate = std::fs::read_to_string(workspace.join("note.md"))
                 .ok()
                 .filter(|text| !text.trim().is_empty())
-                .or_else(|| if response.content.trim().starts_with("# ") { Some(response.content.clone()) } else { None });
+                .or_else(|| {
+                    if response.content.trim().starts_with("# ") {
+                        Some(response.content.clone())
+                    } else {
+                        None
+                    }
+                });
             let Some(candidate) = candidate else {
                 if repairs < MAX_REPAIR_ROUNDS {
                     repairs += 1;
@@ -865,27 +955,46 @@ pub async fn run(
 
         let calls = response.tool_calls.clone();
         messages.push(ChatMessage::assistant(
-            if response.content.is_empty() { None } else { Some(response.content.clone()) },
+            if response.content.is_empty() {
+                None
+            } else {
+                Some(response.content.clone())
+            },
             calls.clone(),
         ));
         for call in calls {
             if token.is_cancelled() {
-                return Err(failure("已取消", &task, &turns, &total, &last_content, started_at, rounds));
+                return Err(failure(
+                    "已取消",
+                    &task,
+                    &turns,
+                    &total,
+                    &last_content,
+                    started_at,
+                    rounds,
+                ));
             }
             let tool_start = Instant::now();
             let turn_started = now_ms();
-            let (observation, args) =
-                execute_tool_async(
-                    &workspace,
-                    &call,
-                    options.search.as_ref(),
-                    options.mcp.as_deref(),
-                    token,
-                )
-                .await;
+            let (observation, args) = execute_tool_async(
+                &workspace,
+                &call,
+                options.search.as_ref(),
+                options.mcp.as_deref(),
+                token,
+            )
+            .await;
             let tool_ms = tool_start.elapsed().as_millis() as u64;
             if token.is_cancelled() {
-                return Err(failure("已取消", &task, &turns, &total, &last_content, started_at, rounds));
+                return Err(failure(
+                    "已取消",
+                    &task,
+                    &turns,
+                    &total,
+                    &last_content,
+                    started_at,
+                    rounds,
+                ));
             }
             messages.push(ChatMessage::tool(call.id.clone(), observation.clone()));
             let tool_turn = NoteTurn {
@@ -925,7 +1034,9 @@ pub async fn run(
     } else {
         match std::fs::read_to_string(workspace.join("note.md")) {
             Ok(text) if !text.trim().is_empty() => (text, "note.md".to_string()),
-            _ if last_content.trim().starts_with("# ") => (last_content.clone(), "final-content".to_string()),
+            _ if last_content.trim().starts_with("# ") => {
+                (last_content.clone(), "final-content".to_string())
+            }
             _ => {
                 return Err(failure(
                     "模型没有写出 note.md",
@@ -935,7 +1046,7 @@ pub async fn run(
                     &last_content,
                     started_at,
                     rounds,
-                ))
+                ));
             }
         }
     };
@@ -952,8 +1063,18 @@ pub async fn run(
         ));
     }
     let usage = total.to_usage();
-    let run_json = build_run_json("done", None, &task, &turns, &total, &note, started_at, rounds);
-    Ok(NoteEngineResult { note, turns, usage, workspace, rounds, run_json, note_source })
+    let run_json = build_run_json(
+        "done", None, &task, &turns, &total, &note, started_at, rounds,
+    );
+    Ok(NoteEngineResult {
+        note,
+        turns,
+        usage,
+        workspace,
+        rounds,
+        run_json,
+        note_source,
+    })
 }
 
 fn validate_note(note: &str) -> Result<(), String> {
@@ -1046,17 +1167,16 @@ mod tests {
 
     #[test]
     fn normalizes_chinese_years_but_keeps_claims_verbatim() {
-        let input = "一九九一年，二〇二五年。\n<!-- yebian-claims\n[{\"quote\":\"一九九一年\"}]\n-->";
+        let input =
+            "一九九一年，二〇二五年。\n<!-- yebian-claims\n[{\"quote\":\"一九九一年\"}]\n-->";
         let output = normalize_year_numerals(input);
         assert!(output.contains("1991年，2025年"));
         assert!(output.contains("\"quote\":\"一九九一年\""));
     }
 
     fn temp_workspace(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "yebian-note-engine-{}-{name}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("yebian-note-engine-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("workspace");
         dir
@@ -1078,14 +1198,20 @@ mod tests {
         let root = temp_workspace("files");
         let (observation, _) = execute_tool(
             &root,
-            &call("write_file", json!({"path": "note.md", "content": "# 标题\n\n正文"})),
+            &call(
+                "write_file",
+                json!({"path": "note.md", "content": "# 标题\n\n正文"}),
+            ),
         );
         assert!(observation.contains("已写 note.md"), "{observation}");
         let (observation, _) = execute_tool(&root, &call("read_file", json!({"path": "note.md"})));
         assert!(observation.contains("# 标题"), "{observation}");
         let (observation, _) = execute_tool(
             &root,
-            &call("edit_file", json!({"path": "note.md", "old": "正文", "new": "新正文"})),
+            &call(
+                "edit_file",
+                json!({"path": "note.md", "old": "正文", "new": "新正文"}),
+            ),
         );
         assert!(observation.contains("已改 note.md"), "{observation}");
         let (observation, _) = execute_tool(&root, &call("list_dir", json!({"path": ""})));
@@ -1108,7 +1234,10 @@ mod tests {
         std::fs::write(root.join("note.md"), "同名 同名").expect("write");
         let (observation, _) = execute_tool(
             &root,
-            &call("edit_file", json!({"path": "note.md", "old": "同名", "new": "新名"})),
+            &call(
+                "edit_file",
+                json!({"path": "note.md", "old": "同名", "new": "新名"}),
+            ),
         );
         assert!(observation.contains("出现 2 次"), "{observation}");
         let _ = std::fs::remove_dir_all(&root);
@@ -1117,7 +1246,8 @@ mod tests {
     #[test]
     fn bash_runs_inside_the_workspace() {
         let root = temp_workspace("bash");
-        let (observation, _) = execute_tool(&root, &call("bash", json!({"command": "echo note-engine"})));
+        let (observation, _) =
+            execute_tool(&root, &call("bash", json!({"command": "echo note-engine"})));
         assert!(observation.contains("note-engine"), "{observation}");
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -1128,7 +1258,11 @@ mod tests {
         assert_eq!(decode_process_output(&gbk), "无法读取文件：权限不足");
         assert_eq!(decode_process_output("正常 UTF-8".as_bytes()), "正常 UTF-8");
         let mut with_bom = vec![0xFF, 0xFE];
-        with_bom.extend("PowerShell 错误".encode_utf16().flat_map(|unit| unit.to_le_bytes()));
+        with_bom.extend(
+            "PowerShell 错误"
+                .encode_utf16()
+                .flat_map(|unit| unit.to_le_bytes()),
+        );
         assert_eq!(decode_process_output(&with_bom), "PowerShell 错误");
     }
 
@@ -1178,7 +1312,14 @@ mod tests {
     fn default_tool_set_is_complete() {
         let tools = tool_specs(false, Vec::new());
         let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
-        for expected in ["read_file", "write_file", "edit_file", "list_dir", "bash", "fetch_url"] {
+        for expected in [
+            "read_file",
+            "write_file",
+            "edit_file",
+            "list_dir",
+            "bash",
+            "fetch_url",
+        ] {
             assert!(names.contains(&expected), "missing {expected}");
         }
         assert!(!names.contains(&"search_web"));

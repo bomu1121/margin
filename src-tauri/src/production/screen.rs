@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use base64::Engine;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::store::ProductionStore;
@@ -59,11 +59,21 @@ fn screen_config(store: &ProductionStore) -> Result<ScreenConfig, String> {
         .flatten()
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| "deepseek-ai/DeepSeek-OCR".into());
-    Ok(ScreenConfig { base_url, api_key, model })
+    Ok(ScreenConfig {
+        base_url,
+        api_key,
+        model,
+    })
 }
 
 fn mime_for(path: &Path) -> &'static str {
-    match path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
+    match path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
         "png" => "image/png",
         "webp" => "image/webp",
         _ => "image/jpeg",
@@ -98,10 +108,15 @@ pub async fn ocr_image(
     model_override: Option<&str>,
 ) -> Result<String, String> {
     let mut config = screen_config(store)?;
-    if let Some(model) = model_override.map(str::trim).filter(|value| !value.is_empty()) {
+    if let Some(model) = model_override
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
         config.model = model.to_string();
     }
-    let bytes = tokio::fs::read(path).await.map_err(|error| format!("读取画面帧失败：{error}"))?;
+    let bytes = tokio::fs::read(path)
+        .await
+        .map_err(|error| format!("读取画面帧失败：{error}"))?;
     if bytes.is_empty() {
         return Err("画面帧是空文件".into());
     }
@@ -134,9 +149,13 @@ pub async fn ocr_image(
     let body = response.text().await.map_err(|error| error.to_string())?;
     if !status.is_success() {
         let body = body.replace(['\n', '\r'], " ");
-        return Err(format!("画面 OCR 返回 {status}：{}", body.chars().take(240).collect::<String>()));
+        return Err(format!(
+            "画面 OCR 返回 {status}：{}",
+            body.chars().take(240).collect::<String>()
+        ));
     }
-    let value: Value = serde_json::from_str(&body).map_err(|error| format!("画面 OCR 返回无法解析：{error}"))?;
+    let value: Value =
+        serde_json::from_str(&body).map_err(|error| format!("画面 OCR 返回无法解析：{error}"))?;
     text_from_message(&value)
         .map(|text| text.trim().to_string())
         .filter(|text| !text.is_empty())
@@ -171,7 +190,10 @@ pub fn extract_frames(
     if !output.status.success() {
         return Err(format!(
             "ffmpeg 提取画面失败：{}",
-            String::from_utf8_lossy(&output.stderr).chars().take(240).collect::<String>()
+            String::from_utf8_lossy(&output.stderr)
+                .chars()
+                .take(240)
+                .collect::<String>()
         ));
     }
     let mut frames = Vec::new();
@@ -195,7 +217,10 @@ fn windows_ocr(path: &Path) -> Result<String, String> {
     // relative paths against its own cwd, so always hand it an absolute path.
     let path = std::fs::canonicalize(path).map_err(|error| format!("画面帧路径无效：{error}"))?;
     // WinRT's StorageFile API rejects the `\?\` extended-length prefix.
-    let path = path.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+    let path = path
+        .to_string_lossy()
+        .trim_start_matches(r"\\?\")
+        .to_string();
     let script = std::env::temp_dir().join(format!("yebian-ocr-{}.ps1", std::process::id()));
     std::fs::write(&script, OCR_SCRIPT).map_err(|error| format!("写入 OCR 脚本失败：{error}"))?;
     let output = std::process::Command::new("powershell.exe")
@@ -209,7 +234,10 @@ fn windows_ocr(path: &Path) -> Result<String, String> {
     if !output.status.success() {
         return Err(format!(
             "Windows OCR 失败：{}",
-            String::from_utf8_lossy(&output.stderr).chars().take(240).collect::<String>()
+            String::from_utf8_lossy(&output.stderr)
+                .chars()
+                .take(240)
+                .collect::<String>()
         ));
     }
     let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
@@ -235,11 +263,55 @@ pub fn ocr_frame(path: &Path) -> Result<String, String> {
 /// compact subset so a long video does not blow up the context.
 pub fn ui_lines(text: &str) -> Vec<String> {
     const KEYS: &[&str] = &[
-        "设置", "安装", "部署", "用户", "密码", "IP", "SSH", "端口", "Chrome", "虚拟",
-        "桌面", "输入法", "本土", "工作", "模式", "一键", "开始", "连接", "信任", "登录",
-        "语言", "思考", "公网", "挂载", "目录", "命令", "更新", "版本", "评分", "归属",
-        "保存", "自定义", "机器", "名称", "浏览器", "网页", "入口", "确认", "同意", "规定",
-        "二维码", "链接", "复制", "打开", "VPS", "Ubuntu", "root", "Claude", "GitHub",
+        "设置",
+        "安装",
+        "部署",
+        "用户",
+        "密码",
+        "IP",
+        "SSH",
+        "端口",
+        "Chrome",
+        "虚拟",
+        "桌面",
+        "输入法",
+        "本土",
+        "工作",
+        "模式",
+        "一键",
+        "开始",
+        "连接",
+        "信任",
+        "登录",
+        "语言",
+        "思考",
+        "公网",
+        "挂载",
+        "目录",
+        "命令",
+        "更新",
+        "版本",
+        "评分",
+        "归属",
+        "保存",
+        "自定义",
+        "机器",
+        "名称",
+        "浏览器",
+        "网页",
+        "入口",
+        "确认",
+        "同意",
+        "规定",
+        "二维码",
+        "链接",
+        "复制",
+        "打开",
+        "VPS",
+        "Ubuntu",
+        "root",
+        "Claude",
+        "GitHub",
     ];
     let mut out = Vec::new();
     for line in text.lines() {
@@ -265,9 +337,24 @@ pub fn ui_lines(text: &str) -> Vec<String> {
 pub fn ui_evidence(text: &str) -> Vec<String> {
     let compact: String = text.chars().filter(|ch| !ch.is_whitespace()).collect();
     const KEYS: &[&str] = &[
-        "工作用户名", "本土化设置", "安装Chrome", "安装虚拟桌面", "安装中文输入法",
-        "一键部署", "开始部署", "检查更新", "IP归属", "用其他设备打开", "远程桌面",
-        "已连接", "password", "language", "CloudCLI", "ClaudeCode", "workplace", "workspace",
+        "工作用户名",
+        "本土化设置",
+        "安装Chrome",
+        "安装虚拟桌面",
+        "安装中文输入法",
+        "一键部署",
+        "开始部署",
+        "检查更新",
+        "IP归属",
+        "用其他设备打开",
+        "远程桌面",
+        "已连接",
+        "password",
+        "language",
+        "CloudCLI",
+        "ClaudeCode",
+        "workplace",
+        "workspace",
     ];
     let mut out: Vec<String> = Vec::new();
     for key in KEYS {
@@ -299,8 +386,7 @@ pub fn ui_evidence(text: &str) -> Vec<String> {
             let end = compact[index..]
                 .char_indices()
                 .find(|(_, ch)| {
-                    !ch.is_ascii_alphanumeric()
-                        && !"-._~:/?#[]@!$&'()*+,;=%".contains(*ch)
+                    !ch.is_ascii_alphanumeric() && !"-._~:/?#[]@!$&'()*+,;=%".contains(*ch)
                 })
                 .map(|(i, _)| index + i)
                 .unwrap_or(compact.len());
@@ -321,16 +407,29 @@ mod tests {
     #[test]
     fn evidence_bounds_urls_before_chinese_text() {
         let text = "命令 https://ctaude.ai/instatt.psl 请复制";
-        assert!(ui_evidence(text).iter().any(|line| line == "https://ctaude.ai/instatt.psl"));
+        assert!(
+            ui_evidence(text)
+                .iter()
+                .any(|line| line == "https://ctaude.ai/instatt.psl")
+        );
     }
 
     #[test]
     fn evidence_pulls_ui_anchors_from_spaced_ocr() {
         let text = "配 置 开 发 环 境 设 置 工 作 用 户 名 workspace 本 土 化 设 置 安 装 Chrome 安 装 中 文 输 入 法 一 键 部 署 0 / 7 已 完 成";
         let lines = ui_evidence(text);
-        assert!(lines.iter().any(|line| line.contains("工作用户名")), "{lines:?}");
-        assert!(lines.iter().any(|line| line.contains("本土化设置")), "{lines:?}");
-        assert!(lines.iter().any(|line| line.contains("安装Chrome")), "{lines:?}");
+        assert!(
+            lines.iter().any(|line| line.contains("工作用户名")),
+            "{lines:?}"
+        );
+        assert!(
+            lines.iter().any(|line| line.contains("本土化设置")),
+            "{lines:?}"
+        );
+        assert!(
+            lines.iter().any(|line| line.contains("安装Chrome")),
+            "{lines:?}"
+        );
     }
 }
 
@@ -381,11 +480,16 @@ pub fn rapid_evidence(
     for (python, prefix) in candidates {
         let mut command = std::process::Command::new(&python);
         command.creation_flags(0x08000000);
-        command.args(&prefix).arg(&script).arg(video).arg(&output_json);
+        command
+            .args(&prefix)
+            .arg(&script)
+            .arg(video)
+            .arg(&output_json);
         let result = command.output();
         match result {
             Ok(output) if output.status.success() => {
-                let raw = std::fs::read_to_string(&output_json).map_err(|error| error.to_string())?;
+                let raw =
+                    std::fs::read_to_string(&output_json).map_err(|error| error.to_string())?;
                 let evidence: EvidenceFile = serde_json::from_str(&raw)
                     .map_err(|error| format!("视频证据 JSON 无法解析：{error}"))?;
                 let rows = evidence
@@ -400,7 +504,10 @@ pub fn rapid_evidence(
                 return Ok(rows);
             }
             Ok(output) => {
-                last_error = String::from_utf8_lossy(&output.stderr).chars().take(240).collect::<String>();
+                last_error = String::from_utf8_lossy(&output.stderr)
+                    .chars()
+                    .take(240)
+                    .collect::<String>();
             }
             Err(error) => last_error = error.to_string(),
         }
@@ -412,9 +519,29 @@ pub fn rapid_evidence(
 /// points at something visual. A generic technical talk does not need frames.
 pub fn needs_screen(text: &str) -> bool {
     const CUES: &[&str] = &[
-        "这里", "这边", "这个界面", "这个按钮", "这个选项", "这个地方", "如图所示",
-        "画面", "界面上", "点一下", "点击", "勾选", "输入框", "字段", "菜单",
-        "二维码", "图标", "设置里", "下载页", "链接", "端口", "命令", "版本号",
+        "这里",
+        "这边",
+        "这个界面",
+        "这个按钮",
+        "这个选项",
+        "这个地方",
+        "如图所示",
+        "画面",
+        "界面上",
+        "点一下",
+        "点击",
+        "勾选",
+        "输入框",
+        "字段",
+        "菜单",
+        "二维码",
+        "图标",
+        "设置里",
+        "下载页",
+        "链接",
+        "端口",
+        "命令",
+        "版本号",
     ];
     CUES.iter().any(|cue| text.contains(cue))
 }

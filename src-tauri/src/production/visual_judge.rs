@@ -458,7 +458,7 @@ fn shot_data_url(shot: &VisualShot) -> String {
 }
 
 fn judge_system() -> &'static str {
-    r###"你是《页边笔记》的视觉评审，标准接近成熟编辑设计团队，而不是通用聊天机器人。你只能看到三张真实截图和图的 JSON 规格；不要假设隐藏实现，也不要因为“可以更花哨”就要求返工。
+    r###"你是《文溯》的视觉评审，标准接近成熟编辑设计团队，而不是通用聊天机器人。你只能看到三张真实截图和图的 JSON 规格；不要假设隐藏实现，也不要因为“可以更花哨”就要求返工。
 
 只输出一个 JSON 对象，不要 Markdown，不要解释。字段形状如下，分数位置必须填 1–5 的数值：
 {"overall":"1-5","verdict":"keep|revise|drop","scores":{"hierarchy":"1-5","breathing":"1-5","focus":"1-5","density":"1-5","fidelity":"1-5","polish":"1-5"},"summary":"一句话结论","issues":["最多 3 条具体问题"],"fix":"一条可执行的结构修改；keep 时留空"}
@@ -495,7 +495,7 @@ fn judge_system() -> &'static str {
 }
 
 fn revision_system() -> &'static str {
-    r###"你是《页边笔记》的视觉编辑，正在根据真实截图评审修正结构化视觉方案。你看得到当前截图，但不能写 HTML/CSS/SVG。
+    r###"你是《文溯》的视觉编辑，正在根据真实截图评审修正结构化视觉方案。你看得到当前截图，但不能写 HTML/CSS/SVG。
 
 只输出修正后的完整 JSON 方案，格式仍为 {"visuals":[...]}，不要 Markdown、不要解释。
 要求：

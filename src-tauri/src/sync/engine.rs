@@ -40,6 +40,15 @@ pub struct SyncState {
     pub auto_minutes: i64,
     pub last_sync_at: i64,
     pub last_error: String,
+    /// Number of rows the shadow table already knows about. This is a cheap
+    /// "how much of the vault has been synced" signal for the status popover.
+    pub known_entities: i64,
+    /// Archived conflict records. Merges are resolved automatically and both
+    /// versions are kept here, so this is history rather than a work queue.
+    pub conflict_records: i64,
+    /// True while a push/pull cycle is in flight, including the background
+    /// worker. The boolean is in-memory only and never persisted.
+    pub running: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -90,6 +99,7 @@ impl SyncEngine {
     }
 
     pub fn state(&self) -> Result<SyncState, String> {
+        use std::sync::atomic::Ordering;
         let conn = open_db(&self.db_path)?;
         let (vault_id, device_id, cursor, server_url, token, auto_enabled, auto_minutes, last_sync_at, last_error) =
             conn.query_row(
@@ -111,6 +121,12 @@ impl SyncEngine {
                 },
             )
             .map_err(|error| error.to_string())?;
+        let known_entities: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sync_shadow", [], |row| row.get(0))
+            .map_err(|error| error.to_string())?;
+        let conflict_records: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sync_conflicts", [], |row| row.get(0))
+            .map_err(|error| error.to_string())?;
         Ok(SyncState {
             configured: !vault_id.is_empty() && !server_url.is_empty() && !token.is_empty(),
             vault_id,
@@ -122,6 +138,9 @@ impl SyncEngine {
             auto_minutes,
             last_sync_at,
             last_error,
+            known_entities,
+            conflict_records,
+            running: self.running.load(Ordering::SeqCst),
         })
     }
 

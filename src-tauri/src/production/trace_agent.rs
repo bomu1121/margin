@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::checkpoint::{self, CostModel};
@@ -37,7 +37,12 @@ pub struct TraceAgentOptions {
 
 impl Default for TraceAgentOptions {
     fn default() -> Self {
-        Self { max_rounds: 14, max_claims: 8, max_searches: 10, max_fetches: 6 }
+        Self {
+            max_rounds: 14,
+            max_claims: 8,
+            max_searches: 10,
+            max_fetches: 6,
+        }
     }
 }
 
@@ -99,7 +104,7 @@ struct AgentState {
 
 fn system_prompt(options: &TraceAgentOptions) -> String {
     format!(
-        "你是「页边笔记」的溯源研究代理。目标是查清一篇已经写好的笔记里可外部核查的主张，把判定和证据写入事实库。\n\n\
+        "你是「文溯」的溯源研究代理。目标是查清一篇已经写好的笔记里可外部核查的主张，把判定和证据写入事实库。\n\n\
 你不改写笔记、不生成新笔记、不编造来源。\n\n\
 先确定主语：这篇笔记在讲哪个项目 / 事件 / 人物？正文、标题、frontmatter 里有没有项目名、来源链接、UP 主？\n\
 claim 必须保留原句的主语和限定词；不要把「这个项目支持四平台」改写成「这类项目支持四平台」，也不要把具体数字改成类别判断。\n\
@@ -204,9 +209,18 @@ pub async fn run(
 ) -> Result<TraceAgentReport, String> {
     let started = Instant::now();
     let note: String = body.chars().take(MAX_NOTE_CHARS).collect();
-    let mut state = AgentState { ignore_facts, ..AgentState::default() };
+    let mut state = AgentState {
+        ignore_facts,
+        ..AgentState::default()
+    };
     let inventory: Vec<String> = fixed_claims
-        .map(|items| items.iter().map(|item| item.trim().to_string()).filter(|item| !item.is_empty()).collect())
+        .map(|items| {
+            items
+                .iter()
+                .map(|item| item.trim().to_string())
+                .filter(|item| !item.is_empty())
+                .collect()
+        })
         .unwrap_or_default();
     if !inventory.is_empty() {
         state.expected_claims = Some(inventory.iter().map(|item| normalize_claim(item)).collect());
@@ -220,7 +234,12 @@ pub async fn run(
             "{}\n\n本次只核查下面 {} 条主张：claim 必须逐字使用清单里的句子，不要新增、不要改写；每条都必须 report_claim，找不到就报「未找到外部出处」。\n{}",
             system_prompt(options),
             inventory.len(),
-            inventory.iter().enumerate().map(|(index, claim)| format!("{}. {}", index + 1, claim)).collect::<Vec<_>>().join("\n")
+            inventory
+                .iter()
+                .enumerate()
+                .map(|(index, claim)| format!("{}. {}", index + 1, claim))
+                .collect::<Vec<_>>()
+                .join("\n")
         )
     };
     let mut messages = vec![
@@ -255,7 +274,11 @@ pub async fn run(
             tool: None,
             args: None,
             observation: String::new(),
-            content: if response.content.trim().is_empty() { None } else { Some(response.content.clone()) },
+            content: if response.content.trim().is_empty() {
+                None
+            } else {
+                Some(response.content.clone())
+            },
             reasoning: response.reasoning_content.clone(),
             model_ms,
             tool_ms: 0,
@@ -271,7 +294,11 @@ pub async fn run(
 
         let calls = response.tool_calls.clone();
         messages.push(ChatMessage::assistant(
-            if response.content.trim().is_empty() { None } else { Some(response.content.clone()) },
+            if response.content.trim().is_empty() {
+                None
+            } else {
+                Some(response.content.clone())
+            },
             calls.clone(),
         ));
         for call in calls {
@@ -281,8 +308,10 @@ pub async fn run(
                 break;
             }
             let tool_start = Instant::now();
-            let (observation, args) =
-                execute_tool(facts, note_id, run_id, ai, search, options, &mut state, &call, token).await;
+            let (observation, args) = execute_tool(
+                facts, note_id, run_id, ai, search, options, &mut state, &call, token,
+            )
+            .await;
             let tool_ms = tool_start.elapsed().as_millis() as u64;
             messages.push(ChatMessage::tool(call.id.clone(), observation.clone()));
             turns.push(TraceAgentTurn {
@@ -360,13 +389,21 @@ async fn execute_tool(
 ) -> (String, Option<Value>) {
     let args: Value = serde_json::from_str(&call.function.arguments).unwrap_or(Value::Null);
     let result = match call.function.name.as_str() {
-        "find_facts" if state.ignore_facts => Ok(json!({"candidates": [], "ignored": "本次对照运行忽略已有事实"})),
+        "find_facts" if state.ignore_facts => {
+            Ok(json!({"candidates": [], "ignored": "本次对照运行忽略已有事实"}))
+        }
         "find_facts" => tool_find_facts(facts, &args),
         "search_web" => tool_search(search, options, state, &args, token).await,
         "fetch_source" => tool_fetch(options, state, &args).await,
-        "report_claim" => tool_report_claim(facts, note_id, run_id, ai, search, options, state, &args),
+        "report_claim" => {
+            tool_report_claim(facts, note_id, run_id, ai, search, options, state, &args)
+        }
         "finish" => {
-            state.summary = text_arg(&args, "summary").trim().chars().take(400).collect();
+            state.summary = text_arg(&args, "summary")
+                .trim()
+                .chars()
+                .take(400)
+                .collect();
             state.finished = true;
             Ok(json!({"ok": true}))
         }
@@ -384,7 +421,11 @@ fn tool_find_facts(facts: &FactStore, args: &Value) -> Result<Value, String> {
     if claim.trim().is_empty() {
         return Err("claim 不能为空".into());
     }
-    let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(5).clamp(1, 12) as usize;
+    let limit = args
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(5)
+        .clamp(1, 12) as usize;
     let candidates = facts.candidate_facts_for_claim(&claim, limit)?;
     Ok(json!({"candidates": candidates}))
 }
@@ -397,13 +438,20 @@ async fn tool_search(
     token: &CancellationToken,
 ) -> Result<Value, String> {
     if state.searches >= options.max_searches {
-        return Err(format!("search_web 预算已用完（{} 次）", options.max_searches));
+        return Err(format!(
+            "search_web 预算已用完（{} 次）",
+            options.max_searches
+        ));
     }
     let query = text_arg(args, "query");
     if query.trim().is_empty() {
         return Err("query 不能为空".into());
     }
-    let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(4).clamp(1, 6) as u32;
+    let limit = args
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(4)
+        .clamp(1, 6) as u32;
     state.searches += 1;
     state.queries.push(query.clone());
     let hits = clients::search(search, &query, limit, token).await?;
@@ -435,7 +483,10 @@ async fn tool_fetch(
     args: &Value,
 ) -> Result<Value, String> {
     if state.fetches >= options.max_fetches {
-        return Err(format!("fetch_source 预算已用完（{} 次）", options.max_fetches));
+        return Err(format!(
+            "fetch_source 预算已用完（{} 次）",
+            options.max_fetches
+        ));
     }
     let url = text_arg(args, "url");
     if url.trim().is_empty() {
@@ -481,7 +532,10 @@ fn tool_report_claim(
     args: &Value,
 ) -> Result<Value, String> {
     if state.reported.len() >= options.max_claims {
-        return Err(format!("report_claim 预算已用完（{} 条）", options.max_claims));
+        return Err(format!(
+            "report_claim 预算已用完（{} 条）",
+            options.max_claims
+        ));
     }
     let claim = text_arg(args, "claim").trim().to_string();
     if claim.is_empty() {
@@ -500,15 +554,36 @@ fn tool_report_claim(
     let relation = normalize_relation(&text_arg(args, "relation"))?;
     check_verdict_relation(&verdict, &relation)?;
     let source_url = text_arg(args, "source_url").trim().to_string();
-    let quote = text_arg(args, "quote").trim().chars().take(MAX_QUOTE_CHARS).collect::<String>();
+    let quote = text_arg(args, "quote")
+        .trim()
+        .chars()
+        .take(MAX_QUOTE_CHARS)
+        .collect::<String>();
     let fact_id_arg = text_arg(args, "fact_id").trim().to_string();
     let queries: Vec<String> = args
         .get("queries")
         .and_then(Value::as_array)
-        .map(|items| items.iter().filter_map(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
         .unwrap_or_default();
     let queries = if queries.is_empty() {
-        state.queries.iter().rev().take(4).cloned().collect::<Vec<_>>().into_iter().rev().collect()
+        state
+            .queries
+            .iter()
+            .rev()
+            .take(4)
+            .cloned()
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect()
     } else {
         queries
     };
@@ -516,8 +591,13 @@ fn tool_report_claim(
     let mut evidence = Vec::new();
     if !source_url.is_empty() {
         validate_citation(state, &source_url, &quote)?;
-        if matches!(verdict.as_str(), "外部可印证" | "存在争议") && !state.fetched.contains(&source_url) {
-            return Err("报「外部可印证 / 存在争议」前必须先 fetch_source 读该来源正文，不能只凭搜索摘要".into());
+        if matches!(verdict.as_str(), "外部可印证" | "存在争议")
+            && !state.fetched.contains(&source_url)
+        {
+            return Err(
+                "报「外部可印证 / 存在争议」前必须先 fetch_source 读该来源正文，不能只凭搜索摘要"
+                    .into(),
+            );
         }
         evidence.push(FactEvidenceInput {
             source_url: source_url.clone(),
@@ -530,13 +610,32 @@ fn tool_report_claim(
     }
 
     let fact_id = if fact_id_arg.is_empty() {
-        facts.record_candidate_with_domain(note_id, run_id, &claim, &claim, "", &queries, "general")?
+        facts.record_candidate_with_domain(
+            note_id, run_id, &claim, &claim, "", &queries, "general",
+        )?
     } else {
-        facts.record_mention_for_fact_with_domain(&fact_id_arg, note_id, run_id, &claim, &claim, "general")?;
+        facts.record_mention_for_fact_with_domain(
+            &fact_id_arg,
+            note_id,
+            run_id,
+            &claim,
+            &claim,
+            "general",
+        )?;
         fact_id_arg
     };
-    facts.record_verification(&fact_id, &verdict, &search.provider, &ai.model, &queries, &evidence)?;
-    let status = facts.get_fact(&fact_id)?.map(|fact| fact.status).unwrap_or_default();
+    facts.record_verification(
+        &fact_id,
+        &verdict,
+        &search.provider,
+        &ai.model,
+        &queries,
+        &evidence,
+    )?;
+    let status = facts
+        .get_fact(&fact_id)?
+        .map(|fact| fact.status)
+        .unwrap_or_default();
 
     state.reported_keys.insert(key);
     state.reported.push(TraceItem {
@@ -603,7 +702,9 @@ fn check_verdict_relation(verdict: &str, relation: &str) -> Result<(), String> {
         return Err("报「外部可印证」时 relation 必须是 supports".into());
     }
     if verdict == "存在争议" && relation != "contradicts" {
-        return Err("报「存在争议」时 relation 必须是 contradicts，并把矛盾的那句放进 quote".into());
+        return Err(
+            "报「存在争议」时 relation 必须是 contradicts，并把矛盾的那句放进 quote".into(),
+        );
     }
     Ok(())
 }
@@ -611,7 +712,13 @@ fn check_verdict_relation(verdict: &str, relation: &str) -> Result<(), String> {
 fn normalize_claim(value: &str) -> String {
     value
         .chars()
-        .filter(|ch| !ch.is_whitespace() && !matches!(ch, '，' | '。' | '；' | '：' | ',' | '.' | ';' | ':' | '！' | '？' | '!' | '?'))
+        .filter(|ch| {
+            !ch.is_whitespace()
+                && !matches!(
+                    ch,
+                    '，' | '。' | '；' | '：' | ',' | '.' | ';' | ':' | '！' | '？' | '!' | '?'
+                )
+        })
         .collect::<String>()
         .to_lowercase()
 }
@@ -621,7 +728,10 @@ fn normalize_ws(value: &str) -> String {
 }
 
 fn text_arg(args: &Value, key: &str) -> String {
-    args.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
+    args.get(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
 }
 
 fn usage_from_tool(result: &clients::ToolChatResult) -> Usage {
@@ -654,12 +764,29 @@ mod tests {
     #[test]
     fn citation_must_be_a_verbatim_substring() {
         let mut state = AgentState::default();
-        state
-            .evidence
-            .insert("https://example.com/a".into(), "2024 年销量为 120 万台，同比增长 18%。".into());
-        assert!(validate_citation(&state, "https://example.com/a", "2024 年销量为 120 万台，同比增长 18%。").is_ok());
-        assert!(validate_citation(&state, "https://example.com/a", "2024 年销量为 130 万台").is_err());
-        assert!(validate_citation(&state, "https://example.com/other", "2024 年销量为 120 万台").is_err());
+        state.evidence.insert(
+            "https://example.com/a".into(),
+            "2024 年销量为 120 万台，同比增长 18%。".into(),
+        );
+        assert!(
+            validate_citation(
+                &state,
+                "https://example.com/a",
+                "2024 年销量为 120 万台，同比增长 18%。"
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_citation(&state, "https://example.com/a", "2024 年销量为 130 万台").is_err()
+        );
+        assert!(
+            validate_citation(
+                &state,
+                "https://example.com/other",
+                "2024 年销量为 120 万台"
+            )
+            .is_err()
+        );
     }
 
     #[test]

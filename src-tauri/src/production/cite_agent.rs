@@ -8,13 +8,13 @@
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
+use super::Usage;
 use super::checkpoint::{self, CostModel};
 use super::clients::{self, AiConfig, ChatMessage, SearchUsage, ToolSpec};
 use super::history::{HistoryStore, LocalPassageHit, NoteCitation, NoteCitationInput};
-use super::Usage;
 
 #[derive(Debug, Clone)]
 pub struct CiteAgentOptions {
@@ -24,7 +24,10 @@ pub struct CiteAgentOptions {
 
 impl Default for CiteAgentOptions {
     fn default() -> Self {
-        Self { max_rounds: 12, max_citations: 6 }
+        Self {
+            max_rounds: 12,
+            max_citations: 6,
+        }
     }
 }
 
@@ -189,7 +192,11 @@ pub fn run_claims_block(
             invalid += 1;
             continue;
         }
-        let status = if original.is_empty() { "candidate" } else { "found" };
+        let status = if original.is_empty() {
+            "candidate"
+        } else {
+            "found"
+        };
         let input = NoteCitationInput {
             note_id: note_id.to_string(),
             note_quote: quote.to_string(),
@@ -208,9 +215,16 @@ pub fn run_claims_block(
         }
     }
 
-    let pending = citations.iter().filter(|item| item.status == "candidate").count();
+    let pending = citations
+        .iter()
+        .filter(|item| item.status == "candidate")
+        .count();
     let pending_manual = pending.saturating_sub(local_found);
-    let status = if citations.is_empty() { "no_sources" } else { "success" };
+    let status = if citations.is_empty() {
+        "no_sources"
+    } else {
+        "success"
+    };
     let mut detail = Vec::new();
     if local_found > 0 {
         detail.push(format!("{local_found} 条本地候选"));
@@ -282,9 +296,14 @@ fn quote_is_clean(quote: &str) -> bool {
 
 fn source_quality(url: &str) -> &'static str {
     let value = url.to_ascii_lowercase();
-    if ["zh.wikisource.org", "ctext.org", "shidianguji.com", "njmuseum.org.cn"]
-        .iter()
-        .any(|host| value.contains(host))
+    if [
+        "zh.wikisource.org",
+        "ctext.org",
+        "shidianguji.com",
+        "njmuseum.org.cn",
+    ]
+    .iter()
+    .any(|host| value.contains(host))
     {
         "primary"
     } else if ["read.nlc.cn", "hathitrust.org", "fhac.com.cn"]
@@ -536,10 +555,16 @@ async fn fill_from_url(
     let quote = parse_fill_reply(&reply.content)
         .ok_or_else(|| ("AI 没有找到可用的原文".to_string(), usage.clone()))?;
     if !quote_is_clean(&quote) {
-        return Err(("AI 返回的原文夹带页码/注记，未写入；可换一个来源".into(), usage));
+        return Err((
+            "AI 返回的原文夹带页码/注记，未写入；可换一个来源".into(),
+            usage,
+        ));
     }
     if !quote_in_text(page_text, &quote) {
-        return Err(("AI 返回的原文不在这页正文里，未写入；可手动补原文".into(), usage));
+        return Err((
+            "AI 返回的原文不在这页正文里，未写入；可手动补原文".into(),
+            usage,
+        ));
     }
     let citation = history
         .set_note_citation_original(id, &quote, Some(&page.url))
@@ -549,7 +574,7 @@ async fn fill_from_url(
 
 fn system_prompt(options: &CiteAgentOptions) -> String {
     format!(
-        "你是「页边笔记」的史料管理员。任务：找出这篇历史笔记里需要给出处的句子，并为每句找一条史料。\n\n\
+        "你是「文溯」的史料管理员。任务：找出这篇历史笔记里需要给出处的句子，并为每句找一条史料。\n\n\
 你只做出处，不判真假、不写事实、不写白话解释、不改笔记。\n\n\
 可用工具：\n\
 - find_candidates：在已有史料候选里按书名/标题/摘要找候选；候选只有书名和链接，原文待补。\n\
@@ -573,7 +598,8 @@ fn tool_specs() -> Vec<ToolSpec> {
     vec![
         ToolSpec {
             name: "find_candidates".into(),
-            description: "在已有史料候选里找书名/标题/摘要匹配的候选；返回候选 id、书名、链接、摘要。".into(),
+            description:
+                "在已有史料候选里找书名/标题/摘要匹配的候选；返回候选 id、书名、链接、摘要。".into(),
             parameters: json!({
                 "type": "object",
                 "properties": {"query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 12}},
@@ -609,7 +635,8 @@ fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "attach_candidate".into(),
-            description: "把笔记原句绑定到一条候选（书名+链接，原文待补）；优先用 candidate_id。".into(),
+            description: "把笔记原句绑定到一条候选（书名+链接，原文待补）；优先用 candidate_id。"
+                .into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -651,10 +678,19 @@ pub async fn run(
     let existing = history.note_citations(note_id).unwrap_or_default();
     let existing_lines = existing
         .iter()
-        .map(|item| format!("- {} → {}（{}）", item.note_quote, item.work_title, item.status))
+        .map(|item| {
+            format!(
+                "- {} → {}（{}）",
+                item.note_quote, item.work_title, item.status
+            )
+        })
         .collect::<Vec<_>>()
         .join("\n");
-    let existing_text = if existing_lines.is_empty() { "（无）".to_string() } else { existing_lines };
+    let existing_text = if existing_lines.is_empty() {
+        "（无）".to_string()
+    } else {
+        existing_lines
+    };
     let mut messages = vec![
         ChatMessage::system(system_prompt(options)),
         ChatMessage::user(format!(
@@ -687,7 +723,11 @@ pub async fn run(
             tool: None,
             args: None,
             observation: String::new(),
-            content: if response.content.trim().is_empty() { None } else { Some(response.content.clone()) },
+            content: if response.content.trim().is_empty() {
+                None
+            } else {
+                Some(response.content.clone())
+            },
             reasoning: response.reasoning_content.clone(),
             model_ms,
             tool_ms: 0,
@@ -700,7 +740,11 @@ pub async fn run(
         }
         let calls = response.tool_calls.clone();
         messages.push(ChatMessage::assistant(
-            if response.content.trim().is_empty() { None } else { Some(response.content.clone()) },
+            if response.content.trim().is_empty() {
+                None
+            } else {
+                Some(response.content.clone())
+            },
             calls.clone(),
         ));
         for call in calls {
@@ -709,7 +753,8 @@ pub async fn run(
                 break;
             }
             let tool_start = Instant::now();
-            let (observation, args) = execute_tool(history, note_id, body, options, &mut state, &call);
+            let (observation, args) =
+                execute_tool(history, note_id, body, options, &mut state, &call);
             let tool_ms = tool_start.elapsed().as_millis() as u64;
             messages.push(ChatMessage::tool(call.id.clone(), observation.clone()));
             turns.push(CiteTurn {
@@ -739,7 +784,11 @@ pub async fn run(
     }
 
     if state.citations.is_empty() {
-        status = if status == "success" { "no_sources".into() } else { status };
+        status = if status == "success" {
+            "no_sources".into()
+        } else {
+            status
+        };
     }
     if state.summary.trim().is_empty() {
         state.summary = if state.citations.is_empty() {
@@ -748,7 +797,11 @@ pub async fn run(
             format!(
                 "找到 {} 条出处，其中 {} 条待补原文",
                 state.citations.len(),
-                state.citations.iter().filter(|item| item.status == "candidate").count()
+                state
+                    .citations
+                    .iter()
+                    .filter(|item| item.status == "candidate")
+                    .count()
             )
         };
     }
@@ -781,7 +834,11 @@ fn execute_tool(
         "attach_citation" => tool_attach(history, note_id, body, options, state, &args, true),
         "attach_candidate" => tool_attach(history, note_id, body, options, state, &args, false),
         "finish" => {
-            state.summary = text_arg(&args, "summary").trim().chars().take(400).collect();
+            state.summary = text_arg(&args, "summary")
+                .trim()
+                .chars()
+                .take(400)
+                .collect();
             state.finished = true;
             Ok(json!({"ok": true}))
         }
@@ -798,7 +855,9 @@ fn execute_tool(
 /// often only has HathiTrust search pages or library catalogs; a direct work
 /// page is the minimum needed to read the original.
 fn full_text_url(work: &str) -> Option<String> {
-    let key = work.trim().trim_matches(|ch: char| ch == '《' || ch == '》' || ch.is_whitespace());
+    let key = work
+        .trim()
+        .trim_matches(|ch: char| ch == '《' || ch == '》' || ch.is_whitespace());
     let path = match key {
         "三国志" | "三國志" => "三國志",
         "后汉书" | "後漢書" => "後漢書",
@@ -827,7 +886,11 @@ fn tool_find_candidates(history: &HistoryStore, args: &Value) -> Result<Value, S
     if query.trim().is_empty() {
         return Err("query 不能为空".into());
     }
-    let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(6).clamp(1, 12) as usize;
+    let limit = args
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(6)
+        .clamp(1, 12) as usize;
     let rows = history.search_candidates(&query, limit)?;
     Ok(json!({
         "candidates": rows.iter().map(|item| json!({
@@ -843,7 +906,11 @@ fn tool_find_candidates(history: &HistoryStore, args: &Value) -> Result<Value, S
 
 fn tool_list_sources(history: &HistoryStore, args: &Value) -> Result<Value, String> {
     let query = text_arg(args, "query");
-    let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(6).clamp(1, 12) as usize;
+    let limit = args
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(6)
+        .clamp(1, 12) as usize;
     let rows = history.list_sources(&query, "", limit)?;
     Ok(json!({
         "sources": rows.iter().map(|item| json!({
@@ -863,7 +930,9 @@ fn tool_read_source(history: &HistoryStore, args: &Value) -> Result<Value, Strin
     if source_id.trim().is_empty() {
         return Err("source_id 不能为空".into());
     }
-    let detail = history.get_source(&source_id)?.ok_or_else(|| "来源不存在".to_string())?;
+    let detail = history
+        .get_source(&source_id)?
+        .ok_or_else(|| "来源不存在".to_string())?;
     Ok(json!({
         "work_title": detail.source.work_title,
         "author": detail.source.author,
@@ -930,17 +999,31 @@ fn tool_attach(
         if !input.candidate_id.is_empty() {
             if let Some(candidate) = history.candidate_by_id(&input.candidate_id)? {
                 if input.work_title.trim().is_empty() {
-                    input.work_title = if candidate.work_title.trim().is_empty() { candidate.title } else { candidate.work_title };
+                    input.work_title = if candidate.work_title.trim().is_empty() {
+                        candidate.title
+                    } else {
+                        candidate.work_title
+                    };
                 }
-                if input.url.trim().is_empty() { input.url = candidate.url; }
-                if input.snippet.trim().is_empty() { input.snippet = candidate.snippet; }
-                if input.provider.trim().is_empty() { input.provider = candidate.provider; }
+                if input.url.trim().is_empty() {
+                    input.url = candidate.url;
+                }
+                if input.snippet.trim().is_empty() {
+                    input.snippet = candidate.snippet;
+                }
+                if input.provider.trim().is_empty() {
+                    input.provider = candidate.provider;
+                }
                 input.candidate_id.clear();
             }
         }
         if let Some(full) = full_text_url(&input.work_title) {
             let current = input.url.to_lowercase();
-            if current.is_empty() || current.contains("hathitrust") || current.contains("read.nlc.cn") || current.contains("fhac.com.cn") {
+            if current.is_empty()
+                || current.contains("hathitrust")
+                || current.contains("read.nlc.cn")
+                || current.contains("fhac.com.cn")
+            {
                 input.url = full;
             }
         }
@@ -961,7 +1044,10 @@ fn citation_limit_reached(count: usize, max: usize) -> bool {
 }
 
 fn text_arg(args: &Value, key: &str) -> String {
-    args.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
+    args.get(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
 }
 
 fn normalize_ws(value: &str) -> String {
@@ -1012,14 +1098,21 @@ mod tests {
         assert!(parse_fill_reply("没有 JSON").is_none());
         assert!(quote_is_clean("熹平二年正月，大疫。"));
         assert!(!quote_is_clean("靈帝熹平二年，大疫。同上，頁334。"));
-        assert_eq!(source_quality("https://zh.wikisource.org/wiki/三國志"), "primary");
+        assert_eq!(
+            source_quality("https://zh.wikisource.org/wiki/三國志"),
+            "primary"
+        );
         assert_eq!(source_quality("https://www.njmuseum.org.cn/xx"), "primary");
-        assert_eq!(source_quality("https://w9.ihp.sinica.edu.tw/post"), "secondary");
+        assert_eq!(
+            source_quality("https://w9.ihp.sinica.edu.tw/post"),
+            "secondary"
+        );
         assert_eq!(source_quality("https://read.nlc.cn/"), "catalog");
     }
 
     #[test]
-    fn full_text_url_maps_common_works() {        assert_eq!(
+    fn full_text_url_maps_common_works() {
+        assert_eq!(
             full_text_url("《三国志》").as_deref(),
             Some("https://zh.wikisource.org/wiki/三國志")
         );
@@ -1123,7 +1216,10 @@ mod tests {
         assert_eq!(report.citations[1].status, "candidate");
         assert!(report.summary.contains("1 条待查"));
         assert!(report.summary.contains("2 条判断/无效/超限跳过"));
-        assert_eq!(report.citations.len(), history.note_citations("note-1").unwrap().len());
+        assert_eq!(
+            report.citations.len(),
+            history.note_citations("note-1").unwrap().len()
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1209,10 +1305,19 @@ mod tests {
         }];
         let block = serde_json::to_string(&claims).unwrap();
         let body = format!("{body}\n<!-- yebian-claims\n{block}\n-->");
-        let report = run_claims_block(&history, "note-generic", &body, &CiteAgentOptions::default())
-            .unwrap()
-            .expect("claims report");
-        assert!(report.citations.is_empty(), "fuzzy shared phrases must not cite: {:?}", report.citations);
+        let report = run_claims_block(
+            &history,
+            "note-generic",
+            &body,
+            &CiteAgentOptions::default(),
+        )
+        .unwrap()
+        .expect("claims report");
+        assert!(
+            report.citations.is_empty(),
+            "fuzzy shared phrases must not cite: {:?}",
+            report.citations
+        );
         assert_eq!(report.status, "no_sources");
         assert!(report.summary.contains("待查"));
         let _ = std::fs::remove_dir_all(dir);

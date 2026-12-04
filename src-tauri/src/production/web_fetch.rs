@@ -18,8 +18,7 @@ const MAX_PDF_BYTES: usize = 4 * 1024 * 1024;
 const MAX_PDF_EXTRACT_SECS: u64 = 20;
 const MAX_REDIRECTS: usize = 5;
 const MAX_TEXT_CHARS: usize = 20_000;
-const FETCH_UA: &str =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const FETCH_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FetchedPage {
@@ -45,17 +44,26 @@ pub async fn fetch(url: &str) -> Result<FetchedPage, String> {
         ensure_public_url(&current).await?;
         let response = client
             .get(current.clone())
-            .header(ACCEPT, "text/html,application/xhtml+xml,application/pdf,text/plain;q=0.9,*/*;q=0.5")
+            .header(
+                ACCEPT,
+                "text/html,application/xhtml+xml,application/pdf,text/plain;q=0.9,*/*;q=0.5",
+            )
             .header(ACCEPT_ENCODING, "identity")
             .send()
             .await
             .map_err(|error| format!("抓取来源失败：{error}"))?;
         let status = response.status();
         if status.is_redirection() {
-            let Some(location) = response.headers().get(LOCATION).and_then(|value| value.to_str().ok()) else {
+            let Some(location) = response
+                .headers()
+                .get(LOCATION)
+                .and_then(|value| value.to_str().ok())
+            else {
                 return Err(format!("来源返回 {status}，但没有 Location"));
             };
-            current = current.join(location).map_err(|error| format!("来源重定向地址无效：{error}"))?;
+            current = current
+                .join(location)
+                .map_err(|error| format!("来源重定向地址无效：{error}"))?;
             continue;
         }
         if !status.is_success() {
@@ -77,7 +85,10 @@ pub async fn fetch(url: &str) -> Result<FetchedPage, String> {
         let is_pdf = content_type.contains("application/pdf") || bytes.starts_with(b"%PDF");
         if is_pdf {
             if bytes.len() > MAX_PDF_BYTES {
-                return Err(format!("PDF 超过 {} MB 提取上限", MAX_PDF_BYTES / 1024 / 1024));
+                return Err(format!(
+                    "PDF 超过 {} MB 提取上限",
+                    MAX_PDF_BYTES / 1024 / 1024
+                ));
             }
             let pdf_bytes = bytes.clone();
             let extracted = tokio::time::timeout(
@@ -97,7 +108,12 @@ pub async fn fetch(url: &str) -> Result<FetchedPage, String> {
             }
             return Ok(FetchedPage {
                 url: final_url,
-                title: current.path().rsplit('/').next().unwrap_or("PDF").to_string(),
+                title: current
+                    .path()
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or("PDF")
+                    .to_string(),
                 text: text.chars().take(MAX_TEXT_CHARS).collect(),
             });
         }
@@ -115,7 +131,11 @@ pub async fn fetch(url: &str) -> Result<FetchedPage, String> {
         }
         return Ok(FetchedPage {
             url: final_url,
-            title: if title.is_empty() { current.to_string() } else { title },
+            title: if title.is_empty() {
+                current.to_string()
+            } else {
+                title
+            },
             text: text.chars().take(MAX_TEXT_CHARS).collect(),
         });
     }
@@ -131,17 +151,26 @@ pub async fn fetch_image_data_url(url: &str) -> Result<String, String> {
         ensure_public_url(&current).await?;
         let response = client
             .get(current.clone())
-            .header(ACCEPT, "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8")
+            .header(
+                ACCEPT,
+                "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8",
+            )
             .header(ACCEPT_ENCODING, "identity")
             .send()
             .await
             .map_err(|error| format!("抓取缩略图失败：{error}"))?;
         let status = response.status();
         if status.is_redirection() {
-            let Some(location) = response.headers().get(LOCATION).and_then(|value| value.to_str().ok()) else {
+            let Some(location) = response
+                .headers()
+                .get(LOCATION)
+                .and_then(|value| value.to_str().ok())
+            else {
                 return Err(format!("缩略图返回 {status}，但没有 Location"));
             };
-            current = current.join(location).map_err(|error| format!("缩略图重定向地址无效：{error}"))?;
+            current = current
+                .join(location)
+                .map_err(|error| format!("缩略图重定向地址无效：{error}"))?;
             continue;
         }
         if !status.is_success() {
@@ -278,7 +307,10 @@ pub(crate) fn extract_html(html: &str) -> (String, String) {
         .map(|node| normalize_text(&node.text().collect::<Vec<_>>().join(" ")))
         .filter(|value| !value.is_empty())
         .unwrap_or_default();
-    let selector = scraper::Selector::parse(".mw-parser-output, article, main, [role=main], .article, .content, #content, body").ok();
+    let selector = scraper::Selector::parse(
+        ".mw-parser-output, article, main, [role=main], .article, .content, #content, body",
+    )
+    .ok();
     let text = selector
         .and_then(|selector| document.select(&selector).next())
         .map(|node| normalize_text(&node.text().collect::<Vec<_>>().join(" ")))
@@ -299,7 +331,8 @@ fn decode_html(bytes: &[u8], content_type: &str) -> String {
     if label.is_none() {
         let head = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]).to_ascii_lowercase();
         label = head.find("charset=").and_then(|index| {
-            let rest = head[index + 8..].trim_start_matches(|ch: char| ch == '"' || ch == '\'' || ch.is_whitespace());
+            let rest = head[index + 8..]
+                .trim_start_matches(|ch: char| ch == '"' || ch == '\'' || ch.is_whitespace());
             let value: String = rest
                 .chars()
                 .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
@@ -309,7 +342,9 @@ fn decode_html(bytes: &[u8], content_type: &str) -> String {
     }
     let encoding = match label.as_deref() {
         Some("gbk") | Some("gb2312") | Some("gb18030") => encoding_rs::GB18030,
-        Some(label) => encoding_rs::Encoding::for_label(label.as_bytes()).unwrap_or(encoding_rs::UTF_8),
+        Some(label) => {
+            encoding_rs::Encoding::for_label(label.as_bytes()).unwrap_or(encoding_rs::UTF_8)
+        }
         None => encoding_rs::UTF_8,
     };
     let (text, _, _) = encoding.decode(bytes);
@@ -322,7 +357,16 @@ mod tests {
 
     #[test]
     fn blocks_private_loopback_and_link_local_addresses() {
-        for ip in ["127.0.0.1", "10.0.0.1", "172.16.0.1", "192.168.1.1", "169.254.1.1", "::1", "fe80::1", "fc00::1"] {
+        for ip in [
+            "127.0.0.1",
+            "10.0.0.1",
+            "172.16.0.1",
+            "192.168.1.1",
+            "169.254.1.1",
+            "::1",
+            "fe80::1",
+            "fc00::1",
+        ] {
             assert!(is_blocked_ip(ip.parse().unwrap()), "{ip}");
         }
         assert!(!is_blocked_ip("8.8.8.8".parse().unwrap()));
@@ -335,7 +379,11 @@ mod tests {
         let page = fetch("https://aspe.hhs.gov/sites/default/files/documents/423242373901e0901d36fc56c3d55a21/CCDF%20Eligibility%20and%20Receipt_FY22.pdf")
             .await
             .expect("ASPE fetch");
-        assert!(page.text.contains("11.8 million children"), "{}", &page.text[..page.text.len().min(500)]);
+        assert!(
+            page.text.contains("11.8 million children"),
+            "{}",
+            &page.text[..page.text.len().min(500)]
+        );
     }
 
     #[test]
@@ -353,7 +401,8 @@ mod tests {
         let (header_bytes, _, _) = encoding_rs::GBK.encode(text);
         assert_eq!(decode_html(&header_bytes, "text/html; charset=gbk"), text);
 
-        let html = format!("<html><head><meta charset=\"gb2312\"></head><body>{text}</body></html>");
+        let html =
+            format!("<html><head><meta charset=\"gb2312\"></head><body>{text}</body></html>");
         let (meta_bytes, _, _) = encoding_rs::GBK.encode(&html);
         assert_eq!(decode_html(&meta_bytes, "text/html"), html);
     }

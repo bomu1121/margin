@@ -567,7 +567,7 @@ pub async fn apply(
 }
 
 fn director_system() -> &'static str {
-    r###"你是《页边笔记》的视觉编辑。任务不是写 HTML，而是为已经写好的中文笔记设计少量真正有帮助的图。
+    r###"你是《文溯》的视觉编辑。任务不是写 HTML，而是为已经写好的中文笔记设计少量真正有帮助的图。
 
 只输出 JSON，不要 Markdown，不要解释。格式：
 {"visuals":[{"anchor":"## 二级标题原文","spec":{"kind":"timeline","title":"...","items":[...]}}]}
@@ -603,7 +603,7 @@ fn director_system() -> &'static str {
 }
 
 fn repair_system() -> &'static str {
-    r###"你是《页边笔记》的视觉编辑，正在修正真实浏览器验收不合格的图。
+    r###"你是《文溯》的视觉编辑，正在修正真实浏览器验收不合格的图。
 
 只输出修正后的完整 JSON 方案，格式仍为 {"visuals":[...]}，不要 Markdown、不要解释。
 要求：

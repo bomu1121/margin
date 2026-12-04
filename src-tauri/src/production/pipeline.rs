@@ -2,15 +2,15 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
 use tokio_util::sync::CancellationToken;
 
 use super::checkpoint::{self, CostModel};
 use super::cite_agent;
-use super::engine_mode;
 use super::clients::{self, AiConfig, AsrConfig, ChatResult, SearchConfig};
+use super::engine_mode;
 use super::media;
 use super::note_engine;
 use super::prompts;
@@ -76,7 +76,10 @@ impl From<&Item> for CachedItem {
     fn from(item: &Item) -> Self {
         Self {
             text: item.text.clone(),
-            audio: item.audio.as_ref().map(|path| path.to_string_lossy().to_string()),
+            audio: item
+                .audio
+                .as_ref()
+                .map(|path| path.to_string_lossy().to_string()),
             title: item.title.clone(),
             author: item.author.clone(),
             url: item.url.clone(),
@@ -106,7 +109,9 @@ fn cached_source_item(
     key: &str,
     input_hash: &str,
 ) -> Result<Option<Item>, String> {
-    let Some(row) = store.checkpoint(job_id, key)? else { return Ok(None) };
+    let Some(row) = store.checkpoint(job_id, key)? else {
+        return Ok(None);
+    };
     if row.input_hash != input_hash {
         return Ok(None);
     }
@@ -122,9 +127,25 @@ fn cached_source_item(
     Ok(Some(cached.into()))
 }
 
-fn save_source_item(store: &ProductionStore, job_id: &str, key: &str, input_hash: &str, item: &Item) -> Result<(), String> {
-    let payload = serde_json::to_string(&CachedItem::from(item)).map_err(|error| error.to_string())?;
-    store.save_checkpoint(job_id, key, "source", "source", input_hash, &payload, "{}", payload.len() as i64)
+fn save_source_item(
+    store: &ProductionStore,
+    job_id: &str,
+    key: &str,
+    input_hash: &str,
+    item: &Item,
+) -> Result<(), String> {
+    let payload =
+        serde_json::to_string(&CachedItem::from(item)).map_err(|error| error.to_string())?;
+    store.save_checkpoint(
+        job_id,
+        key,
+        "source",
+        "source",
+        input_hash,
+        &payload,
+        "{}",
+        payload.len() as i64,
+    )
 }
 
 pub async fn run(
@@ -145,13 +166,20 @@ pub async fn run(
     }
     if job.steps.is_empty() {
         job.steps = store.ensure_steps(id, &job.template_id, &job.source, &job.options)?;
-        let _ = store.log(id, None, "info", "补建缺失的任务步骤（任务来自同步/旧记录）");
+        let _ = store.log(
+            id,
+            None,
+            "info",
+            "补建缺失的任务步骤（任务来自同步/旧记录）",
+        );
     }
     store.start_job(id)?;
     emit(app, store, id);
 
     let settings = store.settings();
-    let mut config = store.job_config(id)?.unwrap_or_else(|| config_from_job(&job, &settings));
+    let mut config = store
+        .job_config(id)?
+        .unwrap_or_else(|| config_from_job(&job, &settings));
     // A job snapshot can contain another machine's ffmpeg path (this setting
     // used to be synced). Resolve on every run so a stale path cannot poison
     // retries; text-only jobs simply keep the unresolved value.
@@ -186,7 +214,11 @@ pub async fn run(
         ffmpeg_path: config.ffmpeg_path.clone(),
         base_url: config.asr_base_url.clone(),
         model: config.asr_model.clone(),
-        api_key: store.get_setting("production.asr.api_key").ok().flatten().unwrap_or_default(),
+        api_key: store
+            .get_setting("production.asr.api_key")
+            .ok()
+            .flatten()
+            .unwrap_or_default(),
         fallback: if fallback_base.is_empty() {
             None
         } else {
@@ -222,7 +254,10 @@ pub async fn run(
         api_key: search_key,
     };
     let custom_prompts = store.list_prompts().unwrap_or_default();
-    let cost = CostModel { price: price.clone(), asr_price_per_minute: config.asr_price_per_minute };
+    let cost = CostModel {
+        price: price.clone(),
+        asr_price_per_minute: config.asr_price_per_minute,
+    };
     let mut usage = Usage {
         currency: "CNY".into(),
         provider_currency: "USD".into(),
@@ -231,7 +266,9 @@ pub async fn run(
     };
     store.set_usage(id, &usage)?;
     let temp = media::job_temp_dir(root, id);
-    tokio::fs::create_dir_all(&temp).await.map_err(|error| error.to_string())?;
+    tokio::fs::create_dir_all(&temp)
+        .await
+        .map_err(|error| error.to_string())?;
 
     let source_step = find_step(&job, "source");
     if let Some(index) = source_step {
@@ -242,7 +279,10 @@ pub async fn run(
         return Err("没有读到可处理的素材".into());
     }
     let _ = store.set_source(id, &job.source);
-    let generic_title = matches!(job.title.as_str(), "B站视频笔记" | "粘贴文稿" | "本地音视频");
+    let generic_title = matches!(
+        job.title.as_str(),
+        "B站视频笔记" | "粘贴文稿" | "本地音视频"
+    );
     if generic_title {
         if let Some(first) = items.first() {
             if !first.title.trim().is_empty() {
@@ -252,7 +292,15 @@ pub async fn run(
         }
     }
     if let Some(index) = source_step {
-        mark(store, app, id, index, "done", &format!("{} 个素材", items.len()), token)?;
+        mark(
+            store,
+            app,
+            id,
+            index,
+            "done",
+            &format!("{} 个素材", items.len()),
+            token,
+        )?;
     }
     let source_meta = json!({
         "kind": job.source.kind,
@@ -274,26 +322,60 @@ pub async fn run(
         "source",
         "source.json",
         "json",
-        serde_json::to_string_pretty(&source_meta).unwrap_or_default().as_bytes(),
+        serde_json::to_string_pretty(&source_meta)
+            .unwrap_or_default()
+            .as_bytes(),
         "{}",
     );
 
-    let mut body = if job.template_id == "note-trace" { join_items(&items) } else { String::new() };
+    let mut body = if job.template_id == "note-trace" {
+        join_items(&items)
+    } else {
+        String::new()
+    };
 
     if let Some(index) = find_step(&job, "transcribe") {
         if items.iter().any(|item| item.audio.is_some()) {
             mark(store, app, id, index, "running", "正在转写音频", token)?;
             let total_items = items.len();
-            let _ = store.log(id, Some(index), "info", &format!("开始转写：{} 个音频", total_items));
+            let _ = store.log(
+                id,
+                Some(index),
+                "info",
+                &format!("开始转写：{} 个音频", total_items),
+            );
             for (item_index, item) in items.iter_mut().enumerate() {
                 if let Some(audio) = item.audio.clone() {
-                    let prepared = media::prepare_audio(&audio, id, root, item_index, token, &config.asr_engine, &config.ffmpeg_path).await?;
-                    let parts = media::prepare_asr_parts(&prepared, id, root, item_index, token, &config.asr_engine, &config.ffmpeg_path).await?;
+                    let prepared = media::prepare_audio(
+                        &audio,
+                        id,
+                        root,
+                        item_index,
+                        token,
+                        &config.asr_engine,
+                        &config.ffmpeg_path,
+                    )
+                    .await?;
+                    let parts = media::prepare_asr_parts(
+                        &prepared,
+                        id,
+                        root,
+                        item_index,
+                        token,
+                        &config.asr_engine,
+                        &config.ffmpeg_path,
+                    )
+                    .await?;
                     let _ = store.log(
                         id,
                         Some(index),
                         "info",
-                        &format!("音频 {}/{} 已就绪，切成 {} 段开始识别", item_index + 1, total_items, parts.len()),
+                        &format!(
+                            "音频 {}/{} 已就绪，切成 {} 段开始识别",
+                            item_index + 1,
+                            total_items,
+                            parts.len()
+                        ),
                     );
                     let audio_hash = checkpoint::file_sha256(&prepared)?;
                     let mut texts = Vec::new();
@@ -324,15 +406,15 @@ pub async fn run(
                             &cost,
                             || async {
                                 let result = if parts.len() > 1 {
-                                    clients::transcribe_part(&asr, part, token)
-                                        .await
-                                        .map_err(|error| {
+                                    clients::transcribe_part(&asr, part, token).await.map_err(
+                                        |error| {
                                             format!(
                                                 "转写第 {}/{} 段：{error}",
                                                 part_index + 1,
                                                 parts.len()
                                             )
-                                        })?
+                                        },
+                                    )?
                                 } else {
                                     clients::transcribe_single(&asr, part, token).await?
                                 };
@@ -355,12 +437,15 @@ pub async fn run(
                             }
                         }
                         texts.push(text);
-                        usage.audio_seconds += item.duration.max(0) as f64 / parts.len().max(1) as f64;
+                        usage.audio_seconds +=
+                            item.duration.max(0) as f64 / parts.len().max(1) as f64;
                         cost.apply(&mut usage);
                         store.set_usage(id, &usage)?;
                     }
-                    item.text = texts.join("
-");
+                    item.text = texts.join(
+                        "
+",
+                    );
                     let chars = item.text.chars().count();
                     let non_empty = texts.iter().filter(|text| !text.trim().is_empty()).count();
                     let coverage = chars as f64 / item.duration.max(1) as f64;
@@ -376,9 +461,21 @@ pub async fn run(
                             coverage
                         ),
                     )?;
-                    store.log(id, Some(index), "info", &format!("转写稿 {}（{} 字）：
-{}", item_index + 1, chars, item.text))?;
-                    if let Some(issue) = asr_coverage_issue(item.duration, parts.len(), non_empty, chars) {
+                    store.log(
+                        id,
+                        Some(index),
+                        "info",
+                        &format!(
+                            "转写稿 {}（{} 字）：
+{}",
+                            item_index + 1,
+                            chars,
+                            item.text
+                        ),
+                    )?;
+                    if let Some(issue) =
+                        asr_coverage_issue(item.duration, parts.len(), non_empty, chars)
+                    {
                         let _ = store.log(id, Some(index), "warn", &issue);
                         return Err(issue);
                     }
@@ -393,11 +490,23 @@ pub async fn run(
                         &json!({ "chars": chars, "parts": parts.len(), "nonEmptyParts": non_empty }).to_string(),
                     );
                     let detail = format!("{}/{} · {} 字", item_index + 1, total_items, chars);
-                    store.progress(id, progress_for_step(&job, index, item_index, total_items), &detail)?;
+                    store.progress(
+                        id,
+                        progress_for_step(&job, index, item_index, total_items),
+                        &detail,
+                    )?;
                     emit(app, store, id);
                 }
             }
-            mark(store, app, id, index, "done", &format!("{} 个音频", total_items), token)?;
+            mark(
+                store,
+                app,
+                id,
+                index,
+                "done",
+                &format!("{} 个音频", total_items),
+                token,
+            )?;
         } else {
             mark(store, app, id, index, "done", "文本来源，跳过转写", token)?;
         }
@@ -407,179 +516,244 @@ pub async fn run(
     let mut screen_reason = String::new();
     if let Some(index) = find_step(&job, "screen") {
         mark(store, app, id, index, "running", "正在读取画面", token)?;
-        if !items.iter().any(|item| super::screen::needs_screen(&item.text)) {
-            let _ = store.log(id, Some(index), "info", "转写稿没有指向画面的线索，跳过画面识别");
+        if !items
+            .iter()
+            .any(|item| super::screen::needs_screen(&item.text))
+        {
+            let _ = store.log(
+                id,
+                Some(index),
+                "info",
+                "转写稿没有指向画面的线索，跳过画面识别",
+            );
             mark(store, app, id, index, "done", "未发现画面需求", token)?;
             screen_context.clear();
         } else {
-        let mut screen_failures: Vec<String> = Vec::new();
-        let ffmpeg = media::resolve_ffmpeg(&config.ffmpeg_path)?;
-        let cookies = store
-            .get_setting("production.bili.cookies")
-            .ok()
-            .flatten()
-            .unwrap_or_default();
-        for (item_index, _item) in items.iter().enumerate() {
-            if token.is_cancelled() {
-                return Err("已取消".into());
-            }
-            let video_path = match job.source.kind.as_str() {
-                "bili" | "favorites" => {
-                    let Some(reference) = job.source.videos.get(item_index) else {
-                        let _ = store.log(id, Some(index), "warn", "画面识别缺少视频信息，已跳过");
-                        screen_failures.push("缺少视频信息".into());
-                        continue;
-                    };
-                    let url = match clients::bili_video_url(&reference.bvid, reference.cid, &cookies).await {
-                        Ok(url) => url,
-                        Err(error) => {
-                            let _ = store.log(id, Some(index), "warn", &format!("画面识别取视频地址失败，已跳过：{error}"));
+            let mut screen_failures: Vec<String> = Vec::new();
+            let ffmpeg = media::resolve_ffmpeg(&config.ffmpeg_path)?;
+            let cookies = store
+                .get_setting("production.bili.cookies")
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            for (item_index, _item) in items.iter().enumerate() {
+                if token.is_cancelled() {
+                    return Err("已取消".into());
+                }
+                let video_path = match job.source.kind.as_str() {
+                    "bili" | "favorites" => {
+                        let Some(reference) = job.source.videos.get(item_index) else {
+                            let _ =
+                                store.log(id, Some(index), "warn", "画面识别缺少视频信息，已跳过");
+                            screen_failures.push("缺少视频信息".into());
+                            continue;
+                        };
+                        let url =
+                            match clients::bili_video_url(&reference.bvid, reference.cid, &cookies)
+                                .await
+                            {
+                                Ok(url) => url,
+                                Err(error) => {
+                                    let _ = store.log(
+                                        id,
+                                        Some(index),
+                                        "warn",
+                                        &format!("画面识别取视频地址失败，已跳过：{error}"),
+                                    );
+                                    screen_failures.push(error.to_string());
+                                    continue;
+                                }
+                            };
+                        let path = temp.join(format!("screen-video-{item_index}.m4s"));
+                        if let Err(error) =
+                            clients::download_bili_video(&url, &path, &cookies, token).await
+                        {
+                            let _ = store.log(
+                                id,
+                                Some(index),
+                                "warn",
+                                &format!("画面识别下载视频失败，已跳过：{error}"),
+                            );
                             screen_failures.push(error.to_string());
                             continue;
                         }
-                    };
-                    let path = temp.join(format!("screen-video-{item_index}.m4s"));
-                    if let Err(error) = clients::download_bili_video(&url, &path, &cookies, token).await {
-                        let _ = store.log(id, Some(index), "warn", &format!("画面识别下载视频失败，已跳过：{error}"));
-                        screen_failures.push(error.to_string());
-                        continue;
+                        path
                     }
-                    path
-                }
-                "file" => {
-                    let path = PathBuf::from(job.source.path.trim());
-                    if !path.exists() {
-                        let _ = store.log(id, Some(index), "warn", &format!("画面识别找不到视频文件，已跳过：{}", path.display()));
-                        screen_failures.push("找不到视频文件".into());
-                        continue;
+                    "file" => {
+                        let path = PathBuf::from(job.source.path.trim());
+                        if !path.exists() {
+                            let _ = store.log(
+                                id,
+                                Some(index),
+                                "warn",
+                                &format!("画面识别找不到视频文件，已跳过：{}", path.display()),
+                            );
+                            screen_failures.push("找不到视频文件".into());
+                            continue;
+                        }
+                        path
                     }
-                    path
-                }
-                other => {
-                    let _ = store.log(id, Some(index), "warn", &format!("画面识别暂不支持来源 {other}，已跳过"));
-                    screen_failures.push(format!("来源 {other} 不支持画面识别"));
-                    continue;
-                }
-            };
-            let mut frame_rows = Vec::new();
-            let mut ocr_chars = 0usize;
-            match super::screen::rapid_evidence(
-                store,
-                &video_path,
-                &temp.join(format!("rapid-{item_index}")),
-                token,
-            ) {
-                Ok(rows) => {
-                    for (seconds, text) in rows {
-                        ocr_chars += text.chars().count();
-                        frame_rows.push(json!({"seconds": seconds, "text": text}));
-                    }
-                }
-                Err(error) => {
-                    let _ = store.log(id, Some(index), "warn", &format!("RapidOCR/场景检测不可用，回退 Windows OCR：{error}"));
-                }
-            }
-            if frame_rows.is_empty() {
-                let frames = match super::screen::extract_frames(
-                    &ffmpeg,
-                    &video_path,
-                    &temp.join(format!("screen-{item_index}")),
-                    10,
-                    60,
-                ) {
-                    Ok(frames) => frames,
-                    Err(error) => {
-                        let _ = store.log(id, Some(index), "warn", &format!("画面识别提取帧失败，已跳过：{error}"));
-                        screen_failures.push(format!("提取帧失败：{error}"));
+                    other => {
+                        let _ = store.log(
+                            id,
+                            Some(index),
+                            "warn",
+                            &format!("画面识别暂不支持来源 {other}，已跳过"),
+                        );
+                        screen_failures.push(format!("来源 {other} 不支持画面识别"));
                         continue;
                     }
                 };
-                if frames.is_empty() {
-                    let _ = store.log(id, Some(index), "warn", "画面识别没有提取到任何帧，已跳过");
-                    screen_failures.push("没有提取到任何帧".into());
-                    continue;
-                }
-                for (frame_index, (seconds, path)) in frames.iter().enumerate() {
-                    if token.is_cancelled() {
-                        return Err("已取消".into());
-                    }
-                    match super::screen::ocr_frame(path) {
-                        Ok(text) => {
-                            let text = text.trim().to_string();
-                            if !text.is_empty() {
-                                ocr_chars += text.chars().count();
-                                frame_rows.push(json!({"seconds": seconds, "text": text}));
-                            }
-                        }
-                        Err(error) => {
-                            let _ = store.log(id, Some(index), "warn", &format!("画面帧 {} OCR 失败：{error}", frame_index + 1));
+                let mut frame_rows = Vec::new();
+                let mut ocr_chars = 0usize;
+                match super::screen::rapid_evidence(
+                    store,
+                    &video_path,
+                    &temp.join(format!("rapid-{item_index}")),
+                    token,
+                ) {
+                    Ok(rows) => {
+                        for (seconds, text) in rows {
+                            ocr_chars += text.chars().count();
+                            frame_rows.push(json!({"seconds": seconds, "text": text}));
                         }
                     }
-                    if frame_index % 10 == 0 {
-                        store.progress(
+                    Err(error) => {
+                        let _ = store.log(
                             id,
-                            progress_for_step(&job, index, frame_index, frames.len()),
-                            &format!("画面 {}/{}", frame_index + 1, frames.len()),
-                        )?;
-                        emit(app, store, id);
+                            Some(index),
+                            "warn",
+                            &format!("RapidOCR/场景检测不可用，回退 Windows OCR：{error}"),
+                        );
                     }
                 }
-            }
-            if frame_rows.is_empty() {
-                let _ = store.log(id, Some(index), "warn", "画面识别没有读出任何文字，已跳过");
-                screen_failures.push("没有读出任何文字".into());
-                continue;
-            }
-            let artifact = json!({
-                "frames": frame_rows,
-                "chars": ocr_chars,
-                "intervalSec": 10,
-            });
-            write_artifact(
-                root,
-                store,
-                id,
-                "screen",
-                &format!("screen-{:02}.json", item_index + 1),
-                "json",
-                serde_json::to_string_pretty(&artifact).unwrap_or_default().as_bytes(),
-                &json!({"frames": artifact["frames"].as_array().map(Vec::len).unwrap_or(0)}).to_string(),
-            );
-            if !screen_context.is_empty() {
-                screen_context.push('\n');
-            }
-            screen_context.push_str(&format!("画面 OCR（每 10 秒一帧，可能有误；第 {} 个视频）：\n", item_index + 1));
-            let mut seen_lines: Vec<String> = Vec::new();
-            let mut screen_chars = 0usize;
-            for row in artifact["frames"].as_array().cloned().unwrap_or_default() {
-                let seconds = row.get("seconds").and_then(serde_json::Value::as_u64).unwrap_or(0);
-                let text = row.get("text").and_then(serde_json::Value::as_str).unwrap_or("");
-                for line in super::screen::ui_evidence(text) {
-                    if seen_lines.iter().any(|item| item == &line) {
+                if frame_rows.is_empty() {
+                    let frames = match super::screen::extract_frames(
+                        &ffmpeg,
+                        &video_path,
+                        &temp.join(format!("screen-{item_index}")),
+                        10,
+                        60,
+                    ) {
+                        Ok(frames) => frames,
+                        Err(error) => {
+                            let _ = store.log(
+                                id,
+                                Some(index),
+                                "warn",
+                                &format!("画面识别提取帧失败，已跳过：{error}"),
+                            );
+                            screen_failures.push(format!("提取帧失败：{error}"));
+                            continue;
+                        }
+                    };
+                    if frames.is_empty() {
+                        let _ =
+                            store.log(id, Some(index), "warn", "画面识别没有提取到任何帧，已跳过");
+                        screen_failures.push("没有提取到任何帧".into());
                         continue;
                     }
-                    if screen_chars + line.chars().count() > 8_000 {
-                        break;
+                    for (frame_index, (seconds, path)) in frames.iter().enumerate() {
+                        if token.is_cancelled() {
+                            return Err("已取消".into());
+                        }
+                        match super::screen::ocr_frame(path) {
+                            Ok(text) => {
+                                let text = text.trim().to_string();
+                                if !text.is_empty() {
+                                    ocr_chars += text.chars().count();
+                                    frame_rows.push(json!({"seconds": seconds, "text": text}));
+                                }
+                            }
+                            Err(error) => {
+                                let _ = store.log(
+                                    id,
+                                    Some(index),
+                                    "warn",
+                                    &format!("画面帧 {} OCR 失败：{error}", frame_index + 1),
+                                );
+                            }
+                        }
+                        if frame_index % 10 == 0 {
+                            store.progress(
+                                id,
+                                progress_for_step(&job, index, frame_index, frames.len()),
+                                &format!("画面 {}/{}", frame_index + 1, frames.len()),
+                            )?;
+                            emit(app, store, id);
+                        }
                     }
-                    screen_chars += line.chars().count();
-                    seen_lines.push(line.clone());
-                    screen_context.push_str(&format!("[{seconds}s] {line}\n"));
+                }
+                if frame_rows.is_empty() {
+                    let _ = store.log(id, Some(index), "warn", "画面识别没有读出任何文字，已跳过");
+                    screen_failures.push("没有读出任何文字".into());
+                    continue;
+                }
+                let artifact = json!({
+                    "frames": frame_rows,
+                    "chars": ocr_chars,
+                    "intervalSec": 10,
+                });
+                write_artifact(
+                    root,
+                    store,
+                    id,
+                    "screen",
+                    &format!("screen-{:02}.json", item_index + 1),
+                    "json",
+                    serde_json::to_string_pretty(&artifact)
+                        .unwrap_or_default()
+                        .as_bytes(),
+                    &json!({"frames": artifact["frames"].as_array().map(Vec::len).unwrap_or(0)})
+                        .to_string(),
+                );
+                if !screen_context.is_empty() {
+                    screen_context.push('\n');
+                }
+                screen_context.push_str(&format!(
+                    "画面 OCR（每 10 秒一帧，可能有误；第 {} 个视频）：\n",
+                    item_index + 1
+                ));
+                let mut seen_lines: Vec<String> = Vec::new();
+                let mut screen_chars = 0usize;
+                for row in artifact["frames"].as_array().cloned().unwrap_or_default() {
+                    let seconds = row
+                        .get("seconds")
+                        .and_then(serde_json::Value::as_u64)
+                        .unwrap_or(0);
+                    let text = row
+                        .get("text")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("");
+                    for line in super::screen::ui_evidence(text) {
+                        if seen_lines.iter().any(|item| item == &line) {
+                            continue;
+                        }
+                        if screen_chars + line.chars().count() > 8_000 {
+                            break;
+                        }
+                        screen_chars += line.chars().count();
+                        seen_lines.push(line.clone());
+                        screen_context.push_str(&format!("[{seconds}s] {line}\n"));
+                    }
                 }
             }
-        }
-        if screen_context.trim().is_empty() && !screen_failures.is_empty() {
-            screen_reason = screen_failures.join("；");
-        }
-        let detail = if screen_context.trim().is_empty() {
-            if screen_reason.is_empty() {
-                "画面识别失败，已跳过".to_string()
-            } else {
-                format!("画面识别失败：{}", screen_reason.chars().take(120).collect::<String>())
+            if screen_context.trim().is_empty() && !screen_failures.is_empty() {
+                screen_reason = screen_failures.join("；");
             }
-        } else {
-            "画面已读取".to_string()
-        };
-        mark(store, app, id, index, "done", &detail, token)?;
+            let detail = if screen_context.trim().is_empty() {
+                if screen_reason.is_empty() {
+                    "画面识别失败，已跳过".to_string()
+                } else {
+                    format!(
+                        "画面识别失败：{}",
+                        screen_reason.chars().take(120).collect::<String>()
+                    )
+                }
+            } else {
+                "画面已读取".to_string()
+            };
+            mark(store, app, id, index, "done", &detail, token)?;
         }
     }
 
@@ -594,7 +768,11 @@ pub async fn run(
                 return Err("已取消".into());
             }
             let report = super::terms::normalize(&item.text, &glossary);
-            total_changes += report.changes.iter().map(|change| change.count).sum::<usize>();
+            total_changes += report
+                .changes
+                .iter()
+                .map(|change| change.count)
+                .sum::<usize>();
             total_reviews += report.reviews.len();
             let artifact = serde_json::to_string_pretty(&report).unwrap_or_default();
             item.text = report.text;
@@ -620,7 +798,11 @@ pub async fn run(
                     &format!(
                         "术语校正 {}：{} 处变更，{} 条待确认",
                         item_index + 1,
-                        report.changes.iter().map(|change| change.count).sum::<usize>(),
+                        report
+                            .changes
+                            .iter()
+                            .map(|change| change.count)
+                            .sum::<usize>(),
                         report.reviews.len()
                     ),
                 )?;
@@ -646,9 +828,19 @@ pub async fn run(
     if let Some(index) = find_step(&job, "refine") {
         mark(store, app, id, index, "running", "正在校对文稿", token)?;
         let total_items = items.len();
-        let _ = store.log(id, Some(index), "info", &format!("开始校对：{} 份文稿", total_items));
+        let _ = store.log(
+            id,
+            Some(index),
+            "info",
+            &format!("开始校对：{} 份文稿", total_items),
+        );
         for (item_index, item) in items.iter_mut().enumerate() {
-            let _ = store.log(id, Some(index), "info", &format!("校对第 {}/{} 份…", item_index + 1, total_items));
+            let _ = store.log(
+                id,
+                Some(index),
+                "info",
+                &format!("校对第 {}/{} 份…", item_index + 1, total_items),
+            );
             item.text = refine_text(
                 store,
                 id,
@@ -661,8 +853,18 @@ pub async fn run(
                 job.options.note_mode == "operation",
             )
             .await?;
-            store.log(id, Some(index), "info", &format!("校对稿 {}（{} 字）：
-{}", item_index + 1, item.text.chars().count(), item.text))?;
+            store.log(
+                id,
+                Some(index),
+                "info",
+                &format!(
+                    "校对稿 {}（{} 字）：
+{}",
+                    item_index + 1,
+                    item.text.chars().count(),
+                    item.text
+                ),
+            )?;
             write_artifact(
                 root,
                 store,
@@ -673,7 +875,11 @@ pub async fn run(
                 item.text.as_bytes(),
                 &json!({ "chars": item.text.chars().count() }).to_string(),
             );
-            store.progress(id, progress_for_step(&job, index, item_index, total_items), "校对完成")?;
+            store.progress(
+                id,
+                progress_for_step(&job, index, item_index, total_items),
+                "校对完成",
+            )?;
             emit(app, store, id);
         }
         mark(store, app, id, index, "done", "校对完成", token)?;
@@ -691,7 +897,20 @@ pub async fn run(
         if let Some(index) = find_step(&job, "gameguide") {
             mark(store, app, id, index, "running", "正在核对攻略", token)?;
             let text = join_items(&items);
-            let result = cached_generate(store, id, "gameguide", "gameguide", &ai, prompts::gameguide_system(), &title, &text, &mut usage, &cost, token).await?;
+            let result = cached_generate(
+                store,
+                id,
+                "gameguide",
+                "gameguide",
+                &ai,
+                prompts::gameguide_system(),
+                &title,
+                &text,
+                &mut usage,
+                &cost,
+                token,
+            )
+            .await?;
             body = result.content;
             mark(store, app, id, index, "done", "攻略完成", token)?;
         }
@@ -699,38 +918,54 @@ pub async fn run(
         if let Some(index) = find_step(&job, "mindmap") {
             mark(store, app, id, index, "running", "正在整理导图", token)?;
             let text = join_items(&items);
-            let result = cached_generate(store, id, "mindmap", "mindmap", &ai, &prompts::mindmap_system(options.mind_depth.max(2)), &title, &text, &mut usage, &cost, token).await?;
+            let result = cached_generate(
+                store,
+                id,
+                "mindmap",
+                "mindmap",
+                &ai,
+                &prompts::mindmap_system(options.mind_depth.max(2)),
+                &title,
+                &text,
+                &mut usage,
+                &cost,
+                token,
+            )
+            .await?;
             let outline = strip_leading_h1(&result.content);
             mindmap = Some(outline.clone());
-            body = format!("# {title}
+            body = format!(
+                "# {title}
 
-{outline}");
+{outline}"
+            );
             mark(store, app, id, index, "done", "导图完成", token)?;
         }
     } else {
         if let Some(index) = find_step(&job, "prompt") {
             mark(store, app, id, index, "running", "正在生成笔记", token)?;
             let styles = styles_for(&template_id, &options, &config.default_prompt);
-            let source_context = if options.note_mode == "operation" || options.screen_reader.trim() == "vision" {
-                let mut context = String::new();
-                if !job.source.description.trim().is_empty() {
-                    context.push_str("视频简介（作者提供的链接/说明）：\n");
-                    context.push_str(job.source.description.trim());
-                    context.push('\n');
-                }
-                if !options.source_notes.trim().is_empty() {
-                    context.push_str("用户补充（不是视频原话，只作为来源）：\n");
-                    context.push_str(options.source_notes.trim());
-                    context.push('\n');
-                }
-                if !screen_context.trim().is_empty() {
-                    context.push_str(screen_context.trim());
-                    context.push('\n');
-                }
-                context
-            } else {
-                String::new()
-            };
+            let source_context =
+                if options.note_mode == "operation" || options.screen_reader.trim() == "vision" {
+                    let mut context = String::new();
+                    if !job.source.description.trim().is_empty() {
+                        context.push_str("视频简介（作者提供的链接/说明）：\n");
+                        context.push_str(job.source.description.trim());
+                        context.push('\n');
+                    }
+                    if !options.source_notes.trim().is_empty() {
+                        context.push_str("用户补充（不是视频原话，只作为来源）：\n");
+                        context.push_str(options.source_notes.trim());
+                        context.push('\n');
+                    }
+                    if !screen_context.trim().is_empty() {
+                        context.push_str(screen_context.trim());
+                        context.push('\n');
+                    }
+                    context
+                } else {
+                    String::new()
+                };
             let mut item_notes: Vec<String> = Vec::new();
             for (item_index, item) in items.iter().enumerate() {
                 let note = generate_note(
@@ -750,16 +985,41 @@ pub async fn run(
                 )
                 .await?;
                 for variant in &note.0 {
-                    store.log(id, Some(index), "info", &format!("{} 原文（{} 字）：
-{}", variant.name, variant.body.chars().count(), variant.body))?;
+                    store.log(
+                        id,
+                        Some(index),
+                        "info",
+                        &format!(
+                            "{} 原文（{} 字）：
+{}",
+                            variant.name,
+                            variant.body.chars().count(),
+                            variant.body
+                        ),
+                    )?;
                 }
                 variants.extend(note.0);
                 item_notes.push(note.1);
-                store.progress(id, progress_for_step(&job, index, item_index, items.len()), "笔记生成中")?;
+                store.progress(
+                    id,
+                    progress_for_step(&job, index, item_index, items.len()),
+                    "笔记生成中",
+                )?;
                 emit(app, store, id);
             }
             body = if item_notes.len() > 1 {
-                merge_notes(store, id, "prompt:items:merge", &ai, &title, &item_notes, &mut usage, &cost, token).await?
+                merge_notes(
+                    store,
+                    id,
+                    "prompt:items:merge",
+                    &ai,
+                    &title,
+                    &item_notes,
+                    &mut usage,
+                    &cost,
+                    token,
+                )
+                .await?
             } else {
                 item_notes.into_iter().next().unwrap_or_default()
             };
@@ -777,14 +1037,38 @@ pub async fn run(
         if let Some(index) = find_step(&job, "chapter") {
             mark(store, app, id, index, "running", "正在切分章节", token)?;
             let text = join_items(&items);
-            let result = cached_generate(store, id, "chapter", "chapter", &ai, &prompts::chapter_system(&options.chapter, options.max_chapters.max(2)), &title, &text, &mut usage, &cost, token).await?;
+            let result = cached_generate(
+                store,
+                id,
+                "chapter",
+                "chapter",
+                &ai,
+                &prompts::chapter_system(&options.chapter, options.max_chapters.max(2)),
+                &title,
+                &text,
+                &mut usage,
+                &cost,
+                token,
+            )
+            .await?;
             body = result.content;
             mark(store, app, id, index, "done", "章节完成", token)?;
         }
         if let Some(index) = find_step(&job, "merge") {
             if items.len() > 1 {
                 mark(store, app, id, index, "running", "正在合并多份产物", token)?;
-                body = merge_notes(store, id, "merge", &ai, &title, &[body], &mut usage, &cost, token).await?;
+                body = merge_notes(
+                    store,
+                    id,
+                    "merge",
+                    &ai,
+                    &title,
+                    &[body],
+                    &mut usage,
+                    &cost,
+                    token,
+                )
+                .await?;
                 mark(store, app, id, index, "done", "合并完成", token)?;
             } else {
                 mark(store, app, id, index, "done", "单份素材，无需合并", token)?;
@@ -856,16 +1140,28 @@ pub async fn run(
     if job.template_id == "note-trace" {
         cost.apply(&mut usage);
         if let Some(index) = find_step(&job, "publish") {
-            mark(store, app, id, index, "done", "事实已更新，笔记正文未改写", token)?;
+            mark(
+                store,
+                app,
+                id,
+                index,
+                "done",
+                "事实已更新，笔记正文未改写",
+                token,
+            )?;
         }
         let result_body = if trace.is_empty() {
             "# 溯源完成
 
-没有提取到可外部核查的主张。".to_string()
+没有提取到可外部核查的主张。"
+                .to_string()
         } else {
-            format!("# 溯源完成
+            format!(
+                "# 溯源完成
 
-本次处理 {} 条主张，事实与来源已写入事实库；笔记正文未改写。", trace.len())
+本次处理 {} 条主张，事实与来源已写入事实库；笔记正文未改写。",
+                trace.len()
+            )
         };
         let result = JobResult {
             body: result_body,
@@ -894,28 +1190,36 @@ pub async fn run(
     if let Some(index) = find_step(&job, "agent_note") {
         let mut material_text = join_items(&items);
         if !job.source.description.trim().is_empty() {
-            material_text.push_str("
+            material_text.push_str(
+                "
 
 视频简介（作者提供的链接/说明）：
-");
+",
+            );
             material_text.push_str(job.source.description.trim());
         }
         if !job.options.source_notes.trim().is_empty() {
-            material_text.push_str("
+            material_text.push_str(
+                "
 
 用户补充（不是视频原话，只作为来源）：
-");
+",
+            );
             material_text.push_str(job.options.source_notes.trim());
         }
         if !screen_context.trim().is_empty() {
-            material_text.push_str("
+            material_text.push_str(
+                "
 
-");
+",
+            );
             material_text.push_str(screen_context.trim());
         } else if !screen_reason.trim().is_empty() {
-            material_text.push_str("
+            material_text.push_str(
+                "
 
-画面识别：本次没有可用的画面 OCR（");
+画面识别：本次没有可用的画面 OCR（",
+            );
             material_text.push_str(&screen_reason);
             material_text.push_str("）。涉及界面文字时写“素材未提供”，不要猜。");
         }
@@ -948,16 +1252,42 @@ pub async fn run(
                 .as_ref()
                 .map(|usage| format!("{}/{} tok", usage.prompt_tokens, usage.completion_tokens))
                 .unwrap_or_default();
-            let parts: Vec<String> = [stats, detail].into_iter().filter(|item| !item.is_empty()).collect();
-            let suffix = if parts.is_empty() { String::new() } else { format!(" · {}", parts.join(" · ")) };
-            let _ = store.log(id, Some(index), "info", &format!("#{} {label}{suffix}", turn.index + 1));
+            let parts: Vec<String> = [stats, detail]
+                .into_iter()
+                .filter(|item| !item.is_empty())
+                .collect();
+            let suffix = if parts.is_empty() {
+                String::new()
+            } else {
+                format!(" · {}", parts.join(" · "))
+            };
+            let _ = store.log(
+                id,
+                Some(index),
+                "info",
+                &format!("#{} {label}{suffix}", turn.index + 1),
+            );
         };
-        let hooks = note_engine::NoteEngineHooks { log: &log, turn: &turn };
-        let task = if task.trim().is_empty() { None } else { Some(task.as_str()) };
-        let engine_label = mode.map(|mode| mode.label).unwrap_or("AI 成稿（Rust 引擎）");
+        let hooks = note_engine::NoteEngineHooks {
+            log: &log,
+            turn: &turn,
+        };
+        let task = if task.trim().is_empty() {
+            None
+        } else {
+            Some(task.as_str())
+        };
+        let engine_label = mode
+            .map(|mode| mode.label)
+            .unwrap_or("AI 成稿（Rust 引擎）");
         mark(store, app, id, index, "running", engine_label, token)?;
         store.progress(id, 90, engine_label)?;
-        store.log(id, Some(index), "info", &format!("已启动 {engine_label}；不需要保持制作页打开"))?;
+        store.log(
+            id,
+            Some(index),
+            "info",
+            &format!("已启动 {engine_label}；不需要保持制作页打开"),
+        )?;
         emit(app, store, id);
         match note_engine::run(
             &ai,
@@ -1061,7 +1391,12 @@ pub async fn run(
         return Err("AI 成稿没有返回笔记正文".into());
     }
     if generic_title {
-        if let Some(title) = body.lines().find_map(|line| line.strip_prefix("# ")).map(str::trim).filter(|value| !value.is_empty()) {
+        if let Some(title) = body
+            .lines()
+            .find_map(|line| line.strip_prefix("# "))
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
             let _ = store.set_title(id, title);
             job.title = title.to_string();
         }
@@ -1092,7 +1427,9 @@ pub async fn run(
             "prompt",
             "operation-validate.json",
             "json",
-            serde_json::to_string_pretty(&report).unwrap_or_default().as_bytes(),
+            serde_json::to_string_pretty(&report)
+                .unwrap_or_default()
+                .as_bytes(),
             "{}",
         );
         let _ = store.log(
@@ -1134,7 +1471,9 @@ pub async fn run(
             "prompt",
             "technical-validate.json",
             "json",
-            serde_json::to_string_pretty(&report).unwrap_or_default().as_bytes(),
+            serde_json::to_string_pretty(&report)
+                .unwrap_or_default()
+                .as_bytes(),
             "{}",
         );
         let _ = store.log(
@@ -1171,8 +1510,7 @@ pub async fn run(
         ),
     );
     options.tags = tagging.tags.clone();
-    if job.options.note_mode == "operation"
-        && !options.tags.iter().any(|tag| tag == "形态/操作稿")
+    if job.options.note_mode == "operation" && !options.tags.iter().any(|tag| tag == "形态/操作稿")
     {
         options.tags.push("形态/操作稿".into());
     }
@@ -1425,7 +1763,11 @@ pub async fn run(
                 &cite_agent::CiteAgentOptions::default(),
             ) {
                 Ok(Some(report)) => {
-                    let pending = report.citations.iter().filter(|item| item.status == "candidate").count();
+                    let pending = report
+                        .citations
+                        .iter()
+                        .filter(|item| item.status == "candidate")
+                        .count();
                     let detail = if report.citations.is_empty() {
                         "没有可用出处".to_string()
                     } else if pending > 0 {
@@ -1437,7 +1779,15 @@ pub async fn run(
                     mark(store, app, id, index, "done", &detail, token)?;
                 }
                 Ok(None) => {
-                    mark(store, app, id, index, "done", "没有史源清单，未自动生成出处", token)?;
+                    mark(
+                        store,
+                        app,
+                        id,
+                        index,
+                        "done",
+                        "没有史源清单，未自动生成出处",
+                        token,
+                    )?;
                 }
                 Err(error) => {
                     let _ = store.log(id, Some(index), "error", &error);
@@ -1486,7 +1836,9 @@ async fn resolve_source(
     token: &CancellationToken,
 ) -> Result<Vec<Item>, String> {
     let temp = media::job_temp_dir(root, &job.id);
-    tokio::fs::create_dir_all(&temp).await.map_err(|error| error.to_string())?;
+    tokio::fs::create_dir_all(&temp)
+        .await
+        .map_err(|error| error.to_string())?;
     if job.source.kind == "bili" {
         // Rebuild from the source list on resume; the persisted source already
         // contains the videos from the previous attempt.
@@ -1529,7 +1881,12 @@ async fn resolve_source(
             // otherwise the note's 作者/UP tag points at the wrong person.
             let subscription_author = subscription_author(store, job);
             let pages = if job.source.pages.is_empty() {
-                preview.pages.first().cloned().into_iter().collect::<Vec<_>>()
+                preview
+                    .pages
+                    .first()
+                    .cloned()
+                    .into_iter()
+                    .collect::<Vec<_>>()
             } else {
                 preview
                     .pages
@@ -1555,29 +1912,35 @@ async fn resolve_source(
                     "cid": page.cid,
                     "index": index,
                 }))?;
-                let mut item = if let Some(item) = cached_source_item(store, &job.id, &key, &input_hash)? {
-                    item
-                } else {
-                    let audio_url = clients::bili_audio_url(&preview.bvid, page.cid).await?;
-                    let audio = temp.join(format!("bili-{index}.m4s"));
-                    clients::download_bili_audio(&audio_url, &audio, token).await?;
-                    let page_title = if preview.pages.len() > 1 {
-                        format!("{} · {}", preview.title, page.part)
+                let mut item =
+                    if let Some(item) = cached_source_item(store, &job.id, &key, &input_hash)? {
+                        item
                     } else {
-                        preview.title.clone()
+                        let audio_url = clients::bili_audio_url(&preview.bvid, page.cid).await?;
+                        let audio = temp.join(format!("bili-{index}.m4s"));
+                        clients::download_bili_audio(&audio_url, &audio, token).await?;
+                        let page_title = if preview.pages.len() > 1 {
+                            format!("{} · {}", preview.title, page.part)
+                        } else {
+                            preview.title.clone()
+                        };
+                        let item = Item {
+                            text: String::new(),
+                            audio: Some(audio),
+                            title: page_title,
+                            author: subscription_author
+                                .clone()
+                                .unwrap_or_else(|| preview.author.clone()),
+                            url: format!(
+                                "https://www.bilibili.com/video/{}?p={}",
+                                preview.bvid, page.page
+                            ),
+                            pubdate: preview.pubdate,
+                            duration: page.duration,
+                        };
+                        save_source_item(store, &job.id, &key, &input_hash, &item)?;
+                        item
                     };
-                    let item = Item {
-                        text: String::new(),
-                        audio: Some(audio),
-                        title: page_title,
-                        author: subscription_author.clone().unwrap_or_else(|| preview.author.clone()),
-                        url: format!("https://www.bilibili.com/video/{}?p={}", preview.bvid, page.page),
-                        pubdate: preview.pubdate,
-                        duration: page.duration,
-                    };
-                    save_source_item(store, &job.id, &key, &input_hash, &item)?;
-                    item
-                };
                 if let Some(author) = &subscription_author {
                     item.author = author.clone();
                 }
@@ -1600,8 +1963,15 @@ async fn resolve_source(
                 if token.is_cancelled() {
                     return Err("已取消".into());
                 }
-                let preview = clients::fetch_bili_preview(&format!("https://www.bilibili.com/video/{}", video.bvid)).await?;
-                let page = preview.pages.first().ok_or_else(|| format!("{} 没有分P", video.bvid))?;
+                let preview = clients::fetch_bili_preview(&format!(
+                    "https://www.bilibili.com/video/{}",
+                    video.bvid
+                ))
+                .await?;
+                let page = preview
+                    .pages
+                    .first()
+                    .ok_or_else(|| format!("{} 没有分P", video.bvid))?;
                 if job.source.description.trim().is_empty() {
                     job.source.description = preview.description.clone();
                 }
@@ -1613,24 +1983,25 @@ async fn resolve_source(
                     "cid": page.cid,
                     "index": index,
                 }))?;
-                let item = if let Some(item) = cached_source_item(store, &job.id, &key, &input_hash)? {
-                    item
-                } else {
-                    let audio_url = clients::bili_audio_url(&preview.bvid, page.cid).await?;
-                    let audio = temp.join(format!("favorite-{index}.m4s"));
-                    clients::download_bili_audio(&audio_url, &audio, token).await?;
-                    let item = Item {
-                        text: String::new(),
-                        audio: Some(audio),
-                        title: preview.title.clone(),
-                        author: preview.author.clone(),
-                        url: format!("https://www.bilibili.com/video/{}", preview.bvid),
-                        pubdate: preview.pubdate,
-                        duration: page.duration,
+                let item =
+                    if let Some(item) = cached_source_item(store, &job.id, &key, &input_hash)? {
+                        item
+                    } else {
+                        let audio_url = clients::bili_audio_url(&preview.bvid, page.cid).await?;
+                        let audio = temp.join(format!("favorite-{index}.m4s"));
+                        clients::download_bili_audio(&audio_url, &audio, token).await?;
+                        let item = Item {
+                            text: String::new(),
+                            audio: Some(audio),
+                            title: preview.title.clone(),
+                            author: preview.author.clone(),
+                            url: format!("https://www.bilibili.com/video/{}", preview.bvid),
+                            pubdate: preview.pubdate,
+                            duration: page.duration,
+                        };
+                        save_source_item(store, &job.id, &key, &input_hash, &item)?;
+                        item
                     };
-                    save_source_item(store, &job.id, &key, &input_hash, &item)?;
-                    item
-                };
                 if let Some(target) = job.source.videos.get_mut(index) {
                     target.title = item.title.clone();
                     target.author = item.author.clone();
@@ -1668,16 +2039,7 @@ async fn refine_text(
     for (part_index, chunk) in chunks.iter().enumerate() {
         let key = format!("refine:item:{item_index}:part:{part_index}");
         let result = checkpoint::cached_chat(
-            store,
-            job_id,
-            "refine",
-            &key,
-            system,
-            chunk,
-            ai,
-            usage,
-            cost,
-            token,
+            store, job_id, "refine", &key, system, chunk, ai, usage, cost, token,
         )
         .await?;
         output.push(result.content.trim().to_string());
@@ -1747,16 +2109,7 @@ async fn generate_note(
                 format!("标题：{title}\n\n素材：\n{chunk}")
             };
             let result = checkpoint::cached_chat(
-                store,
-                job_id,
-                "prompt",
-                &key,
-                &system,
-                &user,
-                ai,
-                usage,
-                cost,
-                token,
+                store, job_id, "prompt", &key, &system, &user, ai, usage, cost, token,
             )
             .await?;
             parts.push(result.content);
@@ -1768,7 +2121,19 @@ async fn generate_note(
             parts.into_iter().next().unwrap_or_default()
         };
         if style == "速览版" {
-            let section = add_xianyin(store, job_id, item_index, style_index, ai, item, &body, usage, cost, token).await?;
+            let section = add_xianyin(
+                store,
+                job_id,
+                item_index,
+                style_index,
+                ai,
+                item,
+                &body,
+                usage,
+                cost,
+                token,
+            )
+            .await?;
             body = insert_before_section(&body, "## 速查", &section);
         }
         if style_index == 0 {
@@ -1795,18 +2160,28 @@ async fn add_xianyin(
     cost: &CostModel,
     token: &CancellationToken,
 ) -> Result<String, String> {
-    let system = format!("{}
+    let system = format!(
+        "{}
 
 原文全文：
-{}", prompts::xianyin_system(), item.text);
+{}",
+        prompts::xianyin_system(),
+        item.text
+    );
     let key = format!("prompt:item:{item_index}:style:{style_index}:xianyin");
-    let result = checkpoint::cached_chat(store, job_id, "prompt", &key, &system, body, ai, usage, cost, token).await?;
+    let result = checkpoint::cached_chat(
+        store, job_id, "prompt", &key, &system, body, ai, usage, cost, token,
+    )
+    .await?;
     let content = result.content.trim();
     Ok(if content.starts_with("## 弦外之音") {
         content.to_string()
     } else {
-        format!("## 弦外之音
-{}", content)
+        format!(
+            "## 弦外之音
+{}",
+            content
+        )
     })
 }
 
@@ -1860,9 +2235,13 @@ fn insert_before_section(body: &str, marker: &str, section: &str) -> String {
             &body[index..]
         )
     } else {
-        format!("{}
+        format!(
+            "{}
 
-{}", body.trim_end(), section.trim())
+{}",
+            body.trim_end(),
+            section.trim()
+        )
     }
 }
 
@@ -1879,11 +2258,16 @@ async fn cached_generate(
     cost: &CostModel,
     token: &CancellationToken,
 ) -> Result<ChatResult, String> {
-    let user = format!("标题：{title}
+    let user = format!(
+        "标题：{title}
 
 素材：
-{text}");
-    checkpoint::cached_chat(store, job_id, step_key, unit_key, system, &user, ai, usage, cost, token).await
+{text}"
+    );
+    checkpoint::cached_chat(
+        store, job_id, step_key, unit_key, system, &user, ai, usage, cost, token,
+    )
+    .await
 }
 
 async fn merge_notes(
@@ -1900,16 +2284,33 @@ async fn merge_notes(
     if notes.len() <= 1 {
         return Ok(notes.first().cloned().unwrap_or_default());
     }
-    let user = format!("标题：{title}
+    let user = format!(
+        "标题：{title}
 
 以下是同一主题的多份笔记：
 
-{}", notes.join("
+{}",
+        notes.join(
+            "
 
 ---
 
-"));
-    let result = checkpoint::cached_chat(store, job_id, "prompt", key, prompts::merge_system(), &user, ai, usage, cost, token).await?;
+"
+        )
+    );
+    let result = checkpoint::cached_chat(
+        store,
+        job_id,
+        "prompt",
+        key,
+        prompts::merge_system(),
+        &user,
+        ai,
+        usage,
+        cost,
+        token,
+    )
+    .await?;
     Ok(result.content)
 }
 
@@ -1927,7 +2328,11 @@ fn styles_for(template_id: &str, options: &JobOptions, default_prompt: &str) -> 
         return vec!["成文版".into(), "速览版".into()];
     }
     let primary = if options.prompt.trim().is_empty() {
-        if default_prompt.trim().is_empty() { "成文版".to_string() } else { default_prompt.to_string() }
+        if default_prompt.trim().is_empty() {
+            "成文版".to_string()
+        } else {
+            default_prompt.to_string()
+        }
     } else {
         options.prompt.clone()
     };
@@ -1962,7 +2367,8 @@ fn strings(value: &Value, key: &str) -> Vec<String> {
         .map(|items| {
             let mut out = Vec::new();
             for item in items {
-                let Some(text) = item.as_str().map(str::trim).filter(|text| !text.is_empty()) else {
+                let Some(text) = item.as_str().map(str::trim).filter(|text| !text.is_empty())
+                else {
                     continue;
                 };
                 if !out.iter().any(|existing: &String| existing == text) {
@@ -1985,12 +2391,18 @@ fn normalize_facet(value: &str, prefix: &str) -> Option<String> {
 
 fn parse_tagging(content: &str) -> Result<TaggingResult, String> {
     let raw = clients::strip_fence(content);
-    let value: Value = serde_json::from_str(&raw).map_err(|error| format!("标签 JSON 无法解析：{error}"))?;
+    let value: Value =
+        serde_json::from_str(&raw).map_err(|error| format!("标签 JSON 无法解析：{error}"))?;
     let genre = value
         .get("genre")
         .and_then(Value::as_str)
         .map(str::trim)
-        .filter(|value| matches!(*value, "历史" | "技术" | "时事" | "访谈" | "教程" | "科普" | "观点"))
+        .filter(|value| {
+            matches!(
+                *value,
+                "历史" | "技术" | "时事" | "访谈" | "教程" | "科普" | "观点"
+            )
+        })
         .unwrap_or("其他")
         .to_string();
 
@@ -2023,7 +2435,12 @@ fn parse_tagging(content: &str) -> Result<TaggingResult, String> {
     } else {
         Vec::new()
     };
-    Ok(TaggingResult { genre, tags, people, periods })
+    Ok(TaggingResult {
+        genre,
+        tags,
+        people,
+        periods,
+    })
 }
 
 async fn tag_note(
@@ -2052,7 +2469,6 @@ async fn tag_note(
     parse_tagging(&result.content)
 }
 
-
 fn parse_drill(content: &str) -> Vec<DrillItem> {
     let raw = clients::strip_fence(content);
     let Ok(value) = serde_json::from_str::<Value>(&raw) else {
@@ -2071,7 +2487,13 @@ fn parse_drill(content: &str) -> Vec<DrillItem> {
             let options = item
                 .get("options")
                 .and_then(Value::as_array)
-                .map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
                 .unwrap_or_default();
             let answer = item
                 .get("answer")
@@ -2079,7 +2501,11 @@ fn parse_drill(content: &str) -> Vec<DrillItem> {
                     if let Some(text) = value.as_str() {
                         text.to_string()
                     } else if let Some(items) = value.as_array() {
-                        items.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("、")
+                        items
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join("、")
                     } else {
                         String::new()
                     }
@@ -2092,15 +2518,22 @@ fn parse_drill(content: &str) -> Vec<DrillItem> {
                     .map(str::to_string)
                     .unwrap_or_else(|| format!("q{}", index + 1)),
                 question,
-                kind: item.get("kind").and_then(Value::as_str).unwrap_or("single").to_string(),
+                kind: item
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .unwrap_or("single")
+                    .to_string(),
                 options,
                 answer,
-                note: item.get("note").and_then(Value::as_str).unwrap_or_default().to_string(),
+                note: item
+                    .get("note")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
             })
         })
         .collect()
 }
-
 
 fn strip_leading_h1(value: &str) -> String {
     let trimmed = value.trim_start();
@@ -2195,9 +2628,21 @@ fn emit(app: &AppHandle, store: &ProductionStore, id: &str) {
 }
 
 fn progress_for_step(job: &Job, index: usize, item: usize, total: usize) -> i64 {
-    let base = if job.steps.is_empty() { 0 } else { index as i64 * 100 / job.steps.len() as i64 };
-    let span = if job.steps.is_empty() { 100 } else { 100 / job.steps.len() as i64 };
-    base + if total == 0 { 0 } else { span * item as i64 / total as i64 }
+    let base = if job.steps.is_empty() {
+        0
+    } else {
+        index as i64 * 100 / job.steps.len() as i64
+    };
+    let span = if job.steps.is_empty() {
+        100
+    } else {
+        100 / job.steps.len() as i64
+    };
+    base + if total == 0 {
+        0
+    } else {
+        span * item as i64 / total as i64
+    }
 }
 
 fn join_items(items: &[Item]) -> String {
@@ -2245,7 +2690,9 @@ fn split_text(text: &str, max_chars: usize) -> Vec<String> {
         if paragraph.is_empty() {
             continue;
         }
-        if !current.is_empty() && current.chars().count() + paragraph.chars().count() + 2 > max_chars {
+        if !current.is_empty()
+            && current.chars().count() + paragraph.chars().count() + 2 > max_chars
+        {
             chunks.push(current.trim().to_string());
             current.clear();
         }
@@ -2286,11 +2733,23 @@ fn config_from_job(job: &Job, settings: &super::ProductionSettings) -> JobConfig
     }
 }
 
-fn estimate_cost(usage: &Usage, price: Option<&super::providers::PriceQuote>, settings: &super::ProductionSettings) -> f64 {
+fn estimate_cost(
+    usage: &Usage,
+    price: Option<&super::providers::PriceQuote>,
+    settings: &super::ProductionSettings,
+) -> f64 {
     let mut cost = 0.0;
     if let Some(price) = price {
-        let cache_read = if price.cache_read_priced { price.cache_read_cny } else { price.input_cny };
-        let cache_write = if price.cache_write_priced { price.cache_write_cny } else { price.input_cny };
+        let cache_read = if price.cache_read_priced {
+            price.cache_read_cny
+        } else {
+            price.input_cny
+        };
+        let cache_write = if price.cache_write_priced {
+            price.cache_write_cny
+        } else {
+            price.input_cny
+        };
         cost += usage.uncached_input_tokens as f64 / 1_000_000.0 * price.input_cny;
         cost += usage.cached_tokens as f64 / 1_000_000.0 * cache_read;
         cost += usage.cache_write_tokens as f64 / 1_000_000.0 * cache_write;
@@ -2376,7 +2835,8 @@ mod tests {
 
     #[test]
     fn subscription_author_overrides_joint_video_owner() {
-        let dir = std::env::temp_dir().join(format!("yebian-author-{}", uuid::Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yebian-author-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = ProductionStore::open(&dir.join("yebian.sqlite")).unwrap();
         let sub = store
@@ -2413,7 +2873,10 @@ mod tests {
                 &template,
             )
             .unwrap();
-        assert_eq!(subscription_author(&store, &job).as_deref(), Some("肝帝董佳宁"));
+        assert_eq!(
+            subscription_author(&store, &job).as_deref(),
+            Some("肝帝董佳宁")
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -2445,7 +2908,11 @@ mod tests {
         let mut quote = price();
         quote.cache_read_priced = false;
         quote.cache_write_priced = false;
-        let cost = estimate_cost(&usage, Some(&quote), &super::super::ProductionSettings::default());
+        let cost = estimate_cost(
+            &usage,
+            Some(&quote),
+            &super::super::ProductionSettings::default(),
+        );
         assert!((cost - 2.0).abs() < 1e-9, "got {cost}");
     }
 
@@ -2483,15 +2950,22 @@ mod tests {
 
 ## 速查
 - **条目**（数字）：说明";
-        let result = insert_before_section(body, "## 速查", "## 弦外之音
-作者在反讽。");
+        let result = insert_before_section(
+            body,
+            "## 速查",
+            "## 弦外之音
+作者在反讽。",
+        );
         assert!(result.find("## 弦外之音").unwrap() < result.find("## 速查").unwrap());
         assert!(result.contains("作者在反讽。"));
     }
 
     #[test]
     fn no_price_records_no_model_cost() {
-        let usage = Usage { completion_tokens: 1_000_000, ..Usage::default() };
+        let usage = Usage {
+            completion_tokens: 1_000_000,
+            ..Usage::default()
+        };
         let cost = estimate_cost(&usage, None, &super::super::ProductionSettings::default());
         assert_eq!(cost, 0.0);
     }

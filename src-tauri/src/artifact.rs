@@ -98,6 +98,11 @@ pub(crate) struct ArtifactFile {
     pub artifact_id: String,
     #[serde(default, alias = "note_id")]
     pub note_id: String,
+    /// Durable identity of the input source. Different production templates
+    /// that read the same video / file / text share this key, so their output
+    /// converges into revisions of one note instead of sibling notes.
+    #[serde(default)]
+    pub source_key: String,
     #[serde(default)]
     pub revision: i64,
     #[serde(default)]
@@ -143,6 +148,8 @@ pub(crate) struct ArtifactFile {
 pub struct StudioArtifact {
     pub artifact_id: String,
     pub note_id: String,
+    #[serde(default)]
+    pub source_key: String,
     pub note_rel_path: String,
     pub title: String,
     pub status: String,
@@ -347,6 +354,41 @@ pub(crate) fn registry_for_note(root: &Path, note_id: &str) -> Option<StudioArti
         .max_by_key(|artifact| artifact.revision)
 }
 
+/// Mark every registry entry pointing at a retired note path. The JSON file is
+/// rewritten in place instead of through `artifact_id`, because old producers
+/// did not always use the note id as the file name.
+pub(crate) fn set_artifact_status(root: &Path, note_rel_path: &str, status: &str) -> Result<usize, String> {
+    let dir = root.join(REGISTRY_DIR);
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Ok(0);
+    };
+    let mut changed = 0;
+    for entry in entries.filter_map(Result::ok) {
+        let path = entry.path();
+        if path.extension().map(|ext| ext != "json").unwrap_or(true) {
+            continue;
+        }
+        let Ok(raw) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&raw) else {
+            continue;
+        };
+        let matches = value
+            .get("noteRelPath")
+            .and_then(serde_json::Value::as_str)
+            == Some(note_rel_path);
+        if !matches {
+            continue;
+        }
+        value["status"] = serde_json::Value::String(status.to_string());
+        let text = serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?;
+        vault::write_atomic(&path, &text)?;
+        changed += 1;
+    }
+    Ok(changed)
+}
+
 fn merge(out: &mut Vec<StudioArtifact>, seen: &mut HashMap<String, usize>, artifact: StudioArtifact) {
     let key = artifact.note_rel_path.clone();
     if let Some(index) = seen.get(&key).copied() {
@@ -447,6 +489,7 @@ fn build(
     StudioArtifact {
         artifact_id,
         note_id,
+        source_key: file.source_key,
         note_rel_path,
         title,
         status,

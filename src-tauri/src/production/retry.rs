@@ -142,14 +142,26 @@ mod tests {
 
     #[test]
     fn classifies_actionable_failures() {
-        assert_eq!(classify("找不到可用的 ffmpeg（已检查 12 个位置）"), JobErrorKind::Dependency);
-        assert_eq!(classify("ffmpeg 提取音频失败（exit 1）"), JobErrorKind::Permanent);
+        assert_eq!(
+            classify("找不到可用的 ffmpeg（已检查 12 个位置）"),
+            JobErrorKind::Dependency
+        );
+        assert_eq!(
+            classify("ffmpeg 提取音频失败（exit 1）"),
+            JobErrorKind::Permanent
+        );
         assert_eq!(classify("还没有配置 AI API Key"), JobErrorKind::Auth);
         assert_eq!(classify("B站登录已过期，请重新扫码"), JobErrorKind::Auth);
         assert_eq!(classify("B站风控拦截（HTTP 412）"), JobErrorKind::Risk);
-        assert_eq!(classify("B站空间请求失败：请求超时"), JobErrorKind::Transient);
+        assert_eq!(
+            classify("B站空间请求失败：请求超时"),
+            JobErrorKind::Transient
+        );
         assert_eq!(classify("这个视频没有可用的分P"), JobErrorKind::Permanent);
-        assert_eq!(classify("任务模板不存在：old-template"), JobErrorKind::Permanent);
+        assert_eq!(
+            classify("任务模板不存在：old-template"),
+            JobErrorKind::Permanent
+        );
         assert_eq!(classify("已取消"), JobErrorKind::Cancelled);
     }
 
@@ -158,10 +170,19 @@ mod tests {
         let mut previous = 0;
         for attempt in 1..=8 {
             let delay = delay_ms(JobErrorKind::Transient, attempt);
-            assert!(delay >= 48_000, "attempt {attempt} delay too small: {delay}");
-            assert!(delay <= 29 * 3600_000, "attempt {attempt} delay too large: {delay}");
+            assert!(
+                delay >= 48_000,
+                "attempt {attempt} delay too small: {delay}"
+            );
+            assert!(
+                delay <= 29 * 3600_000,
+                "attempt {attempt} delay too large: {delay}"
+            );
             if attempt >= 2 {
-                assert!(delay > previous / 2, "backoff should not collapse at {attempt}");
+                assert!(
+                    delay > previous / 2,
+                    "backoff should not collapse at {attempt}"
+                );
             }
             previous = delay;
         }

@@ -5,25 +5,25 @@
 //! existing artifact outbox so the note/frontmatter/index rules stay identical
 //! to every other producer.
 
-pub(crate) mod clients;
+mod checkpoint;
+pub(crate) mod cite_agent;
 mod classify;
+pub(crate) mod clients;
 mod engine_mode;
 mod facts;
 mod history;
-pub(crate) mod cite_agent;
 mod history_ingest;
 mod history_search;
-pub(crate) mod source_search;
 mod media;
 mod note_engine;
 mod operation;
 mod pipeline;
 mod prompts;
 mod providers;
-mod checkpoint;
 mod publish;
 mod retry;
 mod screen;
+pub(crate) mod source_search;
 mod store;
 pub(crate) mod subscriptions;
 mod templates;
@@ -38,7 +38,7 @@ mod visual_style;
 pub(crate) mod web_fetch;
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -48,22 +48,34 @@ use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
 use crate::indexer::IndexService;
-use facts::FactStore;
 pub use cite_agent::{CiteReport, FillOriginalReport};
+use facts::FactStore;
+pub use facts::{
+    ConflictResolutionInput, Fact, FactCheck, FactConflictResolution, FactMerge, FactReview,
+    FactSplit,
+};
+use history::HistoryStore;
 pub use history::NoteCitation;
 pub use history::NoteCitationInput;
-use history::HistoryStore;
-pub use facts::{ConflictResolutionInput, Fact, FactCheck, FactConflictResolution, FactMerge, FactReview, FactSplit};
-pub use history::{CitationInput, EventDetail, EventInput, FactCitation, HistoryCandidate, HistoryEvent, LocalCorpusInput, LocalCorpusReport, PassageInput, Source, SourceChapter, SourceInput, SourcePage, SourcePassage, SourceReaderPage};
+pub use history::{
+    CitationInput, EventDetail, EventInput, FactCitation, HistoryCandidate, HistoryEvent,
+    LocalCorpusInput, LocalCorpusReport, PassageInput, Source, SourceChapter, SourceInput,
+    SourcePage, SourcePassage, SourceReaderPage,
+};
 pub use history_ingest::HistoryIngestReport;
-pub use source_search::{SourceSearchHit, SourceSearchLink, SourceSearchResult};
 use providers::PriceCatalog;
+pub use source_search::{SourceSearchHit, SourceSearchLink, SourceSearchResult};
 use store::ProductionStore;
 
-pub use clients::{BiliAccount, BiliFolder, BiliFollowing, BiliFollowingPage, BiliLoginPoll, BiliLoginStart, BiliUpProfile, BiliVideoPage, BiliVideoPreview};
+pub use clients::{
+    BiliAccount, BiliFolder, BiliFollowing, BiliFollowingPage, BiliLoginPoll, BiliLoginStart,
+    BiliUpProfile, BiliVideoPage, BiliVideoPreview,
+};
 pub use prompts::{PromptEntry, PromptVersion, builtin_prompts};
+pub use providers::{
+    AsrUsageSummary, BalanceResult, ModelList, ModelOption, PriceQuote, ProviderPreset,
+};
 pub use templates::{TemplateInfo, builtin_templates};
-pub use providers::{ProviderPreset, ModelList, ModelOption, BalanceResult, PriceQuote, AsrUsageSummary};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -171,12 +183,24 @@ pub struct JobOptions {
     pub screen_reader: String,
 }
 
-fn default_true() -> bool { true }
-fn default_max_chapters() -> u32 { 20 }
-fn default_trace_max() -> u32 { 5 }
-fn default_trace_claims() -> u32 { 10 }
-fn default_drill_count() -> u32 { 6 }
-fn default_mind_depth() -> u32 { 3 }
+fn default_true() -> bool {
+    true
+}
+fn default_max_chapters() -> u32 {
+    20
+}
+fn default_trace_max() -> u32 {
+    5
+}
+fn default_trace_claims() -> u32 {
+    10
+}
+fn default_drill_count() -> u32 {
+    6
+}
+fn default_mind_depth() -> u32 {
+    3
+}
 
 impl Default for JobOptions {
     fn default() -> Self {
@@ -501,10 +525,8 @@ fn job_cost(
     let same_engine = config
         .map(|item| item.asr_engine == fallback_asr_engine)
         .unwrap_or(true);
-    let use_fallback = applicable
-        && configured_price <= 0.0
-        && fallback_asr_price > 0.0
-        && same_engine;
+    let use_fallback =
+        applicable && configured_price <= 0.0 && fallback_asr_price > 0.0 && same_engine;
     let (price, stored_includes_asr, source) = if configured_price > 0.0 {
         (configured_price, true, "job")
     } else if use_fallback {
@@ -623,10 +645,46 @@ pub struct VersionEntry {
     pub id: String,
     pub kind: String,
     pub label: String,
+    /// True when the revision belongs to the note being read. False means it
+    /// came from an old same-source duplicate and can still be previewed or
+    /// restored into the current note.
+    pub is_current: bool,
+    /// True only for the generated revision that produced the note file the
+    /// reader is looking at. Historical backups stay in the same note but are
+    /// not labelled “当前”.
+    pub is_active: bool,
+    /// Human-readable origin: production recipe + model, or the automatic
+    /// snapshot reason for manual backups.
+    pub reason: String,
+    /// User-authored memo explaining why this version was produced.
+    pub note: String,
     pub revision: Option<i64>,
     pub chars: usize,
     pub bytes: u64,
     pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateNote {
+    pub note_id: String,
+    pub rel_path: String,
+    pub title: String,
+    pub chars: usize,
+    pub modified_at: i64,
+    /// Filled by the Tauri command from the annotation database. The
+    /// filesystem scanner deliberately does not depend on the user database.
+    pub annotation_count: usize,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionConsolidationReport {
+    pub merged: usize,
+    pub snapshots: Vec<String>,
+    pub trashed: Vec<String>,
+    pub skipped: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -885,9 +943,15 @@ pub struct SubscriptionInput {
     pub backfill: u32,
 }
 
-fn default_interval() -> u32 { 30 }
-fn default_subscription_template() -> String { "ai-note".into() }
-fn default_subscription_prompt() -> String { "速览版".into() }
+fn default_interval() -> u32 {
+    30
+}
+fn default_subscription_template() -> String {
+    "ai-note".into()
+}
+fn default_subscription_prompt() -> String {
+    "速览版".into()
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -1004,7 +1068,10 @@ pub async fn resolve_price(
 impl ProductionService {
     pub fn open(app: AppHandle, db_path: &Path, index: Arc<IndexService>) -> Result<Self, String> {
         let store = ProductionStore::open(db_path)?;
-        let cache_dir = db_path.parent().unwrap_or_else(|| Path::new(".")).join("production");
+        let cache_dir = db_path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join("production");
         std::fs::create_dir_all(&cache_dir).map_err(|error| error.to_string())?;
         let interrupted = store.recover_interrupted()?;
         for job in interrupted {
@@ -1050,7 +1117,11 @@ impl ProductionService {
         self.store.prompt_version(prompt_id, version)
     }
 
-    pub fn restore_prompt_version(&self, prompt_id: &str, version: i64) -> Result<PromptEntry, String> {
+    pub fn restore_prompt_version(
+        &self,
+        prompt_id: &str,
+        version: i64,
+    ) -> Result<PromptEntry, String> {
         self.store.restore_prompt_version(prompt_id, version)
     }
 
@@ -1065,7 +1136,8 @@ impl ProductionService {
         input_cny: f64,
         output_cny: f64,
     ) -> Result<ModelPrice, String> {
-        self.store.set_model_price(provider, model, input_cny, output_cny)
+        self.store
+            .set_model_price(provider, model, input_cny, output_cny)
     }
 
     pub fn delete_model_price(&self, provider: &str, model: &str) -> Result<(), String> {
@@ -1167,7 +1239,10 @@ impl ProductionService {
     }
 
     pub fn get_fact_required(&self, id: &str) -> Result<Fact, String> {
-        let mut fact = self.facts.get_fact(id)?.ok_or_else(|| "事实不存在".to_string())?;
+        let mut fact = self
+            .facts
+            .get_fact(id)?
+            .ok_or_else(|| "事实不存在".to_string())?;
         let mut one = vec![fact];
         self.history.attach_citation_counts(&mut one)?;
         fact = one.remove(0);
@@ -1198,7 +1273,10 @@ impl ProductionService {
         self.facts.list_conflict_resolutions()
     }
 
-    pub fn save_conflict_resolution(&self, input: &ConflictResolutionInput) -> Result<FactConflictResolution, String> {
+    pub fn save_conflict_resolution(
+        &self,
+        input: &ConflictResolutionInput,
+    ) -> Result<FactConflictResolution, String> {
         self.facts.save_conflict_resolution(input)
     }
 
@@ -1206,15 +1284,24 @@ impl ProductionService {
         self.facts.list_reviews()
     }
 
-    pub fn set_fact_review(&self, fact_id: &str, status: &str, note: &str) -> Result<Option<FactReview>, String> {
+    pub fn set_fact_review(
+        &self,
+        fact_id: &str,
+        status: &str,
+        note: &str,
+    ) -> Result<Option<FactReview>, String> {
         self.facts.set_review(fact_id, status, note)
     }
 
     pub async fn verify_fact(&self, id: &str) -> Result<Fact, String> {
-        let fact = self.facts.get_fact(id)?.ok_or_else(|| "事实不存在".to_string())?;
+        let fact = self
+            .facts
+            .get_fact(id)?
+            .ok_or_else(|| "事实不存在".to_string())?;
         let settings = self.store.settings();
         let key = self.store.ai_key(&settings.ai_provider);
-        if key.is_empty() && settings.ai_provider != "ollama" && settings.ai_provider != "lmstudio" {
+        if key.is_empty() && settings.ai_provider != "ollama" && settings.ai_provider != "lmstudio"
+        {
             return Err("还没有配置 AI API Key".into());
         }
         let search_key = self
@@ -1243,7 +1330,13 @@ impl ProductionService {
             provider: settings.search_provider.clone(),
             api_key: search_key,
         };
-        let price = resolve_price(&self.store, &self.cache_dir, &settings.ai_provider, &settings.ai_model).await;
+        let price = resolve_price(
+            &self.store,
+            &self.cache_dir,
+            &settings.ai_provider,
+            &settings.ai_model,
+        )
+        .await;
         let cost = checkpoint::CostModel {
             price,
             asr_price_per_minute: 0.0,
@@ -1288,10 +1381,15 @@ impl ProductionService {
         if body.is_empty() {
             return Err("笔记正文为空，无法溯源".into());
         }
-        let title = if input.title.trim().is_empty() { "笔记溯源".to_string() } else { input.title.trim().to_string() };
+        let title = if input.title.trim().is_empty() {
+            "笔记溯源".to_string()
+        } else {
+            input.title.trim().to_string()
+        };
         let settings = self.store.settings();
         let key = self.store.ai_key(&settings.ai_provider);
-        if key.is_empty() && settings.ai_provider != "ollama" && settings.ai_provider != "lmstudio" {
+        if key.is_empty() && settings.ai_provider != "ollama" && settings.ai_provider != "lmstudio"
+        {
             return Err("还没有配置 AI API Key".into());
         }
         let search_key = self
@@ -1320,15 +1418,29 @@ impl ProductionService {
             provider: settings.search_provider.clone(),
             api_key: search_key,
         };
-        let price = resolve_price(&self.store, &self.cache_dir, &settings.ai_provider, &settings.ai_model).await;
-        let cost = checkpoint::CostModel { price, asr_price_per_minute: 0.0 };
+        let price = resolve_price(
+            &self.store,
+            &self.cache_dir,
+            &settings.ai_provider,
+            &settings.ai_model,
+        )
+        .await;
+        let cost = checkpoint::CostModel {
+            price,
+            asr_price_per_minute: 0.0,
+        };
         let mut usage = Usage {
             currency: "CNY".into(),
             provider_currency: "USD".into(),
             ..Usage::default()
         };
         let token = CancellationToken::new();
-        let fixed_claims: Vec<String> = input.claims.iter().map(|claim| claim.trim().to_string()).filter(|claim| !claim.is_empty()).collect();
+        let fixed_claims: Vec<String> = input
+            .claims
+            .iter()
+            .map(|claim| claim.trim().to_string())
+            .filter(|claim| !claim.is_empty())
+            .collect();
         let options = if fixed_claims.is_empty() {
             trace_agent::TraceAgentOptions {
                 max_rounds: input.max_rounds.unwrap_or(14).clamp(4, 30) as usize,
@@ -1354,7 +1466,11 @@ impl ProductionService {
             &ai,
             &search,
             &options,
-            if fixed_claims.is_empty() { None } else { Some(fixed_claims.as_slice()) },
+            if fixed_claims.is_empty() {
+                None
+            } else {
+                Some(fixed_claims.as_slice())
+            },
             input.ignore_facts,
             &mut usage,
             &cost,
@@ -1374,19 +1490,25 @@ impl ProductionService {
         if body.is_empty() {
             return Err("笔记正文为空".into());
         }
-        let title = if input.title.trim().is_empty() { "笔记出处".to_string() } else { input.title.trim().to_string() };
+        let title = if input.title.trim().is_empty() {
+            "笔记出处".to_string()
+        } else {
+            input.title.trim().to_string()
+        };
         let options = cite_agent::CiteAgentOptions {
             max_rounds: 12,
             max_citations: input.max_citations.unwrap_or(6).clamp(1, 12) as usize,
         };
         // AI-note output carries a machine-readable claims block. Attach it
         // deterministically and skip the model/tool loop (and the API key).
-        if let Some(report) = cite_agent::run_claims_block(&self.history, note_id, body, &options)? {
+        if let Some(report) = cite_agent::run_claims_block(&self.history, note_id, body, &options)?
+        {
             return Ok(report);
         }
         let settings = self.store.settings();
         let key = self.store.ai_key(&settings.ai_provider);
-        if key.is_empty() && settings.ai_provider != "ollama" && settings.ai_provider != "lmstudio" {
+        if key.is_empty() && settings.ai_provider != "ollama" && settings.ai_provider != "lmstudio"
+        {
             return Err("还没有配置 AI API Key".into());
         }
         let ai = clients::AiConfig {
@@ -1397,15 +1519,35 @@ impl ProductionService {
             api_key: if key.is_empty() { "local".into() } else { key },
             retries: settings.retries,
         };
-        let price = resolve_price(&self.store, &self.cache_dir, &settings.ai_provider, &settings.ai_model).await;
-        let cost = checkpoint::CostModel { price, asr_price_per_minute: 0.0 };
+        let price = resolve_price(
+            &self.store,
+            &self.cache_dir,
+            &settings.ai_provider,
+            &settings.ai_model,
+        )
+        .await;
+        let cost = checkpoint::CostModel {
+            price,
+            asr_price_per_minute: 0.0,
+        };
         let mut usage = Usage {
             currency: "CNY".into(),
             provider_currency: "USD".into(),
             ..Usage::default()
         };
         let token = CancellationToken::new();
-        cite_agent::run(&self.history, note_id, &title, body, &ai, &options, &mut usage, &cost, &token).await
+        cite_agent::run(
+            &self.history,
+            note_id,
+            &title,
+            body,
+            &ai,
+            &options,
+            &mut usage,
+            &cost,
+            &token,
+        )
+        .await
     }
 
     pub fn note_citations(&self, note_id: &str) -> Result<Vec<NoteCitation>, String> {
@@ -1421,7 +1563,8 @@ impl ProductionService {
     pub async fn fill_citation_original(&self, id: &str) -> Result<FillOriginalReport, String> {
         let settings = self.store.settings();
         let key = self.store.ai_key(&settings.ai_provider);
-        if key.is_empty() && settings.ai_provider != "ollama" && settings.ai_provider != "lmstudio" {
+        if key.is_empty() && settings.ai_provider != "ollama" && settings.ai_provider != "lmstudio"
+        {
             return Err("还没有配置 AI API Key".into());
         }
         let ai = clients::AiConfig {
@@ -1449,8 +1592,17 @@ impl ProductionService {
                 api_key: search_key,
             })
         };
-        let price = resolve_price(&self.store, &self.cache_dir, &settings.ai_provider, &settings.ai_model).await;
-        let cost = checkpoint::CostModel { price, asr_price_per_minute: 0.0 };
+        let price = resolve_price(
+            &self.store,
+            &self.cache_dir,
+            &settings.ai_provider,
+            &settings.ai_model,
+        )
+        .await;
+        let cost = checkpoint::CostModel {
+            price,
+            asr_price_per_minute: 0.0,
+        };
         let token = CancellationToken::new();
         cite_agent::fill_original(&self.history, id, &ai, search.as_ref(), &cost, &token).await
     }
@@ -1459,7 +1611,12 @@ impl ProductionService {
         self.history.delete_note_citation(id)
     }
 
-    pub fn set_note_citation_original(&self, id: &str, text: &str, url: Option<&str>) -> Result<NoteCitation, String> {
+    pub fn set_note_citation_original(
+        &self,
+        id: &str,
+        text: &str,
+        url: Option<&str>,
+    ) -> Result<NoteCitation, String> {
         self.history.set_note_citation_original(id, text, url)
     }
 
@@ -1468,14 +1625,21 @@ impl ProductionService {
     }
 
     /// 历史事实的按需自动史料入库。AI 可选：没有 Key 时仍可用逐字重合兜底。
-    pub async fn ingest_fact_history(&self, id: &str, force: bool) -> Result<HistoryIngestReport, String> {
+    pub async fn ingest_fact_history(
+        &self,
+        id: &str,
+        force: bool,
+    ) -> Result<HistoryIngestReport, String> {
         let fact = self.get_fact_required(id)?;
         if fact.domain != "history" {
             return Err("只有历史事实才走史料溯源；请先把事实归到历史事实".into());
         }
         let settings = self.store.settings();
         let key = self.store.ai_key(&settings.ai_provider);
-        let ai = if key.is_empty() && settings.ai_provider != "ollama" && settings.ai_provider != "lmstudio" {
+        let ai = if key.is_empty()
+            && settings.ai_provider != "ollama"
+            && settings.ai_provider != "lmstudio"
+        {
             None
         } else {
             Some(clients::AiConfig {
@@ -1487,7 +1651,13 @@ impl ProductionService {
                 retries: settings.retries,
             })
         };
-        let price = resolve_price(&self.store, &self.cache_dir, &settings.ai_provider, &settings.ai_model).await;
+        let price = resolve_price(
+            &self.store,
+            &self.cache_dir,
+            &settings.ai_provider,
+            &settings.ai_model,
+        )
+        .await;
         let cost = checkpoint::CostModel {
             price,
             asr_price_per_minute: 0.0,
@@ -1538,7 +1708,11 @@ impl ProductionService {
     }
 
     /// 用户从候选页面复制原文后补录。候选元数据预填，用户只粘贴原文。
-    pub async fn import_history_candidate(&self, candidate_id: &str, text: &str) -> Result<HistoryCandidate, String> {
+    pub async fn import_history_candidate(
+        &self,
+        candidate_id: &str,
+        text: &str,
+    ) -> Result<HistoryCandidate, String> {
         let candidate = self
             .history
             .candidate_by_id(candidate_id)?
@@ -1549,7 +1723,10 @@ impl ProductionService {
         }
         let settings = self.store.settings();
         let key = self.store.ai_key(&settings.ai_provider);
-        let ai = if key.is_empty() && settings.ai_provider != "ollama" && settings.ai_provider != "lmstudio" {
+        let ai = if key.is_empty()
+            && settings.ai_provider != "ollama"
+            && settings.ai_provider != "lmstudio"
+        {
             None
         } else {
             Some(clients::AiConfig {
@@ -1561,7 +1738,13 @@ impl ProductionService {
                 retries: settings.retries,
             })
         };
-        let price = resolve_price(&self.store, &self.cache_dir, &settings.ai_provider, &settings.ai_model).await;
+        let price = resolve_price(
+            &self.store,
+            &self.cache_dir,
+            &settings.ai_provider,
+            &settings.ai_model,
+        )
+        .await;
         let cost = checkpoint::CostModel {
             price,
             asr_price_per_minute: 0.0,
@@ -1716,7 +1899,8 @@ impl ProductionService {
         let (ffmpeg_path, blockers) = self.processing_blockers();
         let auto = self.auto_settings();
         let today_start = store::start_of_today_ms();
-        let (today_done, today_failed, last_success_at) = self.store.auto_stats(&vault, today_start)?;
+        let (today_done, today_failed, last_success_at) =
+            self.store.auto_stats(&vault, today_start)?;
         Ok(AutoHealth {
             enabled: auto.enabled,
             ready: blockers.is_empty(),
@@ -1738,13 +1922,64 @@ impl ProductionService {
 
     pub fn save_auto_settings(&self, input: &SaveAutoSettings) -> Result<AutoSettings, String> {
         let pairs = [
-            ("production.auto.enabled", input.enabled.map(|value| if value { "1".to_string() } else { "0".to_string() })),
-            ("production.auto.pause_on_budget", input.pause_on_budget.map(|value| if value { "1".to_string() } else { "0".to_string() })),
-            ("production.auto.max_per_check", input.max_per_check.map(|value| value.clamp(1, 10).to_string())),
-            ("production.auto.max_per_day", input.max_per_day.map(|value| value.clamp(1, 50).to_string())),
-            ("production.auto.default_interval", input.default_interval_minutes.map(|value| value.clamp(10, 24 * 60).to_string())),
-            ("production.auto.close_to_tray", input.close_to_tray.map(|value| if value { "1".to_string() } else { "0".to_string() })),
-            ("production.auto.autostart", input.autostart.map(|value| if value { "1".to_string() } else { "0".to_string() })),
+            (
+                "production.auto.enabled",
+                input.enabled.map(|value| {
+                    if value {
+                        "1".to_string()
+                    } else {
+                        "0".to_string()
+                    }
+                }),
+            ),
+            (
+                "production.auto.pause_on_budget",
+                input.pause_on_budget.map(|value| {
+                    if value {
+                        "1".to_string()
+                    } else {
+                        "0".to_string()
+                    }
+                }),
+            ),
+            (
+                "production.auto.max_per_check",
+                input
+                    .max_per_check
+                    .map(|value| value.clamp(1, 10).to_string()),
+            ),
+            (
+                "production.auto.max_per_day",
+                input
+                    .max_per_day
+                    .map(|value| value.clamp(1, 50).to_string()),
+            ),
+            (
+                "production.auto.default_interval",
+                input
+                    .default_interval_minutes
+                    .map(|value| value.clamp(10, 24 * 60).to_string()),
+            ),
+            (
+                "production.auto.close_to_tray",
+                input.close_to_tray.map(|value| {
+                    if value {
+                        "1".to_string()
+                    } else {
+                        "0".to_string()
+                    }
+                }),
+            ),
+            (
+                "production.auto.autostart",
+                input.autostart.map(|value| {
+                    if value {
+                        "1".to_string()
+                    } else {
+                        "0".to_string()
+                    }
+                }),
+            ),
         ];
         for (key, value) in pairs {
             if let Some(value) = value {
@@ -1764,7 +1999,8 @@ impl ProductionService {
     }
 
     pub fn list(&self, root: &Path) -> Result<Vec<Job>, String> {
-        self.store.list_jobs_for_vault(100, Some(&root.to_string_lossy()))
+        self.store
+            .list_jobs_for_vault(100, Some(&root.to_string_lossy()))
     }
 
     pub fn detail(&self, id: &str) -> Result<Option<JobDetail>, String> {
@@ -1790,7 +2026,10 @@ impl ProductionService {
     /// One poll for the live run page: job + graph + only the logs newer than
     /// the caller's cursor. Keeps the 800ms refresh from re-sending history.
     pub fn run_snapshot(&self, id: &str, after_log_id: i64) -> Result<serde_json::Value, String> {
-        let job = self.store.get_job(id)?.ok_or_else(|| "任务不存在".to_string())?;
+        let job = self
+            .store
+            .get_job(id)?
+            .ok_or_else(|| "任务不存在".to_string())?;
         let graph = self.store.run_graph(id)?;
         let logs = self.store.logs_after(id, after_log_id, 500)?;
         let last_log_id = logs.last().map(|log| log.id).unwrap_or(after_log_id);
@@ -1810,7 +2049,10 @@ impl ProductionService {
         };
         let metadata = std::fs::metadata(&path).map_err(|error| error.to_string())?;
         if metadata.len() > 4 * 1024 * 1024 {
-            return Err(format!("产物 {:.1} MB，超过预览上限", metadata.len() as f64 / 1024.0 / 1024.0));
+            return Err(format!(
+                "产物 {:.1} MB，超过预览上限",
+                metadata.len() as f64 / 1024.0 / 1024.0
+            ));
         }
         let bytes = std::fs::read(&path).map_err(|error| error.to_string())?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
@@ -1828,7 +2070,11 @@ impl ProductionService {
         if body.is_empty() {
             return Err("笔记正文为空，无法溯源".into());
         }
-        let title = if input.title.trim().is_empty() { "笔记溯源".into() } else { input.title.trim().to_string() };
+        let title = if input.title.trim().is_empty() {
+            "笔记溯源".into()
+        } else {
+            input.title.trim().to_string()
+        };
         let request = StartJobRequest {
             template_id: "note-trace".into(),
             title,
@@ -1861,7 +2107,8 @@ impl ProductionService {
         {
             return Err("操作稿目前只支持视频笔记和文稿笔记".into());
         }
-        if let Some(defaults) = engine_mode::resolve(&request.template_id).map(|mode| mode.defaults) {
+        if let Some(defaults) = engine_mode::resolve(&request.template_id).map(|mode| mode.defaults)
+        {
             if let Some(note_mode) = defaults.note_mode {
                 request.options.note_mode = note_mode.into();
             }
@@ -1897,7 +2144,12 @@ impl ProductionService {
         if request.options.extra_terms.len() > 50 {
             return Err("补充术语最多 50 条".into());
         }
-        if request.options.extra_terms.iter().any(|item| item.chars().count() > 120) {
+        if request
+            .options
+            .extra_terms
+            .iter()
+            .any(|item| item.chars().count() > 120)
+        {
             return Err("每条补充术语最多 120 字".into());
         }
         if request.options.source_notes.chars().count() > 20_000 {
@@ -1905,7 +2157,11 @@ impl ProductionService {
         }
         let template = templates::template(&request.template_id)
             .ok_or_else(|| format!("未知模板：{}", request.template_id))?;
-        if !template.sources.iter().any(|source| source == &request.source.kind) {
+        if !template
+            .sources
+            .iter()
+            .any(|source| source == &request.source.kind)
+        {
             return Err(format!("模板「{}」不支持这个来源", template.name));
         }
         if request.source.kind == "text" && request.source.text.trim().is_empty() {
@@ -1960,12 +2216,15 @@ impl ProductionService {
         let config = self.store.job_config(id)?;
         let config_ready = config.is_some();
         let current = self.store.settings();
-        let config_changed = config.as_ref().map(|item| {
-            item.provider != current.ai_provider
-                || item.model != current.ai_model
-                || item.base_url != current.ai_base_url
-                || item.default_prompt != current.default_prompt
-        }).unwrap_or(false);
+        let config_changed = config
+            .as_ref()
+            .map(|item| {
+                item.provider != current.ai_provider
+                    || item.model != current.ai_model
+                    || item.base_url != current.ai_base_url
+                    || item.default_prompt != current.default_prompt
+            })
+            .unwrap_or(false);
         let vault_matches = !job.vault_path.is_empty() && same_vault(&job.vault_path, root);
         let published = crate::artifact::registry_for_note(root, &job.note_id)
             .map(|item| !item.note_rel_path.is_empty() && root.join(&item.note_rel_path).is_file())
@@ -1973,7 +2232,8 @@ impl ProductionService {
         let mut saved_tokens = 0u64;
         let mut checkpoint_bytes = 0i64;
         let mut checkpoint_at = 0i64;
-        let mut groups: std::collections::BTreeMap<String, (usize, u64)> = std::collections::BTreeMap::new();
+        let mut groups: std::collections::BTreeMap<String, (usize, u64)> =
+            std::collections::BTreeMap::new();
         for row in &checkpoints {
             checkpoint_bytes += row.payload_bytes;
             checkpoint_at = checkpoint_at.max(row.updated_at);
@@ -1987,7 +2247,12 @@ impl ProductionService {
         let steps = groups
             .into_iter()
             .map(|(key, (units, tokens))| ResumeStepInfo {
-                label: job.steps.iter().find(|step| step.key == key).map(|step| step.label.clone()).unwrap_or_else(|| key.clone()),
+                label: job
+                    .steps
+                    .iter()
+                    .find(|step| step.key == key)
+                    .map(|step| step.label.clone())
+                    .unwrap_or_else(|| key.clone()),
                 key,
                 units,
                 tokens,
@@ -2057,14 +2322,22 @@ impl ProductionService {
 
     /// Rerun a finished job, optionally replacing its stored prompt first so an
     /// old recipe can be reprocessed with the current default.
-    pub fn retry_with_prompt(&self, root: &Path, id: &str, prompt: Option<&str>) -> Result<Job, String> {
+    pub fn retry_with_prompt(
+        &self,
+        root: &Path,
+        id: &str,
+        prompt: Option<&str>,
+    ) -> Result<Job, String> {
         let Some(existing) = self.store.get_job(id)? else {
             return Err("任务不存在".into());
         };
         if !existing.vault_path.is_empty() && !same_vault(&existing.vault_path, root) {
             return Err("这个任务属于另一个笔记库，切换回原库后才能重跑".into());
         }
-        if !matches!(existing.status.as_str(), "error" | "cancelled" | "interrupted" | "success") {
+        if !matches!(
+            existing.status.as_str(),
+            "error" | "cancelled" | "interrupted" | "success"
+        ) {
             return Err("任务当前状态不能重跑（可能正在运行）".into());
         }
         if let Some(prompt) = prompt.map(str::trim).filter(|value| !value.is_empty()) {
@@ -2197,7 +2470,12 @@ impl ProductionService {
         let token = CancellationToken::new();
         let reply = tokio::time::timeout(
             std::time::Duration::from_secs(20),
-            clients::chat(&config, "你是连接测试助手，只回复 OK。", "只回复 OK，不要解释。", &token),
+            clients::chat(
+                &config,
+                "你是连接测试助手，只回复 OK。",
+                "只回复 OK，不要解释。",
+                &token,
+            ),
         )
         .await
         .map_err(|_| "连接超时（20s），请检查地址、网络或模型".to_string())?
@@ -2219,99 +2497,264 @@ impl ProductionService {
     }
 
     pub fn versions(&self, root: &Path, note_id: &str) -> Result<Vec<VersionEntry>, String> {
-        let artifact = crate::artifact::registry_for_note(root, note_id)
+        let current_artifact = crate::artifact::registry_for_note(root, note_id)
             .ok_or_else(|| "没有找到这篇笔记的生成记录".to_string())?;
+        let active_revision = current_artifact.revision;
+        let notes = read_version_notes(root, note_id);
         let mut entries = Vec::new();
-        let outbox = root.join(crate::artifact::OUTBOX_DIR).join(note_id);
-        if let Ok(dirs) = std::fs::read_dir(&outbox) {
-            for entry in dirs.flatten() {
-                let Some(revision) = entry.file_name().to_str().and_then(|value| value.parse::<i64>().ok()) else { continue };
+        for source_note_id in self.store.source_note_ids(root, note_id) {
+            let is_current = source_note_id == note_id;
+            let outbox = root
+                .join(crate::artifact::OUTBOX_DIR)
+                .join(&source_note_id);
+            if let Ok(dirs) = std::fs::read_dir(&outbox) {
+              for entry in dirs.flatten() {
+                let Some(revision) = entry
+                    .file_name()
+                    .to_str()
+                    .and_then(|value| value.parse::<i64>().ok())
+                else {
+                    continue;
+                };
                 let note = entry.path().join("note.md");
                 if !entry.path().join("ACK").exists() {
                     continue;
                 }
-                let Ok(body) = std::fs::read_to_string(&note) else { continue };
-                let mut created_at = note.metadata().ok().and_then(|meta| meta.modified().ok()).and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok()).map(|duration| duration.as_millis() as i64).unwrap_or(0);
+                let Ok(body) = std::fs::read_to_string(&note) else {
+                    continue;
+                };
+                let mut created_at = note
+                    .metadata()
+                    .ok()
+                    .and_then(|meta| meta.modified().ok())
+                    .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|duration| duration.as_millis() as i64)
+                    .unwrap_or(0);
+                let mut reason = String::new();
                 if let Ok(raw) = std::fs::read_to_string(entry.path().join("artifact.json")) {
                     if let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) {
-                        if let Some(text) = value.get("generatedAt").and_then(serde_json::Value::as_str) {
+                        if let Some(text) =
+                            value.get("generatedAt").and_then(serde_json::Value::as_str)
+                        {
                             if let Ok(date) = chrono::DateTime::parse_from_rfc3339(text) {
                                 created_at = date.timestamp_millis();
                             }
                         }
+                        reason = version_reason(&value);
                     }
                 }
+                let id = if is_current {
+                    format!("gen:{revision}")
+                } else {
+                    format!("gen:{source_note_id}:{revision}")
+                };
                 entries.push(VersionEntry {
-                    id: format!("gen:{revision}"),
+                    note: notes.get(&id).cloned().unwrap_or_default(),
+                    id,
                     kind: "generated".into(),
-                    label: format!("生成 v{revision}"),
+                    label: if is_current { format!("生成 v{revision}") } else { format!("同源 v{revision}") },
+                    is_current,
+                    is_active: is_current && revision == active_revision,
+                    reason: if is_current {
+                        if reason.is_empty() { "生成稿".into() } else { reason }
+                    } else if reason.is_empty() {
+                        "同源旧笔记 · 生成稿".into()
+                    } else {
+                        format!("同源旧笔记 · {reason}")
+                    },
                     revision: Some(revision),
                     chars: body.chars().count(),
                     bytes: note.metadata().map(|meta| meta.len()).unwrap_or(0),
                     created_at,
                 });
+              }
             }
-        }
-        let manual_dir = root.join(".yebian").join("versions").join(note_id);
-        if let Ok(files) = std::fs::read_dir(&manual_dir) {
-            for entry in files.flatten() {
-                let Some(name) = entry.file_name().to_str().map(str::to_string) else { continue };
+            let manual_dir = root.join(".yebian").join("versions").join(&source_note_id);
+            if let Ok(files) = std::fs::read_dir(&manual_dir) {
+              for entry in files.flatten() {
+                let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+                    continue;
+                };
                 if !name.starts_with("manual-") || !name.ends_with(".md") {
                     continue;
                 }
                 let path = entry.path();
-                let Ok(body) = std::fs::read_to_string(&path) else { continue };
-                let created_at = path.metadata().ok().and_then(|meta| meta.modified().ok()).and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok()).map(|duration| duration.as_millis() as i64).unwrap_or(0);
+                let Ok(body) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                let created_at = path
+                    .metadata()
+                    .ok()
+                    .and_then(|meta| meta.modified().ok())
+                    .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|duration| duration.as_millis() as i64)
+                    .unwrap_or(0);
+                let id = if is_current {
+                    format!("manual:{name}")
+                } else {
+                    format!("manual:{source_note_id}:{name}")
+                };
+                let consolidated = name.starts_with("manual-consolidated-");
                 entries.push(VersionEntry {
-                    id: format!("manual:{name}"),
+                    note: notes.get(&id).cloned().unwrap_or_default(),
+                    id,
                     kind: "manual".into(),
-                    label: "手改备份".into(),
+                    label: if consolidated {
+                        if is_current { "旧稿备份".into() } else { "同源旧稿".into() }
+                    } else if is_current {
+                        "手改备份".into()
+                    } else {
+                        "同源备份".into()
+                    },
+                    is_current,
+                    is_active: false,
+                    reason: if consolidated {
+                        if is_current { "同源旧稿收敛".into() } else { "同源旧笔记 · 收敛备份".into() }
+                    } else if is_current {
+                        "覆盖或恢复前自动备份".into()
+                    } else {
+                        "同源旧笔记 · 覆盖或恢复前自动备份".into()
+                    },
                     revision: None,
-                    chars: body.chars().count(),
+                    chars: crate::outbox::body_only(&body).chars().count(),
                     bytes: path.metadata().map(|meta| meta.len()).unwrap_or(0),
                     created_at,
                 });
+              }
             }
         }
-        entries.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-        let _ = artifact;
+        entries.sort_by(|a, b| {
+            b.is_active
+                .cmp(&a.is_active)
+                .then_with(|| b.is_current.cmp(&a.is_current))
+                .then_with(|| b.created_at.cmp(&a.created_at))
+        });
         Ok(entries)
     }
 
-    pub fn version_content(&self, root: &Path, note_id: &str, version_id: &str) -> Result<String, String> {
+    pub fn duplicate_notes(&self, root: &Path, note_id: &str) -> Result<Vec<DuplicateNote>, String> {
+        duplicate_note_files(root, note_id)
+    }
+
+    /// Move same-source duplicate files into the version history. `blocked`
+    /// contains note ids that still own annotations and must not be retired
+    /// automatically. A blocked file is reported, not touched.
+    pub fn consolidate_versions(
+        &self,
+        root: &Path,
+        note_id: &str,
+        blocked: &[String],
+    ) -> Result<VersionConsolidationReport, String> {
+        let report = consolidate_note_versions(root, note_id, blocked)?;
+        if !report.trashed.is_empty() {
+            if let Err(error) = self.index.remove_wait(root, report.trashed.clone()) {
+                log::warn!("index after version consolidation failed: {error}");
+            }
+        }
+        Ok(report)
+    }
+
+    pub fn annotate_version(
+        &self,
+        root: &Path,
+        note_id: &str,
+        version_id: &str,
+        note: &str,
+    ) -> Result<(), String> {
+        let entries = self.versions(root, note_id)?;
+        if !entries.iter().any(|entry| entry.id == version_id) {
+            return Err("版本不存在".into());
+        }
+        write_version_note(root, note_id, version_id, note)
+    }
+
+    pub fn version_content(
+        &self,
+        root: &Path,
+        note_id: &str,
+        version_id: &str,
+    ) -> Result<String, String> {
         crate::artifact::registry_for_note(root, note_id)
             .ok_or_else(|| "没有找到这篇笔记的生成记录".to_string())?;
-        if let Some(revision) = version_id.strip_prefix("gen:").and_then(|value| value.parse::<i64>().ok()) {
-            return crate::outbox::generated_note(root, note_id, revision);
+        if let Some(rest) = version_id.strip_prefix("gen:") {
+            if let Some((source_note, revision)) = rest.rsplit_once(':') {
+                if source_note.starts_with("yn-")
+                    && !source_note.contains('/')
+                    && !source_note.contains('\\')
+                {
+                    if let Ok(revision) = revision.parse::<i64>() {
+                        return crate::outbox::generated_note(root, source_note, revision);
+                    }
+                }
+            }
+            if let Ok(revision) = rest.parse::<i64>() {
+                return crate::outbox::generated_note(root, note_id, revision);
+            }
         }
-        if let Some(name) = version_id.strip_prefix("manual:") {
-            if name.starts_with("manual-") && name.ends_with(".md") && std::path::Path::new(name).file_name().map(|value| value.to_string_lossy() == name).unwrap_or(false) {
-                return std::fs::read_to_string(root.join(".yebian").join("versions").join(note_id).join(name))
-                    .map_err(|error| error.to_string());
+        if let Some(rest) = version_id.strip_prefix("manual:") {
+            let (source_note, name) = rest
+                .rsplit_once(':')
+                .filter(|(source_note, _)| {
+                    source_note.starts_with("yn-")
+                        && !source_note.contains('/')
+                        && !source_note.contains('\\')
+                })
+                .unwrap_or((note_id, rest));
+            if name.starts_with("manual-")
+                && name.ends_with(".md")
+                && std::path::Path::new(name)
+                    .file_name()
+                    .map(|value| value.to_string_lossy() == name)
+                    .unwrap_or(false)
+            {
+                return std::fs::read_to_string(
+                    root.join(".yebian")
+                        .join("versions")
+                        .join(source_note)
+                        .join(name),
+                )
+                .map_err(|error| error.to_string());
             }
         }
         Err("版本不存在".into())
     }
 
-    pub fn restore_version(&self, root: &Path, note_id: &str, version_id: &str) -> Result<String, String> {
+    pub fn restore_version(
+        &self,
+        root: &Path,
+        note_id: &str,
+        version_id: &str,
+    ) -> Result<String, String> {
         let artifact = crate::artifact::registry_for_note(root, note_id)
             .ok_or_else(|| "没有找到这篇笔记的生成记录".to_string())?;
         let target = root.join(&artifact.note_rel_path);
         let content = self.version_content(root, note_id, version_id)?;
-        if target.is_file() {
-            crate::outbox::snapshot_note(root, &target, note_id)?;
-        }
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }
-        crate::vault::write_atomic(&target, &content)?;
+        let next = if target.is_file() {
+            let current = std::fs::read_to_string(&target).map_err(|error| error.to_string())?;
+            crate::outbox::snapshot_note(root, &target, note_id)?;
+            restore_body_into_current(&current, &content)
+        } else {
+            content
+        };
+        crate::vault::write_atomic(&target, &next)?;
         self.index.delta_wait(root, vec![target])?;
         Ok(artifact.note_rel_path)
     }
 
-    pub fn conflict_check(&self, root: &Path, request: &StartJobRequest) -> Result<Option<ConflictInfo>, String> {
-        let note_id = ProductionStore::note_id_for(&request.template_id, &request.source);
-        let Some(artifact) = crate::artifact::registry_for_note(root, &note_id) else { return Ok(None) };
+    pub fn conflict_check(
+        &self,
+        root: &Path,
+        request: &StartJobRequest,
+    ) -> Result<Option<ConflictInfo>, String> {
+        let note_id =
+            self.store
+                .resolve_note_id(root, &request.template_id, &request.source);
+        let Some(artifact) = crate::artifact::registry_for_note(root, &note_id) else {
+            return Ok(None);
+        };
         let path = root.join(&artifact.note_rel_path);
         if !path.is_file() {
             return Ok(None);
@@ -2325,11 +2768,18 @@ impl ProductionService {
         )
         .ok()
         .or_else(|| crate::outbox::latest_generated(root, &note_id).map(|(_, body)| body));
-        let Some(generated_body) = generated_body else { return Ok(None) };
+        let Some(generated_body) = generated_body else {
+            return Ok(None);
+        };
         let current = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
         let current_body = crate::outbox::body_only(&current);
         let normalize = |value: &str| value.replace("\r\n", "\n").trim().to_string();
         let edited = normalize(&current_body) != normalize(&generated_body);
+        // A clean rerun is a new revision, not a conflict. Only ask when the
+        // user changed the published note after generation.
+        if !edited {
+            return Ok(None);
+        }
         Ok(Some(ConflictInfo {
             note_id,
             title: artifact.title,
@@ -2374,10 +2824,18 @@ impl ProductionService {
                     continue;
                 }
                 cleared_bytes += path_size(&path);
-                let _ = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+                let _ = if path.is_dir() {
+                    std::fs::remove_dir_all(&path)
+                } else {
+                    std::fs::remove_file(&path)
+                };
             }
         }
-        Ok(ClearTempResult { cleared_bytes, kept_jobs, kept_bytes })
+        Ok(ClearTempResult {
+            cleared_bytes,
+            kept_jobs,
+            kept_bytes,
+        })
     }
 
     pub fn clear_finished(&self, root: &Path) -> Result<usize, String> {
@@ -2385,7 +2843,10 @@ impl ProductionService {
     }
 
     pub fn clear_resumable(&self, root: &Path) -> Result<usize, String> {
-        let ids = self.store.job_ids_with_status(&["error", "cancelled", "interrupted"], Some(&root.to_string_lossy()))?;
+        let ids = self.store.job_ids_with_status(
+            &["error", "cancelled", "interrupted"],
+            Some(&root.to_string_lossy()),
+        )?;
         for id in &ids {
             publish::cleanup_temp(root, id);
         }
@@ -2413,10 +2874,22 @@ impl ProductionService {
         let catalog = PriceCatalog::load(&self.cache_dir, false)
             .await
             .unwrap_or_else(|_| PriceCatalog::empty());
-        let mut list = providers::fetch_models(&preset, base_url, &key, settings.ai_exchange_rate, &catalog, false).await?;
+        let mut list = providers::fetch_models(
+            &preset,
+            base_url,
+            &key,
+            settings.ai_exchange_rate,
+            &catalog,
+            false,
+        )
+        .await?;
         if catalog.is_empty() {
             let note = "价目目录暂时不可用：只记录 token，不显示金额";
-            list.warning = if list.warning.is_empty() { note.into() } else { format!("{}；{note}", list.warning) };
+            list.warning = if list.warning.is_empty() {
+                note.into()
+            } else {
+                format!("{}；{note}", list.warning)
+            };
         }
         Ok(list)
     }
@@ -2491,7 +2964,10 @@ impl ProductionService {
                 self.store.set_setting("production.bili.cookies", cookies)?;
             }
             if let Some(account) = &result.account {
-                self.store.set_setting("production.bili.account", &serde_json::to_string(account).map_err(|e| e.to_string())?)?;
+                self.store.set_setting(
+                    "production.bili.account",
+                    &serde_json::to_string(account).map_err(|e| e.to_string())?,
+                )?;
             }
             // 登录恢复后，不要等 6 小时的 auth backoff。
             let _ = self.store.wake_subscriptions_after_login();
@@ -2514,28 +2990,59 @@ impl ProductionService {
     }
 
     pub async fn bili_favorites(&self) -> Result<Vec<BiliFolder>, String> {
-        let cookies = self.store.get_setting("production.bili.cookies").ok().flatten().unwrap_or_default();
+        let cookies = self
+            .store
+            .get_setting("production.bili.cookies")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
         clients::fetch_bili_folders(&cookies).await
     }
 
     pub async fn bili_followings(&self, page: u32) -> Result<BiliFollowingPage, String> {
-        let cookies = self.store.get_setting("production.bili.cookies").ok().flatten().unwrap_or_default();
-        let account = self.bili_account().ok_or_else(|| "B站还没有登录".to_string())?;
+        let cookies = self
+            .store
+            .get_setting("production.bili.cookies")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let account = self
+            .bili_account()
+            .ok_or_else(|| "B站还没有登录".to_string())?;
         clients::fetch_bili_followings(&cookies, account.mid, page).await
     }
 
-    pub async fn bili_folder_videos(&self, media_id: i64, page: u32) -> Result<BiliVideoPage, String> {
-        let cookies = self.store.get_setting("production.bili.cookies").ok().flatten().unwrap_or_default();
+    pub async fn bili_folder_videos(
+        &self,
+        media_id: i64,
+        page: u32,
+    ) -> Result<BiliVideoPage, String> {
+        let cookies = self
+            .store
+            .get_setting("production.bili.cookies")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
         clients::fetch_bili_folder_videos(&cookies, media_id, page).await
     }
 
     pub async fn bili_watch_later(&self) -> Result<Vec<BiliVideoRef>, String> {
-        let cookies = self.store.get_setting("production.bili.cookies").ok().flatten().unwrap_or_default();
+        let cookies = self
+            .store
+            .get_setting("production.bili.cookies")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
         clients::fetch_bili_watch_later(&cookies).await
     }
 
     pub async fn bili_history(&self) -> Result<Vec<BiliVideoRef>, String> {
-        let cookies = self.store.get_setting("production.bili.cookies").ok().flatten().unwrap_or_default();
+        let cookies = self
+            .store
+            .get_setting("production.bili.cookies")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
         clients::fetch_bili_history(&cookies).await
     }
 
@@ -2545,8 +3052,15 @@ impl ProductionService {
 }
 
 fn same_vault(stored: &str, current: &Path) -> bool {
-    let left = stored.replace('\\', "/").trim_end_matches('/').to_lowercase();
-    let right = current.to_string_lossy().replace('\\', "/").trim_end_matches('/').to_lowercase();
+    let left = stored
+        .replace('\\', "/")
+        .trim_end_matches('/')
+        .to_lowercase();
+    let right = current
+        .to_string_lossy()
+        .replace('\\', "/")
+        .trim_end_matches('/')
+        .to_lowercase();
     left == right
 }
 
@@ -2603,7 +3117,17 @@ impl ProductionServiceHandle {
             Ok(permit) => permit,
             Err(_) => return,
         };
-        let result = pipeline::run(&self.app, &self.store, &self.facts, &self.history, &self.cache_dir, &root, &id, &token).await;
+        let result = pipeline::run(
+            &self.app,
+            &self.store,
+            &self.facts,
+            &self.history,
+            &self.cache_dir,
+            &root,
+            &id,
+            &token,
+        )
+        .await;
         drop(permit);
         let mut auto_failed = false;
         match result {
@@ -2627,7 +3151,8 @@ impl ProductionServiceHandle {
                         if job.status == "error" {
                             let kind = retry::classify(&error);
                             if kind.retryable() {
-                                let delay = retry::delay_ms(kind, job.retry_count.saturating_add(1));
+                                let delay =
+                                    retry::delay_ms(kind, job.retry_count.saturating_add(1));
                                 let next = store::now_ms().saturating_add(delay);
                                 let _ = self.store.schedule_retry(&id, kind.as_str(), next);
                                 let _ = self.store.mark_seen_result(
@@ -2638,10 +3163,14 @@ impl ProductionServiceHandle {
                                     true,
                                 );
                             } else {
-                                let _ = self.store.mark_seen_result(&id, "cancelled", &error, 0, false);
+                                let _ =
+                                    self.store
+                                        .mark_seen_result(&id, "cancelled", &error, 0, false);
                             }
                         } else if job.status == "cancelled" {
-                            let _ = self.store.mark_seen_result(&id, "cancelled", "用户取消", 0, false);
+                            let _ =
+                                self.store
+                                    .mark_seen_result(&id, "cancelled", "用户取消", 0, false);
                         }
                     }
                 }
@@ -2656,18 +3185,893 @@ impl ProductionServiceHandle {
     }
 }
 
+/// Canonical-note preference when the registry path went stale: formal topic
+/// folders first, then `待整理`, then `更新待审`. Numbered copies such as
+/// `标题 (2).md` lose to the original filename, and the newest edit wins
+/// inside one tier.
+fn canonical_note_rank(rel_path: &str) -> u8 {
+    const TOPICS: &[&str] = &["历史/", "时事/", "科技/", "社会/", "游戏/"];
+    if TOPICS.iter().any(|prefix| rel_path.starts_with(prefix)) {
+        0
+    } else if rel_path.starts_with("待整理/") {
+        1
+    } else if rel_path.starts_with("更新待审/") {
+        2
+    } else if rel_path.starts_with("开发测试/") {
+        3
+    } else {
+        4
+    }
+}
+
+fn is_numbered_copy(rel_path: &str) -> bool {
+    let file = rel_path.rsplit('/').next().unwrap_or(rel_path);
+    let stem = file.strip_suffix(".md").unwrap_or(file);
+    let Some(open) = stem.rfind(|c: char| c == '(' || c == '（') else {
+        return false;
+    };
+    let tail = &stem[open + 1..];
+    let tail = tail
+        .strip_suffix(')')
+        .or_else(|| tail.strip_suffix('）'))
+        .unwrap_or(tail);
+    !tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit())
+}
+
+fn is_transcript_note(path: &Path, raw: &str) -> bool {
+    let file_type = crate::vault::front_scalar_of(raw, "类型")
+        .map(|value| value.trim().to_string())
+        .unwrap_or_default();
+    let file_title = crate::vault::front_scalar_of(raw, "标题")
+        .map(|value| value.trim().to_string())
+        .unwrap_or_default();
+    file_type.contains("转写")
+        || file_title.contains("转写")
+        || path
+            .file_stem()
+            .map(|value| value.to_string_lossy().contains("转写"))
+            .unwrap_or(false)
+}
+
+/// Front matter copied from Bilibili often carries the pasted title before the
+/// URL, adds a trailing slash, or keeps different share tokens. Compare the BV
+/// id when possible; otherwise ignore case and a trailing slash.
+fn normalize_source_url(url: &str) -> String {
+    let trimmed = url.trim();
+    let from_http = trimmed
+        .find("http")
+        .map(|index| &trimmed[index..])
+        .unwrap_or(trimmed);
+    if let Some(index) = from_http.find("BV") {
+        let id = from_http[index..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric())
+            .collect::<String>();
+        if id.len() >= 8 {
+            return id;
+        }
+    }
+    from_http.trim_end_matches('/').to_lowercase()
+}
+
+fn same_source_url(left: &str, right: &str) -> bool {
+    let left = normalize_source_url(left);
+    let right = normalize_source_url(right);
+    !left.is_empty() && left == right
+}
+
+fn select_canonical_note_file(root: &Path, note_id: &str) -> Result<String, String> {
+    let mut candidates = crate::vault::walk_notes(root)
+        .into_iter()
+        .filter(|path| {
+            std::fs::read_to_string(path)
+                .ok()
+                .and_then(|raw| crate::vault::front_id_of(&raw))
+                .as_deref()
+                == Some(note_id)
+        })
+        .collect::<Vec<_>>();
+    candidates.sort_by(|left, right| {
+        let left_rel = crate::vault::rel_path(left, root);
+        let right_rel = crate::vault::rel_path(right, root);
+        canonical_note_rank(&left_rel)
+            .cmp(&canonical_note_rank(&right_rel))
+            .then_with(|| is_numbered_copy(&left_rel).cmp(&is_numbered_copy(&right_rel)))
+            .then_with(|| crate::vault::mtime_ms(right).cmp(&crate::vault::mtime_ms(left)))
+            .then_with(|| left_rel.cmp(&right_rel))
+    });
+    candidates
+        .first()
+        .map(|path| crate::vault::rel_path(path, root))
+        .ok_or_else(|| "当前笔记文件不存在，无法确定要保留的版本".to_string())
+}
+
+/// Legacy notes predate the artifact registry. When such a note still has
+/// same-source copies, give it a minimal published artifact so the normal
+/// version history can own the consolidated snapshots.
+fn ensure_legacy_artifact(
+    root: &Path,
+    note_id: &str,
+) -> Result<crate::artifact::StudioArtifact, String> {
+    if let Some(existing) = crate::artifact::registry_for_note(root, note_id) {
+        return Ok(existing);
+    }
+    let note_rel_path = select_canonical_note_file(root, note_id)?;
+    let raw = std::fs::read_to_string(root.join(&note_rel_path)).unwrap_or_default();
+    let scalar = |key: &str| {
+        crate::vault::front_scalar_of(&raw, key)
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+    };
+    let title = scalar("标题").unwrap_or_else(|| {
+        std::path::Path::new(&note_rel_path)
+            .file_stem()
+            .map(|value| value.to_string_lossy().to_string())
+            .unwrap_or_else(|| "未命名".into())
+    });
+    let source_label = scalar("来源").unwrap_or_default();
+    let source_url = scalar("原始链接").unwrap_or_default();
+    let source_author = scalar("作者").unwrap_or_default();
+    let source = if source_label.is_empty() && source_url.is_empty() && source_author.is_empty() {
+        None
+    } else {
+        Some(crate::artifact::ArtifactSource {
+            kind: if source_label == "B站" {
+                "bili".into()
+            } else {
+                source_label.to_lowercase()
+            },
+            label: source_label,
+            url: source_url,
+            author: source_author,
+            published_at: scalar("发布日期").unwrap_or_default(),
+        })
+    };
+    let artifact = crate::artifact::StudioArtifact {
+        artifact_id: note_id.to_string(),
+        note_id: note_id.to_string(),
+        source_key: String::new(),
+        note_rel_path,
+        title,
+        status: "published".into(),
+        revision: 0,
+        generated_at: chrono::Utc::now().to_rfc3339(),
+        source,
+        run: None,
+        usage: None,
+        assets: Vec::new(),
+        note_exists: true,
+        annotation_count: 0,
+        derived: false,
+        error: None,
+    };
+    crate::outbox::write_registry(root, &artifact)?;
+    Ok(artifact)
+}
+
+/// Find files that are the same source as `note_id` but are not the canonical
+/// note. This includes legacy artifacts (matched by source key or URL) and
+/// older copies that reused the same front-matter id in another folder.
+pub fn duplicate_note_files(root: &Path, note_id: &str) -> Result<Vec<DuplicateNote>, String> {
+    let artifact = crate::artifact::registry_for_note(root, note_id);
+    let canonical_rel = match artifact.as_ref() {
+        Some(artifact)
+            if !artifact.note_rel_path.trim().is_empty()
+                && root.join(&artifact.note_rel_path).is_file() =>
+        {
+            artifact.note_rel_path.clone()
+        }
+        _ => select_canonical_note_file(root, note_id)?,
+    };
+    let source_key = artifact
+        .as_ref()
+        .map(|artifact| artifact.source_key.clone())
+        .unwrap_or_default();
+    let artifact_url = artifact
+        .as_ref()
+        .and_then(|artifact| artifact.source.as_ref())
+        .map(|source| source.url.clone())
+        .unwrap_or_default();
+    let canonical_raw = std::fs::read_to_string(root.join(&canonical_rel)).unwrap_or_default();
+    let source_url = crate::vault::front_scalar_of(&canonical_raw, "原始链接")
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or(artifact_url);
+    let canonical_title = crate::vault::front_scalar_of(&canonical_raw, "标题")
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .or_else(|| {
+            artifact
+                .as_ref()
+                .map(|artifact| artifact.title.trim().to_string())
+                .filter(|title| !title.is_empty())
+        })
+        .unwrap_or_default();
+    let canonical_type = crate::vault::front_scalar_of(&canonical_raw, "类型")
+        .map(|value| value.trim().to_string())
+        .unwrap_or_default();
+    let canonical_author = crate::vault::front_scalar_of(&canonical_raw, "作者")
+        .map(|value| value.trim().to_string())
+        .unwrap_or_default();
+    let registry = crate::artifact::read_registry(root);
+    let mut found: HashMap<String, DuplicateNote> = HashMap::new();
+
+    for item in &registry {
+        if item.note_rel_path.is_empty() || item.note_rel_path == canonical_rel {
+            continue;
+        }
+        let path = root.join(&item.note_rel_path);
+        if !path.is_file() {
+            continue;
+        }
+        let same_id = item.note_id == note_id;
+        let same_key = !source_key.is_empty() && item.source_key == source_key;
+        let same_url = item
+            .source
+            .as_ref()
+            .is_some_and(|source| same_source_url(&source.url, &source_url));
+        if !(same_id || same_key || same_url) {
+            continue;
+        }
+        let raw = std::fs::read_to_string(&path).unwrap_or_default();
+        if !same_id && is_transcript_note(&path, &raw) {
+            continue;
+        }
+        let reason = if same_id {
+            "同 ID 旧文件"
+        } else if same_key {
+            "同源旧稿"
+        } else {
+            "同 URL 旧稿"
+        };
+        let file_id = crate::vault::front_id_of(&raw).unwrap_or_else(|| item.note_id.clone());
+        insert_duplicate(&mut found, root, &path, &file_id, reason);
+    }
+
+    for path in crate::vault::walk_notes(root) {
+        let rel = crate::vault::rel_path(&path, root);
+        if rel == canonical_rel {
+            continue;
+        }
+        let Ok(raw) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let front_id = crate::vault::front_id_of(&raw);
+        if front_id.as_deref() == Some(note_id) {
+            insert_duplicate(&mut found, root, &path, note_id, "同 ID 旧文件");
+            continue;
+        }
+        if source_url.is_empty() {
+            continue;
+        }
+        let same_url = crate::vault::front_scalar_of(&raw, "原始链接")
+            .is_some_and(|value| same_source_url(&value, &source_url));
+        if !same_url {
+            continue;
+        }
+        let file_title = crate::vault::front_scalar_of(&raw, "标题")
+            .map(|value| value.trim().to_string())
+            .unwrap_or_default();
+        let file_author = crate::vault::front_scalar_of(&raw, "作者")
+            .map(|value| value.trim().to_string())
+            .unwrap_or_default();
+        if is_transcript_note(&path, &raw) {
+            continue;
+        }
+        let file_type = crate::vault::front_scalar_of(&raw, "类型")
+            .map(|value| value.trim().to_string())
+            .unwrap_or_default();
+        let same_title = crate::vault::front_scalar_of(&raw, "标题")
+            .is_some_and(|value| value.trim() == canonical_title);
+        let same_type = !canonical_type.is_empty() && file_type == canonical_type;
+        let same_author = !canonical_author.is_empty() && file_author == canonical_author;
+        if same_title || same_type || same_author {
+            let reason = if same_title { "同标题旧稿" } else { "同源旧稿" };
+            let file_id = front_id.unwrap_or_default();
+            insert_duplicate(&mut found, root, &path, &file_id, reason);
+        }
+    }
+
+    let mut entries = found.into_values().collect::<Vec<_>>();
+    entries.sort_by(|left, right| {
+        left.modified_at
+            .cmp(&right.modified_at)
+            .then_with(|| left.rel_path.cmp(&right.rel_path))
+    });
+    Ok(entries)
+}
+
+fn insert_duplicate(
+    found: &mut HashMap<String, DuplicateNote>,
+    root: &Path,
+    path: &Path,
+    note_id: &str,
+    reason: &str,
+) {
+    let rel_path = crate::vault::rel_path(path, root);
+    if found.contains_key(&rel_path) {
+        return;
+    }
+    let raw = std::fs::read_to_string(path).unwrap_or_default();
+    let title = path
+        .file_stem()
+        .map(|value| value.to_string_lossy().to_string())
+        .unwrap_or_else(|| rel_path.clone());
+    let modified_at = path
+        .metadata()
+        .ok()
+        .and_then(|meta| meta.modified().ok())
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0);
+    found.insert(
+        rel_path.clone(),
+        DuplicateNote {
+            note_id: note_id.to_string(),
+            rel_path,
+            title,
+            chars: crate::outbox::body_only(&raw).chars().count(),
+            modified_at,
+            annotation_count: 0,
+            reason: reason.to_string(),
+        },
+    );
+}
+
+fn consolidate_note_versions(
+    root: &Path,
+    note_id: &str,
+    blocked: &[String],
+) -> Result<VersionConsolidationReport, String> {
+    let duplicates = duplicate_note_files(root, note_id)?;
+    if !duplicates.is_empty() {
+        ensure_legacy_artifact(root, note_id)?;
+    }
+    let mut report = VersionConsolidationReport::default();
+    for duplicate in duplicates {
+        if blocked.iter().any(|id| id == &duplicate.note_id) {
+            report.skipped.push(format!("{}（有标注，未自动收敛）", duplicate.rel_path));
+            continue;
+        }
+        let source = root.join(duplicate.rel_path.replace('/', std::path::MAIN_SEPARATOR_STR));
+        let raw = match std::fs::read_to_string(&source) {
+            Ok(raw) => raw,
+            Err(error) => {
+                report
+                    .skipped
+                    .push(format!("{}（读取失败：{error}）", duplicate.rel_path));
+                continue;
+            }
+        };
+        let name = format!(
+            "manual-consolidated-{}-{}.md",
+            chrono::Utc::now().format("%Y%m%d-%H%M%S"),
+            &uuid::Uuid::new_v4().simple().to_string()[..6]
+        );
+        let snapshot_dir = root.join(".yebian").join("versions").join(note_id);
+        std::fs::create_dir_all(&snapshot_dir).map_err(|error| error.to_string())?;
+        let snapshot = snapshot_dir.join(&name);
+        crate::vault::write_atomic(&snapshot, &raw)?;
+        let version_id = format!("manual:{name}");
+        if let Err(error) = write_version_note(
+            root,
+            note_id,
+            &version_id,
+            &format!("同源旧稿收敛：{}", duplicate.rel_path),
+        ) {
+            let _ = std::fs::remove_file(&snapshot);
+            return Err(error);
+        }
+        match crate::ops::delete_entry(root, &duplicate.rel_path) {
+            Ok(_) => {
+                report.merged += 1;
+                report.snapshots.push(version_id);
+                report.trashed.push(duplicate.rel_path.clone());
+                if let Err(error) = crate::artifact::set_artifact_status(
+                    root,
+                    &duplicate.rel_path,
+                    "archived",
+                ) {
+                    log::warn!("failed to archive artifact registry: {error}");
+                }
+            }
+            Err(error) => {
+                let _ = std::fs::remove_file(&snapshot);
+                let _ = write_version_note(root, note_id, &version_id, "");
+                report
+                    .skipped
+                    .push(format!("{}（移入回收站失败：{error}）", duplicate.rel_path));
+            }
+        }
+    }
+    Ok(report)
+}
+
+fn version_notes_path(root: &Path, note_id: &str) -> PathBuf {
+    root.join(".yebian")
+        .join("versions")
+        .join(note_id)
+        .join("version-notes.json")
+}
+
+fn read_version_notes(root: &Path, note_id: &str) -> HashMap<String, String> {
+    std::fs::read_to_string(version_notes_path(root, note_id))
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn restore_body_into_current(current: &str, version: &str) -> String {
+    let current_body = crate::outbox::body_only(current);
+    let prefix_len = current.len().saturating_sub(current_body.len());
+    let version_body = crate::outbox::body_only(version);
+    format!("{}{}", &current[..prefix_len], version_body)
+}
+
+fn write_version_note(root: &Path, note_id: &str, version_id: &str, note: &str) -> Result<(), String> {
+    let mut notes = read_version_notes(root, note_id);
+    let note: String = note.trim().chars().take(500).collect();
+    if note.is_empty() {
+        notes.remove(version_id);
+    } else {
+        notes.insert(version_id.to_string(), note);
+    }
+    let path = version_notes_path(root, note_id);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let raw = serde_json::to_string_pretty(&notes).map_err(|error| error.to_string())?;
+    crate::vault::write_atomic(&path, &raw)
+}
+
+fn version_reason(value: &serde_json::Value) -> String {
+    let prompt = value
+        .pointer("/run/prompt")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .trim();
+    let project = value
+        .pointer("/run/projectName")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .trim();
+    let model = value
+        .pointer("/run/model")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .trim();
+    let mode = match project {
+        "ai-note" => "AI 成稿",
+        "tech-note" => "技术笔记",
+        "video-note" => "视频笔记",
+        "" => "",
+        other => other,
+    };
+    let recipe = if !prompt.is_empty() { prompt } else { mode };
+    let mut parts: Vec<&str> = Vec::new();
+    if !recipe.is_empty() {
+        parts.push(recipe);
+    }
+    if !model.is_empty() {
+        parts.push(model);
+    }
+    parts.join(" · ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::classify_model_error;
 
     #[test]
     fn classifies_model_connection_errors() {
-        assert!(classify_model_error("AI 接口 401 Unauthorized：bad key".into()).contains("Key 无效"));
-        assert!(classify_model_error("AI 接口 403 Forbidden：no access".into()).contains("没有该模型权限"));
+        assert!(
+            classify_model_error("AI 接口 401 Unauthorized：bad key".into()).contains("Key 无效")
+        );
+        assert!(
+            classify_model_error("AI 接口 403 Forbidden：no access".into())
+                .contains("没有该模型权限")
+        );
         assert!(classify_model_error("AI 接口 404 Not Found：no model".into()).contains("模型 ID"));
         assert!(classify_model_error("AI 接口 429 Too Many Requests".into()).contains("限流"));
-        assert!(classify_model_error("AI 请求失败：connection refused".into()).contains("连接失败"));
-        assert!(classify_model_error("AI 接口 400 Bad Request：bad".into()).contains("请求被服务商拒绝"));
+        assert!(
+            classify_model_error("AI 请求失败：connection refused".into()).contains("连接失败")
+        );
+        assert!(
+            classify_model_error("AI 接口 400 Bad Request：bad".into())
+                .contains("请求被服务商拒绝")
+        );
+    }
+
+    #[test]
+    fn version_notes_round_trip_and_clear() {
+        let dir = std::env::temp_dir().join(format!(
+            "yebian-version-notes-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(super::read_version_notes(&dir, "yn-note").is_empty());
+
+        super::write_version_note(&dir, "yn-note", "gen:2", "  第三轮调整标题  ").unwrap();
+        let notes = super::read_version_notes(&dir, "yn-note");
+        assert_eq!(notes.get("gen:2").map(String::as_str), Some("第三轮调整标题"));
+
+        super::write_version_note(&dir, "yn-note", "gen:2", "   ").unwrap();
+        assert!(!super::read_version_notes(&dir, "yn-note").contains_key("gen:2"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn restoring_a_sibling_version_keeps_the_current_note_identity() {
+        let current = "---\nid: \"yn-current\"\n标题: \"现在的标题\"\n标签: \"当前\"\n---\n\n现在正文";
+        let sibling = "---\nid: \"yn-old\"\n标题: \"旧标题\"\n标签: \"旧\"\n---\n\n旧正文";
+        let merged = super::restore_body_into_current(current, sibling);
+        assert!(merged.contains("id: \"yn-current\""));
+        assert!(merged.contains("标题: \"现在的标题\""));
+        assert!(!merged.contains("yn-old"));
+        assert!(!merged.contains("旧标题"));
+        assert!(merged.ends_with("旧正文"));
+    }
+
+    #[test]
+    fn consolidates_same_source_duplicates_into_versions_and_trash() {
+        let root = std::env::temp_dir().join(format!(
+            "yebian-consolidate-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(root.join("待整理")).unwrap();
+        std::fs::create_dir_all(root.join("更新待审")).unwrap();
+        std::fs::create_dir_all(root.join(crate::artifact::REGISTRY_DIR)).unwrap();
+        let canonical_id = "yn-canonical";
+        let old_id = "yn-old";
+        let canonical_rel = "待整理/当前稿.md";
+        let old_rel = "更新待审/旧测试稿.md";
+        std::fs::write(root.join(canonical_rel), "---\nid: \"yn-canonical\"\n---\n\n当前正文").unwrap();
+        std::fs::write(root.join(old_rel), "---\nid: \"yn-old\"\n---\n\n旧测试正文").unwrap();
+        let artifact = |note_id: &str, rel: &str, revision: i64| crate::artifact::StudioArtifact {
+            artifact_id: note_id.into(),
+            note_id: note_id.into(),
+            source_key: "same-source".into(),
+            note_rel_path: rel.into(),
+            title: "同源".into(),
+            status: "published".into(),
+            revision,
+            generated_at: "2026-01-01T00:00:00Z".into(),
+            source: Some(crate::artifact::ArtifactSource {
+                kind: "bili".into(),
+                label: "B站".into(),
+                url: "https://www.bilibili.com/video/BVtest".into(),
+                ..Default::default()
+            }),
+            run: None,
+            usage: None,
+            assets: Vec::new(),
+            note_exists: true,
+            annotation_count: 0,
+            derived: false,
+            error: None,
+        };
+        for item in [artifact(canonical_id, canonical_rel, 2), artifact(old_id, old_rel, 1)] {
+            std::fs::write(
+                root.join(crate::artifact::REGISTRY_DIR).join(format!("{}.json", item.note_id)),
+                serde_json::to_string(&item).unwrap(),
+            )
+            .unwrap();
+        }
+
+        let duplicates = super::duplicate_note_files(&root, canonical_id).unwrap();
+        assert_eq!(duplicates.len(), 1);
+        assert_eq!(duplicates[0].rel_path, old_rel);
+
+        let report = super::consolidate_note_versions(&root, canonical_id, &[]).unwrap();
+        assert_eq!(report.merged, 1);
+        assert!(!root.join(old_rel).exists());
+        assert!(root.join(canonical_rel).is_file());
+        let snapshot = std::fs::read_dir(root.join(".yebian/versions").join(canonical_id))
+            .unwrap()
+            .flatten()
+            .find(|entry| entry.file_name().to_string_lossy().starts_with("manual-consolidated-"))
+            .expect("consolidated snapshot");
+        let body = std::fs::read_to_string(snapshot.path()).unwrap();
+        assert!(body.contains("旧测试正文"));
+        let notes = super::read_version_notes(&root, canonical_id);
+        assert!(notes.values().any(|note| note.contains(old_rel)));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn consolidation_skips_duplicates_that_still_have_annotations() {
+        let root = std::env::temp_dir().join(format!(
+            "yebian-consolidate-blocked-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(root.join("待整理")).unwrap();
+        std::fs::create_dir_all(root.join(crate::artifact::REGISTRY_DIR)).unwrap();
+        let canonical_id = "yn-canonical";
+        let old_id = "yn-annotated-old";
+        let canonical_rel = "待整理/当前稿.md";
+        let old_rel = "待整理/有标注旧稿.md";
+        std::fs::write(root.join(canonical_rel), "当前正文").unwrap();
+        std::fs::write(root.join(old_rel), "旧正文").unwrap();
+        let artifact = |note_id: &str, rel: &str| crate::artifact::StudioArtifact {
+            artifact_id: note_id.into(),
+            note_id: note_id.into(),
+            source_key: "same-source".into(),
+            note_rel_path: rel.into(),
+            title: "同源".into(),
+            status: "published".into(),
+            revision: 1,
+            generated_at: "2026-01-01T00:00:00Z".into(),
+            source: None,
+            run: None,
+            usage: None,
+            assets: Vec::new(),
+            note_exists: true,
+            annotation_count: 0,
+            derived: false,
+            error: None,
+        };
+        for item in [artifact(canonical_id, canonical_rel), artifact(old_id, old_rel)] {
+            std::fs::write(
+                root.join(crate::artifact::REGISTRY_DIR).join(format!("{}.json", item.note_id)),
+                serde_json::to_string(&item).unwrap(),
+            )
+            .unwrap();
+        }
+
+        let report =
+            super::consolidate_note_versions(&root, canonical_id, &[old_id.to_string()]).unwrap();
+        assert_eq!(report.merged, 0);
+        assert_eq!(report.skipped.len(), 1);
+        assert!(root.join(old_rel).is_file());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn detects_same_id_copy_outside_the_registry() {
+        let root = std::env::temp_dir().join(format!(
+            "yebian-same-id-copy-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(root.join("待整理")).unwrap();
+        std::fs::create_dir_all(root.join("时事")).unwrap();
+        std::fs::create_dir_all(root.join(crate::artifact::REGISTRY_DIR)).unwrap();
+        let note_id = "yn-current";
+        let canonical_rel = "待整理/当前稿.md";
+        let copy_rel = "时事/旧复制稿.md";
+        std::fs::write(root.join(canonical_rel), "---\nid: \"yn-current\"\n---\n\n当前正文").unwrap();
+        std::fs::write(root.join(copy_rel), "---\nid: \"yn-current\"\n---\n\n旧复制正文").unwrap();
+        let artifact = crate::artifact::StudioArtifact {
+            artifact_id: note_id.into(),
+            note_id: note_id.into(),
+            source_key: "source".into(),
+            note_rel_path: canonical_rel.into(),
+            title: "当前稿".into(),
+            status: "published".into(),
+            revision: 1,
+            generated_at: "2026-01-01T00:00:00Z".into(),
+            source: None,
+            run: None,
+            usage: None,
+            assets: Vec::new(),
+            note_exists: true,
+            annotation_count: 0,
+            derived: false,
+            error: None,
+        };
+        std::fs::write(
+            root.join(crate::artifact::REGISTRY_DIR).join(format!("{note_id}.json")),
+            serde_json::to_string(&artifact).unwrap(),
+        )
+        .unwrap();
+
+        let duplicates = super::duplicate_note_files(&root, note_id).unwrap();
+        assert_eq!(duplicates.len(), 1);
+        assert_eq!(duplicates[0].rel_path, copy_rel);
+        assert_eq!(duplicates[0].reason, "同 ID 旧文件");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn stale_registry_path_prefers_formal_topic_and_unnumbered_source() {
+        let root = std::env::temp_dir().join(format!(
+            "yebian-canonical-rank-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        for folder in ["待整理", "更新待审", "历史"] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        std::fs::create_dir_all(root.join(crate::artifact::REGISTRY_DIR)).unwrap();
+        let note_id = "yn-current";
+        let body = |label: &str| format!("---\nid: \"{note_id}\"\n---\n\n{label}");
+        std::fs::write(root.join("待整理/当前稿.md"), body("待整理")).unwrap();
+        std::fs::write(root.join("更新待审/当前稿.md"), body("更新待审")).unwrap();
+        std::fs::write(root.join("历史/当前稿.md"), body("正式话题")).unwrap();
+        std::fs::write(root.join("历史/当前稿 (2).md"), body("编号副本")).unwrap();
+        let artifact = crate::artifact::StudioArtifact {
+            artifact_id: note_id.into(),
+            note_id: note_id.into(),
+            source_key: "source".into(),
+            note_rel_path: "待整理/已失效.md".into(),
+            title: "当前稿".into(),
+            status: "published".into(),
+            revision: 1,
+            generated_at: "2026-01-01T00:00:00Z".into(),
+            source: None,
+            run: None,
+            usage: None,
+            assets: Vec::new(),
+            note_exists: true,
+            annotation_count: 0,
+            derived: false,
+            error: None,
+        };
+        std::fs::write(
+            root.join(crate::artifact::REGISTRY_DIR).join(format!("{note_id}.json")),
+            serde_json::to_string(&artifact).unwrap(),
+        )
+        .unwrap();
+
+        let canonical = super::select_canonical_note_file(&root, note_id).unwrap();
+        assert_eq!(canonical, "历史/当前稿.md");
+        let duplicates = super::duplicate_note_files(&root, note_id).unwrap();
+        assert_eq!(duplicates.len(), 3);
+        assert!(duplicates
+            .iter()
+            .all(|entry| entry.rel_path != "历史/当前稿.md"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn note_without_front_id_is_not_treated_as_a_same_id_copy() {
+        let root = std::env::temp_dir().join(format!(
+            "yebian-idless-copy-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(root.join("待整理")).unwrap();
+        std::fs::create_dir_all(root.join("开发测试")).unwrap();
+        std::fs::create_dir_all(root.join(crate::artifact::REGISTRY_DIR)).unwrap();
+        let note_id = "yn-current";
+        std::fs::write(root.join("待整理/当前稿.md"), "---\nid: \"yn-current\"\n---\n\n当前正文").unwrap();
+        std::fs::write(root.join("开发测试/无id开发稿.md"), "没有 front matter 的开发记录").unwrap();
+        let artifact = crate::artifact::StudioArtifact {
+            artifact_id: note_id.into(),
+            note_id: note_id.into(),
+            source_key: "source".into(),
+            note_rel_path: "待整理/当前稿.md".into(),
+            title: "当前稿".into(),
+            status: "published".into(),
+            revision: 1,
+            generated_at: "2026-01-01T00:00:00Z".into(),
+            source: None,
+            run: None,
+            usage: None,
+            assets: Vec::new(),
+            note_exists: true,
+            annotation_count: 0,
+            derived: false,
+            error: None,
+        };
+        std::fs::write(
+            root.join(crate::artifact::REGISTRY_DIR).join(format!("{note_id}.json")),
+            serde_json::to_string(&artifact).unwrap(),
+        )
+        .unwrap();
+
+        let duplicates = super::duplicate_note_files(&root, note_id).unwrap();
+        assert!(duplicates.is_empty());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn same_source_url_ignores_slash_prefix_and_share_tokens() {
+        assert!(super::same_source_url(
+            "https://www.bilibili.com/video/BV1abcDEF123/",
+            "https://www.bilibili.com/video/BV1abcDEF123",
+        ));
+        assert!(super::same_source_url(
+            "【视频标题】 https://www.bilibili.com/video/BV1abcDEF123/?share_source=copy_web",
+            "https://www.bilibili.com/video/BV1abcDEF123/?vd_source=other",
+        ));
+        assert!(!super::same_source_url(
+            "https://www.bilibili.com/video/BV1abcDEF123",
+            "https://www.bilibili.com/video/BV1xyzABC789",
+        ));
+        assert!(!super::same_source_url("", ""));
+    }
+
+    #[test]
+    fn consolidating_a_legacy_note_adopts_it_into_the_registry() {
+        let root = std::env::temp_dir().join(format!(
+            "yebian-legacy-adopt-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(root.join("待整理")).unwrap();
+        std::fs::create_dir_all(root.join("更新待审")).unwrap();
+        let canonical = "待整理/旧稿.md";
+        let copy = "更新待审/旧稿 (2).md";
+        std::fs::write(
+            root.join(canonical),
+            "---\nid: \"yn-legacy\"\n标题: \"同一题\"\n类型: \"视频笔记\"\n来源: \"B站\"\n作者: \"频道\"\n原始链接: \"https://www.bilibili.com/video/BVlegacy\"\n---\n\n保留正文",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join(copy),
+            "---\nid: \"yn-legacy-copy\"\n标题: \"同一题\"\n类型: \"视频笔记\"\n来源: \"B站\"\n作者: \"频道\"\n原始链接: \"https://www.bilibili.com/video/BVlegacy\"\n---\n\n旧稿正文",
+        )
+        .unwrap();
+
+        assert!(crate::artifact::registry_for_note(&root, "yn-legacy").is_none());
+        let duplicates = super::duplicate_note_files(&root, "yn-legacy").unwrap();
+        assert_eq!(duplicates.len(), 1);
+        assert_eq!(duplicates[0].rel_path, copy);
+
+        let report = super::consolidate_note_versions(&root, "yn-legacy", &[]).unwrap();
+        assert_eq!(report.merged, 1);
+        let artifact = crate::artifact::registry_for_note(&root, "yn-legacy").expect("adopted artifact");
+        assert_eq!(artifact.note_rel_path, canonical);
+        assert_eq!(artifact.revision, 0);
+        assert!(!root.join(copy).exists());
+        let snapshots = std::fs::read_dir(root.join(".yebian/versions/yn-legacy"))
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with("manual-consolidated-"))
+            .count();
+        assert_eq!(snapshots, 1);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn detects_same_title_and_url_copy_without_a_registry_entry() {
+        let root = std::env::temp_dir().join(format!(
+            "yebian-same-title-copy-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(root.join("待整理")).unwrap();
+        std::fs::create_dir_all(root.join("历史")).unwrap();
+        std::fs::create_dir_all(root.join(crate::artifact::REGISTRY_DIR)).unwrap();
+        let note_id = "yn-current";
+        let canonical_rel = "待整理/当前稿.md";
+        let copy_rel = "历史/当前稿.md";
+        std::fs::write(root.join(canonical_rel), "---\nid: \"yn-current\"\n---\n\n当前正文").unwrap();
+        std::fs::write(
+            root.join(copy_rel),
+            "---\nid: \"yn-legacy\"\n标题: \"当前稿\"\n原始链接: \"https://www.bilibili.com/video/BV1test\"\n---\n\n旧正文",
+        )
+        .unwrap();
+        let artifact = crate::artifact::StudioArtifact {
+            artifact_id: note_id.into(),
+            note_id: note_id.into(),
+            source_key: "source".into(),
+            note_rel_path: canonical_rel.into(),
+            title: "当前稿".into(),
+            status: "published".into(),
+            revision: 1,
+            generated_at: "2026-01-01T00:00:00Z".into(),
+            source: Some(crate::artifact::ArtifactSource {
+                kind: "bili".into(),
+                label: "B站".into(),
+                url: "https://www.bilibili.com/video/BV1test".into(),
+                ..Default::default()
+            }),
+            run: None,
+            usage: None,
+            assets: Vec::new(),
+            note_exists: true,
+            annotation_count: 0,
+            derived: false,
+            error: None,
+        };
+        std::fs::write(
+            root.join(crate::artifact::REGISTRY_DIR).join(format!("{note_id}.json")),
+            serde_json::to_string(&artifact).unwrap(),
+        )
+        .unwrap();
+
+        let duplicates = super::duplicate_note_files(&root, note_id).unwrap();
+        assert_eq!(duplicates.len(), 1);
+        assert_eq!(duplicates[0].rel_path, copy_rel);
+        assert_eq!(duplicates[0].reason, "同标题旧稿");
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

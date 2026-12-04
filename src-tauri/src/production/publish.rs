@@ -46,8 +46,7 @@ pub fn publish(store: &ProductionStore, input: PublishInput<'_>) -> Result<Strin
             String::new()
         }
     } else {
-        safe_folder(&input.folder)
-            .unwrap_or_else(|| crate::artifact::STAGING_FOLDER.to_string())
+        safe_folder(&input.folder).unwrap_or_else(|| crate::artifact::STAGING_FOLDER.to_string())
     };
     let title = source_title
         .or_else(|| extract_h1(&body))
@@ -68,6 +67,7 @@ pub fn publish(store: &ProductionStore, input: PublishInput<'_>) -> Result<Strin
         schema: "yebian.artifact.v2".into(),
         artifact_id: input.job.note_id.clone(),
         note_id: input.job.note_id.clone(),
+        source_key: ProductionStore::source_key_for(&input.job.source),
         revision,
         status: "ready".into(),
         note: String::new(),
@@ -77,7 +77,11 @@ pub fn publish(store: &ProductionStore, input: PublishInput<'_>) -> Result<Strin
         note_type,
         note_mode: input.job.options.note_mode.clone(),
         domain: String::new(),
-        tags: input.tags.into_iter().filter(|tag| tag != "自动制作").collect(),
+        tags: input
+            .tags
+            .into_iter()
+            .filter(|tag| tag != "自动制作")
+            .collect(),
         entities: input.entities,
         source: Some(source),
         run: Some(ArtifactRun {
@@ -146,7 +150,12 @@ fn safe_folder(value: &str) -> Option<String> {
     Some(cleaned)
 }
 
-pub fn related_notes(root: &Path, job: &Job, fields: &[String], values: &HashMap<String, Vec<String>>) -> Vec<String> {
+pub fn related_notes(
+    root: &Path,
+    job: &Job,
+    fields: &[String],
+    values: &HashMap<String, Vec<String>>,
+) -> Vec<String> {
     if fields.is_empty() || values.is_empty() {
         return Vec::new();
     }
@@ -166,12 +175,19 @@ pub fn related_notes(root: &Path, job: &Job, fields: &[String], values: &HashMap
         }
         let mut score = 0usize;
         for field in fields {
-            let Some(wanted) = values.get(field) else { continue };
+            let Some(wanted) = values.get(field) else {
+                continue;
+            };
             if wanted.is_empty() {
                 continue;
             }
-            let Some(existing) = note.attributes.get(field) else { continue };
-            score += existing.iter().filter(|value| wanted.iter().any(|item| item == *value)).count();
+            let Some(existing) = note.attributes.get(field) else {
+                continue;
+            };
+            score += existing
+                .iter()
+                .filter(|value| wanted.iter().any(|item| item == *value))
+                .count();
         }
         if score > 0 {
             matches.push((score, note.title));
@@ -190,7 +206,9 @@ pub fn related_notes(root: &Path, job: &Job, fields: &[String], values: &HashMap
 /// after drain ACKed it. Claim that package instead of creating revision N+1.
 fn claim_existing(root: &Path, job: &Job, body_sha: &str) -> Result<Option<String>, String> {
     let artifact_dir = root.join(OUTBOX_DIR).join(&job.note_id);
-    let Ok(entries) = fs::read_dir(&artifact_dir) else { return Ok(None) };
+    let Ok(entries) = fs::read_dir(&artifact_dir) else {
+        return Ok(None);
+    };
     let mut revisions: Vec<_> = entries
         .flatten()
         .filter(|entry| entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false))
@@ -200,12 +218,18 @@ fn claim_existing(root: &Path, job: &Job, body_sha: &str) -> Result<Option<Strin
     for package in revisions.iter().rev() {
         let manifest_path = package.join("artifact.json");
         let note_path = package.join("note.md");
-        let Ok(manifest) = fs::read_to_string(&manifest_path) else { continue };
-        let Ok(file) = serde_json::from_str::<ArtifactFile>(&manifest) else { continue };
+        let Ok(manifest) = fs::read_to_string(&manifest_path) else {
+            continue;
+        };
+        let Ok(file) = serde_json::from_str::<ArtifactFile>(&manifest) else {
+            continue;
+        };
         if file.run.as_ref().map(|run| run.run_id.as_str()) != Some(job.id.as_str()) {
             continue;
         }
-        let Ok(note) = fs::read_to_string(&note_path) else { continue };
+        let Ok(note) = fs::read_to_string(&note_path) else {
+            continue;
+        };
         if crate::production::checkpoint::sha256_bytes(note.as_bytes()) != body_sha {
             continue;
         }
@@ -219,7 +243,9 @@ fn claim_existing(root: &Path, job: &Job, body_sha: &str) -> Result<Option<Strin
         let published = crate::artifact::registry_for_note(root, &job.note_id)
             .map(|item| item.note_rel_path)
             .filter(|path| !path.is_empty() && root.join(path).is_file());
-        return published.map(Some).ok_or_else(|| "入库完成但没有找到注册表记录".to_string());
+        return published
+            .map(Some)
+            .ok_or_else(|| "入库完成但没有找到注册表记录".to_string());
     }
     Ok(None)
 }
@@ -257,7 +283,10 @@ fn ensure_body(body: &str, title: &str) -> String {
 
 fn extract_h1(body: &str) -> Option<String> {
     body.lines()
-        .find_map(|line| line.strip_prefix("# ").map(|value| value.trim().to_string()))
+        .find_map(|line| {
+            line.strip_prefix("# ")
+                .map(|value| value.trim().to_string())
+        })
         .filter(|value| !value.is_empty())
 }
 
@@ -265,13 +294,10 @@ fn source_video_title(source: &SourceSpec) -> Option<String> {
     if !matches!(source.kind.as_str(), "bili" | "favorites" | "collection") {
         return None;
     }
-    source
-        .videos
-        .iter()
-        .find_map(|video| {
-            let title = video.title.trim().replace('\r', " ").replace('\n', " ");
-            (!title.is_empty()).then_some(title)
-        })
+    source.videos.iter().find_map(|video| {
+        let title = video.title.trim().replace('\r', " ").replace('\n', " ");
+        (!title.is_empty()).then_some(title)
+    })
 }
 
 fn note_type(job: &Job) -> String {
@@ -308,14 +334,23 @@ fn source_meta(source: &SourceSpec) -> ArtifactSource {
         "favorites" => ArtifactSource {
             kind: "bili".into(),
             label: "B站".into(),
-            url: source.videos.first().map(|item| format!("https://www.bilibili.com/video/{}", item.bvid)).unwrap_or_default(),
-            author: source.videos.first().map(|item| item.author.clone()).unwrap_or_default(),
+            url: source
+                .videos
+                .first()
+                .map(|item| format!("https://www.bilibili.com/video/{}", item.bvid))
+                .unwrap_or_default(),
+            author: source
+                .videos
+                .first()
+                .map(|item| item.author.clone())
+                .unwrap_or_default(),
             published_at: source
                 .videos
                 .first()
                 .and_then(|item| {
                     if item.pubdate > 0 {
-                        chrono::DateTime::from_timestamp(item.pubdate, 0).map(|date| date.format("%Y-%m-%d").to_string())
+                        chrono::DateTime::from_timestamp(item.pubdate, 0)
+                            .map(|date| date.format("%Y-%m-%d").to_string())
                     } else {
                         None
                     }
@@ -338,7 +373,6 @@ fn source_meta(source: &SourceSpec) -> ArtifactSource {
         },
     }
 }
-
 
 pub fn cleanup_temp(root: &Path, job_id: &str) {
     let _ = fs::remove_dir_all(root.join(".yebian").join("production-tmp").join(job_id));
@@ -364,7 +398,11 @@ mod tests {
             retry_count: 0,
             next_retry_at: 0,
             last_error_kind: String::new(),
-            source: SourceSpec { kind: "text".into(), text: "素材".into(), ..SourceSpec::default() },
+            source: SourceSpec {
+                kind: "text".into(),
+                text: "素材".into(),
+                ..SourceSpec::default()
+            },
             options: JobOptions::default(),
             status: "error".into(),
             progress: 0,
@@ -383,7 +421,10 @@ mod tests {
     }
 
     fn write_package(root: &Path, job_id: &str, note_id: &str, body: &str, revision: i64) {
-        let dir = root.join(OUTBOX_DIR).join(note_id).join(revision.to_string());
+        let dir = root
+            .join(OUTBOX_DIR)
+            .join(note_id)
+            .join(revision.to_string());
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("artifact.json"),
@@ -409,27 +450,52 @@ mod tests {
     }
 
     fn write_note(root: &Path, name: &str, front: &str, body: &str) {
-        std::fs::write(root.join(name), format!("---
+        std::fs::write(
+            root.join(name),
+            format!(
+                "---
 {front}
 ---
 
 {body}
-")).unwrap();
+"
+            ),
+        )
+        .unwrap();
     }
 
     #[test]
     fn related_notes_dedupe_same_titles_and_skip_current_title() {
-        let root = std::env::temp_dir().join(format!("yebian-related-dedupe-{}", uuid::Uuid::new_v4().simple()));
+        let root = std::env::temp_dir().join(format!(
+            "yebian-related-dedupe-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         std::fs::create_dir_all(&root).unwrap();
         write_note(&root, "old.md", "标题: 同名旧稿\n人物:\n  - 张三", "old");
         write_note(&root, "copy.md", "标题: 同名旧稿\n人物:\n  - 张三", "copy");
-        write_note(&root, "other.md", "标题: 正常笔记\n人物:\n  - 张三", "other");
-        write_note(&root, "current.md", "标题: 续跑测试\n人物:\n  - 张三", "current");
+        write_note(
+            &root,
+            "other.md",
+            "标题: 正常笔记\n人物:\n  - 张三",
+            "other",
+        );
+        write_note(
+            &root,
+            "current.md",
+            "标题: 续跑测试\n人物:\n  - 张三",
+            "current",
+        );
         let job = test_job(&root, "run-related-dedupe", "new-note");
         let fields = vec!["人物".into()];
         let values = HashMap::from([("人物".to_string(), vec!["张三".to_string()])]);
         let related = related_notes(&root, &job, &fields, &values);
-        assert_eq!(related.iter().filter(|title| title.as_str() == "同名旧稿").count(), 1);
+        assert_eq!(
+            related
+                .iter()
+                .filter(|title| title.as_str() == "同名旧稿")
+                .count(),
+            1
+        );
         assert!(related.iter().any(|title| title == "正常笔记"));
         assert!(!related.iter().any(|title| title == "续跑测试"));
         let _ = std::fs::remove_dir_all(root);
@@ -437,27 +503,59 @@ mod tests {
 
     #[test]
     fn related_notes_match_company_and_concept_fields() {
-        let root = std::env::temp_dir().join(format!("yebian-related-{}", uuid::Uuid::new_v4().simple()));
+        let root =
+            std::env::temp_dir().join(format!("yebian-related-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&root).unwrap();
-        write_note(&root, "a.md", "标题: 公司与概念
+        write_note(
+            &root,
+            "a.md",
+            "标题: 公司与概念
 公司:
   - 字节跳动
 概念:
-  - Agent", "A");
-        write_note(&root, "b.md", "标题: 只有公司
+  - Agent",
+            "A",
+        );
+        write_note(
+            &root,
+            "b.md",
+            "标题: 只有公司
 公司:
-  - 字节跳动", "B");
-        write_note(&root, "c.md", "标题: 人物笔记
+  - 字节跳动",
+            "B",
+        );
+        write_note(
+            &root,
+            "c.md",
+            "标题: 人物笔记
 人物:
-  - 张三", "C");
-        write_note(&root, "d.md", "标题: 事件笔记
+  - 张三",
+            "C",
+        );
+        write_note(
+            &root,
+            "d.md",
+            "标题: 事件笔记
 事件:
-  - 发布会", "D");
-        write_note(&root, "e.md", "标题: 时期笔记
+  - 发布会",
+            "D",
+        );
+        write_note(
+            &root,
+            "e.md",
+            "标题: 时期笔记
 时期:
-  - 2024", "E");
+  - 2024",
+            "E",
+        );
         let job = test_job(&root, "run-related", "new-note");
-        let fields = vec!["人物".into(), "事件".into(), "时期".into(), "公司".into(), "概念".into()];
+        let fields = vec![
+            "人物".into(),
+            "事件".into(),
+            "时期".into(),
+            "公司".into(),
+            "概念".into(),
+        ];
         let values = HashMap::from([
             ("人物".to_string(), vec!["张三".to_string()]),
             ("事件".to_string(), vec!["发布会".to_string()]),
@@ -468,18 +566,29 @@ mod tests {
         let related = related_notes(&root, &job, &fields, &values);
         assert_eq!(related.first().map(String::as_str), Some("公司与概念"));
         for title in ["只有公司", "人物笔记", "事件笔记", "时期笔记"] {
-            assert!(related.iter().any(|item| item == title), "missing {title}: {related:?}");
+            assert!(
+                related.iter().any(|item| item == title),
+                "missing {title}: {related:?}"
+            );
         }
         let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
     fn related_notes_ignore_unknown_fields_without_panicking() {
-        let root = std::env::temp_dir().join(format!("yebian-related-unknown-{}", uuid::Uuid::new_v4().simple()));
+        let root = std::env::temp_dir().join(format!(
+            "yebian-related-unknown-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         std::fs::create_dir_all(&root).unwrap();
-        write_note(&root, "a.md", "标题: 普通笔记
+        write_note(
+            &root,
+            "a.md",
+            "标题: 普通笔记
 公司:
-  - 字节跳动", "A");
+  - 字节跳动",
+            "A",
+        );
         let job = test_job(&root, "run-unknown", "new-note");
         let fields = vec!["不存在字段".into()];
         let values = HashMap::from([("不存在字段".to_string(), vec!["任意".to_string()])]);
@@ -489,37 +598,73 @@ mod tests {
 
     #[test]
     fn related_notes_skip_self_and_scribeflow_outputs() {
-        let root = std::env::temp_dir().join(format!("yebian-related-skip-{}", uuid::Uuid::new_v4().simple()));
+        let root = std::env::temp_dir().join(format!(
+            "yebian-related-skip-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         std::fs::create_dir_all(root.join("ScribeFlow")).unwrap();
         std::fs::create_dir_all(root.join("待整理")).unwrap();
-        write_note(&root, "self.md", "id: new-note
+        write_note(
+            &root,
+            "self.md",
+            "id: new-note
 标题: 当前笔记
 公司:
-  - 字节跳动", "self");
-        write_note(&root, "ScribeFlow/old.md", "标题: 生成产物
+  - 字节跳动",
+            "self",
+        );
+        write_note(
+            &root,
+            "ScribeFlow/old.md",
+            "标题: 生成产物
 公司:
-  - 字节跳动", "old");
-        write_note(&root, "待整理/auto.md", "标题: 自动产物
+  - 字节跳动",
+            "old",
+        );
+        write_note(
+            &root,
+            "待整理/auto.md",
+            "标题: 自动产物
 公司:
-  - 字节跳动", "auto");
-        write_note(&root, "keep.md", "标题: 保留笔记
+  - 字节跳动",
+            "auto",
+        );
+        write_note(
+            &root,
+            "keep.md",
+            "标题: 保留笔记
 公司:
-  - 字节跳动", "keep");
+  - 字节跳动",
+            "keep",
+        );
         let job = test_job(&root, "run-skip", "new-note");
         let fields = vec!["公司".into()];
         let values = HashMap::from([("公司".to_string(), vec!["字节跳动".to_string()])]);
-        assert_eq!(related_notes(&root, &job, &fields, &values), vec!["保留笔记"]);
+        assert_eq!(
+            related_notes(&root, &job, &fields, &values),
+            vec!["保留笔记"]
+        );
         let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
     fn related_notes_cap_at_five_titles() {
-        let root = std::env::temp_dir().join(format!("yebian-related-cap-{}", uuid::Uuid::new_v4().simple()));
+        let root = std::env::temp_dir().join(format!(
+            "yebian-related-cap-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         std::fs::create_dir_all(&root).unwrap();
         for index in 0..6 {
-            write_note(&root, &format!("n{index}.md"), &format!("标题: 笔记{index}
+            write_note(
+                &root,
+                &format!("n{index}.md"),
+                &format!(
+                    "标题: 笔记{index}
 公司:
-  - 字节跳动"), "body");
+  - 字节跳动"
+                ),
+                "body",
+            );
         }
         let job = test_job(&root, "run-cap", "new-note");
         let fields = vec!["公司".into()];
@@ -530,7 +675,10 @@ mod tests {
 
     #[test]
     fn publish_claims_existing_ready_package_without_new_revision() {
-        let root = std::env::temp_dir().join(format!("yebian-publish-claim-{}", uuid::Uuid::new_v4().simple()));
+        let root = std::env::temp_dir().join(format!(
+            "yebian-publish-claim-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         std::fs::create_dir_all(&root).unwrap();
         let body = "# 续跑测试\n\n正文";
         write_package(&root, "run-claim", "note-claim", body, 1);
@@ -556,13 +704,22 @@ mod tests {
         .unwrap();
         assert!(!path.is_empty());
         assert!(!root.join(OUTBOX_DIR).join("note-claim").join("2").exists());
-        assert!(root.join(OUTBOX_DIR).join("note-claim").join("1").join("ACK").exists());
+        assert!(
+            root.join(OUTBOX_DIR)
+                .join("note-claim")
+                .join("1")
+                .join("ACK")
+                .exists()
+        );
         let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
     fn auto_job_publishes_into_staging_folder() {
-        let root = std::env::temp_dir().join(format!("yebian-publish-auto-{}", uuid::Uuid::new_v4().simple()));
+        let root = std::env::temp_dir().join(format!(
+            "yebian-publish-auto-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         std::fs::create_dir_all(&root).unwrap();
         let store = ProductionStore::open(&root.join("yebian.sqlite")).unwrap();
         let mut job = test_job(&root, "run-auto", "note-auto");
@@ -594,7 +751,10 @@ mod tests {
 
     #[test]
     fn manual_job_can_publish_into_a_chosen_folder() {
-        let root = std::env::temp_dir().join(format!("yebian-publish-folder-{}", uuid::Uuid::new_v4().simple()));
+        let root = std::env::temp_dir().join(format!(
+            "yebian-publish-folder-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         std::fs::create_dir_all(&root).unwrap();
         let store = ProductionStore::open(&root.join("yebian.sqlite")).unwrap();
         let job = test_job(&root, "run-folder", "note-folder");
@@ -620,7 +780,11 @@ mod tests {
         assert!(root.join(&path).is_file());
         let conn = rusqlite::Connection::open(root.join("yebian.sqlite")).unwrap();
         let marked: i64 = conn
-            .query_row("SELECT COUNT(*) FROM note_new WHERE note_id = 'note-folder'", [], |row| row.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM note_new WHERE note_id = 'note-folder'",
+                [],
+                |row| row.get(0),
+            )
             .unwrap();
         assert_eq!(marked, 1);
         let _ = std::fs::remove_dir_all(root);
@@ -628,7 +792,10 @@ mod tests {
 
     #[test]
     fn publish_claims_acked_package_after_drain() {
-        let root = std::env::temp_dir().join(format!("yebian-publish-ack-{}", uuid::Uuid::new_v4().simple()));
+        let root = std::env::temp_dir().join(format!(
+            "yebian-publish-ack-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         std::fs::create_dir_all(&root).unwrap();
         let body = "# 续跑测试\n\n正文";
         write_package(&root, "run-ack", "note-ack", body, 1);
