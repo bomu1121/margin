@@ -3,6 +3,7 @@
 项目级约定，与其他说明冲突时以本文件为准：
 
 - 新会话先按 [docs/SESSION_START.md](docs/SESSION_START.md) 做基线复述，并读 [docs/HANDOFF.md](docs/HANDOFF.md) 的当前状态，再动代码。
+- 涉及 Codex 外壳 / 侧栏视觉对齐时，先读 [docs/CODEX_SHELL_PLAYBOOK.md](docs/CODEX_SHELL_PLAYBOOK.md)，并跑 `node tools/probe-codex-shell.mjs --diff docs/codex-shell-baseline.json`；不要凭记忆写 Codex 数值。
 - 提交信息遵循 [CONTRIBUTING.md](CONTRIBUTING.md)。
 - 提交按层分组：Rust 后端、前端页面、图谱、工具、文档分开；不把无关改动塞进同一个 commit。
 - 日常开发迭代用 `npm run dev:app`（Tauri dev + Vite HMR），不要每次改完都 `tauri build` 再安装；只有用户明确要安装包验收或发布时才构建安装。运行 dev 前先关掉已安装版，避免 single-instance 插件把 dev 实例顶掉。

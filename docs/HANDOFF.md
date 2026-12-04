@@ -1,9 +1,11 @@
-# 当前交接卡（2026-12-03）
+# 当前交接卡（2026-12-04）
 
 > 状态快照，不是永久规范。新会话以 `git status/log` 和当前文件为准；数字冲突以最新实测为准。
 > 永久流程看 [`SESSION_START.md`](SESSION_START.md)，主题/配色看 [`THEMES.md`](THEMES.md)、[`COLOR_RESEARCH.md`](COLOR_RESEARCH.md)。
 
 ## 1. 当前状态
+
+- **Codex 外壳对齐已产品化（2026-12-04）**：新增 `tools/probe-codex-shell.mjs`（零依赖解析本机 `app.asar`，导出 `--app-shell-*` / `--scrollbar-*` 等 token 与候选值）、`docs/codex-shell-baseline.json`（Codex `26.1120.6357.0` 基线）、`docs/CODEX_SHELL_PLAYBOOK.md`（取证→对照→实现→验收→记录流水线）。新会话/换机后先跑 `node tools/probe-codex-shell.mjs --diff docs/codex-shell-baseline.json`；`npm run probe:codex-shell` 也可用。基线只含 token 与几何，不含 Codex 源码。**边界**：导航轨 52px 未暴露为单一变量，仍需截图目检；滚动条 token 为 30%，静止态实拍约 12%，以像素为准。
 
 - **移除不符业务的重复新建入口（2026-12-03，P343，未提交）**：左侧轨道 `+` 和文件侧栏头部「+ 新建」都只创建空白笔记，与制作/AI 成稿为主的工作流不符。两处按钮及 `.shell-new` / `.side-new-btn` 样式已删除，`Ctrl+N`、`Ctrl+Shift+N`、侧栏「…」菜单、文件夹行内按钮和右键菜单仍保留新建能力，命令面板也仍有「新建笔记」。`verify-shell` 新增 `new-note-chrome-removed`，**43/43**；`verify-sidebar` **20/20**。截图 `shots/p343-new-entry-removed-light.png`、`p343-new-entry-removed-dark.png`。**边界**：没有替这两个位置放新动作；无侧栏页面需用快捷键或命令面板新建。
 - **轨道提示收展闪烁修复（2026-12-03，P342，未提交）**：左侧轨道 tooltip 的背景原为 94% 半透明，侧栏内容 140ms 淡出时，文件树文字会从 6% 的缝隙透出，红框区域看起来在闪。现在 `shell.css` 把背景/边框改成等效实色 `color-mix(in srgb, var(--shell-ink) 94%, var(--shell-surface))`，tooltip 用 `translate3d` + `will-change: opacity, transform` 独立合成层，`.shell-rail` 建立 `z-index: 55` 堆叠上下文。实测收/展 60/120/180/260ms 截图中 tooltip 内部像素差为 0；`verify-shell` 新增两条回归并达到 **42/42**。截图 `shots/p342-rail-tooltip-light.png`、`p342-rail-tooltip-collapsed.png`、`p342-rail-tooltip-dark.png`。**边界**：只验 100% 缩放浅/深色；tooltip 仍覆盖侧栏内容，侧栏淡出/滑动保留。
@@ -390,4 +392,11 @@
 按 docs/SESSION_START.md 开始，先读 docs/HANDOFF.md。
 这次只做：<一句话任务>。
 先复述当前分支/未提交状态、相关限制和复测命令，再动代码。
+```
+
+外壳/侧栏任务在「这次只做」后面加一句：
+
+```text
+先读 docs/CODEX_SHELL_PLAYBOOK.md，跑
+node tools/probe-codex-shell.mjs --diff docs/codex-shell-baseline.json。
 ```

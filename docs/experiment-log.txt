@@ -6287,3 +6287,11 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **改动**：删除 `App.vue` 的 `.shell-new` 按钮与 `Plus` 引用，删除 `LibrarySidebar.vue` 的 `.side-new-btn` 与 `Plus` 引用，并清理 `shell.css` / `sidebar.css` 里对应的按钮、hover、焦点、窄栏和 reduced-motion 规则。新建能力仍保留在 `Ctrl+N`、`Ctrl+Shift+N`、侧栏「…」菜单、文件夹行内按钮、右键菜单和命令面板「新建笔记」。
 - **验证**：`verify-shell` 新增 `new-note-chrome-removed`（`.shell-new, .side-new-btn` 数量为 0），**43/43**；`verify-sidebar` **20/20**；`npm run build` 通过（main **792.13 kB / gzip 263.81 kB**、CSS **412.10 kB / gzip 63.26 kB**）。截图 `shots/p343-new-entry-removed-light.png`、`p343-new-entry-removed-dark.png`。
 - **边界**：没有替这两个位置放新动作；图谱/标签/设置等无侧栏页面要新建笔记仍用 `Ctrl+N` 或命令面板；未重打安装包。
+
+2026-12-04 — P344 Codex 外壳对齐工具化
+
+- **取证工具**：新增 `tools/probe-codex-shell.mjs`，零依赖解析本机 Codex 的 `app.asar` 头，只导出 `--app-shell-*`、`--scrollbar-*`、`--alpha-*`、`--height-toolbar`、`--spacing-token-sidebar` 等 token 及其候选值；不提取组件、JS 或业务源码。Windows 通过 `Get-AppxPackage` 发现 MSIX，macOS/Linux 有常见路径回退，也可用 `--asar` / `CODEX_ASAR`。
+- **基线**：本机 Codex `26.1120.6357.0`，601 个 CSS / 14.5 MB；`--app-shell-titlebar-height` 与 `--height-toolbar` 均为 **46px**，`--spacing-token-sidebar` 为 **clamp(240px, 275px, min(520px, calc(100vw - 320px)))**，`--radius-xl-base` 为 **.75rem**；基线写入 `docs/codex-shell-baseline.json`。
+- **流程文档**：新增 `docs/CODEX_SHELL_PLAYBOOK.md`，固定「取证 → 对照 → 实现 → 验收 → 记录」流水线，并把 P341 的「token 30% / 静止像素 12%」写成像素优先规则；`AGENTS.md`、`docs/SESSION_START.md`、`docs/HANDOFF.md`、`tools/README.md` 已加入口，`npm run probe:codex-shell` 可直接调用。
+- **验证**：`node --check tools/probe-codex-shell.mjs` 通过；`node tools/probe-codex-shell.mjs --diff docs/codex-shell-baseline.json` 在本机零差异；`npm run probe:codex-shell` 通过。
+- **边界**：导航轨 52px 没有单一宽度变量，仍按安装版几何/截图目检；滚动条 token 是 30%，静止态实拍约 12%；macOS/Linux 的安装路径与 `app.asar` 结构未实机验证；方向键/高 DPI 仍需真机复核。

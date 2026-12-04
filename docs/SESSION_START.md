@@ -79,7 +79,8 @@ git log --oneline -5
 | 问笔记 / 本地知识库 chat | `docs/NOTE_CHAT_DESIGN.md`、`docs/chat-eval.json` |
 | Agentic RAG 架构对照 / 主流差距 | `docs/AGENTIC_RAG_RESEARCH.md` |
 | HTML 笔记 / 整页 HTML 渲染 | `docs/HTML_NOTES.md` |
-| 左右栏、浮层滚动条、响应式 | `docs/PANEL_INTERACTION.md`、`docs/UI_AUDIT.md` |
+| 左右栏、原生滚动条、响应式 | `docs/PANEL_INTERACTION.md`、`docs/UI_AUDIT.md` |
+| 应用外壳 / 侧栏对齐 Codex | `docs/CODEX_SHELL_PLAYBOOK.md`、`docs/codex-shell-baseline.json`、`docs/PANEL_INTERACTION.md` |
 | 事实、来源、引用、候选、整理、拆分 | `docs/FACTS_DESIGN.md`、`FACT_CURATION_DESIGN.md`、`FACT_SPLIT_DESIGN.md`、`SOURCE_QUEUE_DESIGN.md`、`FACT_AUDIT.md`（争议状态口径） |
 | 历史检索、史料质量、自动溯源 | `docs/HISTORY_SOURCES_DESIGN.md`、`HISTORY_SEARCH_DESIGN.md`、`HISTORY_EVAL.md`、`TRACE_SEARCH_DESIGN.md` |
 | 索引、FTS、切库 | `docs/INDEXING.md`、`docs/INDEXING-SPLIT.md` |
@@ -99,6 +100,7 @@ git log --oneline -5
 - 改之前先跑基线命令；改完用同一条命令复测。
 - 结论必须带数字和来源：`docs/measured.json` 或 `docs/experiment-log.txt`。
 - 视觉改动导出 PNG，交给独立的 `visual-judge` 验收，不要自己看完就算过。
+- 外壳/侧栏任务先跑 `node tools/probe-codex-shell.mjs --diff docs/codex-shell-baseline.json`；颜色以渲染像素为准，不要凭记忆写 Codex 数值。
 - 改完更新 README 的已知限制；新增数字写进 `docs/experiment-log.txt`。
 - 发现测量工具本身有假通过/假失败，先修工具，再信结果。
 

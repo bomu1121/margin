@@ -1,0 +1,412 @@
+{
+  "schemaVersion": 1,
+  "probedAt": "2026-12-04T00:54:12.778Z",
+  "platform": "win32",
+  "arch": "x64",
+  "version": "26.1120.6357.0",
+  "asar": "app.asar",
+  "cssFiles": [],
+  "cssFileCount": 601,
+  "scannedBytes": 14815486,
+  "vars": {
+    "--alpha-10": [
+      "light-dark(#0d0d0d1a,#ffffff1a)",
+      "color-mix(in oklab, var(--alpha-base) 10%, transparent)",
+      "#7f7f7f29",
+      "var(--gray-150)"
+    ],
+    "--alpha-12": [
+      "light-dark(#0d0d0d1f,#ffffff1f)",
+      "color-mix(in oklab, var(--alpha-base) 12%, transparent)"
+    ],
+    "--alpha-20": [
+      "light-dark(#0d0d0d33,#fff3)",
+      "color-mix(in oklab, var(--alpha-base) 20%, transparent)"
+    ],
+    "--alpha-30": [
+      "light-dark(#0d0d0d4d,#ffffff4d)",
+      "color-mix(in oklab, var(--alpha-base) 30%, transparent)"
+    ],
+    "--app-shell-animated-left-panel-width": [
+      "0px"
+    ],
+    "--app-shell-header-height": [
+      "calc(var(--spacing) * 9)",
+      "var(--app-shell-scroll-header-height)",
+      "var(--app-shell-titlebar-height)",
+      "var(--sidebar-navigation-header-height)",
+      "var(--height-titlebar)"
+    ],
+    "--app-shell-left-panel-width": [
+      "0px",
+      "var(--app-shell-animated-left-panel-width)"
+    ],
+    "--app-shell-main-surface-clip-end-radius": [
+      "none",
+      "var(--app-shell-main-surface-end-radius)"
+    ],
+    "--app-shell-main-surface-clip-radius": [
+      "max(var(--app-shell-main-surface-clip-start-radius), var(--app-shell-main-surface-clip-end-radius))"
+    ],
+    "--app-shell-main-surface-clip-start-radius": [
+      "none",
+      "0px",
+      "var(--app-shell-window-radius,var(--radius-xl-base))"
+    ],
+    "--app-shell-main-surface-end-radius": [
+      "var(--app-shell-window-radius,0px)",
+      "var(--app-shell-window-radius,var(--radius-xl-base))"
+    ],
+    "--app-shell-main-toolbar-height": [
+      "var(--app-shell-header-height)"
+    ],
+    "--app-shell-rail-corner-radius": [
+      "var(--radius-xl-base)"
+    ],
+    "--app-shell-scroll-header-height": [
+      "var(--app-shell-titlebar-height)"
+    ],
+    "--app-shell-sidebar-divider": [
+      "var(--color-border-subtle)",
+      "transparent"
+    ],
+    "--app-shell-sidebar-docked-background": [
+      "var(--color-surface)",
+      "color-mix(in oklab, var(--color-surface) 65%, transparent)"
+    ],
+    "--app-shell-sidebar-popover-background": [
+      "rgb(from var(--color-surface-elevated-secondary) r g b / 1)"
+    ],
+    "--app-shell-sidebar-popover-border": [
+      "var(--color-token-border)"
+    ],
+    "--app-shell-sidebar-popover-radius": [
+      "calc(var(--radius-xl-base) - var(--spacing))"
+    ],
+    "--app-shell-sidebar-top-inset": [
+      "0px"
+    ],
+    "--app-shell-titlebar-height": [
+      "calc(var(--spacing) * 2)",
+      "var(--app-shell-header-height)",
+      "var(--height-toolbar)"
+    ],
+    "--app-shell-titlebar-top-inset": [
+      "var(--app-shell-titlebar-height)"
+    ],
+    "--app-shell-window-radius": [
+      "initial"
+    ],
+    "--height-toolbar": [
+      "46px",
+      "calc(var(--spacing) * 13)"
+    ],
+    "--height-toolbar-pane": [
+      "40px"
+    ],
+    "--height-toolbar-sm": [
+      "36px"
+    ],
+    "--radius-xl-base": [
+      ".75rem"
+    ],
+    "--scrollbar-color": [
+      "var(--alpha-30)"
+    ],
+    "--sidebar-navigation-header-height": [
+      "var(--height-toolbar)"
+    ],
+    "--spacing-token-sidebar": [
+      "clamp(240px, 275px, min(520px, calc(100vw - 320px)))"
+    ]
+  },
+  "resolved": {
+    "--app-shell-rail-corner-radius": ".75rem",
+    "--app-shell-main-surface-clip-start-radius": "initial",
+    "--app-shell-main-surface-clip-end-radius": "initial",
+    "--radius-xl-base": ".75rem",
+    "--height-toolbar": "46px",
+    "--height-toolbar-sm": "36px",
+    "--height-toolbar-pane": "40px",
+    "--spacing-token-sidebar": "clamp(240px, 275px, min(520px, calc(100vw - 320px)))",
+    "--alpha-10": "light-dark(#dfdfdf,#1c1c1c)",
+    "--alpha-12": "color-mix(in oklab, light-dark(#0d0d0d,#fff) 12%, transparent)",
+    "--alpha-20": "color-mix(in oklab, light-dark(#0d0d0d,#fff) 20%, transparent)",
+    "--alpha-30": "color-mix(in oklab, light-dark(#0d0d0d,#fff) 30%, transparent)",
+    "--scrollbar-color": "color-mix(in oklab, light-dark(#0d0d0d,#fff) 30%, transparent)",
+    "--app-shell-sidebar-docked-background": "color-mix(in oklab, #1b1b1d 65%, transparent)",
+    "--app-shell-sidebar-divider": "transparent",
+    "--app-shell-sidebar-popover-border": "light-dark(#0000001a,#ffffff26)",
+    "--app-shell-sidebar-popover-radius": "8px",
+    "--app-shell-window-radius": "initial",
+    "--app-shell-sidebar-popover-background": "rgb(from #181818f0 r g b / 1)",
+    "--app-shell-animated-left-panel-width": "0px",
+    "--app-shell-header-height": "46px",
+    "--app-shell-left-panel-width": "0px",
+    "--app-shell-main-surface-end-radius": "initial",
+    "--app-shell-main-toolbar-height": "46px",
+    "--app-shell-scroll-header-height": "46px",
+    "--app-shell-sidebar-top-inset": "0px",
+    "--app-shell-titlebar-height": "46px",
+    "--app-shell-titlebar-top-inset": "46px",
+    "--sidebar-navigation-header-height": "46px",
+    "--app-shell-main-surface-clip-radius": "max(initial, initial)"
+  },
+  "resolvedAll": {
+    "--app-shell-rail-corner-radius": [
+      ".75rem"
+    ],
+    "--app-shell-main-surface-clip-start-radius": [
+      "initial",
+      "0px",
+      "none"
+    ],
+    "--app-shell-main-surface-clip-end-radius": [
+      "initial",
+      "none"
+    ],
+    "--radius-xl-base": [
+      ".75rem"
+    ],
+    "--height-toolbar": [
+      "46px",
+      "52px"
+    ],
+    "--height-toolbar-sm": [
+      "36px"
+    ],
+    "--height-toolbar-pane": [
+      "40px"
+    ],
+    "--spacing-token-sidebar": [
+      "clamp(240px, 275px, min(520px, calc(100vw - 320px)))"
+    ],
+    "--alpha-10": [
+      "light-dark(#dfdfdf,#1c1c1c)",
+      "#7f7f7f29",
+      "color-mix(in oklab, light-dark(#0d0d0d,#fff) 10%, transparent)",
+      "light-dark(#0d0d0d1a,#ffffff1a)"
+    ],
+    "--alpha-12": [
+      "color-mix(in oklab, light-dark(#0d0d0d,#fff) 12%, transparent)",
+      "light-dark(#0d0d0d1f,#ffffff1f)"
+    ],
+    "--alpha-20": [
+      "color-mix(in oklab, light-dark(#0d0d0d,#fff) 20%, transparent)",
+      "light-dark(#0d0d0d33,#fff3)"
+    ],
+    "--alpha-30": [
+      "color-mix(in oklab, light-dark(#0d0d0d,#fff) 30%, transparent)",
+      "light-dark(#0d0d0d4d,#ffffff4d)"
+    ],
+    "--scrollbar-color": [
+      "color-mix(in oklab, light-dark(#0d0d0d,#fff) 30%, transparent)"
+    ],
+    "--app-shell-sidebar-docked-background": [
+      "color-mix(in oklab, #1b1b1d 65%, transparent)",
+      "#1b1b1d"
+    ],
+    "--app-shell-sidebar-divider": [
+      "transparent",
+      "light-dark(#0000000d,#ffffff0d)"
+    ],
+    "--app-shell-sidebar-popover-border": [
+      "light-dark(#0000001a,#ffffff26)"
+    ],
+    "--app-shell-sidebar-popover-radius": [
+      "8px"
+    ],
+    "--app-shell-window-radius": [
+      "initial"
+    ],
+    "--app-shell-sidebar-popover-background": [
+      "rgb(from #181818f0 r g b / 1)"
+    ],
+    "--app-shell-animated-left-panel-width": [
+      "0px"
+    ],
+    "--app-shell-header-height": [
+      "46px",
+      "44px",
+      "36px"
+    ],
+    "--app-shell-left-panel-width": [
+      "0px"
+    ],
+    "--app-shell-main-surface-end-radius": [
+      "initial"
+    ],
+    "--app-shell-main-toolbar-height": [
+      "46px"
+    ],
+    "--app-shell-scroll-header-height": [
+      "46px"
+    ],
+    "--app-shell-sidebar-top-inset": [
+      "0px"
+    ],
+    "--app-shell-titlebar-height": [
+      "46px",
+      "44px",
+      "8px"
+    ],
+    "--app-shell-titlebar-top-inset": [
+      "46px"
+    ],
+    "--sidebar-navigation-header-height": [
+      "46px"
+    ],
+    "--app-shell-main-surface-clip-radius": [
+      "max(initial, initial)"
+    ]
+  },
+  "scrollbarRules": [
+    {
+      "file": "webview/assets/async/0ac173e0555e.css",
+      "selector": "[data-codex-xterm] .xterm-viewport::-webkit-scrollbar",
+      "decls": {
+        "width": "10px",
+        "height": "10px"
+      }
+    },
+    {
+      "file": "webview/assets/async/0ac173e0555e.css",
+      "selector": "[data-codex-xterm] .xterm-viewport::-webkit-scrollbar-corner",
+      "decls": {
+        "background-color": "var(--color-codex-terminal-background)"
+      }
+    },
+    {
+      "file": "webview/assets/async/0ac173e0555e.css",
+      "selector": "[data-codex-xterm] .xterm-viewport::-webkit-scrollbar-track",
+      "decls": {
+        "background-color": "var(--color-codex-terminal-background)"
+      }
+    },
+    {
+      "file": "webview/assets/async/0ac173e0555e.css",
+      "selector": "[data-codex-xterm] .xterm-viewport::-webkit-scrollbar-thumb",
+      "decls": {
+        "background-color": "var(--color-border)"
+      }
+    },
+    {
+      "file": "webview/assets/async/0ac173e0555e.css",
+      "selector": "[data-codex-xterm] .xterm-viewport::-webkit-scrollbar-thumb:hover",
+      "decls": {
+        "background-color": "var(--color-border-strong)"
+      }
+    },
+    {
+      "file": "webview/assets/async/0ac173e0555e.css",
+      "selector": "[data-codex-xterm] .xterm-viewport::-webkit-scrollbar-thumb:active",
+      "decls": {
+        "background-color": "var(--color-border-strong)"
+      }
+    },
+    {
+      "file": "webview/assets/async/1a552fcc78e2.css",
+      "selector": "&::-webkit-scrollbar-track",
+      "decls": {
+        "background": "0 0"
+      }
+    },
+    {
+      "file": "webview/assets/async/1a552fcc78e2.css",
+      "selector": "&::-webkit-scrollbar-thumb",
+      "decls": {
+        "background": "0 0"
+      }
+    },
+    {
+      "file": "webview/assets/async/1fa354865ba5.css",
+      "selector": ".SegmentedControl-xygS8r::-webkit-scrollbar",
+      "decls": {
+        "width": "0",
+        "height": "0"
+      }
+    },
+    {
+      "file": "webview/assets/async/1fa354865ba5.css",
+      "selector": ".SegmentedControl-xygS8r::-webkit-scrollbar-track",
+      "decls": {
+        "background": "0 0"
+      }
+    },
+    {
+      "file": "webview/assets/async/1fa354865ba5.css",
+      "selector": ".SegmentedControl-xygS8r::-webkit-scrollbar-thumb",
+      "decls": {
+        "background": "0 0"
+      }
+    },
+    {
+      "file": "webview/assets/async/2b8b7515d826.css",
+      "selector": ".SegmentedControl-xygS8r::-webkit-scrollbar",
+      "decls": {
+        "width": "0",
+        "height": "0"
+      }
+    },
+    {
+      "file": "webview/assets/async/2b8b7515d826.css",
+      "selector": ".SegmentedControl-xygS8r::-webkit-scrollbar-track",
+      "decls": {
+        "background": "0 0"
+      }
+    },
+    {
+      "file": "webview/assets/async/2b8b7515d826.css",
+      "selector": ".SegmentedControl-xygS8r::-webkit-scrollbar-thumb",
+      "decls": {
+        "background": "0 0"
+      }
+    },
+    {
+      "file": "webview/assets/async/32219f07d322.css",
+      "selector": "&::-webkit-scrollbar-track",
+      "decls": {
+        "background": "0 0"
+      }
+    },
+    {
+      "file": "webview/assets/async/32219f07d322.css",
+      "selector": "&::-webkit-scrollbar-thumb",
+      "decls": {
+        "background": "0 0"
+      }
+    },
+    {
+      "file": "webview/assets/async/3cfeb7e52393.css",
+      "selector": "&::-webkit-scrollbar-track",
+      "decls": {
+        "background": "0 0"
+      }
+    },
+    {
+      "file": "webview/assets/async/3cfeb7e52393.css",
+      "selector": "&::-webkit-scrollbar-thumb",
+      "decls": {
+        "background": "0 0"
+      }
+    },
+    {
+      "file": "webview/assets/async/46e531488bb3.css",
+      "selector": ".scrollbar-n9rrFD",
+      "decls": {
+        "height": "calc(var(--spacing,.25rem) * 3)",
+        "background-color": "var(--color-surface)",
+        "scrollbar-color": "var(--color-border-strong) var(--color-surface)",
+        "opacity": "0"
+      }
+    },
+    {
+      "file": "webview/assets/async/46e531488bb3.css",
+      "selector": ".scrollbar-n9rrFD:where(:root[data-reduced-motion=false] .scrollbar-n9rrFD)",
+      "decls": {
+        "transition": "opacity var(--transition-duration-basic) ease-out"
+      }
+    }
+  ],
+  "rules": []
+}
