@@ -4469,5 +4469,26 @@
       "verifySidebar": "48/48"
     },
     "screenshot": "shots/p358-subscriptions-restored.png"
+  },
+  "brandMark20261204": {
+    "icon": "18px self-drawn SVG, dark rounded tile with mask-cut page fold and margin dot; inverts with theme",
+    "placement": "titlebar brand button; rail .shell-logo removed",
+    "behavior": "clicks back to the last opened note; sidebar toggle kept separate",
+    "verification": {
+      "verifyShell": "58/58 (brand-is-platform-icon, rail-logo-removed, brand-returns-to-note)",
+      "verifySidebar": "48/48",
+      "verifySettings": "33/33",
+      "verifyPanels": "27/27",
+      "verifyScrollbars": "sidebarGap=0",
+      "buildMainKb": 826.63,
+      "buildMainGzipKb": 271.92,
+      "cssKb": 441.33,
+      "cssGzipKb": 68.09
+    },
+    "screenshots": [
+      "shots/p359-brand-shell.png",
+      "shots/p359-brand-rail.png",
+      "shots/p359-brand-dark.png"
+    ]
   }
 }

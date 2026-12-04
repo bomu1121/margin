@@ -6315,3 +6315,12 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **修复**：新增 `vault::vault_key`（反斜杠转正斜杠、盘符大写、去尾斜杠、保留 `D:/` 根）；`set_vault` 入库与状态写入前归一化；启动时 `Store::normalize_vault_paths()` 迁移 `production_jobs` / `production_subscriptions` / `production_seen_videos`。
 - **验证**：用 `D:\Develop\yebian\sample-vault` 重新 `set_vault` 后 `get_vault()` 返回 `D:/...`，`production_subscriptions` 仍 9 条、`production_list` 100 条；`cargo test --lib` **413 passed / 0 failed / 12 ignored**；`verify-settings` **33/33**（滚动复位检查改为固定容器高度制造溢出）；`verify-shell` **55/55**；`verify-sidebar` **48/48**。截图 `shots/p358-subscriptions-restored.png`。
 - **边界**：只规范化 Windows 路径分隔符与盘符大小写，不做符号链接/大小写全路径归一；Linux/macOS 路径只做尾斜杠处理。
+
+2026-12-04 — P359 标题栏品牌图标与入口去重
+
+- **现象**：标题栏左侧是「圆点 + 文字」的占位品牌，没有平台图形；轨道顶部的 36px 书本图标又重复做「回到笔记」，同一职能出现两处。
+- **设计**：自绘 `BrandMark.vue`：18px 深色圆角底，内部用 mask 镂空出「页角折痕 + 页边标记点」，在 18px 下仍能读成「一张有页边的纸」；镂空让图标在任何底色上都不会出现色块补丁，明暗主题各自反色。
+- **交互**：标题栏品牌改为按钮（28px 高、7px 圆角、hover `--shell-hover`、按下 `--shell-pressed`），点击回到最后阅读的笔记；保留左侧栏开关，不与品牌合并。删除 `.shell-logo` 按钮与 base/hover/transition/active/focus/reduced-motion 全部样式。
+- **验证**：`verify-shell` 新增 `brand-is-platform-icon`（svg + 品牌文字）、`rail-logo-removed`、`brand-returns-to-note`（设置页点击品牌回到 `/note/...`），**58/58**；`verify-sidebar` **48/48**；`verify-settings` **33/33**；`verify-panels` **27/27**；`verify-scrollbars` `sidebarGap=0`；`npm run build` main **826.63 kB / gzip 271.92 kB**、CSS **441.33 kB / gzip 68.09 kB**。
+- **截图**：`shots/p359-brand-shell.png`、`p359-brand-rail.png`、`p359-brand-dark.png`。
+- **边界**：图标为项目自绘 SVG，不是外部设计资产；轨道顶部不再保留品牌位；未重打安装包，验收为 dev WebView2。
