@@ -88,6 +88,11 @@ try {
   const scrolled = await cdp.evaluate(`(() => {
     const scroll = document.querySelector('.settings-scroll')
     if (!scroll) return -1
+    // Force overflow so the check does not depend on term count or window height.
+    scroll.dataset.testHeight = scroll.style.height
+    scroll.dataset.testFlex = scroll.style.flex
+    scroll.style.flex = 'none'
+    scroll.style.height = '360px'
     scroll.scrollTop = 120
     return scroll.scrollTop
   })()`)
@@ -97,6 +102,14 @@ try {
   })()`)
   await sleep(420)
   const resetTop = await cdp.evaluate(`document.querySelector('.settings-scroll')?.scrollTop ?? -1`)
+  await cdp.evaluate(`(() => {
+    const scroll = document.querySelector('.settings-scroll')
+    if (!scroll || scroll.dataset.testHeight === undefined) return
+    scroll.style.height = scroll.dataset.testHeight
+    scroll.style.flex = scroll.dataset.testFlex || ''
+    delete scroll.dataset.testHeight
+    delete scroll.dataset.testFlex
+  })()`)
   check('settings-switch-resets-scroll', scrolled > 0 && resetTop === 0, `${scrolled} -> ${resetTop}`)
 
   await go('#/settings/appearance')
