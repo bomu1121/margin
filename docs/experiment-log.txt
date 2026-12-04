@@ -6295,3 +6295,15 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **流程文档**：新增 `docs/CODEX_SHELL_PLAYBOOK.md`，固定「取证 → 对照 → 实现 → 验收 → 记录」流水线，并把 P341 的「token 30% / 静止像素 12%」写成像素优先规则；`AGENTS.md`、`docs/SESSION_START.md`、`docs/HANDOFF.md`、`tools/README.md` 已加入口，`npm run probe:codex-shell` 可直接调用。
 - **验证**：`node --check tools/probe-codex-shell.mjs` 通过；`node tools/probe-codex-shell.mjs --diff docs/codex-shell-baseline.json` 在本机零差异；`npm run probe:codex-shell` 通过。
 - **边界**：导航轨 52px 没有单一宽度变量，仍按安装版几何/截图目检；滚动条 token 是 30%，静止态实拍约 12%；macOS/Linux 的安装路径与 `app.asar` 结构未实机验证；方向键/高 DPI 仍需真机复核。
+
+2026-12-04 — P357 设置中心全面重做
+
+- **现象**：设置页同时存在于应用级 `/settings/:section?` 和制作台右栏，制作台设置里混着账号、云同步、数据与存储；一级分类平铺，模型/语音/检索/RAG/视觉/术语没有分组；原生 checkbox、描边胶囊、卡片和小号说明混用；从长页切到补一节时内容区继承上一页的 scrollTop。用户要求「全面、变革性」，样式贴近 Codex 外壳，交互优先。
+- **信息架构**：唯一入口 `#/settings`。九节四组：通用（外观/阅读/快捷键/存储）、制作（默认任务/模型与检索/自动化）、连接（账号与连接）、应用信息（关于）。内嵌 tab：模型与检索 6 个（AI 模型/语音识别/联网检索/RAG 检索/视觉评审/术语校正）、自动化 2 个（自动检查/通知）、账号与连接 3 个（B站账号/云同步/MCP 连接）。制作台不再渲染 `ProductionSettings`；制作台设置、侧栏设置、同步 popover「同步设置」、B站登录都跳设置中心，保存仍走原 Rust 命令。
+- **路由兼容**：`production/ai/asr/search/rag/visual/glossary → models?tab=…`，`make → studio`，`auto/automation/notify → automation?tab=…`，`bili/accounts/sync/mcp → connections?tab=…`，`data → storage`，`editor → reading`，`advanced → about`；不匹配时 `router.replace` 到规范地址。
+- **视觉**：左栏 264px、31px 行高、`--shell-sidebar-bg` + 1px `--shell-border`；内容 `max-width: 900px`、`padding: 44px 52px 120px`，无卡片/阴影/衬线大标题；一级 24px/600、组标题 13.5px/600、正文 12.5px/1.65、说明 11.5px/1.55；输入 34px、按钮 30px、开关 30×18、7–8px 圆角，全部 `--shell-*` token。长说明进 `<details>`，页面先给结论和控件。
+- **控件重做**：新增 `SettingsSwitch`（`role="switch"`、30×18、14px thumb）；自动化 4 个、通知 2 个、RAG 1 个、视觉 1 个原生 checkbox 全部换成开关行；术语校正从「一术语一卡片」改成一行五列（规范名/别名/上下文/歧义/删除）；B站账号合成单行账号卡 + 三行能力说明 + 管理 UP 订阅；MCP 风险说明收进折叠；存储统一笔记库/索引/任务数据/清理；同步页保留健康探针、设备游标、上次同步、同步范围和冲突留档说明。
+- **交互修复**：`SettingsView.vue` 给 `.settings-scroll` 加 ref，切换一级节或内嵌 tab 后 `scrollTop=0`。修复前从术语校正 `scrollTop=120` 切到自动化会停在 `121`，现在为 `0`；搜索、旧路由别名、窄屏下拉仍正常。
+- **验证**：`verify-settings.mjs` **33/33**（新增 `settings-switch-resets-scroll`，120 → 0）；`verify-shell.mjs` **55/55**；`verify-panels.mjs` **27/27**（需先打开有对话历史的笔记）；`verify-sidebar.mjs` **48/48**；`verify-scrollbars.mjs` 通过；`probe-codex-shell.mjs --diff docs/codex-shell-baseline.json` 无差异；`cargo check --manifest-path src-tauri/Cargo.toml --no-default-features` 通过（50 条既有 warning）；`cargo test --manifest-path src-tauri/Cargo.toml --lib --no-default-features` **412 passed / 0 failed / 12 ignored**；`npm run build` main **845.99 kB / gzip 279.54 kB**、CSS **452.25 kB / gzip 69.77 kB**。
+- **截图**：`shots/p357f-appearance.png`、`p357f-automation.png`、`p357f-notify.png`、`p357f-bili.png`、`p357f-sync.png`、`p357f-glossary.png`、`p357f-mcp.png`、`p357f-about.png`、`p357f-dark-automation.png`、`p357g-narrow-automation.png`；补补 `p357h-appearance.png`、`p357h-1040.png`。
+- **边界**：设置只在本机；云同步没有账号/扫码登录，仍是服务器地址 + 笔记库 ID + Token；通知没有「发送测试通知」；MCP 不是沙箱，页面只说明风险；制作引擎的服务商/模型/价格字段仍在，本轮做重组、降噪、统一控件，不删除引擎能力；未重打安装包，本轮验收是 dev WebView2 + CDP。

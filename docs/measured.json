@@ -4367,5 +4367,92 @@
           "fillMs": 1786
         }
       }
+  },
+    "settingsRedesign20261204": {
+    "routeModel": "one settings entry at #/settings; 9 primary sections in 4 groups; tabbed sections use ?tab=",
+    "sections": [
+      "外观",
+      "阅读",
+      "快捷键",
+      "存储",
+      "默认任务",
+      "模型与检索",
+      "自动化",
+      "账号与连接",
+      "关于"
+    ],
+    "groups": [
+      "通用",
+      "制作",
+      "连接",
+      "应用信息"
+    ],
+    "tabCounts": {
+      "models": 6,
+      "automation": 2,
+      "connections": 3
+    },
+    "legacyAliases": {
+      "production/ai/asr/search/rag/visual/glossary": "models?tab=…",
+      "make": "studio",
+      "auto/automation/notify": "automation?tab=…",
+      "bili/accounts/sync/mcp": "connections?tab=…",
+      "data": "storage",
+      "editor": "reading",
+      "advanced": "about"
+    },
+    "search": {
+      "query": "同步",
+      "results": 1,
+      "path": "账号与连接 / 云同步",
+      "modelCategoryMatches": 0
+    },
+    "interaction": {
+      "sectionSwitchScrollReset": "120 -> 0; no inherited scrollTop between sections or tabs"
+    },
+    "controls": {
+      "switch": "30x18 track, 14px thumb, role=switch",
+      "toggleRow": "56px min-height, label + description left, switch right",
+      "glossary": "one flat row per term, 5 columns; card layout removed",
+      "themeRows": "4 quiet rows, check mark only selected state"
+    },
+    "verification": {
+      "verifySettings": "33/33",
+      "verifyShell": "55/55",
+      "verifyPanels": "27/27 (with a note that has chat history)",
+      "verifySidebar": "48/48",
+      "probeDiff": "no variable differences",
+      "cargoTest": "412 passed / 0 failed / 12 ignored",
+      "buildMainKb": 845.99,
+      "buildMainGzipKb": 279.54,
+      "cssKb": 452.25,
+      "cssGzipKb": 69.77
+    },
+    "screenshots": [
+      "shots/p357f-appearance.png",
+      "shots/p357f-automation.png",
+      "shots/p357f-notify.png",
+      "shots/p357f-bili.png",
+      "shots/p357f-sync.png",
+      "shots/p357f-glossary.png",
+      "shots/p357f-mcp.png",
+      "shots/p357f-about.png",
+      "shots/p357f-dark-automation.png",
+      "shots/p357g-narrow-automation.png",
+      "shots/p357h-appearance.png",
+      "shots/p357h-1040.png",
+      "shots/p357h-dark-appearance.png",
+      "shots/p357h-dark-automation.png",
+      "shots/p357h-narrow-760.png",
+      "shots/p357h-narrow-560.png"
+    ],
+    "boundaries": [
+      "settings are local-only; no account system for sync",
+      "MCP is not sandboxed; the page states this in a collapsed disclosure",
+      "notification switches save real preferences but no test-notification button was added",
+      "production engine forms still expose provider/model internals; they were regrouped, not removed",
+      "no installer rebuild in this round"
+    ]
   }
+
 }
