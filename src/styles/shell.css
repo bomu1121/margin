@@ -114,22 +114,32 @@ body.is-moving-window * {
   flex: none;
 }
 
-.shell-wordmark {
+.shell-brand {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 7px;
   flex: none;
-  padding: 0 3px;
+  height: 28px;
+  padding: 0 7px 0 5px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
   color: var(--shell-ink);
   font: 600 13px/1 var(--sans);
   letter-spacing: -0.012em;
+  cursor: pointer;
 }
 
-.shell-wordmark i {
-  width: 7px;
-  height: 7px;
-  border-radius: 2px;
-  background: var(--shell-ink);
+.shell-brand svg {
+  flex: none;
+}
+
+.shell-brand:hover {
+  background: var(--shell-hover);
+}
+
+.shell-brand:active {
+  background: var(--shell-pressed);
 }
 
 .shell-crumbs {
@@ -202,7 +212,7 @@ button.shell-crumb-part:hover {
 
 .shell-icon-btn:focus-visible,
 .shell-rail-item:focus-visible,
-.shell-logo:focus-visible,
+.shell-brand:focus-visible,
 .shell-menu button:focus-visible,
 .shell-crumb-part:focus-visible {
   outline: 2px solid var(--blue);
@@ -303,25 +313,6 @@ button.shell-crumb-part:hover {
   min-height: 0;
   padding: 8px 8px 6px;
   background: var(--shell-rail-bg);
-}
-
-.shell-logo {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 36px;
-  height: 36px;
-  margin: 0 0 4px;
-  padding: 0;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--shell-ink);
-  cursor: pointer;
-}
-
-.shell-logo:hover {
-  background: var(--shell-hover);
 }
 
 .shell-rail-group {
@@ -3248,18 +3239,6 @@ body.is-resizing-panel .shell-sidebar-resizer::after {
   transition-delay: 0ms;
 }
 
-.shell-logo {
-  transition:
-    background-color var(--shell-dur-1) ease,
-    color var(--shell-dur-1) ease,
-    transform var(--shell-dur-1) ease;
-}
-
-.shell-logo:active {
-  background: var(--shell-pressed);
-  transform: scale(0.96);
-}
-
 .shell-window-btn.is-close:hover {
   background: #c42b1c;
   color: #ffffff;
@@ -3343,7 +3322,6 @@ body.is-resizing-panel .shell-sidebar-resizer::after {
   .shell-sidebar-resizer::after,
   .note-layout .rail-resizer::after,
   .shell-rail-tip,
-  .shell-logo,
   .shell-sidebar .tree-row {
     transition: none !important;
   }

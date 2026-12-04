@@ -4,7 +4,6 @@ import type { UnlistenFn } from '@tauri-apps/api/event'
 import { LogicalPosition } from '@tauri-apps/api/dpi'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
-  BookOpenText,
   ChevronRight,
   Clapperboard,
   Cloud,
@@ -34,6 +33,8 @@ import {
 import { useRoute, useRouter } from 'vue-router'
 
 import CommandPalette from './components/CommandPalette.vue'
+import BrandMark from './components/BrandMark.vue'
+import BrandMark from './components/BrandMark.vue'
 import LibrarySidebar from './components/LibrarySidebar.vue'
 import ProductionSidebar from './components/production/ProductionSidebar.vue'
 import * as api from './lib/api'
@@ -182,7 +183,7 @@ const crumbParts = computed<Array<{ label: string; path?: string }>>(() => {
       { label: title },
     ]
   }
-  return [{ label: '页边' }, { label: crumb.value }]
+  return [{ label: '文溯' }, { label: crumb.value }]
 })
 const vaultName = computed(() => {
   const clean = (library.vault ?? '').replace(/[\\/]+$/, '')
@@ -808,7 +809,16 @@ onBeforeUnmount(() => {
           <PanelLeftOpen v-if="sidebarCollapsed" :size="15" />
           <PanelLeftClose v-else :size="15" />
         </button>
-        <span class="shell-wordmark"><i aria-hidden="true" />页边</span>
+        <button
+          type="button"
+          class="shell-brand"
+          title="回到笔记"
+          aria-label="文溯 · 回到笔记"
+          @click="go(noteLink)"
+        >
+          <BrandMark :size="18" />
+          <span>文溯</span>
+        </button>
         <nav class="shell-crumbs" aria-label="当前位置">
           <template v-for="(part, index) in crumbParts" :key="`${part.label}-${index}`">
             <ChevronRight v-if="index" :size="11" aria-hidden="true" />
@@ -915,9 +925,6 @@ onBeforeUnmount(() => {
 
     <div class="shell-body" :style="bodyStyle">
       <nav class="shell-rail" aria-label="主导航">
-        <button type="button" class="shell-logo" title="页边笔记" aria-label="回到笔记" @click="go(noteLink)">
-          <BookOpenText :size="20" :stroke-width="1.7" />
-        </button>
         <div class="shell-rail-group">
           <button
             v-for="item in NAV_ITEMS"
