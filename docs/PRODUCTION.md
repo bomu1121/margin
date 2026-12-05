@@ -93,7 +93,7 @@ Vue 制作台（页边笔记主窗口）
 
 ### 3.4 入库
 
-- 稳定 `noteId`：`yn-<sha1(source_key)>`，模板不参与身份；同一 B 站视频/文件/文稿无论走 AI 成稿、技术笔记还是旧流水线，重跑都更新同一篇，revision 递增。旧版模板相关 noteId 通过 registry 来源、同 URL 和历史任务回退复用。
+- 稳定 `noteId`：`yn-<sha1(source_key)>`，模板不参与身份；同一 B 站视频/文件/文稿无论走 AI 成稿、技术笔记还是旧流水线，重跑都更新同一篇，revision 递增。旧版模板相关 noteId 通过 registry 来源、同 URL 和历史任务回退复用；如果旧安装版已经写出同 URL、但没有 registry 的笔记，创建任务会按 BV 号扫描笔记库并接管该篇（补一条 `revision: 0` 记录），不再另建一篇。
 - 包目录：`.yebian/outbox/<noteId>/<revision>/`（`note.md`、`artifact.json`、`READY`）。
 - 页边笔记 `outbox::drain` 负责最终目录、文件名、front matter、索引和标注；制作引擎不直接写用户笔记目录。
 - 入参：标题、类型、来源、作者、原始链接、发布日期、创建日期、tags、属性。

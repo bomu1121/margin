@@ -6431,3 +6431,10 @@ ZCode 侧（同一句话：把这段文字生成一份美观的笔记；子会�
 - **验证**：cargo test --lib --no-default-features **425 passed / 0 failed / 12 ignored**（新增 URL 归一化、无 id 开发稿不误判、legacy 自动补登 3 条）；
 pm run build main **852.96 kB / gzip 281.94 kB**、CSS **456.26 kB / gzip 70.36 kB**；CDP 抽验刘秀/Photoshop/Hermes/Windows Claude Code 的版本列表，旧稿备份均带「同源旧稿收敛：<路径>」备注，Hermes 与 Windows Claude Code 的当前生成稿仍标 ctive=True。
 - **边界**：旧稿进 .trash 而不是物理删除；恢复仍是整篇替换，不迁标注；带标注且 noteId 不同的旧稿会跳过；补登的 legacy artifact evision: 0，没有生成配方/模型；未重打安装包。
+2026-12-05 — P358c 接管旧安装版写出的无 registry 笔记
+
+- **现象**：同一视频在 待整理/ 出现两份同题文件；13:09 那份是旧安装版按 	emplate + source 算出的旧 noteId，13:11 那份是新逻辑的稳定 noteId。旧文件没有 artifact，创建任务时只查 registry/任务库，没查到就又建了一篇。
+- **修复**：esolve_note_id 在 registry 和旧 noteId 都未命中时，按 BV 号扫描笔记库；找到同 URL 的旧稿就接管其 noteId，并补一条 evision: 0 的来源记录。artifact 的 URL 比对也统一走 BV 号归一化。
+- **实测**：从带 1 条高亮的旧稿一侧收敛，(2) 文件移入 .trash，旧稿保留；收敛后 production_duplicate_notes 返回 0，标注仍在。cargo test --lib --no-default-features **426 passed / 0 failed / 12 ignored**（新增无 registry 旧稿接管）；
+pm run build 通过（main **852.96 kB / gzip 281.94 kB**、CSS **456.26 kB / gzip 70.36 kB**）。
+- **边界**：只按 B 站 URL 接管无 registry 旧稿；文件/文稿来源仍走原有 key 回退；旧安装版若继续单独运行，仍会写自己的旧 noteId，但新版本会更新已接管的同一篇。
