@@ -748,6 +748,15 @@ impl ProductionStore {
         if crate::artifact::registry_for_note(root, &legacy).is_some() {
             return legacy;
         }
+        // Notes produced by an older build have a template-derived id and no
+        // registry entry. Adopt the same-source file instead of creating a
+        // second note with the new stable id.
+        if let Some(note_id) = existing_note_in_vault(root, &source.kind, &key) {
+            if let Err(error) = super::ensure_legacy_artifact(root, &note_id) {
+                log::warn!("failed to adopt legacy note {note_id}: {error}");
+            }
+            return note_id;
+        }
         stable_note_id(&key)
     }
 
@@ -763,7 +772,7 @@ impl ProductionStore {
                 let same_key = artifact.source_key == key && !key.is_empty();
                 let same_url = kind == "bili"
                     && artifact.source.as_ref().is_some_and(|source| {
-                        !source.url.is_empty() && source.url == source_url_from_key(key)
+                        super::same_source_url(&source.url, source_url_from_key(key))
                     });
                 let has_note =
                     !artifact.note_rel_path.is_empty() && root.join(&artifact.note_rel_path).is_file();
@@ -3636,6 +3645,52 @@ fn source_url_from_key(key: &str) -> &str {
     key.split('|').next().unwrap_or("")
 }
 
+/// Old builds wrote a template-derived note id and did not always leave a
+/// registry entry. Match those files by source URL so switching to the
+/// source-only identity updates them instead of creating a second note.
+fn existing_note_in_vault(root: &Path, kind: &str, key: &str) -> Option<String> {
+    if kind != "bili" {
+        return None;
+    }
+    let url = source_url_from_key(key);
+    if url.is_empty() {
+        return None;
+    }
+    let mut candidates = Vec::new();
+    for path in crate::vault::walk_notes(root) {
+        let Ok(raw) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let Some(note_url) = crate::vault::front_scalar_of(&raw, "原始链接") else {
+            continue;
+        };
+        if !super::same_source_url(&note_url, url) || super::is_transcript_note(&path, &raw) {
+            continue;
+        }
+        let Some(note_id) = crate::vault::front_id_of(&raw) else {
+            continue;
+        };
+        if note_id.is_empty() {
+            continue;
+        }
+        let rel_path = crate::vault::rel_path(&path, root);
+        candidates.push((
+            super::canonical_note_rank(&rel_path),
+            super::is_numbered_copy(&rel_path),
+            crate::vault::mtime_ms(&path),
+            note_id,
+        ));
+    }
+    candidates.sort_by(|left, right| {
+        left.0
+            .cmp(&right.0)
+            .then_with(|| left.1.cmp(&right.1))
+            .then_with(|| right.2.cmp(&left.2))
+            .then_with(|| left.3.cmp(&right.3))
+    });
+    candidates.into_iter().next().map(|(_, _, _, note_id)| note_id)
+}
+
 fn truncate(value: &str, limit: usize) -> String {
     if value.chars().count() <= limit {
         value.to_string()
@@ -3949,6 +4004,33 @@ mod tests {
         .unwrap();
 
         assert_eq!(store.resolve_note_id(&dir, "tech-note", &source), legacy);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn resolve_note_id_adopts_a_legacy_note_without_registry() {
+        let (dir, store) = temp_db();
+        let source = SourceSpec {
+            kind: "bili".into(),
+            url: "https://www.bilibili.com/video/BVlegacy/".into(),
+            ..SourceSpec::default()
+        };
+        let note_rel = "待整理/旧版成稿.md";
+        std::fs::create_dir_all(dir.join("待整理")).unwrap();
+        std::fs::write(
+            dir.join(note_rel),
+            "---\nid: \"yn-legacy-note\"\n标题: \"旧版成稿\"\n类型: \"视频笔记\"\n来源: \"B站\"\n作者: \"频道\"\n原始链接: \"https://www.bilibili.com/video/BVlegacy\"\n---\n\n正文",
+        )
+        .unwrap();
+
+        assert_eq!(
+            store.resolve_note_id(&dir, "ai-note", &source),
+            "yn-legacy-note"
+        );
+        let artifact =
+            crate::artifact::registry_for_note(&dir, "yn-legacy-note").expect("adopted artifact");
+        assert_eq!(artifact.note_rel_path, note_rel);
+        assert_eq!(artifact.revision, 0);
         let _ = std::fs::remove_dir_all(dir);
     }
 
