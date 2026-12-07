@@ -1,0 +1,118 @@
+{
+  "updatedAt": "2026-12-02T17:54:06.568Z",
+  "note": "P316 旧视频重跑：验证产出自修复与跨题材稳定性",
+  "pending": [],
+  "completed": [
+    {
+      "title": "中国下场建立的世界秩序，会是什么样的",
+      "author": "马前卒",
+      "url": "https://www.bilibili.com/video/BV1bokvzgE73",
+      "oldRel": "待整理/中国下场建立的世界秩序，会是什么样的.md",
+      "jobId": "run_633483a8930b4ec7a454af7c14e75621",
+      "status": "success",
+      "noteId": "yn-9ba7413f158cc03d68c5078f",
+      "notePath": "更新待审/中国下场建立的世界秩序，会是什么样的.md",
+      "tags": [
+        "领域/地缘政治",
+        "主题/中美关系",
+        "主题/关键矿产"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 6,
+      "citations": 0,
+      "cost": 0.2624251383111111,
+      "durationMs": 196999
+    },
+    {
+      "title": "金融风险再引爆 美国联合忠诚银行倒下",
+      "author": "",
+      "url": "https://www.bilibili.com/video/BV1BJ1ez4Exg",
+      "oldRel": "待整理/金融风险再引爆 美国联合忠诚银行倒下.md",
+      "jobId": "run_dc4afd816ba9424e84e77a7165c82d3c",
+      "status": "success",
+      "noteId": "yn-2a87cc652a1a7582a0b74b3d",
+      "notePath": "更新待审/金融风险再引爆 美国联合忠诚银行倒下.md",
+      "tags": [
+        "领域/金融",
+        "主题/美国银行业危机",
+        "主题/风险转嫁"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 1,
+      "citations": 0,
+      "cost": 0.08733596764444444,
+      "durationMs": 70605
+    },
+    {
+      "title": "中国社保的累退、体制内外差距与“法币时代”养老生产力论",
+      "author": "内部看美国",
+      "url": "https://www.bilibili.com/video/BV1DTWw6UE1y",
+      "oldRel": "更新待审/灵活就业者不缴社保，卡在缴费基数让低收入者负担更重.md",
+      "jobId": "run_c00696bb4bdf4c8295baed4dcb829e89",
+      "status": "success",
+      "noteId": "yn-0eb69fef0f8a6b541df3e186",
+      "notePath": "更新待审/中美社保对比，有哪些不同？.md",
+      "tags": [
+        "领域/社会保障",
+        "主题/灵活就业社保",
+        "主题/养老金制度"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 5,
+      "citations": 5,
+      "cost": 0.23654038951111112,
+      "durationMs": 150979
+    },
+    {
+      "title": "8分钟搞定！Claude Code 保姆级安装+原理+真实用法（国内直连）",
+      "author": "",
+      "url": "https://www.bilibili.com/video/BV1KjoxBoEQJ/",
+      "oldRel": "开发测试/在 Windows 上安装并配置 Claude Code.md",
+      "jobId": "run_c89843ec024d4e1a98ebf08ba6cd5d91",
+      "status": "success",
+      "noteId": "yn-ba8647c596888244b54e1afe",
+      "notePath": "更新待审/8分钟搞定！Claude Code 保姆级安装+原理+真实用法（国内直连）.md",
+      "tags": [
+        "领域/技术",
+        "主题/Claude Code",
+        "主题/命令行"
+      ],
+      "people": [],
+      "periods": [],
+      "claims": 0,
+      "citations": 0,
+      "cost": 0.12892561191111113,
+      "durationMs": 104401
+    },
+    {
+      "title": "五胡归华录89：滥杀百姓，荒唐暴虐？他是真暴君还是假暴君？",
+      "author": "",
+      "url": "https://www.bilibili.com/video/BV11m1Vz2E7i",
+      "oldRel": "待整理/五胡归华录89：滥杀百姓，荒唐暴虐？他是真暴君还是假暴君？.md",
+      "jobId": "run_34772ed083c5489799fafdb365784c71",
+      "status": "success",
+      "noteId": "yn-40346f0d5a0110b701258d0b",
+      "notePath": "更新待审/五胡归华录89：滥杀百姓，荒唐暴虐？他是真暴君还是假暴君？.md",
+      "tags": [
+        "领域/历史",
+        "主题/刘休范之乱",
+        "主题/建康守城"
+      ],
+      "people": [
+        "萧道成",
+        "刘休范",
+        "张敬儿"
+      ],
+      "periods": [
+        "南朝宋"
+      ],
+      "claims": 6,
+      "citations": 0,
+      "cost": 0.18659112,
+      "durationMs": 108894
+    }
+  ]
+}

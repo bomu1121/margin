@@ -1,0 +1,182 @@
+{
+  "label": "after3",
+  "light": {
+    "viewport": {
+      "width": 1764,
+      "height": 900,
+      "dpr": 1.5
+    },
+    "theme": "neutral",
+    "mode": "light",
+    "card": {
+      "width": 372.3,
+      "height": 360.8,
+      "background": "rgba(0, 0, 0, 0)",
+      "backgroundImage": "none",
+      "border": "0px rgb(31, 35, 40)",
+      "radius": "0px",
+      "shadow": "none",
+      "color": "rgb(31, 35, 40)"
+    },
+    "rail": {
+      "width": 401
+    },
+    "canvas": {
+      "width": 372.3,
+      "height": 300,
+      "pixelRatio": 1.498657076333586
+    },
+    "eyebrow": null,
+    "title": {
+      "text": "关系图",
+      "fontSize": "13px",
+      "lineHeight": "17.55px",
+      "color": "rgb(31, 35, 40)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "0px none rgb(31, 35, 40)",
+      "width": 39,
+      "height": 17.5
+    },
+    "summary": {
+      "text": "3 个连接 · 3 篇邻居",
+      "fontSize": "12px",
+      "lineHeight": "23.4px",
+      "color": "rgb(95, 107, 118)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "0px none rgb(95, 107, 118)",
+      "width": 100.8,
+      "height": 23.4
+    },
+    "expand": {
+      "text": "",
+      "fontSize": "17px",
+      "lineHeight": "33.15px",
+      "color": "rgb(95, 107, 118)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "0px none rgb(95, 107, 118)",
+      "width": 22,
+      "height": 22
+    },
+    "foot": {
+      "text": "笔记标签人物时期拖动 · 点击打开",
+      "fontSize": "12px",
+      "lineHeight": "23.4px",
+      "color": "rgb(95, 107, 118)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "0px none rgb(95, 107, 118)",
+      "width": 372.3,
+      "height": 29.4
+    },
+    "legend": {
+      "text": "笔记标签人物时期",
+      "fontSize": "12px",
+      "lineHeight": "23.4px",
+      "color": "rgb(95, 107, 118)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "0px none rgb(95, 107, 118)",
+      "width": 162,
+      "height": 23.4
+    },
+    "hint": {
+      "text": "拖动 · 点击打开",
+      "fontSize": "12px",
+      "lineHeight": "23.4px",
+      "color": "rgb(95, 107, 118)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "0px none rgb(95, 107, 118)",
+      "width": 80.6,
+      "height": 23.4
+    },
+    "railKicker": null
+  },
+  "dark": {
+    "viewport": {
+      "width": 1764,
+      "height": 900,
+      "dpr": 1.5
+    },
+    "theme": "neutral",
+    "mode": "dark",
+    "card": {
+      "width": 372.3,
+      "height": 360.8,
+      "background": "rgba(0, 0, 0, 0)",
+      "backgroundImage": "none",
+      "border": "0px rgb(230, 237, 243)",
+      "radius": "0px",
+      "shadow": "none",
+      "color": "rgb(230, 237, 243)"
+    },
+    "rail": {
+      "width": 401
+    },
+    "canvas": {
+      "width": 372.3,
+      "height": 300,
+      "pixelRatio": 1.498657076333586
+    },
+    "eyebrow": null,
+    "title": {
+      "text": "关系图",
+      "fontSize": "13px",
+      "lineHeight": "17.55px",
+      "color": "rgb(230, 237, 243)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "0px none rgb(230, 237, 243)",
+      "width": 39,
+      "height": 17.5
+    },
+    "summary": {
+      "text": "3 个连接 · 3 篇邻居",
+      "fontSize": "12px",
+      "lineHeight": "23.4px",
+      "color": "rgb(139, 148, 158)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "0px none rgb(139, 148, 158)",
+      "width": 100.8,
+      "height": 23.4
+    },
+    "expand": {
+      "text": "",
+      "fontSize": "17px",
+      "lineHeight": "33.15px",
+      "color": "rgb(139, 148, 158)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "0px none rgb(139, 148, 158)",
+      "width": 22,
+      "height": 22
+    },
+    "foot": {
+      "text": "笔记标签人物时期拖动 · 点击打开",
+      "fontSize": "12px",
+      "lineHeight": "23.4px",
+      "color": "rgb(139, 148, 158)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "0px none rgb(139, 148, 158)",
+      "width": 372.3,
+      "height": 29.4
+    },
+    "legend": {
+      "text": "笔记标签人物时期",
+      "fontSize": "12px",
+      "lineHeight": "23.4px",
+      "color": "rgb(139, 148, 158)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "0px none rgb(139, 148, 158)",
+      "width": 162,
+      "height": 23.4
+    },
+    "hint": {
+      "text": "拖动 · 点击打开",
+      "fontSize": "12px",
+      "lineHeight": "23.4px",
+      "color": "rgb(139, 148, 158)",
+      "background": "rgba(0, 0, 0, 0)",
+      "border": "0px none rgb(139, 148, 158)",
+      "width": 80.6,
+      "height": 23.4
+    },
+    "railKicker": null
+  },
+  "note": "Canvas text is drawn at fixed px sizes; measure visually in the screenshots."
+}
