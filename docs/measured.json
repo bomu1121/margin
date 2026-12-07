@@ -4677,5 +4677,694 @@
       "no line-level diff yet",
       "no installer rebuild"
     ]
+  },
+  "noteQuickReset20261205": {
+    "entry": "note rail -> 信息 -> 来源 -> 重新生成",
+    "visibility": "only notes whose artifact source URL matches BV / av / b23.tv / bilibili.com/video",
+    "confirmation": "two-step inline panel before any request",
+    "request": {
+      "templateId": "ai-note",
+      "prompt": "production.settings.defaultPrompt or 成稿 Agent",
+      "noteTask": "system prompt for the selected default prompt",
+      "pages": "all pages returned by production_bili_preview",
+      "destination": "待整理",
+      "conflictAction": "only after explicit choice in ProductionConflictDialog"
+    },
+    "verification": {
+      "cleanNote": "created the expected job; test job was cancelled and deleted",
+      "editedNote": "conflict dialog opened; production_list 1 -> 1, job delta 0",
+      "nonBiliNote": "重新生成 hidden",
+      "cancelBeforeStart": "no task created",
+      "routeChange": "panel and notice reset; stale async result ignored by sequence guard",
+      "viewport": {
+        "1440x900": "rail overflow false",
+        "1040x760": "rail overflow false"
+      },
+      "probeDiff": "no differences",
+      "verifyShell": "58/58",
+      "verifyPanels": "27/27",
+      "build": {
+        "mainKb": 855.72,
+        "mainGzipKb": 283.33,
+        "cssKb": 456.83,
+        "cssGzipKb": 70.43
+      }
+    },
+    "screenshots": [
+      "shots/p359-quick-reset-1440.png",
+      "shots/p359-quick-reset-1040.png"
+    ],
+    "limits": [
+      "Bilibili artifact source only; file and pasted-text notes are not covered",
+      "still needs network preview and configured AI/ASR credentials",
+      "writes back to the same note, so annotations may become invalid",
+      "no batch reset, running-job cancel entry or queue view",
+      "dev WebView2 only; installer not rebuilt"
+    ]
+  },
+  "noteVersionRail20261205": {
+    "entry": "note rail -> 信息 -> 版本",
+    "semantics": {
+      "firstRow": "current note body",
+      "defaultSelected": "current note body",
+      "historyRows": "archived generated/manual/same-source versions",
+      "clickCurrent": "close preview and return to live body",
+      "memoEditor": "history rows only"
+    },
+    "staleGuard": "openVersion and closeVersionPreview share versionSelectSeq; a late historical response is ignored",
+    "loadingStability": {
+      "oldHint": "正在读取这一版… was appended after the list, shifting the file block by 19px and then removing the shift",
+      "newHint": "inline spinner + 读取中 replaces the timestamp in the selected row; row height stays 55px",
+      "previewBar": "renders immediately on click as 正在读取历史版本, then swaps copy without moving the article",
+      "samples": {
+        "fileBlockTopPx": 526,
+        "articleTitleTopPx": 166,
+        "rowHeightPx": 55,
+        "railBodyScrollOverflow": false,
+        "returnWhileLoadingMs": 40
+      }
+    },
+    "removedHeuristic": "note.chars === version.chars was invalid because note.chars is a word count and version.chars is raw character length",
+    "samples": {
+      "editedNote": {
+        "id": "yn-bc83271488f29d32070d1565",
+        "rows": 2,
+        "firstRowSelected": true,
+        "badge": "当前",
+        "returnViaFirstRowMs": 400
+      },
+      "cleanNote": {
+        "id": "yn-000a195d845785df1e4c4008",
+        "rows": 3,
+        "labels": ["当前正文", "生成 v1", "同源 v1"],
+        "falseHandEditedLabel": false
+      },
+      "staleResponseSettledMs": 1400,
+      "staleResponsePreview": ""
+    },
+    "verification": {
+      "verifyShell": "58/58",
+      "verifyPanels": "22/27 (5 chat checks lack any current-note chat thread; unrelated to this change)",
+      "build": {
+        "mainKb": 856.8,
+        "mainGzipKb": 283.71,
+        "cssKb": 457.09,
+        "cssGzipKb": 70.47
+      },
+      "viewports": {
+        "1440x900": "no horizontal overflow",
+        "1040x760": "no horizontal overflow"
+      }
+    },
+    "screenshots": [
+      "shots/p360-version-current-1440.png",
+      "shots/p360-version-loading-1440.png",
+      "shots/p360-version-history-1440.png",
+      "shots/p360-version-current-1040.png",
+      "shots/p360-version-loading-1040.png"
+    ],
+    "limits": [
+      "current body counts as one version row, so the list has one more row than before",
+      "history preview remains read-only; restore still replaces the whole body and may invalidate annotations",
+      "entering history still adds the in-flow preview bar once (intentional mode shift); loading itself no longer adds a second shift",
+      "no content hash or word-level diff; the UI no longer guesses whether the live body equals the generated snapshot",
+      "dev WebView2 only; installer not rebuilt"
+    ]
+  },
+  "noteJobProgress20261205": {
+    "entry": "note rail -> 信息 -> 来源",
+    "dataPath": "Rust emits production-update on stage changes, per transcribed page and every 10 OCR frames; App.vue subscribes globally and keeps production.jobs; the note page only filters this existing state",
+    "states": {
+      "idle": "重新生成 starts the quick reset immediately; no confirm panel (P361b)",
+      "running": "spinner + progress% + 停止 in place of 制作记录/重新生成",
+      "queued": "spinner + 排队中 + 停止",
+      "success": "已刷新 for 4s, then 重新生成 returns; note body reloaded and library refreshed",
+      "error": "重制失败 · 重试 plus one clamped one-line error under the action row; clicking retries immediately",
+      "preparing": "button label 准备中… in place; rail block tops unchanged"
+    },
+    "sampledLayout": {
+      "idle": { "versionTopPx": 229, "fileTopPx": 414, "actionRowPx": 22 },
+      "running42": { "versionTopPx": 229, "fileTopPx": 414, "actionRowPx": 22 },
+      "done": { "versionTopPx": 229, "fileTopPx": 414, "actionRowPx": 22 },
+      "narrow1040": { "railScrollWidth": 399, "railClientWidth": 399, "actionRowPx": 22 }
+    },
+    "behavior": {
+      "progressLiveUpdate": "42% -> 87% without reload",
+      "successPreservesTab": "信息",
+      "successPreservesScrollTop": 800,
+      "errorDetailSample": "模型凭据未配置"
+    },
+    "verification": {
+      "verifyShell": "58/58",
+      "verifyPanels": "22/27 (5 chat checks lack a current-note thread)",
+      "build": {
+        "mainKb": 857.78,
+        "mainGzipKb": 284.05,
+        "cssKb": 456.9,
+        "cssGzipKb": 70.45
+      }
+    },
+    "screenshots": [
+      "shots/p361-note-progress-1440.png",
+      "shots/p361-note-done-1440.png",
+      "shots/p361-note-progress-1040.png",
+      "shots/p361b-rail-idle.png",
+      "shots/p361b-rail-error.png"
+    ],
+    "limits": [
+      "progress is visible only inside the 信息 tab, not as an article overlay",
+      "one job per note is shown; running wins over queued",
+      "cancellation failure falls back to a red inline error line",
+      "auto-refresh reloads body and versions but does not migrate annotations",
+      "dev WebView2 only; installer not rebuilt"
+    ]
+  },
+  "taskDialogStudio20261205": {
+    "entry": "studio -> task list -> open task",
+    "design": {
+      "sheet": "min(1160px, 100vw - 40px) x min(900px, 100dvh - 40px)",
+      "tabs": "run -> note -> usage -> versions; run is always first so publishing does not shift the tab strip",
+      "header": "one-line live step + n/N steps + elapsed + tokens + percent; long step text ellipsized",
+      "workbench": "fixed 48px stage rows; 46px stage header; 20px summary; 66px artifact slot; flex log console",
+      "artifactPreview": "absolute popover below the fixed artifact slot; max 340px; Esc and tab switch close it; copy failure stays in the preview header"
+    },
+    "sampledLayout1747x921": {
+      "samples": 86,
+      "runSamples": 79,
+      "dialog": { "top": 20, "left": 293.67, "width": 1160, "height": 881.33 },
+      "titleBarHeight": 107.73,
+      "tabHeight": 39.67,
+      "mainHeight": 730.6,
+      "workbenchHeight": 679.44,
+      "railWidth": 234,
+      "stageRows": [48, 48, 48, 48, 48, 48, 48],
+      "log": { "top": 356.06, "width": 860.67, "height": 505.44 },
+      "artifactSlot": { "top": 256.06, "height": 66 },
+      "preview": { "top": 322.73, "width": 860.67, "height": 340, "bodyViewport": 302.67, "scrollHeight": 1082 },
+      "titleHeight": 28.59,
+      "metaHeight": 23.14,
+      "stability": "all sampled dialog/header/tabs/main/workbench/rail/detail/head/artifact/log/hint top-height-width values were constant across preview open-close, stage switches and tab switches"
+    },
+    "narrow1040x760": {
+      "dialog": { "width": 1000, "height": 720 },
+      "log": { "width": 700.67, "height": 344.1 },
+      "preview": { "width": 700.67, "height": 340 },
+      "pageScroll": { "scrollWidth": 1040, "clientWidth": 1040 },
+      "usageRows": "6 rows; all third columns 160px with nowrap and no clipped text"
+    },
+    "interaction": {
+      "previewOpenDoesNotMoveLog": "log top 356.06 / height 505.44 before and after",
+      "copy": "clipboard readback 1806 chars; green check state",
+      "escape": "closes preview only",
+      "tabSwitch": "closes preview",
+      "dark": "preview panel rgb(22,27,34), body rgb(13,17,23)"
+    },
+    "verification": {
+      "probeCodexShell": "no variable differences",
+      "verifyShell": "58/58",
+      "verifyPanels": "22/27 (5 chat checks lack a current-note thread)",
+      "build": {
+        "mainKb": 858.62,
+        "mainGzipKb": 284.38,
+        "cssKb": 469.48,
+        "cssGzipKb": 72.08
+      }
+    },
+    "screenshots": [
+      "shots/p362-studio.png",
+      "shots/p362-final-run.png",
+      "shots/p362-artifact-final.png",
+      "shots/p362-1040-artifact.png",
+      "shots/p362-1040-usage.png",
+      "shots/p362-dark-artifact.png",
+      "shots/p362-final-note.png"
+    ],
+    "limits": [
+      "fixed height compresses the log in very short windows; under 680px height the stage row drops to 42px",
+      "artifact preview is an in-workbench overlay, not an independent panel",
+      "real task verification wrote back the sample note",
+      "dev WebView2 only; installer not rebuilt"
+    ]
+  },
+  "taskTrackingStability20261205": {
+    "label": "P363: quick rerun binds to the exact note file (including same-id duplicates); task dialog focuses the run; silent graph polling no longer flashes the artifact slot",
+    "duplicateBinding": {
+      "readingNote": { "id": "c7973cab5bdf1ac4", "path": "时事/聚焦核心问题 拒绝金融绞杀论.md" },
+      "otherCopy": { "id": "yn-7f8ac4cbaf82638b4fcfa625", "path": "待整理/聚焦核心问题 拒绝金融绞杀论.md" },
+      "sharedFrontId": "yn-7f8ac4cbaf82638b4fcfa625",
+      "before": "quick rerun resolved by source/registry to the 待整理 copy, so noteActiveJob matched neither the 时事 copy nor its progress",
+      "after": "traceNotePath pins 时事/...; backend derives the stable id from front matter and publish/outbox prefer that exact file when it still exists and carries the same id",
+      "conflictCheck": {
+        "noteId": "yn-7f8ac4cbaf82638b4fcfa625",
+        "notePath": "时事/聚焦核心问题 拒绝金融绞杀论.md",
+        "edited": true,
+        "currentChars": 3460,
+        "generatedChars": 53597
+      }
+    },
+    "railTracking": {
+      "matchesExactPath": true,
+      "ignoresOtherCopy": true,
+      "observedStates": ["42%", "87%", "已刷新"],
+      "method": "CDP injected temporary running jobs; no model spend"
+    },
+    "artifactSlotStability": {
+      "observedMs": 6500,
+      "pollCycles": 4,
+      "textChanges": 0,
+      "initial": "阶段产物还没有产物这个阶段完成后会保留可校对的结果；运行中先看下面的日志。",
+      "final": "阶段产物还没有产物这个阶段完成后会保留可校对的结果；运行中先看下面的日志。",
+      "rootCause": "loadRunGraph(silent) used to toggle graphLoading every 1.5s"
+    },
+    "rerunTab": {
+      "before": "note",
+      "afterFocusRun": "run",
+      "stagePicked": false,
+      "rerunAllCallsFocusRun": true
+    },
+    "tests": {
+      "rust": [
+        "production::store::tests::explicit_note_path_binds_same_id_copy_instead_of_source_winner",
+        "outbox::tests::explicit_note_path_wins_over_registry_copy"
+      ],
+      "rustResult": "2 passed; 438 filtered",
+      "cargoCheck": "pass"
+    },
+    "verification": {
+      "probeCodexShell": "no variable differences",
+      "verifyShell": "58/58",
+      "verifyPanels": "22/27 (5 chat checks lack a current-note thread)",
+      "build": {
+        "mainKb": 858.91,
+        "mainGzipKb": 284.52,
+        "cssKb": 469.48,
+        "cssGzipKb": 72.08
+      }
+    },
+    "screenshots": [
+      "shots/p362b-note-progress-1440.png",
+      "shots/p362b-artifact-stable-1440.png"
+    ],
+    "limits": [
+      "same-id duplicates are not automatically consolidated",
+      "edited duplicate copies still trigger the existing conflict dialog",
+      "exact path only wins when the file exists and its front-matter id matches; otherwise registry/source fallback applies",
+      "running-state screenshots use CDP-injected temporary jobs",
+      "dev WebView2 only; installer not rebuilt"
+    ]
+  },
+  "noteSwitchStability20261206": {
+    "label": "P365: note switching waits for the next note's version data, then swaps the reading pane and version/file blocks in one frame",
+    "viewport": { "width": 2040, "height": 1080 },
+    "before": {
+      "oneVersionBlockHeight": 127.9,
+      "loadingOnlyHeight": 69.7,
+      "sevenVersionBlockHeight": 589.4,
+      "observedIntermediate": "127.9 -> 69.7 -> 589.4"
+    },
+    "after": {
+      "oneVersionBlockHeight": 127.9,
+      "sevenVersionBlockHeight": 589.4,
+      "oldLayoutHeldUntilDataReady": true,
+      "topHeightChanges": 0,
+      "sampling": "16ms frames across 1 -> 7 -> 1 version switch"
+    },
+    "verification": {
+      "build": {
+        "mainKb": 858.99,
+        "mainGzipKb": 284.55,
+        "cssKb": 469.48,
+        "cssGzipKb": 72.08
+      },
+      "probeCodexShell": "no variable differences",
+      "verifyShell": "58/58",
+      "verifyPanels": "22/27 (5 chat checks lack a current-note thread)",
+      "gitDiffCheck": "CRLF warning only"
+    },
+    "screenshots": ["shots/p365-note-switch-stable-1440.png"],
+    "limits": [
+      "note content waits for version data before swapping; same-id duplicate lookup measured about 180ms, ordinary notes 70-80ms",
+      "dev WebView2 only; installer not rebuilt"
+    ]
+  },
+  "biliAudioCdnRetry20261206": {
+    "label": "P366: Bilibili audio uses login cookies, CDN backups and one re-resolved retry; a failed rerun keeps the regenerate action",
+    "incident": {
+      "jobId": "run_7f8b7eb41cbf45449277dca31bb19f6a",
+      "note": "时事/美伊要和平了？不，这只是最后一攻前叫的一个短暂停.md",
+      "bvid": "BV1QLD4B9EBf",
+      "cid": 37365221383,
+      "failedAt": "2026-12-06T00:46:38+08:00",
+      "error": "下载 B站音频失败：HTTP 403 Forbidden"
+    },
+    "reprobe": {
+      "at": "2026-12-06T00:59:00+08:00",
+      "primaryAndThreeBackups": 4,
+      "statusWithoutCookie": 206,
+      "statusWithCookie": 206,
+      "conclusion": "transient CDN rejection, not an expired login"
+    },
+    "after": {
+      "jobId": "run_bbc24b08a7de43ef92dc0bff6c1420a3",
+      "sourceStep": "done (1 个素材)",
+      "stoppedAt": "transcribe, 14%, cancelled by user",
+      "regenerateButtonRetained": true,
+      "failureHint": "B 站临时拒绝了音频下载（403），再试一次即可。",
+      "hintDismissRemovesDom": true
+    },
+    "verification": {
+      "cargoCheck": "passed",
+      "retryTests": "3/3",
+      "build": {
+        "mainKb": 859.12,
+        "mainGzipKb": 284.63,
+        "cssKb": 469.76,
+        "cssGzipKb": 72.13
+      }
+    },
+    "screenshots": ["shots/p366-failure-rail-1440.png"],
+    "limits": [
+      "no synthetic 403 end-to-end injection; verified the real failure record, same-url replay recovery and a successful download after the fix",
+      "a manual failed rerun still needs the user to press 重新生成 again",
+      "dev WebView2 only; installer not rebuilt"
+    ]
+  },
+  "sidebarWatchNoise20261206": {
+    "label": "P367: production temp files under .yebian no longer trigger full index scans or sidebar flicker",
+    "before": {
+      "cause": "watcher forwarded .yebian/production-tmp paths; indexer treats directories and non-markdown paths as a full scan; 450ms batches produced repeated index banners",
+      "visibleEffect": "sidebar index banner appeared and disappeared several times, pushing the note tree up and down"
+    },
+    "after": {
+      "ignoredFolders": [".yebian", ".trash", ".git", ".obsidian", "node_modules", "target", "Attachments", "90-Templates"],
+      "tempWriteTest": {
+        "files": 6,
+        "bytesEach": 204800,
+        "intervalMs": 250,
+        "sampleMs": 3000,
+        "bannerAppearances": 0
+      },
+      "realNoteTest": {
+        "file": "开发测试/_watchtest.md",
+        "bannerAppeared": true,
+        "detail": "整理笔记 0 / 199"
+      },
+      "realRerunTest": {
+        "note": "时事/美伊要和平了？不，这只是最后一攻前叫的一个短暂停.md",
+        "sampleMs": 10000,
+        "intervalMs": 50,
+        "bannerAppearances": 0,
+        "visibleRowsConstant": 36,
+        "scrollTopConstant": 5283,
+        "flipAnimations": 0,
+        "jobReached": "source done, transcribe 14%, stopped by user"
+      }
+    },
+    "verification": {
+      "cargoTest": "watcher_skips_runtime_and_trash_folders passed",
+      "cargoCheck": "passed",
+      "build": {
+        "mainKb": 859.12,
+        "mainGzipKb": 284.63
+      },
+      "probeCodexShell": "no variable differences",
+      "verifyShell": "58/58"
+    },
+    "limits": [
+      "only runtime and trash folders are filtered; real note writes still trigger the normal index banner once",
+      "dev WebView2 only; installer not rebuilt"
+    ]
+  },
+  "localAsrOfflineBoot20261206": {
+    "entry": "production transcribe -> primary ASR rejected -> local fallback http://127.0.0.1:8790/v1/audio/transcriptions",
+    "symptom": "local fallback failed with error sending request for url (http://127.0.0.1:8790/v1/audio/transcriptions); nothing listening on 8790",
+    "rootCause": {
+      "launcher": "funasr-server --model paraformer",
+      "behavior": "every launch re-listed the ModelScope repo directory",
+      "bootTiming": "proxy 127.0.0.1:7897 was not ready yet at login",
+      "errorChain": "ProxyError(Connection refused) -> RuntimeError: model 'paraformer-zh' is not registered",
+      "notAMissingConfig": true
+    },
+    "localModels": {
+      "asr": "iic--speech_seaco_paraformer_large_asr_nat-zh-cn-16k-common-vocab8404-pytorch, 952.7 MB",
+      "vad": "iic--speech_fsmn_vad_zh-cn-16k-common-pytorch, 3.8 MB",
+      "punc": "iic--punc_ct-transformer_cn-en-common-vocab471067-large, 1131.8 MB"
+    },
+    "fix": {
+      "newFile": "D:\\Develop\\yebian-asr\\serve_local.py",
+      "loader": "AutoModel with the three local snapshot directories",
+      "runCmd": "calls serve_local.py directly; no ModelScope directory listing",
+      "autostart": "YebianASR.vbs unchanged",
+      "endpoints": ["/v1/audio/transcriptions", "/health", "/v1/models"]
+    },
+    "verification": {
+      "offlineProxySimulation": "HTTP_PROXY/HTTPS_PROXY=http://127.0.0.1:1",
+      "modelLoadSeconds": 4,
+      "health": "{\"status\":\"ok\",\"device\":\"cpu\",\"models_loaded\":[\"paraformer\"]}",
+      "sampleAudio": "asr_example.wav",
+      "sampleSeconds": 0.49,
+      "sampleText": "欢迎大家来到么哒社区进行体验。",
+      "restartViaAutostart": "8790 listening and transcription succeeded again"
+    },
+    "limits": [
+      "serve_local.py hardcodes this machine's model snapshot paths",
+      "model upgrades that change snapshot directory names require updating the script",
+      "service directory is outside the repository; only docs record it",
+      "no long-audio concurrency or crash-recovery benchmark"
+    ]
+  },
+  "noteDeleteSidebarJitter20261206": {
+    "entry": "sidebar tree -> context menu / Delete -> confirm",
+    "symptom": "the index banner flashes above the tree, pushing the note list down and back up",
+    "before": {
+      "bannerText": "整理笔记 0 / 195",
+      "bannerHeightPx": 33,
+      "treeHeaderTopPx": [163, 204, 163],
+      "visibleFlashMs": 32,
+      "cause": "remove_wait emitted indexing; a watcher parent-directory event made delta_job run a full scan and emit scanning 0/195"
+    },
+    "fix": {
+      "file": "src-tauri/src/indexer.rs",
+      "behavior": "Delta/Remove/Move jobs are quiet: status snapshot updates without emitting progress, final idle is emitted, errors still emit immediately",
+      "unchanged": "Startup and Rebuild keep the visible progress banner"
+    },
+    "after": {
+      "bannerVisible": false,
+      "treeHeaderTopPx": 163,
+      "scrollTopPx": 1690,
+      "visibleRowsStable": true,
+      "rowRemovalOnly": true
+    },
+    "verification": {
+      "indexerTests": "8/8",
+      "cargoCheck": "passed",
+      "build": {
+        "mainKb": 859.12,
+        "mainGzipKb": 284.63,
+        "cssKb": 469.76,
+        "cssGzipKb": 72.13
+      },
+      "verifySidebar": "timed out at the annotation-card step (existing fixture issue); not used as a pass criterion"
+    },
+    "limits": [
+      "background directory events can still trigger a full scan; this change only stops them from flashing the banner",
+      "external folder deletion still relies on the 15-minute reconcile backstop",
+      "dev WebView2 only; installer not rebuilt"
+    ]
+  },
+  "visualRosterCompare20261206": {
+    "date": "2026-12-06",
+    "article": "历史/南朝和北朝各找十个人，组成最强阵容.md",
+    "before": {
+      "kinds": ["bars"],
+      "items": 3,
+      "problem": "only the one-sided role composition survived; the useful south-vs-north roster compare was dropped"
+    },
+    "after": {
+      "visuals": 2,
+      "kinds": ["compare", "compare"],
+      "scores": [4.2, 4.2],
+      "verdicts": ["keep", "keep"],
+      "geometryChecks": 12,
+      "failed": 0,
+      "rosterNamesPreserved": 20
+    },
+    "gallery": {
+      "specs": 11,
+      "checks": 66,
+      "failed": 0
+    },
+    "inApp": {
+      "visualFrames": 2,
+      "width": 861,
+      "heights": [469, 514],
+      "overflow": 0
+    },
+    "limits": [
+      "director judgment remains model-dependent",
+      "no new roster kind; compare handles roster lists",
+      "dev WebView2 only; installer not rebuilt"
+    ]
+  },
+  "noteQuickResetEngine20261206": {
+    "date": "2026-12-06",
+    "entry": "note rail -> 信息 -> 来源 -> 引擎",
+    "defaultEngine": "artifact.run.projectName when it is ai-note/tech-note; otherwise production.settings.defaultTemplate; otherwise ai-note",
+    "options": ["ai-note", "tech-note"],
+    "request": {
+      "ai-note": {
+        "templateId": "ai-note",
+        "prompt": "production.settings.defaultPrompt or 成稿 Agent",
+        "noteTask": "system prompt for the selected default prompt"
+      },
+      "tech-note": {
+        "templateId": "tech-note",
+        "prompt": "技术笔记",
+        "noteTask": "",
+        "styles": ["技术笔记"],
+        "screenReader": "backend engine_mode default: vision for non-text sources"
+      }
+    },
+    "ui": {
+      "railWidth": 400,
+      "rowWidth": 368,
+      "rowOverflow": 0,
+      "optionWidths": [49, 58]
+    },
+    "verification": {
+      "pureRequestTest": "tools/test-quick-request.mjs PASS",
+      "aiNoteDefault": "AI 成稿",
+      "techNoteDefault": "技术笔记",
+      "actionTitleAfterSwitch": "按快速制作重跑：技术笔记 · 转写 + 画面识别 + 术语校正 · 全部分P",
+      "build": {
+        "mainKb": 860.24,
+        "mainGzipKb": 284.97,
+        "cssKb": 470.63,
+        "cssGzipKb": 72.24
+      }
+    },
+    "screenshots": [
+      "shots/p371-note-engine-picker-1440.png",
+      "shots/p371-tech-engine-default-1440.png"
+    ],
+    "limits": [
+      "Bilibili artifact source only",
+      "engine choice is inferred on the next visit, not stored as a per-note preference",
+      "only the two engine modes are exposed; legacy pipelines stay in production",
+      "dev WebView2 only; installer not rebuilt"
+    ]
+  },
+  "inAppVideoDock20261206": {
+    "date": "2026-12-06",
+    "entry": "note byline -> 原视频",
+    "structure": {
+      "headerPx": 46,
+      "footerPx": 32,
+      "chromePx": 80,
+      "defaultRect": "400x305",
+      "minRect": "260x200",
+      "maxRect": "760x760",
+      "radiusPx": 12.5,
+      "tokens": ["--shell-surface", "--shell-ink", "--shell-ink-2", "--shell-ink-3", "--shell-border", "--shell-border-strong", "--shell-radius"]
+    },
+    "header": {
+      "kicker": "B 站 · UP 主",
+      "title": "note title, single-line ellipsis, hover full title; full-width row <=340px",
+      "actions": ["在浏览器打开", "竖屏/横屏", "关闭"],
+      "drag": "whole header; double-click resets"
+    },
+    "footer": {
+      "left": "B 站播放器 · P; BV not shown",
+      "right": "mute + app volume slider + percent; number hidden <=310px"
+    },
+    "responsive": {
+      "containerType": "inline-size",
+      "max360": "hide UP author",
+      "max340": "icon-only mode button; header reflows to 22px + 16px grid with title on its own row",
+      "max310": "hide kicker and volume value; slider 52px",
+      "min460": "slider 88px"
+    },
+    "measured": {
+      "viewport": [1746, 922],
+      "dock": { "x": 18, "y": 599, "w": 400, "h": 305 },
+      "headerH": 46,
+      "stage": { "w": 398.7, "h": 225.7 },
+      "footerH": 32,
+      "chrome": 80,
+      "overflow": 0,
+      "min260": { "w": 260, "h": 200, "stageH": 120.7, "headerRows": "22px 16px", "titleW": 244.7, "titleTextLeft": 15.7, "overflow": 0 },
+      "w300": { "w": 300, "h": 200, "titleW": 284.7, "slider": 52, "overflow": 0 },
+      "w760": { "w": 760, "h": 305, "slider": 88, "footerText": "B 站播放器 · P1 + volume", "overflow": 0 },
+      "portrait": { "from": [400, 305], "to": [400, 560], "stageH": 480.7 },
+      "drag": { "from": [18, 599], "to": [12, 509], "reset": [18, 599] },
+      "migration": { "legacyRect": [400, 291], "migratedRect": [400, 305], "assumedLegacyChrome": 66, "persistedChrome": 80 },
+      "volume": { "mute": "11->0", "unmute": "0->11" },
+      "dark": {
+        "dock": "#181818",
+        "footer": "#131313",
+        "title": "#f4f4f4",
+        "border": "20% white",
+        "insetHighlight": "1px white 5%",
+        "shadow": "0 22px 56px 55% black"
+      }
+    },
+    "contrast": {
+      "muted": "shell-ink-3 78% + shell-ink 22%",
+      "light": 4.68,
+      "dark": 7.04
+    },
+    "build": {
+      "mainKb": 861.03,
+      "mainGzipKb": 285.26,
+      "cssKb": 473.67,
+      "cssGzipKb": 72.78
+    },
+    "screenshots": [
+      "shots/p372-video/before.png",
+      "shots/p372-video/before-restored.png",
+      "shots/p372-video/after-final-light.png",
+      "shots/p372-video/after-final-dock.png",
+      "shots/p372-video/after-final-dark-dock.png",
+      "shots/p372-video/after-1746-default.png",
+      "shots/p372-video/after-min-260.png",
+      "shots/p372-video/after-min-300.png",
+      "shots/p372-video/after-wide-760.png",
+      "shots/p372-video/after-1746-portrait.png"
+    ],
+    "limits": [
+      "iframe playback state is cross-origin and not surfaced; no fake status or progress",
+      "title and author come from note/source metadata and truncate on narrow widths",
+      "layout only; Bilibili iframe controls unchanged",
+      "dev WebView2 only; installer not rebuilt"
+    ]
+  },
+  "sidebarJitterSystemic20261206": {
+    "date": "2026-12-06",
+    "entry": "left sidebar note tree",
+    "suite": "tools/verify-sidebar-jitter.mjs",
+    "checks": 177,
+    "passed": 177,
+    "fixed": {
+      "rowHeight": "runtime --sb-row token with real DOM fallback; remeasured on mount, ResizeObserver and nextTick",
+      "virtualTreeAnchor": "single explicit first readable note row; reused across multi-frame watcher bursts; released after 500ms or a real user scroll",
+      "upViewAnchor": "key-based anchor because the UP view is not virtualised; keeps the first visible row across video-date re-sort",
+      "expandCollapseAll": "structure-level action; suppresses the anchor and resets scrollTop to 0 once",
+      "nativeAnchoring": "overflow-anchor: none on the virtual tree scroll container",
+      "sidebarWidthResize": "keyboard resize 517 -> 397 -> 517; visible row delta 0"
+    },
+    "otherSuites": {
+      "verifyShell": "58/58",
+      "verifySidebar": "47/48; pre-existing side-title-total-aligned 0.67px difference",
+      "indexerTests": "8/8",
+      "vueTsc": "pass",
+      "build": "main 866.94 kB / gzip 287.13 kB; CSS 476.12 kB / gzip 73.22 kB"
+    },
+    "limits": [
+      "an insertion above the viewport cannot preserve position when the list is already at max scrollTop without creating blank space",
+      "bottom copy/multi-select strips shorten the tree viewport by design",
+      "search mode hides the view bar and moves the tree top 163->130 by design",
+      "folder expand/collapse FLIP animation is kept",
+      "dev WebView2 only; installer not rebuilt"
+    ]
   }
 }

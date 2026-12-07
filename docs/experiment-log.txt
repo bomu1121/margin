@@ -6438,3 +6438,158 @@ pm run build main **852.96 kB / gzip 281.94 kB**、CSS **456.26 kB / gzip 70.36 
 - **实测**：从带 1 条高亮的旧稿一侧收敛，(2) 文件移入 .trash，旧稿保留；收敛后 production_duplicate_notes 返回 0，标注仍在。cargo test --lib --no-default-features **426 passed / 0 failed / 12 ignored**（新增无 registry 旧稿接管）；
 pm run build 通过（main **852.96 kB / gzip 281.94 kB**、CSS **456.26 kB / gzip 70.36 kB**）。
 - **边界**：只按 B 站 URL 接管无 registry 旧稿；文件/文稿来源仍走原有 key 回退；旧安装版若继续单独运行，仍会写自己的旧 noteId，但新版本会更新已接管的同一篇。
+
+2026-12-05 — P359 笔记右栏快速重制
+
+- **现象**：旧 B 站笔记想按当前默认配方重跑，只能再开制作台、重新粘链接；笔记右栏「信息 → 来源」只有「在应用内看原视频」和「制作记录」，没有就地重置入口。
+- **改动**：`NoteView.vue` 在「信息 → 来源」新增「重新生成」，只在 artifact 来源 URL 可识别为 B 站时显示。点击先展开二次确认，写明「AI 成稿 · 默认提示词 · 全部分P」和「写回本笔记、当前正文进版本历史、标注可能失效」。开始后复用制作台快速制作的同一条链路：`loadProduction → production_bili_preview → buildQuickBiliRequest → production_conflict_check → startProduction`；请求固定 `templateId=ai-note`、默认提示词及其 system、预览全部分P、`待整理`。手改冲突复用 `ProductionConflictDialog`，支持「覆盖并备份 / 另存为新笔记 / 取消」；取消不建任务。切换笔记会清空展开态、提示、错误与冲突，异步返回用序列号隔离，避免旧笔记状态写到新笔记。
+- **验证**：`npm run build` main **855.72 kB / gzip 283.33 kB**、CSS **456.83 kB / gzip 70.43 kB**；`probe-codex-shell --diff` 无差异；`verify-shell` **58/58**；`verify-panels` **27/27**。CDP 实测 clean B 站笔记实际提交 payload：`ai-note / 成稿 Agent / 全部分P / 待整理`，测试任务已取消并删除；手改笔记只弹冲突窗，`production_list` 前后 1→1，任务增量 0；普通文件笔记不显示按钮；展开/取消不建任务；1440×900 与 1040×760 右栏 `scrollWidth == clientWidth`。截图 `shots/p359-quick-reset-1440.png`、`p359-quick-reset-1040.png`。
+- **边界**：只覆盖 B 站 artifact 来源，不覆盖文件/文稿；仍依赖联网解析标题/分P与 AI/ASR 凭据；写回同篇是整篇替换，已有标注可能失效；没有批量重制、运行中取消或队列视图；只验 dev WebView2，未重打安装包。
+
+2026-12-05 — P360 笔记版本列表：当前正文置顶并可一键回切
+
+- **现象**：右栏「信息 → 版本」只列归档生成稿；当前笔记正文不在列表里。点「生成 v1」会进入历史预览，想回到当前只能点正文顶部提示条的「回到当前」。提示条一旦关闭，只能刷新或重新进笔记。
+- **修复**：`NoteView.vue` 增加 `CURRENT_VERSION_ID` 虚拟行，版本列表第一行固定为「当前正文」、默认选中、标「当前」，`versionRows = [当前正文, ...归档版本]`。历史行仍走 `openVersion()` 只读预览；当前行走 `closeVersionPreview()`，立即清空 `versionPreview`、重置滚动与高亮。`openVersion()` 与 `closeVersionPreview()` 共用 `versionSelectSeq`，晚到的历史内容不会覆盖已回到当前的状态。当前行不显示版本备注框，`saveVersionNote()` 也拒绝写当前行。
+- **修正**：上一版草稿用 `note.chars === version.chars` 判断当前正文是否等于生成稿，实测量纲不同（`note.chars` 是字数，`version.chars` 是原始字符数，例：3,222 vs 28,199），会把干净稿误标成「生成后手改」。本轮移除该猜测，当前行统一标「当前正在阅读」，归档版本全部保留，避免误判与行闪烁。
+- **加载抖动修正**：旧实现把「正在读取这一版…」作为列表末尾的新段落插入，出现时把「文件」区推下 19px、读完又收回；同时顶部历史提示条要等正文返回后才渲染，正文标题还会再跳一次。现在加载状态放进选中行右侧，用转圈 +「读取中」替换时间文本，行高保持 55px；`previewVersion` 让顶部提示条在点击瞬间以「正在读取历史版本」出现，读完只替换条内文字，不再二次推动正文。「恢复这一版」在读取中禁用。
+- **验证**：`npm run build` main **856.80 kB / gzip 283.71 kB**、CSS **457.09 kB / gzip 70.47 kB**；`git diff --check` 干净。CDP 实测点击历史行后 30ms / 280ms / 加载完成三个时点：「文件」区 top 稳定 **526px**，正文标题 top 稳定 **166px**，两行版本高度均 **55px**，`rail-body` 无滚动溢出；加载中直接点当前行 **40ms** 内恢复正文，晚到响应不覆盖；「罗大佑…」3 行（当前正文 / 生成 v1 / 同源 v1），当前行不再出现「生成后手改」。1440×900、1040×760 截图：`shots/p360-version-current-1440.png`、`p360-version-loading-1440.png`、`p360-version-history-1440.png`、`p360-version-current-1040.png`、`p360-version-loading-1040.png`。`verify-shell` **58/58**；`verify-panels` **22/27**，5 条失败均为当前库无对话气泡/回答（`chat_threads` 的 noteId 指向已收敛旧 id），与本轮改动无关。
+- **边界**：版本条目数比旧列表多 1（当前正文也算一行）；历史预览仍只读，恢复仍整篇替换并可能使标注失效；不做内容哈希/逐字比对，因此不自动标注“与生成稿相同/不同”；只验 dev WebView2，未重打安装包。
+
+2026-12-05 — P361 笔记内直接看重制进度
+
+- **现象**：从笔记「信息 → 来源 → 重新生成」发起任务后，右栏只剩「已开始」提示，要看进度必须切到制作台；用户质疑是否为性能取舍。
+- **根因**：不是性能。Rust 在阶段切换、每页转写、每 10 帧画面 OCR 时发 `production-update`（整份 job JSON，几 KB 量级）；`App.vue` 启动即 `initProductionUpdates()` 并维护 `production.jobs`，笔记页已经能读到实时状态。P359 的右栏入口只接了 `startProduction`，没有消费这份状态。
+- **改动**：`NoteView.vue` 增加 `noteActiveJob`（按 `job.noteId === 当前笔记` 过滤，优先 running 再 queued）。运行中把「制作记录」「重新生成」原位替换为「转圈 + `progress`%」和「停止」；点百分比设置 `productionUi.taskId` 并跳 `/studio` 打开任务弹窗；停止先确认再 `cancelProduction`。结束时用 `observedNoteJobId` 捕获状态迁移：success 自动 `load(noteId)` 并 `refreshNotes()`，保留右栏 tab 与 `docScroll` 位置，4 秒内显示「已刷新」；error 显示「重制失败」，点开面板保留具体错误。所有反馈都在原按钮位，不新增行。
+- **验证**：`npm run build` main **858.75 kB / gzip 284.27 kB**、CSS **457.25 kB / gzip 70.50 kB**；`git diff --check` 干净。CDP 注入临时 job（不花 token）实测：空闲 / 42% / 完成三态「版本」top 恒 **229px**、「文件」top 恒 **414px**、动作行高恒 **22px**；42%→87% 实时更新；完成刷新后 tab 仍为「信息」、scrollTop 仍 **800**；失败面板显示「模型凭据未配置」；1040×760 右栏 `399/399` 无横向溢出。截图 `shots/p361-note-progress-1440.png`、`p361-note-done-1440.png`、`p361-note-progress-1040.png`。`verify-shell` **58/58**；`verify-panels` **22/27**（5 条无对话气泡/回答）。
+- **边界**：进度只在「信息」tab；同笔记多任务只显示一个；没有正文浮层/全局任务指示；停止失败退回红字错误行；自动刷新不迁移标注；只验 dev WebView2，未重打安装包。
+
+2026-12-05 — P361b「重新生成」改为一键开始
+
+- **现象**：用户认为点「重新生成」后展开的确认面板（配方说明 + 注意事项 + 开始/取消）太磨叽，明确说「这个我不喜欢」。
+- **改动**：删除 `.rail-requick` 展开面板与 `quickResetOpen` / `toggleQuickReset` / `openFailedQuickReset`。点击「重新生成」直接进入 `startQuickReset`，准备阶段按钮原地显示转圈 +「准备中…」；配方信息只留在按钮 title。失败态改为「重制失败 · 重试」，下方一行省略错误（完整错误在 title），点击即重试。成功态 4 秒计时器加 `success` 守卫，避免清掉后来的失败态。旧正文仍由发布流程写入版本历史，手改冲突仍弹 `ProductionConflictDialog`。
+- **验证**：`npm run build` main **857.78 kB / gzip 284.05 kB**、CSS **456.90 kB / gzip 70.45 kB**；`git diff --check` 干净。CDP 实测：点击后 120ms 内按钮变「准备中…」、无 `.rail-requick`、「版本」top 不变（254px）；注入 running job 后按钮变「42% / 停止」、版本与文件 top 不变；success 后显示「已刷新」；error 后显示「重制失败 · 重试」与 15.75px 单行错误；右栏 400px 无横向溢出。截图 `shots/p361b-rail-idle.png`、`shots/p361b-rail-error.png`、`shots/p361b-note-1440.png`。
+- **边界**：一键开始没有二次确认，误点需停止或从版本历史恢复；错误行只显示一行，完整内容靠 hover；只验 dev WebView2，未重打安装包。
+
+2026-12-05 — P362 制作台任务弹窗重做为 Codex 工作台
+
+- **现象**：任务详情仍是 P217 的「渐变 hero + 卡片仪表盘」；套用 Codex 外壳后没有特化。运行中阶段摘要、产物、日志会改变内容高度，弹窗跟着伸缩；成功后插入「笔记」tab 且排在「运行」前面，所有 tab 会横向位移；入场动画从 `scale(.994)` 开始，宽高在 220ms 内变化；阶段产物区无产物 33px、有产物 65px。用户还要求产物预览不要被固定槽位裁掉。
+- **根因**：弹窗高度由内容决定，阶段行高度跟摘要行数走，日志区没有独立滚动，tab 顺序随 `hasNote` 改变；这些都是布局结构问题，不是性能问题。
+- **改动**：任务弹窗改为固定工作台：外层 `min(1160px, 100vw - 40px) × min(900px, 100dvh - 40px)`，标题、2px 进度线、下划线 tab、主区四段固定；标题第二行合并当前步骤 / `n/N 步` / 耗时 / tokens / 百分比，运行中只保留步骤标签并用省略号截断。tab 固定「运行 → 笔记 → 用量 → 版本」，不再因任务完成插入 tab。阶段栏行高固定 48px，未开始阶段显示 `01…` 序号；右侧阶段头 46px、摘要 20px、产物槽 66px，日志区 flex 填满剩余高度并自己滚动。弹窗入场去掉 `scale`，只留 6px 上移 + 渐显。产物预览改成槽位内的浮层：固定槽位不移动，预览覆盖日志，限制 `340px` 内滚动；补复制、Esc 关闭和切 tab 自动关闭；复制失败只在预览头显示，不写入全局错误框。
+- **验证**：`npm run build` main **858.62 kB / gzip 284.38 kB**、CSS **469.48 kB / gzip 72.08 kB**；`git diff --check` 干净。真实重制任务 `run_53e7e737eefd4a3fb419a39faccb7bd4` 完整跑到 success：1747×921 下弹窗 `1160×881.33`，标题区高 **107.73px**、tab 高 **39.67px**、主区高 **730.60px**、工作台高 **679.44px**、阶段栏 7 行恒 **48px**、日志框 860.67×505.44；打开/关闭产物浮层前后日志框 `top=356.06`、`height=505.44` 完全不变，浮层 860.67×340、正文区 302.67px 内滚动（1082/303）。86 次 40ms 采样覆盖预览开关、阶段切换和 tab 切换：弹窗、标题区、tab、主区、工作台、阶段栏、日志框的 top/height/width 全部恒定，`titleH` 恒 28.59、`metaH` 恒 23.14。1040×760 下弹窗 **1000×720**、日志框 **700.67×344.10**、无横向溢出（`scrollWidth == clientWidth == 1040`）；用量页第三列 160px + `nowrap`，6 行均无裁字。暗色浮层背景 `rgb(22,27,34)`、正文 `rgb(13,17,23)`，日志几何不变。复制实测剪贴板取回 1,806 字符并以绿色勾提示；Esc 关闭后预览消失。
+- **截图**：`shots/p362-studio.png`（改前）、`p362-final-run.png`、`p362-artifact-final.png`、`p362-1040-artifact.png`、`p362-1040-usage.png`、`p362-dark-artifact.png`、`p362-final-note.png`。
+- **边界**：固定高度意味着窗口很矮时日志区会变窄；`max-height: 680px` 会压缩标题和阶段行到 42px。产物预览是工作台内浮层，不是独立面板；只验 dev WebView2，未重打安装包。真实任务测试已写回样例笔记。
+
+2026-12-05 — P363 任务跟踪与产物槽稳定
+
+- **现象**：从「时事/聚焦核心问题」笔记点「重新生成」后，右栏不显示进度；任务实际跑到了「待整理」里的同 ID 副本。制作台任务弹窗点「重新制作」后，如果原 tab 停在「笔记」，也不会主动切回「运行」。运行中「阶段产物」区每 1.5 秒在「还没有产物」和「正在读取…」之间闪动。
+- **根因**：这两个笔记文件 front matter 都是 `yn-7f8ac4cbaf82638b4fcfa625`，索引器给「时事」副本分配了路径派生 id `c7973cab5bdf1ac4`；右栏只按 `job.noteId === note.id` 匹配，所以同一个稳定 id 的任务对不上。发布侧原先只按 registry/source 解析目标，也会落到另一份副本。闪动来自 `loadRunGraph(silent)` 每次静默轮询都置 `graphLoading=true`，空态文案随请求来回切换。
+- **改动**：`NoteView` 的快速重制请求带上 `traceNotePath = 当前笔记 relPath`；后端 `StartJobRequest::explicit_target()` 从该文件 front matter 取稳定 id，`create_job` 与 `conflict_check` 都优先使用这个精确目标；`publish` 把显式路径写进 artifact，`outbox::target_path()` 在该文件存在且 front id 匹配时优先写回它，再走 registry/搬家回退。右栏 `noteActiveJob` 先按 `job.noteRelPath === 当前 relPath` 匹配，只有没有路径的旧任务才退回 id 匹配。任务弹窗新增 `focusRun()`，重跑/续跑成功后切回「运行」、跟随当前阶段、清空旧 run graph 并立即启动轮询。`loadRunGraph` 只在首次非静默加载时显示读取态，静默轮询不再改任何可见文案。
+- **验证**：`npm run build` main **858.91 kB / gzip 284.52 kB**、CSS **469.48 kB / gzip 72.08 kB**；`git diff --check` 仅报 CRLF 提示。`cargo check` 通过；`production::` **288 passed / 0 failed / 10 ignored**；新增 2 条 Rust 测试 `explicit_note_path_binds_same_id_copy_instead_of_source_winner`、`explicit_note_path_wins_over_registry_copy` 均通过（438 filtered）。CDP 实测：`production_conflict_check` 带 `traceNotePath` 返回 `noteId=yn-7f8...`、`notePath=时事/聚焦核心问题 拒绝金融绞杀论.md`、`edited=true`（当前 3,460 字 vs 生成 53,597 字）；右栏对正确路径任务 `matchesRight=true`、对另一副本 `matchesWrong=false`，注入任务后 **42% → 87% → 已刷新**；`.prod-stage-artifacts` MutationObserver 连续 **6.5 秒 / 4 个轮询周期 0 次文案变化**，首尾均为「阶段产物还没有产物这个阶段完成后会保留可校对的结果；运行中先看下面的日志。」。成功任务弹窗初始在「笔记」tab，调用 `focusRun()` 后切到「运行」且 `stagePicked=false`；`rerunAll.toString()` 已包含 `focusRun()`。
+- **截图**：`shots/p362b-note-progress-1440.png`、`shots/p362b-artifact-stable-1440.png`（运行态为 CDP 注入临时任务，不花 token）。
+- **边界**：同 ID 副本现在按用户正在读的文件重制，但旧副本不会自动收敛；已手改的旧副本会触发原有 `ProductionConflictDialog`，需要选覆盖/另存。精确路径只在文件存在且 front id 匹配时生效，否则回退 registry/搬家逻辑。只验 dev WebView2，未重打安装包。
+
+2026-12-06 — P365 切换笔记时版本区稳定
+
+- **现象**：在笔记列表里切换笔记时，右栏红框内的「版本 / 文件」会先塌下去、再弹回来。用户看到的是版本块和文件块上下跳一次。
+- **根因**：`load()` 在 `getNote` 返回前就清空 `noteVersions` / `duplicateNotes`，于是旧笔记的版本块先退化成「当前正文」；新笔记数据到达后，`versionsLoading` 又把整段列表替换成「正在读取版本…」，高度进一步缩到 69.7px，最后才展开成新列表。实测旧状态为 `128px → 69.7px → 589.4px`。
+- **改动**：把版本读取提前到正文替换之前，用 `readVersions(stableId, hasArtifact, fallbackId)` 一次性返回 `{ list, duplicates, error }`；正文、版本、同源旧稿和错误状态在同一帧赋值。删除 `versionsLoading` 的整段替换，加载期间不再渲染「正在读取版本…」。有 sidecar/front-matter artifact 但 registry 没有 revision 时，按「无历史版本」返回空列表，不显示错误框。
+- **验证**：2040×1080 下从「美伊要和平了？」（1 个版本，版本块 127.9px）切到「聚焦核心问题」（7 个版本，589.4px）再切回；逐帧 16ms 采样，旧布局的版本/文件 top/height 全程不变，只在数据就绪后一次性替换。`npm run build` 通过（main 858.99 kB / gzip 284.55 kB，CSS 469.48 kB / gzip 72.08 kB）；`probe-codex-shell --diff` 无差异；`verify-shell` **58/58**；`git diff --check` 仅 CRLF 提示。截图 `shots/p365-note-switch-stable-1440.png`。
+- **边界**：版本记录读齐后才切正文；同 ID 副本约 180ms、普通笔记约 70–80ms，优先保证不抖动。只改切换状态管理，不改版本内容与恢复逻辑；只验 dev WebView2，未重打安装包。
+
+2026-12-06 — P364 版本记录绑定稳定 id
+
+- **现象**：用户在「生成后被改过」冲突框里选「覆盖并备份」，任务成功后右栏「版本」仍只有「当前正文」1 个版本，没有应出现的手改备份和生成历史。
+- **根因**：`production_versions` 收到的是阅读列表索引 id `c7973cab5bdf1ac4`，而 registry、outbox 与 `.yebian/versions` 都按 front matter 稳定 id `yn-7f8ac4cbaf82638b4fcfa625` 存放。`versions()` 以 `registry_for_note(note_id)` 查不到记录，返回「没有找到这篇笔记的生成记录」；`loadVersions` 的 catch 把这个错误吞掉并置空列表。备份其实已经写入 `.yebian/versions/yn-7f8.../manual-20261205-162447-553.md`（7,227 B）。
+- **改动**：`NoteView` 增加 `productionNoteId = artifact.noteId || note.id`，版本读取、版本预览、恢复、备注和同源收敛都优先使用稳定 id；路由校验和重新加载仍使用阅读列表 id。这样同 ID 副本按文件绑定任务、按稳定 id 读版本，不再把“查不到记录”当成“没有版本”。
+- **验证**：CDP 直调 `productionVersions('c7973...')` 得到「ERR 没有找到这篇笔记的生成记录」，`productionVersions('yn-7f8...')` 返回 6 条历史；修复后右栏显示 **7 个版本**（当前正文、生成 v5–v1、手改备份）。手改备份 3,460 字 / 2026-12-04 20:48；点开后正文切换到旧稿，再点「当前正文」恢复。`npm run build` 通过（main 859.05 kB / gzip 284.56 kB，CSS 469.48 kB / gzip 72.08 kB），`verify-shell` **58/58**，`git diff --check` 仅 CRLF 提示。截图 `shots/p364-version-list-1440.png`。
+- **边界**：只修版本读取链路，不自动合并两份同 ID 文件；旧副本仍需「收敛到版本」或保留原处。只验 dev WebView2，未重打安装包。
+
+2026-12-06 — P366 B 站音频下载抗 403，失败态不再霸占「重新生成」
+
+- **现象**：从「美伊要和平了？」点「重新生成」后，右栏原本的「重新生成」变成红色「重制失败 · 重试」，下方常驻一行「下载 B站音频失败: HTTP 403 Forbidden」。用户判断这是严重问题：单个网络失败把整篇笔记标成失败态，且找不到正常入口。
+- **根因**：音频链路和视频链路不对称——`bili_video_url` / `download_bili_video` 会带登录 Cookie，`bili_audio_url` / `download_bili_audio` 固定传空 Cookie；同时只取了 `baseUrl`，没有用 Bilibili 返回的 `backupUrl` 镜像，也没有在 URL 过期或单边缘 403 时重新解析。任务层对单个 403 没有重试；`retry::classify` 还把任意 403 一律归为 Auth，自动任务会被误导为「登录过期」并等待 15 分钟。前端 `noteJobOutcome === 'error'` 直接把主按钮替换成红色重试态，错误不会自动消失。
+- **改动**：`bili_audio_urls(bvid, cid, cookies)` 带 Cookie 请求 playurl，返回主地址 + `backupUrl` 去重列表；`download_bili_audio(urls, target, cookies, token)` 逐个镜像回退，失败清理半截文件。`pipeline::download_source_audio` 重新解析 playurl 并整轮重试一次（间隔 1.5s，可取消），bili 和 favorites 两条来源共用。`retry::classify` 仅在错误含登录/账号/鉴权/Cookie 时把 403 判为 Auth，普通 CDN 403 归 Transient。右栏删除红色替换按钮，始终保留「重新生成」；失败改为一行可关闭提示，403 显示「B 站临时拒绝了音频下载（403），再试一次即可。」，原始错误留在 title。
+- **验证**：失败任务 `run_7f8b7eb41cbf45449277dca31bb19f6a`（00:46:38）报 403；00:59 用同一 bvid/cid 重新取 playurl，主地址和 3 条备份地址带/不带 Cookie 均返回 **206**，确认是短时 CDN 拒绝。修复后同一笔记发起 `run_bbc24b08a7de43ef92dc0bff6c1420a3`，阶段 0「读取来源」状态 `done`、产物「1 个素材」，进入转写后手动停止（`cancelled`，14%）。`cargo check` 通过；`production::retry` **3/3**；`npm run build` 通过（main 859.12 kB / gzip 284.63 kB，CSS 469.76 kB / gzip 72.13 kB）。CDP 注入 403 失败态：按钮仍为「重新生成」，提示单行显示，点关闭后 `.rail-note-error` 从 DOM 移除。截图 `shots/p366-failure-rail-1440.png`。
+- **边界**：没有构造真实 403 做端到端故障注入，只验证真实失败记录、同时段重放恢复和修复后的成功下载；镜像回退只在单条音轨内生效；手动任务失败仍不会自动重跑，需要用户再点「重新生成」。只验 dev WebView2，未重打安装包。
+
+2026-12-06 — P367 重新生成时左侧栏不再闪动
+
+- **现象**：在「美伊要和平了？」点「重新生成」后，左侧笔记列表区域会连续闪动几下，文件树上下跳动。
+- **根因**：制作任务把音轨、分段音频和中间文件写在笔记库内的 `.yebian/production-tmp/<job>/`。`start_watcher` 把所有 notify 事件路径原样送进索引队列；索引器收到目录或非 `.md` 路径后不做增量，直接整库扫描。音轨下载每批约 450ms 就产生一组新写入，于是「整理笔记」索引条反复出现→消失，侧栏内容被反复推下再弹回；每次回到 idle 还会触发一次 `refreshNotes()`，文件树重新计算虚拟窗口。
+- **改动**：`start_watcher` 在发送路径前调用 `watch_path_is_indexable`，忽略任意层级下的 `.yebian`、`.trash`、`.git`、`.obsidian`、`node_modules`、`target`、`Attachments`、`90-Templates`。运行时临时文件不再进入索引队列，真实笔记路径仍按原逻辑增量处理。新增单测 `watcher_skips_runtime_and_trash_folders`。
+- **验证**：dev 实例中向 `.yebian/production-tmp/run_watchtest/` 连续写入 6 个 200KB 文件（间隔 250ms），80ms 采样 3 秒：`.index-state` 始终不存在。随后写 `开发测试/_watchtest.md`，索引条正常出现（`整理笔记 0 / 199`）后消失，说明真实笔记未被过滤；测试文件已删除。真实点击「重新生成」后 50ms 采样 10 秒：索引条 0 次、可见 `.note-row` 恒 36、滚动位置恒 5283，没有 FLIP 动画；任务完成「读取来源」并进入转写（14%）后手动停止。`cargo test --lib watcher_skips_runtime_and_trash_folders` 通过；`cargo check` 通过。
+- **边界**：只过滤运行时/回收站等非笔记目录，不改变索引器的增量算法；发布完成时写入真实笔记仍会出现一次正常索引提示。只验 dev WebView2，未重打安装包。
+
+2026-12-06 — P368 开机后本地 ASR 兜底不可用
+
+- **现象**：主 ASR（MiMo）对第 6/8 段报内容审核拒答，页边转本地兜底时报 `本地兜底转写失败：语音识别请求失败: error sending request for url (http://127.0.0.1:8790/v1/audio/transcriptions)`。
+- **根因**：旧启动器 `funasr-server --model paraformer` 每次启动都会向 ModelScope 重新列 repo 目录；开机早期代理 `127.0.0.1:7897` 尚未就绪，列目录返回 `ProxyError(Connection refused)`，随后抛出 `RuntimeError: model 'paraformer-zh' is not registered`，进程退出，8790 无监听。模型与 venv 均已存在（`~/.cache/modelscope/models` 中 Paraformer 952.7 MB、punc 1,131.8 MB、VAD 3.8 MB），不是缺配置。
+- **改动**：新增 `D:\Develop\yebian-asr\serve_local.py`：用 `AutoModel` 直接加载三个本地快照（ASR / VAD / punc），保留 VAD 分段与标点，暴露 `/v1/audio/transcriptions`、`/health`、`/v1/models`，与页边现有契约一致。`run.cmd` 改为调用该脚本；`YebianASR.vbs` 不变。
+- **验证**：设置 `HTTP_PROXY/HTTPS_PROXY=http://127.0.0.1:1` 模拟断网，模型仍在约 4 秒内加载完成；`/health` 返回 `{"status":"ok","device":"cpu","models_loaded":["paraformer"]}`；模型自带 `asr_example.wav` 转写 **0.49s** 返回 `欢迎大家来到么哒社区进行体验。`。通过 `YebianASR.vbs` 自启路径重启后 8790 正常监听，再次转写成功。
+- **边界**：`serve_local.py` 写死了本机缓存路径，换机器需改路径；模型升级导致快照目录变化时也要同步；未做长音频并发压测。服务目录不在仓库内，只有文档记录。
+
+2026-12-06 — P369 删除笔记时左侧栏不再抖动
+
+- **现象**：删除笔记后，左侧栏顶部的「整理笔记」索引条闪现一次，文件列表整体下推再弹回。
+- **根因**：删除会触发 `remove_wait`，把索引状态置为 `indexing`；文件监听又收到父目录变化，`delta_job` 看到目录路径就判为需要整库扫描，再发 `scanning 0 / 195`。两个中间态都渲染成侧栏进度条，33px 的条把文件树下推 41px 后又撤回。
+- **改动**：`StatusEmitter` 增加 `quiet` 模式；`IndexJob::Delta` / `Remove` / `Move` 只更新状态快照，不发送 `scanning`/`indexing` 中间态，结束时仍发 `idle`，`error` 立即发送；`Startup` / `Rebuild` 保持可见进度。新增单测 `quiet_background_jobs_only_emit_idle_or_error`。
+- **验证**：修复前删除探针记录到 `整理笔记 0 / 195`、索引条 33px、header top 163→204→163（32ms）；修复后删除可见笔记，索引条 0 次、`scrollTop` 恒 1690、header top 恒 163、可见行位置不变。`cargo test --lib --no-default-features indexer::` **8/8**；`cargo check --no-default-features` 通过；`npm run build` 通过（main 859.12 kB / gzip 284.63 kB，CSS 469.76 kB / gzip 72.13 kB）。`verify-sidebar` 在标注卡步骤超时，属于既有 fixture 问题，未作为通过依据。
+- **边界**：只静默后台索引提示，没有消除目录事件触发的整库扫描；外部直接删除文件夹仍依赖 15 分钟对账兜底；只验 dev WebView2，未重打安装包。
+
+2026-12-06 — P370 名单型对照不再被截断、也不在 575px 被误拆
+
+- **现象**：《南朝和北朝各找十个人，组成最强阵容》最终只留下一张 `BARS`，画的是南朝阵容 6 武将 / 3 文臣 / 1 君主的构成；真正有用的“南朝 vs 北朝十人名单”没有出现。
+- **根因**：① 视觉导演确实生成过 `compare`，但 `normalize_spec` 把 rows 单元截到 22 字，`檀道济、韦睿、陈庆之、王镇恶、萧摩诃、王僧辩` 是 23 字，最后一个名字会被省略；② `compare` 在 ≤719px 就切成纵向卡片，575px 阅读栏正好触发，每张队伍卡重复渲染君主/文臣/武将行标签，VL 评审判成“标签重复”并剔除整张图；③ 导演把“同一阵容的角色人数”当成可排名量，选了 `bars`，而这不是不同对象之间的量值比较。
+- **改动**：`compare` rows 单元上限 22→42 字；`compare` 的卡片断点从 719px 下移到 479px，575px 保持两列对照；导演提示允许名单型单元最多 36 字、用「、」列 2–6 个短名，并明确 bars 不画同一整体内部的构成；gallery 新增南朝/北朝十人名单样张；新增单测 `compare_keeps_full_roster_names` 和 `compare_table_stays_visible_until_the_479px_breakpoint`。
+- **验证**：单测通过；真实 Edge gallery **66/66**（11 块 × 1120/575/350 × 明暗）；同一篇旧稿真实导演 + VL 评审复跑得到 **2 张 compare，均 4.2/5 keep**，两张图共 **12 项几何检查 0 失败**；第二张在 575px 明暗下完整显示南朝/北朝各 10 人（6 武将、3 文臣、1 君主），不再省略。应用内重载后 visual frame **2 个**、宽度 861 时高度 469/514、`overflow=0`。
+- **边界**：导演仍可能把其他“构成”误判成 bars；本次只修名单/阵容这一类，没有加新的 roster 图型；当前样例笔记是手工把两张新图替换进运行库，未提交；只验 dev WebView2，未重打安装包。
+
+2026-12-06 — P371 右栏「重新生成」支持切引擎
+
+- **现象**：笔记右栏的「重新生成」固定走 `ai-note`。科技文章需要技术笔记的 OCR + 术语校正时，只能绕到制作台重新选引擎、重新建任务。
+- **改动**：`buildQuickBiliRequest` 增加可选 `templateId`；默认仍为 `ai-note`，切到 `tech-note` 时请求带 `prompt=技术笔记`、`styles=["技术笔记"]`，并清空 `noteTask`，让后端 `engine_mode` 启用技术笔记默认（含视频画面识别）。`NoteView` 在来源区新增「引擎」胶囊，默认读取 artifact 的 `run.projectName`，旧稿回退 `production.settings.defaultTemplate`；切换笔记时重置，用户手动选择后不被异步默认值覆盖。
+- **验证**：`node --experimental-strip-types --no-warnings tools/test-quick-request.mjs` 通过，分别断言 `ai-note` 与 `tech-note` 的 `templateId / prompt / noteTask / styles`。400px 右栏实测：引擎行宽 **368px**、溢出 **0**，胶囊 **49/58px**；南朝笔记默认 `AI 成稿`，SafeCode 技术笔记默认 `技术笔记`，切换后按钮提示变为「技术笔记 · 转写 + 画面识别 + 术语校正 · 全部分P」。`npm run build` 通过（main **860.24 kB / gzip 284.97 kB**，CSS **470.63 kB / gzip 72.24 kB**）；`git diff --check` 干净。
+- **截图**：`shots/p371-note-engine-picker-1440.png`、`shots/p371-tech-engine-default-1440.png`。
+- **边界**：只覆盖 B 站 artifact 来源；引擎选择不单独持久化，下一次仍按生成记录/设置默认模板推断；右栏只提供两个引擎模式，不暴露旧式流水线；只验 dev WebView2，未重打安装包。
+
+2026-12-06 — P372 应用内原视频浮窗重做
+
+- **现象**：原浮窗仍是 P294 的 36px 顶栏 + 28px 底栏。顶栏只有拖动柄 +「原视频」+ 竖屏/关闭，底栏把 `B 站播放器`、音量数字和「在浏览器打开 ↗」挤在 28px 内；没有视频标题/作者层级，窄窗像一串工具标签，外框也不像一张完整的媒体卡片。
+- **改动**：浮窗改成 shell 风格媒体卡片。顶栏 46px：左侧拖动柄；中间上行 `B 站 · UP 主`，下行笔记标题（单行省略，hover 看全文）；右侧 `在浏览器打开 / 竖屏 / 关闭`，外链按钮从底栏移走。底栏 32px：左侧只留 `B 站播放器 · P`，右侧只放应用音量（静音 + 滑杆 + 百分比），BV 不常驻界面。`VIDEO_CHROME` 66→80，默认高度 291→305；使用 `--shell-*` token、12.5px 圆角和暗色专用悬浮阴影。`container-type: inline-size` 四档：≤360px 隐藏 UP 主；≤340px 竖屏收图标并把顶栏改成 `22px + 16px` 两行，标题独占整行；≤310px 隐藏来源行/音量数字并把滑杆缩到 52px；≥460px 滑杆 88px。次要文字用 `--video-muted`（浅色 4.68:1 / 暗色 7.04:1）；暗色边框提到 20% 白并加 1px 内高光。
+- **取证**：`node tools/probe-codex-shell.mjs --diff docs/codex-shell-baseline.json` 识别到 Codex **26.1201.5006.0**，但当前 `app.asar` 仍是 **0 CSS files**；因此沿用现有 shell token，不凭记忆改数值，也未更新 baseline。
+- **验证**：1746×922 dev WebView2 实测 dock **400×305** @ `(18,599)`：header **46px**、stage **398.7×225.7**、footer **32px**、chrome **80px**，head/dock overflow **0**；标题、UP 主、竖屏文字、`11%` 全部可见。最小 **260×200** 下顶栏网格为 `22px 16px`、标题宽 **244.7px**、文字左缘 **15.7px** 且完整显示，kicker/UP 主/音量数字隐藏，overflow **0**；**300×200** 标题宽 **284.7px**、滑杆 **52px**；**760×305** 滑杆 **88px**、底栏仍只有 `B 站播放器 · P1` 和音量，overflow **0**。竖屏 **400×305→400×560**，stage **398.7×480.7**，按钮文案切换为「横屏」，再点恢复。拖动 `(18,599)→(12,509)`（左边界夹到 12）并写入 `yebian.video.rect.v1`；双击 header 复位 `(18,599)/400×305`，`body.is-video-grabbing` 清理。静音 **11%→0%→11%**，title 同步为 `应用音量 0%`。旧 rect 无 `chrome` 字段时按 66 迁移：`400×291` 重载后为 `400×305`、stage 225.7；重置后写入 `chrome:80`。暗色 dock `#181818`、footer `#131313`、标题 `#f4f4f4`、边框 20% 白 + 1px 内高光。`npm run build` 通过：main **861.03 kB / gzip 285.26 kB**，CSS **473.67 kB / gzip 72.78 kB**。
+- **截图**：`shots/p372-video/before.png`、`before-restored.png`、`after-final-light.png`、`after-final-dock.png`、`after-final-dark-dock.png`、`after-1746-default.png`、`after-min-260.png`、`after-min-300.png`、`after-wide-760.png`、`after-1746-portrait.png`。
+- **独立评审**：第一轮 4/5，指出窄窗标题被图标挤窄、次要文字偏淡、暗色边界弱、BV 噪声；四项收口后复核结论「可以交付」。
+- **边界**：只改窗口内容编排和样式，不碰 B 站 iframe 跨域控制；读不到 iframe 真实播放状态，不显示“正在播放/已暂停”或伪造进度；标题/UP 主来自笔记/来源元数据，窄窗会主动隐藏；只验 dev WebView2，未重打安装包。
+
+2026-12-06 — P373 右栏开合改为显式保持
+
+- **现象**：切换笔记时右侧页边会先收起，再在 40–80ms 后自动打开；有时又保持不动。读起来像面板被“重新拉起”，而且时有时无。
+- **根因**：`railCollapsed` 无论存储值是什么都从 `true` 初始化；笔记加载完成后，只有 `railUserCollapsed === false` 且窗口 >1080px 时才异步自动打开，并标记 `railAutoOpened`。随后标注 watcher 看到新笔记没有批注，又把 `railAutoOpened` 的面板自动关回。自动开、自动关和显式开合三套状态互相抢。
+- **改动**：`railCollapsed` 先以收起态挂载；首个笔记加载完成后，按 `yebian.rail.collapsed.v2` 应用一次偏好。宽屏首次启动默认打开、≤1080px 覆盖层始终先收起。删除每次 `load()` 末尾的自动打开块、标注 watcher 的自动关闭块，以及 `railUserCollapsed` / `railAutoOpened` 两套反向状态。`toggleRail()`、`selectRailTab()`、`revealRailForAnnotation()` 只负责显式打开/关闭并持久化，不再把状态交给笔记加载过程修改。
+- **验证**：修复前连续点 5 篇笔记，采样均为 `C/0 → O/0`（收起后约 40ms 自动打开）；修复后同样 5 次全部为 `O/0`，无收起帧。显式关闭后连切 4 篇，每 40ms 采样 14 次均为 `C`、存储保持 `1`；显式打开后连切 3 篇均为 `O`、存储保持 `0`。冷启动无存储键时 0–400ms 保持收起，425ms 首个笔记加载完成后打开到目录 tab，不再闪出空标注面板；存储 `1` 冷启动全程收起。`location.reload()` 后存储 `0` 恢复打开；1040px 覆盖层以存储 `0` 重载时仍先收起、scrim=false；显式打开后连切笔记 12 次采样全为 `O`、scrim=true。`verify-shell` **58/58**；`npm run build` 通过（main **860.93 kB / gzip 285.22 kB**，CSS **473.67 kB / gzip 72.78 kB**）。
+- **边界**：只改右栏开合状态机；tab 仍按新笔记是否有标注在「标注 / 目录 / 信息」间回退，不持久化 tab 选择；≤1080px 新挂载始终收起（避免一进来盖住正文），显式打开后切笔记仍保持覆盖层；未做真实鼠标逐帧、未重打安装包。
+
+2026-12-06 — P374 同源旧稿按当前路径收敛，发布后只自动收同 ID
+
+- **现象**：《聚焦核心问题 拒绝金融绞杀论》在 `待整理/` 和 `时事/` 各有一篇，来源同为 `BV1FvySzBE9F`，front matter 也是同一个 note id，但索引里第二篇是路径派生 id `c7973cab5bdf1ac4`。从 `待整理` 打开时右栏把当前文件自己列成旧稿；从 `时事` 打开点「收敛到版本」则报「当前笔记文件不存在，无法确定要保留的版本」。
+- **根因**：① 旧逻辑把 artifact registry 的 `noteRelPath` 当唯一 canonical，前端再按索引 id 查询，路径派生 id 在后端找不到文件；② 同 ID 去重只按 id 找 registry，没有用当前打开的精确路径恢复稳定 front-matter id；③ 发布后的自动收敛先筛了 `reason == "同 ID 旧文件"`，最后却调用会重新查询全部同源旧稿的 `consolidate_note_versions_at`，过滤失效，可能误收用户明确「另存为新笔记」的不同 ID 稿；④ 校验时还发现 `Option::unwrap_or(select_canonical_note_file(...)?)` 是急切求值，没有 front id 的旧稿即使 registry 存在也会先报“文件不存在”。
+- **改动**：新增 `note_rel_argument()` / `note_identity()`，从当前文件 front matter 恢复稳定 id，并让 `duplicate_note_files_at` / `consolidate_note_versions_at` / `consolidate_note_duplicates_at` 都以当前路径为保留版本；收敛时必要时把 registry 的 `noteRelPath` 指回当前文件，版本快照和备注仍写稳定 id。`production_duplicate_notes` / `production_consolidate_versions` 增加可选 `notePath`，`NoteView` 传 `meta.relPath` / `note.relPath`。发布成功后调用 `consolidate_after_publish`，用预筛好的 duplicates 列表直接进入 `consolidate_note_duplicates_at`，只自动收同 ID 文件。canonical 选择改为显式 `match`，消除急切求值。
+- **验证**：新增单测 `publish_consolidation_only_takes_same_id_copies`，断言同 ID 副本进入回收站、不同 ID 的同源「另存稿」保留；既有 `path_identity_keeps_the_open_copy_when_registry_points_at_a_sibling` 与 `consolidation_skips_duplicates_that_still_have_annotations` 通过。`cargo test --lib --no-default-features` **434 passed / 0 failed / 12 ignored**；`cargo check --no-default-features` 通过（53 条既有 warning）；`npm run build` 通过（main **860.98 kB / gzip 285.24 kB**，CSS **473.67 kB / gzip 72.78 kB**）。真实 UI：从 `待整理` 只列 `时事/...`，从 `时事` 只列 `待整理/...`；点「收敛到版本」保留 `时事` 后提示「已收敛 1 篇旧稿」，旧稿进入 `.trash/20261206-195514-d76516/`，快照为 `.yebian/versions/yn-7f8ac4cbaf82638b4fcfa625/manual-consolidated-20261206-115514-48c547.md`，备注与 registry 路径均正确，按标题查询只剩一条索引。
+- **边界**：自动收敛只处理 front-matter 同 ID 的重复文件；用户主动「另存为新笔记」得到不同 ID 的同源稿会保留；有标注且 noteId 不同的旧稿仍跳过；只验 dev WebView2，未重打安装包。
+
+2026-12-06 — P375 阅读设置新增划词底色
+
+- **现象**：正文里用鼠标划过文字时，选区一直是主题的赭石色（默认 `--gold` 24%），科技/历史笔记想换一种更醒目的底色只能改主题，连带整个外壳都变。
+- **改动**：`reading` store 增加 `selection`（theme / blue / rose / green / custom）与 `selectionColor`，写入 `yebian.reading.v1`，并通过 `--reader-selection` 注入根节点；阅读设置新增「划词底色」组，四个色点 + 自定义取色，恢复默认回到主题赭石。`readability.css` 只对 `.doc` / `.source-reader` 的 `::selection` 使用该变量，已有标注的 `--anno-*` 和工具栏三色不变。
+- **验证**：dev WebView2、1440×1009 窗口实测：设置组宽 **796px**，色点 **26×26**、组内溢出 **0**；`1040 / 760 / 700px` 模拟宽度均无横向溢出，≤760px 按设置页规则改为纵向。逐个点击石青 / 陶红 / 黛绿 / 自定义，根变量分别为 `#0969da / #cf222e / #1a7f37 / #1f7a4d`，`localStorage` 同步；`getComputedStyle(doc, '::selection')` 返回对应 `color(srgb … / 0.24)`；恢复默认后根变量回到 `#9a6700`，恢复按钮禁用。`verify-settings` **33/33**；`npm run build` 通过（main **863.23 kB / gzip 285.87 kB**，CSS **475.69 kB / gzip 73.10 kB**）。
+- **截图**：`shots/p375-reading-selection-setting.png`、`shots/p375-reading-selection-blue.png`、`shots/p375-selection-blue.png`、`shots/p375-reading-selection-dark.png`。
+- **边界**：只改文字选区底色，不提供任意命名/收藏色板；不改变已保存标注的颜色，也不改正文搜索 `mark` 的底色；原生 `<input type="color">` 的外观由 WebView2 决定；只验 dev WebView2，未重打安装包。
+
+2026-12-06 — P376 左侧笔记栏系统性抖动治理
+
+- **现象**：左栏在切换分组、按视频时间重排、删除/批量删除、文件监听多帧突发、收藏区开合和全部展开/收起时，仍会整行位移或上下弹动；此前的修复是按场景逐个补，缺少统一的锚定模型。
+- **根因**：① 虚拟树把行高写死 32px，而基座 CSS 是 34px、Codex 外壳覆盖为 32px，密度不同时每行累计 2px 漂移；② 虚拟行会被回收重建，浏览器原生滚动锚定可能选中即将卸载的行，和虚拟窗口互相拉扯；③ UP 视图不是虚拟列表，视频时间反转时原生锚定只保滚动偏移，不保“同一行”；④ 全部展开时锚点落在折叠树底部，为了粘住该行会把列表滚动数千像素。
+- **改动**：`LibrarySidebar.vue` 新增 `treeRowHeight` / `measureTreeRowHeight()`，在挂载、`ResizeObserver` 与 `nextTick` 读取 `--sb-row`、回退真实 DOM 行高；虚拟树通过 `overflow-anchor: none` 关闭原生锚定，改用单一显式行锚点（首个可读笔记行），多帧 watcher 突发复用同一锚点，500ms 后或用户真实滚动即释放；新增 `upAnchor` 按 key 锚定 UP 视图重排；`toggleAll()` 先抑制锚点、更新折叠集合后一次性 `scrollTop = 0`。点击、搜索、多选、拖拽、删除撤销等交互未改。
+- **验证**：`tools/verify-sidebar-jitter.mjs` 从 131 项扩到 **177/177**，覆盖折叠/展开全部、UP 排序反转、收藏区开合、外部多帧突发增删、重命名开合、批量删除、删除当前笔记、侧栏宽度调整（517→397→517）、底部复制/多选条和索引底栏；`verify-shell` **58/58**；`verify-sidebar` **47/48**，唯一失败是既有 `side-title-total-aligned` 0.67px 基线差；`cargo test --lib --no-default-features indexer::` **8/8**；`cargo check --no-default-features` 通过（既有 warning）；`npx vue-tsc -b`、`npm run build` 通过（main **866.94 kB / gzip 287.13 kB**，CSS **476.12 kB / gzip 73.22 kB**）。
+- **边界**：列表已在最大 `scrollTop` 时，上方插入无法在不产生空白的前提下保持原位；底部操作条缩短视口、搜索模式隐藏视图栏导致树顶 `163→130` 是设计变化，不是抖动；文件夹折叠/展开 FLIP 动画保留；只验 dev WebView2，未重打安装包。

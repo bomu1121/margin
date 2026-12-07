@@ -518,3 +518,12 @@ VS Code 还额外做了 **compact folders**（单链目录合并成 `a/b/c` 一�
 - **修复**：新增 `isRowVisible(key)`，按 `rowOffsets + displayRowHeight` 算出行的文档区间，判断是否有任意部分落在 `scrollTop … scrollTop + clientHeight`；`revealActiveNote()` 只在目标行不可见时 `ensureRowVisible(key, true)`。搜索、命令面板、深链等外部导航仍然居中揭示。
 - **验证**：点击可视行 `scrollTop 689 → 689`、行 `top 656 → 656`、选中正常；外部导航到屏外行 `scrollTop 1553`、目标行落在 `top=396`（视口 1041）；导航到部分可见行不滚动。`verify-shell` 新增 `sidebar-click-keeps-scroll`，**54/54**。
 - **边界**：可见性按虚拟滚动的固定行高计算，和 CSS 行高必须同步；点击文件夹展开/收起仍会改变列表长度（这是用户主动操作），不在本规则内。
+
+### 12.8 系统性抖动治理（2026-12-06，P376）
+
+- **现象**：切换分组、按视频时间重排、删除/批量删除、文件监听多帧突发、收藏区开合和全部展开/收起时，左栏仍会整行位移或上下弹动。此前的修复按场景逐个补，缺少统一的锚定模型。
+- **根因**：① 虚拟树把行高写死 32px，而基座 `.side-nav` 是 34px、Codex 外壳覆盖为 32px；密度不同时虚拟窗口每行累计 2px 漂移。② 虚拟行会被回收重建，浏览器原生滚动锚定可能选中即将卸载的行，和虚拟窗口互相拉扯。③ UP 视图不是虚拟列表，视频时间反转时原生锚定只保滚动偏移，不保“同一行”。④ 全部展开时锚点落在折叠树底部，为了粘住该行会把列表滚动数千像素。
+- **修复**：新增 `treeRowHeight` / `measureTreeRowHeight()`，在挂载、`ResizeObserver` 与 `nextTick` 读取 `--sb-row`、回退真实 DOM 行高，虚拟窗口和 CSS 始终同高。虚拟树通过 `overflow-anchor: none` 关闭原生锚定，改用单一显式行锚点：捕获首个可读笔记行；多帧 watcher 突发复用同一份 pre-patch 快照；500ms 后或用户真实滚动立即释放；程序化恢复滚动用一帧标记避免自我释放。UP 视图新增按 key 的 `upAnchor`，只针对 `upGroups` 重排。`toggleAll()` 先抑制锚点、更新折叠集合，再一次性 `scrollTop = 0`。
+- **有意保留的行为**：搜索模式隐藏视图栏，树顶从 `163` 移到 `130`，是设计变化；底部复制条/多选条缩短树视口是既有交互；文件夹折叠/展开 FLIP 动画保留；点击、搜索、多选、拖拽、删除撤销均未改。
+- **验证**：`tools/verify-sidebar-jitter.mjs` 从 131 项扩到 **177/177**，覆盖折叠/展开全部、UP 排序反转、收藏区开合、外部多帧突发增删、重命名开合、批量删除、删除当前笔记、侧栏宽度调整（517→397→517）、底部复制/多选条和索引底栏。`verify-shell` **58/58**；`verify-sidebar` **47/48**，唯一失败是既有 `side-title-total-aligned` 0.67px 基线差；`cargo test --lib --no-default-features indexer::` **8/8**；`cargo check --no-default-features` 通过（既有 warning）；`npx vue-tsc -b`、`npm run build` 通过（main **866.94 kB / gzip 287.13 kB**，CSS **476.12 kB / gzip 73.22 kB**）。
+- **边界**：列表已在最大 `scrollTop` 时，上方插入无法在不产生空白的前提下保持原位；锚点按“行”而不是“像素内容”保持位置，行内高度变化仍会推动下方内容；只验 dev WebView2，未重打安装包。

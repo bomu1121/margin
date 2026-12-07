@@ -53,7 +53,16 @@ Content-Type: multipart/form-data
 - 模型：`paraformer`（Paraformer-zh + FSMN-VAD + CT punc），ModelScope 缓存
 - 监听：`127.0.0.1:8790`，不开放公网
 - 自启：`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\YebianASR.vbs`，隐藏启动 `run.cmd`
+- 启动器：`run.cmd` 调用 `serve_local.py`，直接用本地模型快照启动；不再走 `funasr-server --model paraformer`
 - 健康检查：`curl http://127.0.0.1:8790/health`
+
+### 2026-12-06：开机后兜底不可用（P368）
+
+- **现象**：主 ASR 拒答后本地兜底报 `error sending request for url (http://127.0.0.1:8790/v1/audio/transcriptions)`，8790 无监听。
+- **根因**：旧启动器是 `funasr-server --model paraformer`。它每次启动都会向 ModelScope 重新列目录；开机时代理 `127.0.0.1:7897` 还没起来，列目录失败，进程以 `model 'paraformer-zh' is not registered` 退出。模型其实早已缓存在 `~/.cache/modelscope/models/`，不是没配置。
+- **修复**：新增 `D:\Develop\yebian-asr\serve_local.py`，用 `AutoModel` 直接指向三个本地快照（ASR / VAD / punc），保留 VAD 分段和标点，暴露同样的 `/v1/audio/transcriptions`、`/health`、`/v1/models`。`run.cmd` 改为启动这个脚本。
+- **验证**：把 `HTTP(S)_PROXY` 指向无效端口 `127.0.0.1:1` 模拟断网，服务仍在 **~4 秒**内加载完模型（旧启动器此时会退出）；`GET /health` 返回 `{"status":"ok","device":"cpu","models_loaded":["paraformer"]}`；用模型自带 `asr_example.wav` 请求，**0.49s** 返回 `欢迎大家来到么哒社区进行体验。`（含标点）。随后通过 `YebianASR.vbs` 自启路径重启，8790 正常监听并再次转写成功。
+- **边界**：本地模型路径写死在 `serve_local.py`，换机器或改缓存位置需要同步修改；模型升级后快照目录名可能变化。
 
 实测：60 秒段 **3.159s / 376 字**；MiMo 稳定拒绝的 15 秒段 **0.701s / 88 字**；完整 1,418 秒视频 **89.566s / 8,582 字**（RTF 0.0632）。CPU 够用，暂未装 CUDA。
 
