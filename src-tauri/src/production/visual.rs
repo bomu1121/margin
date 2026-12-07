@@ -582,21 +582,21 @@ fn director_system() -> &'static str {
 
 可用图型：
 1 timeline：时间/阶段变化。字段 title、subtitle?、eyebrow?、tone?、items[{label:时间,title,body,tone?,emphasis?}]、note?
-2 compare：2-3 个方案/立场/时期对照。字段 title、subtitle?、columns[{label,title,body,tone}]、rows[{label,values:[...]}]、note?
+2 compare：2-3 个方案/立场/时期/阵容对照。字段 title、subtitle?、columns[{label,title,body,tone}]、rows[{label,values:[...]}]、note?
 3 process：3-6 步流程/因果链。字段 title、subtitle?、items[{label:步骤号,title,body,emphasis?}]、note?
 4 layers：2-5 层结构/技术栈/制度层级。字段 title、subtitle?、items[{label:层名,title,body,emphasis?}]、note?
 5 matrix：2x2 分类/优先级。字段 title、xAxis、yAxis、items 必须正好 4 个[{label,title,body,tone}]、note?
-6 bars：2-6 个可量化排名/占比。字段 title、subtitle?、items[{label,value:数字,display:"42%",body?}]、note?
+6 bars：2-6 个可独立比较对象的量值排名/占比。字段 title、subtitle?、items[{label,value:数字,display:"42%",body?}]、note?
 7 metrics：2-4 个关键数字。字段 title、subtitle?、items[{value:"¥0.08",label,title?,body?}]、note?
 8 quote：一句正文里的核心判断或原话。字段 title、quote、attribution?、subtitle?、note?
 
-字段限制：title ≤ 34 字；subtitle ≤ 42 字；body ≤ 72 字；timeline/process/layers 每项 body ≤ 64 字；compare 每列 body ≤ 44 字，rows 每格 ≤ 18 字；matrix 每格 body ≤ 44 字；quote ≤ 100 字。tone 只能是 blue/gold/green/red/ink。每张图最多 1 个 emphasis:true，标出最关键节点；没有就不写。
+字段限制：title ≤ 34 字；subtitle ≤ 42 字；body ≤ 72 字；timeline/process/layers 每项 body ≤ 64 字；compare 每列 body ≤ 44 字，rows 每格 ≤ 18 字（名单型最多 36 字，用「、」分隔 2-6 个短名）；matrix 每格 body ≤ 44 字；quote ≤ 100 字。tone 只能是 blue/gold/green/red/ink。每张图最多 1 个 emphasis:true，标出最关键节点；没有就不写。
 
 写法要求：
 - title 写一句能独立成立的判断，不写“XX 对比 / XX 时间线”这种栏目名；subtitle 只补一句口径、范围或边界，不写第二层论证；note 写读法、来源或提醒，不要复述标题。
 - timeline / process / layers 的 label 只放时间、序号或层名；title 放结论；body 放解释；meta 只放一个短标签。
-- compare 的 columns.label 是对象名，columns.title 是它的核心特征；rows 只放可横向比较的短维度，不要把整段话塞进单元格。
-- bars 的 label 是对象名，value 是唯一数值，display 是界面展示文本；body 只写解释，禁止重复 display、value 或单位。条形图只能放同一量纲、同一单位、可直接比较的 2–6 项；不要把数量、百分比、比率混在同一张图里，单位不同就改用 metrics 或拆图。
+- compare 的 columns.label 是对象名，columns.title 是它的核心特征；rows 只放可横向比较的短维度，不要把整段话塞进单元格。两队/两套阵容对照时，columns 放队伍，rows 放君主、文臣、武将等角色，每格用「、」列名字；不要把同一支队伍的角色人数拆成条形图。
+- bars 的 label 是对象名，value 是唯一数值，display 是界面展示文本；body 只写解释，禁止重复 display、value 或单位。条形图只能放同一量纲、同一单位、可直接比较的 2–6 项；不要把数量、百分比、比率混在同一张图里，单位不同就改用 metrics 或拆图。条形图的每一项必须是可独立比较的对象，不要用 bars 画同一整体内部的构成（例如 6 武将 / 3 文臣 / 1 君主）；构成不是排名。
 - metrics 的 value 是唯一数字，可以带单位（如 33%、327亿欧元）；label 只放单位（如 %、亿欧元）或极短标签，不要写解释性短语；title 写这个数字指什么（如 2025年全球净销售额），body 是解释。不要让 body 重复 value，也不要让 label 与 title 同义重复。
 
 不要输出 HTML、CSS、SVG 或 Markdown 代码围栏。"###
@@ -763,7 +763,7 @@ fn normalize_spec(mut spec: VisualSpec) -> Option<VisualSpec> {
     for row in &mut spec.rows {
         row.label = clip_plain(&row.label, 14);
         for value in &mut row.values {
-            *value = clip_plain(value, 22);
+            *value = clip_plain(value, 42);
         }
     }
     spec.quote = clip_plain(&spec.quote, 140);
@@ -1454,6 +1454,59 @@ mod tests {
             ..VisualSpec::default()
         };
         assert!(normalize_spec(short).is_none());
+    }
+
+    #[test]
+    fn compare_keeps_full_roster_names() {
+        let spec = VisualSpec {
+            kind: "compare".into(),
+            title: "北朝在文臣和武将两项都更厚".into(),
+            columns: vec![
+                VisualColumn {
+                    label: "南朝".into(),
+                    title: "十人阵容".into(),
+                    body: "君主1 · 文臣3 · 武将6".into(),
+                    tone: "blue".into(),
+                },
+                VisualColumn {
+                    label: "北朝".into(),
+                    title: "十人阵容".into(),
+                    body: "君主1 · 文臣3 · 武将6".into(),
+                    tone: "gold".into(),
+                },
+            ],
+            rows: vec![
+                VisualRow {
+                    label: "君主".into(),
+                    values: vec!["刘裕".into(), "宇文泰".into()],
+                },
+                VisualRow {
+                    label: "文臣".into(),
+                    values: vec!["刘穆之、陈蒨、刘义隆".into(), "崔浩、苏绰、高允".into()],
+                },
+                VisualRow {
+                    label: "武将".into(),
+                    values: vec![
+                        "檀道济、韦睿、陈庆之、王镇恶、萧摩诃、王僧辩".into(),
+                        "段韶、斛律光、高长恭、韦孝宽、尉迟迥、独孤信".into(),
+                    ],
+                },
+            ],
+            ..VisualSpec::default()
+        };
+        let spec = normalize_spec(spec).unwrap();
+        assert_eq!(
+            spec.rows[2].values[0],
+            "檀道济、韦睿、陈庆之、王镇恶、萧摩诃、王僧辩"
+        );
+        assert_eq!(
+            spec.rows[2].values[1],
+            "段韶、斛律光、高长恭、韦孝宽、尉迟迥、独孤信"
+        );
+        let html = super::super::visual_render::render_spec(&spec);
+        assert!(html.contains("王僧辩"));
+        assert!(html.contains("独孤信"));
+        assert!(!html.contains('…'));
     }
 
     #[test]

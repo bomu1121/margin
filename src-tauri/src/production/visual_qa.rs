@@ -538,6 +538,21 @@ mod tests {
     }
 
     #[test]
+    fn compare_table_stays_visible_until_the_479px_breakpoint() {
+        let css = super::super::visual_style::VISUAL_CSS;
+        let (wide, narrow) = css
+            .split_once("@container (max-width:479px)")
+            .expect("479px compare breakpoint");
+        let wide_tail = wide
+            .rsplit_once("@container (max-width:719px)")
+            .expect("719px container query")
+            .1;
+        assert!(!wide_tail.contains(".ybv-cmp-head,.ybv-cmp-rows{display:none}"));
+        assert!(narrow.contains(".ybv-cmp-head,.ybv-cmp-rows{display:none}"));
+        assert!(narrow.contains(".ybv-cmp-narrow{display:grid"));
+    }
+
+    #[test]
     fn check_accepts_old_payload_without_edge_count() {
         let parsed: VisualCheck = serde_json::from_str(
             r#"{"index":0,"width":575,"mode":"light","height":100,"overflow":0,"clipped":0,"minFont":12,"bodyMinFont":13,"errors":[],"warnings":[]}"#,

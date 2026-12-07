@@ -236,8 +236,6 @@ pub const VISUAL_CSS: &str = r##"
   .ybv-sub{padding-top:0;border-top:0;max-width:100%}
   .ybv-layer{grid-template-columns:96px minmax(0,1fr);gap:12px;padding:12px 14px}
   .ybv-layer-title,.ybv-layer-text{padding-right:44px}
-  .ybv-cmp-head,.ybv-cmp-rows{display:none}
-  .ybv-cmp-narrow{display:grid;gap:10px}
   .ybv-mx-grid{grid-template-columns:1fr 1fr}
   .ybv-mx-cell{min-height:124px;padding:12px 13px}
   .ybv-mx-title{font-size:15px}
@@ -255,6 +253,11 @@ pub const VISUAL_CSS: &str = r##"
   .ybv-bar-row{grid-template-columns:104px minmax(0,1fr) 78px;gap:10px}
   .ybv-bar-scale{grid-template-columns:104px minmax(0,1fr) 78px;gap:10px}
   .ybv-bar-note{margin-left:114px}
+}
+
+@container (max-width:479px){
+  .ybv-cmp-head,.ybv-cmp-rows{display:none}
+  .ybv-cmp-narrow{display:grid;gap:10px}
 }
 
 @container (max-width:430px){

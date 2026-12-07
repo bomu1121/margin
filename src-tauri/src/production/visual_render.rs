@@ -1312,8 +1312,45 @@ mod tests {
         quote.subtitle =
             "所以这次改的重点不是再写一段更长的提示词，而是把生成、渲染和验收连成闭环。".into();
 
+        let mut roster = spec("compare");
+        roster.tone = "ink".into();
+        roster.title = "北朝在文臣和武将两项都更厚，南朝只有刘裕这一席不落下风".into();
+        roster.columns = vec![
+            VisualColumn {
+                label: "南朝".into(),
+                title: "十人阵容".into(),
+                body: "君主1 · 文臣3 · 武将6".into(),
+                tone: "blue".into(),
+            },
+            VisualColumn {
+                label: "北朝".into(),
+                title: "十人阵容".into(),
+                body: "君主1 · 文臣3 · 武将6".into(),
+                tone: "gold".into(),
+            },
+        ];
+        roster.rows = vec![
+            super::super::visual::VisualRow {
+                label: "君主".into(),
+                values: vec!["刘裕".into(), "宇文泰".into()],
+            },
+            super::super::visual::VisualRow {
+                label: "文臣".into(),
+                values: vec!["刘穆之、陈蒨、刘义隆".into(), "崔浩、苏绰、高允".into()],
+            },
+            super::super::visual::VisualRow {
+                label: "武将".into(),
+                values: vec![
+                    "檀道济、韦睿、陈庆之、王镇恶、萧摩诃、王僧辩".into(),
+                    "段韶、斛律光、高长恭、韦孝宽、尉迟迥、独孤信".into(),
+                ],
+            },
+        ];
+        roster.note = "读法：两列都是十人；南朝文臣里的陈蒨、刘义隆由皇帝补入。".into();
+
         vec![
-            timeline, compare, process, layers, matrix, bars, metrics, metrics2, metrics4, quote,
+            timeline, compare, roster, process, layers, matrix, bars, metrics, metrics2, metrics4,
+            quote,
         ]
     }
 
