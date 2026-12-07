@@ -202,6 +202,7 @@ struct StatusEmitter {
     sink: Option<StatusSink>,
     last_emit: Instant,
     last_state: String,
+    quiet: bool,
 }
 
 impl StatusEmitter {
@@ -211,11 +212,19 @@ impl StatusEmitter {
             sink,
             last_emit: Instant::now() - Duration::from_secs(1),
             last_state: String::new(),
+            quiet: false,
         }
     }
 
     fn status(&self) -> IndexStatus {
         self.status.lock().map(|s| s.clone()).unwrap_or_default()
+    }
+
+    /// Background watcher work (incremental scans, deletes, moves) should not
+    /// flash the sidebar's index banner. The final idle/error status is still
+    /// emitted so the UI can refresh once the index is consistent.
+    fn set_quiet(&mut self, quiet: bool) {
+        self.quiet = quiet;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -250,6 +259,9 @@ impl StatusEmitter {
         }
         self.last_state = state.to_string();
         self.last_emit = Instant::now();
+        if self.quiet && state != "idle" && state != "error" {
+            return;
+        }
         if let Some(sink) = &self.sink {
             sink(&snapshot);
         }
@@ -280,6 +292,7 @@ fn actor_loop(
     while let Ok(job) = rx.recv() {
         match job {
             IndexJob::Startup { root } => {
+                emitter.set_quiet(false);
                 let started = Instant::now();
                 let result = startup_job(
                     &mut conn,
@@ -296,6 +309,7 @@ fn actor_loop(
                 paths,
                 reply,
             } => {
+                emitter.set_quiet(true);
                 let started = Instant::now();
                 let current = root_state.lock().ok().and_then(|root| root.clone());
                 let result = match conn.as_mut() {
@@ -313,6 +327,7 @@ fn actor_loop(
                 }
             }
             IndexJob::Rebuild { root, reply } => {
+                emitter.set_quiet(false);
                 let started = Instant::now();
                 let result = rebuild_job(
                     &mut conn,
@@ -332,6 +347,7 @@ fn actor_loop(
                 rel_paths,
                 reply,
             } => {
+                emitter.set_quiet(true);
                 let started = Instant::now();
                 let result = match conn.as_mut() {
                     Some(live) => remove_job(live, &rel_paths, &mut emitter, started),
@@ -347,6 +363,7 @@ fn actor_loop(
                 pairs,
                 reply,
             } => {
+                emitter.set_quiet(true);
                 let started = Instant::now();
                 let result = match conn.as_mut() {
                     Some(live) => move_job(live, &root, &pairs, &mut emitter, started),
@@ -1260,6 +1277,26 @@ mod tests {
         assert!(!is_markdown(".trash/2026/note.md"));
         assert!(!is_markdown("target/debug/note.md"));
         assert!(is_markdown("待整理/笔记.md"));
+    }
+
+    #[test]
+    fn quiet_background_jobs_only_emit_idle_or_error() {
+        let status = Arc::new(Mutex::new(IndexStatus::default()));
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let sink_seen = seen.clone();
+        let sink: StatusSink = Arc::new(move |snapshot: &IndexStatus| {
+            sink_seen.lock().expect("seen lock").push(snapshot.state.clone());
+        });
+        let mut emitter = StatusEmitter::new(status, Some(sink));
+        emitter.set_quiet(true);
+        emitter.set("scanning", 0, 195, "", None, None, 0, true);
+        emitter.set("indexing", 0, 1, "", None, None, 0, true);
+        emitter.set("idle", 195, 195, "", None, None, 1, true);
+        emitter.set("error", 0, 1, "", Some("boom".into()), None, 1, true);
+        assert_eq!(
+            seen.lock().expect("seen").as_slice(),
+            ["idle".to_string(), "error".to_string()]
+        );
     }
 
     struct Fixture {

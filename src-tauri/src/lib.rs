@@ -1129,10 +1129,17 @@ fn start_watcher(
     holder: &Mutex<Option<RecommendedWatcher>>,
 ) -> Result<(), String> {
     let (tx, rx) = std::sync::mpsc::channel::<PathBuf>();
+    let watch_root = vault.clone();
     let mut watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
         if let Ok(event) = result {
             for path in event.paths {
-                let _ = tx.send(path);
+                // Production writes audio/video frames under `.yebian/production-tmp`.
+                // Forwarding those paths made the indexer run a full scan every
+                // 450ms, toggling the sidebar's index banner and making the note
+                // tree jump. Only forward paths the index can actually own.
+                if watch_path_is_indexable(&watch_root, &path) {
+                    let _ = tx.send(path);
+                }
             }
         }
     })
@@ -1172,6 +1179,19 @@ fn start_watcher(
 
     *holder.lock().map_err(|_| "watcher lock poisoned")? = Some(watcher);
     Ok(())
+}
+
+/// True when a filesystem event can change the note index. Runtime folders
+/// such as `.yebian` and `.trash` are ignored by the indexer itself, so feeding
+/// their paths into an index job only causes redundant full scans.
+fn watch_path_is_indexable(root: &Path, path: &Path) -> bool {
+    let rel = vault::rel_path(path, root);
+    !rel.split('/').any(|part| {
+        matches!(
+            part,
+            ".trash" | ".yebian" | ".git" | ".obsidian" | "node_modules" | "target" | "Attachments" | "90-Templates"
+        )
+    })
 }
 
 fn find_sample_vault(app: &tauri::App) -> Option<String> {
@@ -2692,5 +2712,22 @@ mod tests {
         assert_eq!(url.matches('&').count(), 1);
         assert!(url.contains("D:/"));
         assert!(url.contains('%'));
+    }
+
+    #[test]
+    fn watcher_skips_runtime_and_trash_folders() {
+        let root = Path::new("D:/notes");
+        assert!(!watch_path_is_indexable(
+            root,
+            Path::new("D:/notes/.yebian/production-tmp/run_1/audio-0.m4s")
+        ));
+        assert!(!watch_path_is_indexable(
+            root,
+            Path::new("D:/notes/.trash/20261206/old.md")
+        ));
+        assert!(watch_path_is_indexable(
+            root,
+            Path::new("D:/notes/时事/聚焦核心问题.md")
+        ));
     }
 }
