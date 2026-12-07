@@ -50,6 +50,16 @@ assert.deepEqual(request.options.tags, [])
 assert.deepEqual(request.options.fields, [])
 assert.equal(request.options.split, true)
 
+const technical = buildQuickBiliRequest(
+  preview,
+  'https://www.bilibili.com/video/BV1Yc411E7Ab',
+  { prompt: '成稿 Agent', noteTask: '系统提示正文', searchProvider: 'deepseek', templateId: 'tech-note' },
+)
+assert.equal(technical.templateId, 'tech-note')
+assert.equal(technical.options.prompt, '技术笔记')
+assert.equal(technical.options.noteTask, '')
+assert.deepEqual(technical.options.styles, ['技术笔记'])
+
 console.log(JSON.stringify({
   linkCases: links.length,
   request: {
@@ -58,6 +68,11 @@ console.log(JSON.stringify({
     folder: request.options.folder,
     pages: request.source.pages,
     noteTaskChars: request.options.noteTask.length,
+  },
+  technical: {
+    templateId: technical.templateId,
+    prompt: technical.options.prompt,
+    noteTaskChars: technical.options.noteTask.length,
   },
 }, null, 2))
 console.log('PASS quick-production request checks')
