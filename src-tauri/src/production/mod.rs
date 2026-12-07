@@ -156,10 +156,13 @@ pub struct JobOptions {
     pub auto: bool,
     #[serde(default)]
     pub subscription_id: String,
-    /// Internal trace-only job: bind facts to this note instead of deriving a
-    /// new note id from the synthetic text source.
+    /// Bind the job to an existing note instead of deriving one from the
+    /// source. Used by trace-only jobs and by reruns started from a specific
+    /// note (including one of several same-id copies).
     #[serde(default)]
     pub trace_note_id: String,
+    /// Exact relative file the job should publish back to. Only honored when
+    /// the file still exists and carries the same front-matter id.
     #[serde(default)]
     pub trace_note_path: String,
     /// Single-shot note engine: optional writing brief. Empty = the default
@@ -610,6 +613,43 @@ pub struct StartJobRequest {
     pub source: SourceSpec,
     #[serde(default)]
     pub options: JobOptions,
+}
+
+impl StartJobRequest {
+    pub fn target_note_id(&self) -> Option<&str> {
+        let id = self.options.trace_note_id.trim();
+        (!id.is_empty()).then_some(id)
+    }
+
+    pub fn target_note_path(&self) -> Option<&str> {
+        let raw = self.options.trace_note_path.trim();
+        let raw = raw.strip_prefix("./").unwrap_or(raw);
+        if raw.is_empty() {
+            return None;
+        }
+        let path = std::path::Path::new(raw);
+        if path.is_absolute() {
+            return None;
+        }
+        path.components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)))
+            .then_some(raw)
+    }
+
+    /// Resolve an explicit note binding. A path is authoritative because the
+    /// frontend may only know an index-disambiguated id for a duplicate file;
+    /// reading front matter from that exact file recovers the stable id.
+    pub fn explicit_target(&self, root: &Path) -> (Option<String>, Option<String>) {
+        let path = self
+            .target_note_path()
+            .filter(|rel| root.join(rel).is_file())
+            .map(str::to_string);
+        let id = self.target_note_id().map(str::to_string).or_else(|| {
+            let raw = std::fs::read_to_string(root.join(path.as_deref()?)).ok()?;
+            crate::vault::front_id_of(&raw)
+        });
+        (id, path)
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -2636,6 +2676,19 @@ impl ProductionService {
         duplicate_note_files(root, note_id)
     }
 
+    /// Path-aware duplicate lookup for index-disambiguated ids. The reading
+    /// pane may know a path-derived id when two files reuse one front-matter
+    /// id; the exact path recovers the stable id and makes the open file the
+    /// canonical one.
+    pub fn duplicate_notes_at(
+        &self,
+        root: &Path,
+        note_id: &str,
+        note_path: Option<&str>,
+    ) -> Result<Vec<DuplicateNote>, String> {
+        duplicate_note_files_at(root, note_id, note_path)
+    }
+
     /// Move same-source duplicate files into the version history. `blocked`
     /// contains note ids that still own annotations and must not be retired
     /// automatically. A blocked file is reported, not touched.
@@ -2645,7 +2698,17 @@ impl ProductionService {
         note_id: &str,
         blocked: &[String],
     ) -> Result<VersionConsolidationReport, String> {
-        let report = consolidate_note_versions(root, note_id, blocked)?;
+        self.consolidate_versions_at(root, note_id, None, blocked)
+    }
+
+    pub fn consolidate_versions_at(
+        &self,
+        root: &Path,
+        note_id: &str,
+        note_path: Option<&str>,
+        blocked: &[String],
+    ) -> Result<VersionConsolidationReport, String> {
+        let report = consolidate_note_versions_at(root, note_id, note_path, blocked)?;
         if !report.trashed.is_empty() {
             if let Err(error) = self.index.remove_wait(root, report.trashed.clone()) {
                 log::warn!("index after version consolidation failed: {error}");
@@ -2749,13 +2812,18 @@ impl ProductionService {
         root: &Path,
         request: &StartJobRequest,
     ) -> Result<Option<ConflictInfo>, String> {
-        let note_id =
-            self.store
-                .resolve_note_id(root, &request.template_id, &request.source);
+        let (target_id, target_path) = request.explicit_target(root);
+        let note_id = match target_id {
+            Some(target) => target,
+            None => self
+                .store
+                .resolve_note_id(root, &request.template_id, &request.source),
+        };
         let Some(artifact) = crate::artifact::registry_for_note(root, &note_id) else {
             return Ok(None);
         };
-        let path = root.join(&artifact.note_rel_path);
+        let note_rel_path = target_path.unwrap_or_else(|| artifact.note_rel_path.clone());
+        let path = root.join(&note_rel_path);
         if !path.is_file() {
             return Ok(None);
         }
@@ -2783,7 +2851,7 @@ impl ProductionService {
         Ok(Some(ConflictInfo {
             note_id,
             title: artifact.title,
-            note_path: artifact.note_rel_path,
+            note_path: note_rel_path,
             current_chars: current_body.chars().count(),
             generated_chars: generated_body.chars().count(),
             generated_revision,
@@ -3133,6 +3201,43 @@ impl ProductionServiceHandle {
         match result {
             Ok(note) => {
                 if !note.is_empty() {
+                    if let Ok(Some(job)) = self.store.get_job(&id) {
+                        match consolidate_after_publish(&self.store, &root, &job.note_id, &note) {
+                            Ok(report) => {
+                                if !report.trashed.is_empty() {
+                                    if let Err(error) =
+                                        self.index.remove_wait(&root, report.trashed.clone())
+                                    {
+                                        log::warn!("index after publish consolidation failed: {error}");
+                                    }
+                                    for path in &report.trashed {
+                                        let _ = self.store.log(
+                                            &id,
+                                            None,
+                                            "info",
+                                            &format!("同源旧稿已收敛：{path}"),
+                                        );
+                                    }
+                                }
+                                for skipped in &report.skipped {
+                                    let _ = self.store.log(
+                                        &id,
+                                        None,
+                                        "info",
+                                        &format!("同源旧稿未收敛：{skipped}"),
+                                    );
+                                }
+                            }
+                            Err(error) => {
+                                let _ = self.store.log(
+                                    &id,
+                                    None,
+                                    "warn",
+                                    &format!("同源旧稿自动收敛失败：{error}"),
+                                );
+                            }
+                        }
+                    }
                     let abs = root.join(note.replace('/', std::path::MAIN_SEPARATOR_STR));
                     let _ = self.index.delta_wait(&root, vec![abs]);
                 }
@@ -3260,6 +3365,36 @@ fn same_source_url(left: &str, right: &str) -> bool {
     !left.is_empty() && left == right
 }
 
+fn note_rel_argument(root: &Path, raw: &str) -> Option<String> {
+    let raw = raw.trim().replace('\\', "/");
+    let raw = raw.strip_prefix("./").unwrap_or(&raw);
+    let path = Path::new(raw);
+    if raw.is_empty()
+        || path.is_absolute()
+        || path
+            .components()
+            .any(|part| !matches!(part, std::path::Component::Normal(_)))
+    {
+        return None;
+    }
+    root.join(path).is_file().then(|| raw.to_string())
+}
+
+/// Resolve the stable identity of the note the reader is looking at. When the
+/// index disambiguates a duplicate front-matter id by path, the path is the
+/// only reliable way back to the shared stable id.
+fn note_identity(root: &Path, note_id: &str, note_path: Option<&str>) -> (String, Option<String>) {
+    let rel = note_path.and_then(|raw| note_rel_argument(root, raw));
+    let stable_id = rel
+        .as_ref()
+        .and_then(|rel| std::fs::read_to_string(root.join(rel)).ok())
+        .and_then(|raw| crate::vault::front_id_of(&raw))
+        .map(|id| id.trim().to_string())
+        .filter(|id| !id.is_empty())
+        .unwrap_or_else(|| note_id.trim().to_string());
+    (stable_id, rel)
+}
+
 fn select_canonical_note_file(root: &Path, note_id: &str) -> Result<String, String> {
     let mut candidates = crate::vault::walk_notes(root)
         .into_iter()
@@ -3292,11 +3427,15 @@ fn select_canonical_note_file(root: &Path, note_id: &str) -> Result<String, Stri
 fn ensure_legacy_artifact(
     root: &Path,
     note_id: &str,
+    note_path: Option<&str>,
 ) -> Result<crate::artifact::StudioArtifact, String> {
     if let Some(existing) = crate::artifact::registry_for_note(root, note_id) {
         return Ok(existing);
     }
-    let note_rel_path = select_canonical_note_file(root, note_id)?;
+    let note_rel_path = note_path
+        .map(str::to_string)
+        .or_else(|| select_canonical_note_file(root, note_id).ok())
+        .ok_or_else(|| "当前笔记文件不存在，无法确定要保留的版本".to_string())?;
     let raw = std::fs::read_to_string(root.join(&note_rel_path)).unwrap_or_default();
     let scalar = |key: &str| {
         crate::vault::front_scalar_of(&raw, key)
@@ -3353,15 +3492,24 @@ fn ensure_legacy_artifact(
 /// note. This includes legacy artifacts (matched by source key or URL) and
 /// older copies that reused the same front-matter id in another folder.
 pub fn duplicate_note_files(root: &Path, note_id: &str) -> Result<Vec<DuplicateNote>, String> {
-    let artifact = crate::artifact::registry_for_note(root, note_id);
-    let canonical_rel = match artifact.as_ref() {
-        Some(artifact)
-            if !artifact.note_rel_path.trim().is_empty()
-                && root.join(&artifact.note_rel_path).is_file() =>
-        {
-            artifact.note_rel_path.clone()
-        }
-        _ => select_canonical_note_file(root, note_id)?,
+    duplicate_note_files_at(root, note_id, None)
+}
+
+pub fn duplicate_note_files_at(
+    root: &Path,
+    note_id: &str,
+    note_path: Option<&str>,
+) -> Result<Vec<DuplicateNote>, String> {
+    let (stable_id, current_rel) = note_identity(root, note_id, note_path);
+    let artifact = crate::artifact::registry_for_note(root, &stable_id);
+    let canonical_rel = match current_rel.or_else(|| {
+        artifact
+            .as_ref()
+            .map(|artifact| artifact.note_rel_path.clone())
+            .filter(|rel| !rel.trim().is_empty() && root.join(rel).is_file())
+    }) {
+        Some(rel) => rel,
+        None => select_canonical_note_file(root, &stable_id)?,
     };
     let source_key = artifact
         .as_ref()
@@ -3404,7 +3552,7 @@ pub fn duplicate_note_files(root: &Path, note_id: &str) -> Result<Vec<DuplicateN
         if !path.is_file() {
             continue;
         }
-        let same_id = item.note_id == note_id;
+        let same_id = item.note_id == stable_id;
         let same_key = !source_key.is_empty() && item.source_key == source_key;
         let same_url = item
             .source
@@ -3437,8 +3585,8 @@ pub fn duplicate_note_files(root: &Path, note_id: &str) -> Result<Vec<DuplicateN
             continue;
         };
         let front_id = crate::vault::front_id_of(&raw);
-        if front_id.as_deref() == Some(note_id) {
-            insert_duplicate(&mut found, root, &path, note_id, "同 ID 旧文件");
+        if front_id.as_deref() == Some(stable_id.as_str()) {
+            insert_duplicate(&mut found, root, &path, &stable_id, "同 ID 旧文件");
             continue;
         }
         if source_url.is_empty() {
@@ -3523,12 +3671,42 @@ fn consolidate_note_versions(
     note_id: &str,
     blocked: &[String],
 ) -> Result<VersionConsolidationReport, String> {
-    let duplicates = duplicate_note_files(root, note_id)?;
+    consolidate_note_versions_at(root, note_id, None, blocked)
+}
+
+fn consolidate_note_versions_at(
+    root: &Path,
+    note_id: &str,
+    note_path: Option<&str>,
+    blocked: &[String],
+) -> Result<VersionConsolidationReport, String> {
+    let duplicates = duplicate_note_files_at(root, note_id, note_path)?;
+    consolidate_note_duplicates_at(root, note_id, note_path, duplicates, blocked)
+}
+
+fn consolidate_note_duplicates_at(
+    root: &Path,
+    note_id: &str,
+    note_path: Option<&str>,
+    duplicates: Vec<DuplicateNote>,
+    blocked: &[String],
+) -> Result<VersionConsolidationReport, String> {
+    let (stable_id, current_rel) = note_identity(root, note_id, note_path);
     if !duplicates.is_empty() {
-        ensure_legacy_artifact(root, note_id)?;
+        let mut artifact = ensure_legacy_artifact(root, &stable_id, current_rel.as_deref())?;
+        // Convergence keeps the file the reader acted on. Registry may still
+        // point at a sibling copy when duplicate front-matter ids were
+        // disambiguated by path in the index.
+        if let Some(rel) = current_rel.as_deref() {
+            if artifact.note_rel_path != rel {
+                artifact.note_rel_path = rel.to_string();
+                artifact.note_exists = true;
+                crate::outbox::write_registry(root, &artifact)?;
+            }
+        }
     }
     let mut report = VersionConsolidationReport::default();
-    for duplicate in duplicates {
+    for duplicate in &duplicates {
         if blocked.iter().any(|id| id == &duplicate.note_id) {
             report.skipped.push(format!("{}（有标注，未自动收敛）", duplicate.rel_path));
             continue;
@@ -3548,14 +3726,14 @@ fn consolidate_note_versions(
             chrono::Utc::now().format("%Y%m%d-%H%M%S"),
             &uuid::Uuid::new_v4().simple().to_string()[..6]
         );
-        let snapshot_dir = root.join(".yebian").join("versions").join(note_id);
+        let snapshot_dir = root.join(".yebian").join("versions").join(&stable_id);
         std::fs::create_dir_all(&snapshot_dir).map_err(|error| error.to_string())?;
         let snapshot = snapshot_dir.join(&name);
         crate::vault::write_atomic(&snapshot, &raw)?;
         let version_id = format!("manual:{name}");
         if let Err(error) = write_version_note(
             root,
-            note_id,
+            &stable_id,
             &version_id,
             &format!("同源旧稿收敛：{}", duplicate.rel_path),
         ) {
@@ -3577,7 +3755,7 @@ fn consolidate_note_versions(
             }
             Err(error) => {
                 let _ = std::fs::remove_file(&snapshot);
-                let _ = write_version_note(root, note_id, &version_id, "");
+                let _ = write_version_note(root, &stable_id, &version_id, "");
                 report
                     .skipped
                     .push(format!("{}（移入回收站失败：{error}）", duplicate.rel_path));
@@ -3585,6 +3763,40 @@ fn consolidate_note_versions(
         }
     }
     Ok(report)
+}
+
+/// After a publish, keep the one-note-per-source invariant without making the
+/// reader click "收敛到版本". Duplicates that own other annotations are still
+/// left alone and reported as skipped by the normal consolidation path.
+pub(crate) fn consolidate_after_publish(
+    store: &ProductionStore,
+    root: &Path,
+    note_id: &str,
+    note_rel: &str,
+) -> Result<VersionConsolidationReport, String> {
+    // Only collapse files that reuse the same front-matter id. A user who
+    // explicitly chose "另存为新笔记" gets a different id and must keep both.
+    let duplicates = duplicate_note_files_at(root, note_id, Some(note_rel))?
+        .into_iter()
+        .filter(|duplicate| duplicate.reason == "同 ID 旧文件")
+        .collect::<Vec<_>>();
+    if duplicates.is_empty() {
+        return Ok(VersionConsolidationReport::default());
+    }
+    let mut blocked = Vec::new();
+    for duplicate in &duplicates {
+        if duplicate.note_id == note_id || duplicate.note_id.is_empty() {
+            continue;
+        }
+        let has_annotations = store
+            .annotation_count(&duplicate.note_id)
+            .map(|count| count > 0)
+            .unwrap_or(true);
+        if has_annotations && !blocked.contains(&duplicate.note_id) {
+            blocked.push(duplicate.note_id.clone());
+        }
+    }
+    consolidate_note_duplicates_at(root, note_id, Some(note_rel), duplicates, &blocked)
 }
 
 fn version_notes_path(root: &Path, note_id: &str) -> PathBuf {
@@ -3868,6 +4080,136 @@ mod tests {
         assert_eq!(duplicates.len(), 1);
         assert_eq!(duplicates[0].rel_path, copy_rel);
         assert_eq!(duplicates[0].reason, "同 ID 旧文件");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn path_identity_keeps_the_open_copy_when_registry_points_at_a_sibling() {
+        let root = std::env::temp_dir().join(format!(
+            "yebian-path-identity-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(root.join("待整理")).unwrap();
+        std::fs::create_dir_all(root.join("时事")).unwrap();
+        std::fs::create_dir_all(root.join(crate::artifact::REGISTRY_DIR)).unwrap();
+        let stable_id = "yn-shared";
+        let registry_rel = "待整理/当前稿.md";
+        let open_rel = "时事/当前稿.md";
+        let body = |label: &str| format!("---\nid: \"{stable_id}\"\n标题: \"当前稿\"\n---\n\n{label}");
+        std::fs::write(root.join(registry_rel), body("旧稿")).unwrap();
+        std::fs::write(root.join(open_rel), body("新稿")).unwrap();
+        let artifact = crate::artifact::StudioArtifact {
+            artifact_id: stable_id.into(),
+            note_id: stable_id.into(),
+            source_key: "source".into(),
+            note_rel_path: registry_rel.into(),
+            title: "当前稿".into(),
+            status: "published".into(),
+            revision: 2,
+            generated_at: "2026-01-01T00:00:00Z".into(),
+            source: None,
+            run: None,
+            usage: None,
+            assets: Vec::new(),
+            note_exists: true,
+            annotation_count: 0,
+            derived: false,
+            error: None,
+        };
+        std::fs::write(
+            root.join(crate::artifact::REGISTRY_DIR).join(format!("{stable_id}.json")),
+            serde_json::to_string(&artifact).unwrap(),
+        )
+        .unwrap();
+
+        // The index may hand the frontend a path-derived id for the second
+        // file. The exact path must recover the shared id and treat the open
+        // copy as canonical, not list the open file as its own duplicate.
+        let path_id = "c7973cab5bdf1ac4";
+        let duplicates =
+            super::duplicate_note_files_at(&root, path_id, Some(open_rel)).unwrap();
+        assert_eq!(duplicates.len(), 1);
+        assert_eq!(duplicates[0].rel_path, registry_rel);
+
+        let report =
+            super::consolidate_note_versions_at(&root, path_id, Some(open_rel), &[]).unwrap();
+        assert_eq!(report.merged, 1);
+        assert!(root.join(open_rel).is_file());
+        assert!(!root.join(registry_rel).exists());
+        let registry = crate::artifact::registry_for_note(&root, stable_id).unwrap();
+        assert_eq!(registry.note_rel_path, open_rel);
+        assert!(std::fs::read_dir(root.join(".yebian/versions").join(stable_id))
+            .unwrap()
+            .flatten()
+            .any(|entry| entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("manual-consolidated-")));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn publish_consolidation_only_takes_same_id_copies() {
+        let root = std::env::temp_dir().join(format!(
+            "yebian-auto-consolidate-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(root.join("待整理")).unwrap();
+        std::fs::create_dir_all(root.join("时事")).unwrap();
+        std::fs::create_dir_all(root.join(crate::artifact::REGISTRY_DIR)).unwrap();
+        let stable_id = "yn-current";
+        let kept_id = "yn-kept";
+        let canonical_rel = "待整理/当前稿.md";
+        let same_id_rel = "时事/同 ID 副本.md";
+        let kept_rel = "时事/另存稿.md";
+        let body = |id: &str, label: &str| {
+            format!(
+                "---\nid: \"{id}\"\n标题: \"来源标题\"\n作者: \"同一个 UP 主\"\n原始链接: \"https://www.bilibili.com/video/BVtest\"\n---\n\n{label}"
+            )
+        };
+        std::fs::write(root.join(canonical_rel), body(stable_id, "当前正文")).unwrap();
+        std::fs::write(root.join(same_id_rel), body(stable_id, "同 ID 旧正文")).unwrap();
+        std::fs::write(root.join(kept_rel), body(kept_id, "用户另存的正文")).unwrap();
+        let artifact = |note_id: &str, rel: &str| crate::artifact::StudioArtifact {
+            artifact_id: note_id.into(),
+            note_id: note_id.into(),
+            source_key: "same-source".into(),
+            note_rel_path: rel.into(),
+            title: "来源标题".into(),
+            status: "published".into(),
+            revision: 1,
+            generated_at: "2026-01-01T00:00:00Z".into(),
+            source: Some(crate::artifact::ArtifactSource {
+                kind: "bili".into(),
+                label: "B站".into(),
+                url: "https://www.bilibili.com/video/BVtest".into(),
+                ..Default::default()
+            }),
+            run: None,
+            usage: None,
+            assets: Vec::new(),
+            note_exists: true,
+            annotation_count: 0,
+            derived: false,
+            error: None,
+        };
+        for item in [artifact(stable_id, canonical_rel), artifact(kept_id, kept_rel)] {
+            std::fs::write(
+                root.join(crate::artifact::REGISTRY_DIR).join(format!("{}.json", item.note_id)),
+                serde_json::to_string(&item).unwrap(),
+            )
+            .unwrap();
+        }
+        let store = super::ProductionStore::open(&root.join("production.sqlite")).unwrap();
+
+        let report =
+            super::consolidate_after_publish(&store, &root, stable_id, canonical_rel).unwrap();
+        assert_eq!(report.merged, 1);
+        assert_eq!(report.trashed, vec![same_id_rel.to_string()]);
+        assert!(!root.join(same_id_rel).exists());
+        assert!(root.join(canonical_rel).is_file());
+        // A note the user explicitly saved with a different id keeps its own life.
+        assert!(root.join(kept_rel).is_file());
         let _ = std::fs::remove_dir_all(root);
     }
 

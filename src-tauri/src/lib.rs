@@ -1378,9 +1378,12 @@ fn production_versions(state: State<'_, AppState>, note_id: String) -> Result<Ve
 fn production_duplicate_notes(
     state: State<'_, AppState>,
     note_id: String,
+    note_path: Option<String>,
 ) -> Result<Vec<production::DuplicateNote>, String> {
     let root = vault_root(&state)?;
-    let mut notes = state.production.duplicate_notes(&root, &note_id)?;
+    let mut notes = state
+        .production
+        .duplicate_notes_at(&root, &note_id, note_path.as_deref())?;
     for note in &mut notes {
         note.annotation_count = state
             .store
@@ -1395,9 +1398,12 @@ fn production_duplicate_notes(
 fn production_consolidate_versions(
     state: State<'_, AppState>,
     note_id: String,
+    note_path: Option<String>,
 ) -> Result<production::VersionConsolidationReport, String> {
     let root = vault_root(&state)?;
-    let duplicates = state.production.duplicate_notes(&root, &note_id)?;
+    let duplicates = state
+        .production
+        .duplicate_notes_at(&root, &note_id, note_path.as_deref())?;
     let mut blocked = Vec::new();
     for duplicate in duplicates {
         if duplicate.note_id == note_id {
@@ -1414,7 +1420,7 @@ fn production_consolidate_versions(
     }
     state
         .production
-        .consolidate_versions(&root, &note_id, &blocked)
+        .consolidate_versions_at(&root, &note_id, note_path.as_deref(), &blocked)
 }
 
 #[tauri::command]

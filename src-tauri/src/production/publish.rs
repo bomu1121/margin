@@ -71,7 +71,14 @@ pub fn publish(store: &ProductionStore, input: PublishInput<'_>) -> Result<Strin
         revision,
         status: "ready".into(),
         note: String::new(),
-        note_rel_path: String::new(),
+        // A rerun started from a specific note pins its exact path. Ordinary
+        // jobs keep the old behavior and let the registry/front-matter id
+        // decide where a moved note lives now.
+        note_rel_path: if input.job.options.trace_note_id.trim().is_empty() {
+            String::new()
+        } else {
+            input.job.note_rel_path.clone()
+        },
         folder: folder.clone(),
         title: title.clone(),
         note_type,

@@ -168,6 +168,19 @@ fn existing_note_for_id(root: &Path, note_id: &str) -> Option<PathBuf> {
 }
 
 fn target_path(root: &Path, file: &ArtifactFile) -> Result<PathBuf, String> {
+    // A run started from a specific note pins that file. This is what lets a
+    // reader rerun one of several same-id copies without the registry sending
+    // the new body to a different copy.
+    let explicit = file.note_rel_path.trim();
+    if !explicit.is_empty() {
+        let path = root.join(explicit);
+        if path.is_file() {
+            let raw = fs::read_to_string(&path).unwrap_or_default();
+            if vault::front_id_of(&raw).as_deref() == Some(file.note_id.as_str()) {
+                return Ok(path);
+            }
+        }
+    }
     if let Some(previous) = registry_for_note(root, &file.note_id) {
         if !previous.note_rel_path.is_empty() {
             let path = root.join(&previous.note_rel_path);
@@ -536,6 +549,69 @@ id: x
         let updated = fs::read_to_string(&new_path).unwrap();
         assert!(updated.contains("第二版"));
         assert!(!old_path.exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn explicit_note_path_wins_over_registry_copy() {
+        let root = std::env::temp_dir().join(format!(
+            "yebian-outbox-explicit-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        fs::create_dir_all(root.join("待整理")).unwrap();
+        fs::create_dir_all(root.join("时事")).unwrap();
+        fs::create_dir_all(root.join(REGISTRY_DIR)).unwrap();
+        let note_id = "note-explicit";
+        fs::write(
+            root.join("待整理/旧版.md"),
+            format!("---\nid: \"{note_id}\"\n---\n\n旧稿正文"),
+        )
+        .unwrap();
+        fs::write(
+            root.join("时事/当前稿.md"),
+            format!("---\nid: \"{note_id}\"\n---\n\n当前副本"),
+        )
+        .unwrap();
+        let registry = StudioArtifact {
+            artifact_id: note_id.into(),
+            note_id: note_id.into(),
+            source_key: "source".into(),
+            note_rel_path: "待整理/旧版.md".into(),
+            title: "当前稿".into(),
+            status: "published".into(),
+            revision: 1,
+            generated_at: "2026-01-01T00:00:00Z".into(),
+            source: None,
+            run: None,
+            usage: None,
+            assets: Vec::new(),
+            note_exists: true,
+            annotation_count: 0,
+            derived: false,
+            error: None,
+        };
+        write_registry(&root, &registry).unwrap();
+
+        let dir = package(&root, note_id, "当前稿", "第二版", 2);
+        let manifest = fs::read_to_string(dir.join("artifact.json")).unwrap();
+        fs::write(
+            dir.join("artifact.json"),
+            manifest.replace(
+                "\"revision\"",
+                "\"noteRelPath\": \"时事/当前稿.md\", \"revision\"",
+            ),
+        )
+        .unwrap();
+        let report = drain(&root);
+        assert_eq!(report.published, 1, "{report:?}");
+        assert!(fs::read_to_string(root.join("时事/当前稿.md"))
+            .unwrap()
+            .contains("第二版"));
+        assert!(!fs::read_to_string(root.join("待整理/旧版.md"))
+            .unwrap()
+            .contains("第二版"));
+        let updated = fs::read_to_string(root.join(REGISTRY_DIR).join(format!("{note_id}.json"))).unwrap();
+        assert!(updated.contains("\"noteRelPath\": \"时事/当前稿.md\""));
         let _ = fs::remove_dir_all(root);
     }
 

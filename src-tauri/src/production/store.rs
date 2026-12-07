@@ -39,6 +39,18 @@ fn db_err(error: rusqlite::Error) -> String {
 }
 
 impl ProductionStore {
+    pub fn annotation_count(&self, note_id: &str) -> Result<usize, String> {
+        let conn = self.conn.lock().map_err(|_| "数据库繁忙".to_string())?;
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM annotations WHERE note_id = ?1",
+                params![note_id],
+                |row| row.get(0),
+            )
+            .map_err(db_err)?;
+        Ok(count.max(0) as usize)
+    }
+
     pub fn open(path: &Path) -> Result<Self, String> {
         let conn = Connection::open(path).map_err(db_err)?;
         conn.execute_batch(
@@ -752,7 +764,7 @@ impl ProductionStore {
         // registry entry. Adopt the same-source file instead of creating a
         // second note with the new stable id.
         if let Some(note_id) = existing_note_in_vault(root, &source.kind, &key) {
-            if let Err(error) = super::ensure_legacy_artifact(root, &note_id) {
+            if let Err(error) = super::ensure_legacy_artifact(root, &note_id, None) {
                 log::warn!("failed to adopt legacy note {note_id}: {error}");
             }
             return note_id;
@@ -921,20 +933,32 @@ impl ProductionStore {
     pub fn create_job(
         &self,
         root: &Path,
-        request: StartJobRequest,
+        mut request: StartJobRequest,
         template: &TemplateInfo,
     ) -> Result<Job, String> {
         let id = format!("run_{}", uuid::Uuid::new_v4().simple());
         let timestamp = now_ms();
         let source_key = source_key(&request.source);
-        let note_id = if !request.options.trace_note_id.trim().is_empty() {
-            request.options.trace_note_id.trim().to_string()
-        } else if request.options.conflict_action == "keep_both" {
+        let keep_both = request.options.conflict_action == "keep_both";
+        let (target_id, target_path) = if keep_both {
+            request.options.trace_note_id.clear();
+            (None, None)
+        } else {
+            request.explicit_target(root)
+        };
+        if let Some(target) = target_id.as_ref() {
+            // Persist the derived id: publish() uses a non-empty trace_note_id
+            // as the signal that this job owns an explicit file target.
+            request.options.trace_note_id = target.clone();
+        }
+        let note_id = if let Some(target) = target_id {
+            target
+        } else if keep_both {
             stable_note_id(&format!("{source_key}|keep_both|{timestamp}"))
         } else {
             self.resolve_note_id(root, &request.template_id, &request.source)
         };
-        let note_rel_path = request.options.trace_note_path.trim().to_string();
+        let note_rel_path = target_path.unwrap_or_default();
         let title = if request.title.trim().is_empty() {
             match request.source.kind.as_str() {
                 "bili" => "B站视频笔记".to_string(),
@@ -3951,6 +3975,33 @@ mod tests {
         assert_ne!(normal.note_id, copy.note_id);
         assert!(copy.note_id.starts_with("yn-"));
         assert_eq!(copy.options.conflict_action, "keep_both");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn explicit_note_path_binds_same_id_copy_instead_of_source_winner() {
+        let (dir, store) = temp_db();
+        let template = templates::template("text-note").unwrap();
+        std::fs::create_dir_all(dir.join("时事")).unwrap();
+        std::fs::write(
+            dir.join("时事/当前稿.md"),
+            "---\nid: \"yn-shared\"\n---\n\n当前副本",
+        )
+        .unwrap();
+        let mut req = request();
+        req.options.trace_note_path = "时事/当前稿.md".into();
+        let job = store.create_job(&dir, req, &template).unwrap();
+        assert_eq!(job.note_id, "yn-shared");
+        assert_eq!(job.note_rel_path, "时事/当前稿.md");
+        assert_eq!(job.options.trace_note_id, "yn-shared");
+
+        let mut copy_req = request();
+        copy_req.options.trace_note_path = "时事/当前稿.md".into();
+        copy_req.options.conflict_action = "keep_both".into();
+        let copy = store.create_job(&dir, copy_req, &template).unwrap();
+        assert_ne!(copy.note_id, "yn-shared");
+        assert!(copy.note_rel_path.is_empty());
+        assert!(copy.options.trace_note_id.is_empty());
         let _ = std::fs::remove_dir_all(dir);
     }
 
