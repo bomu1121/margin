@@ -47,3 +47,10 @@ wg*.conf
 
 # Playwright MCP page snapshots written to the process working directory
 .playwright-mcp/
+
+# Local probe vault accidentally created in the repo root (notes content; never committed)
+/开发测试/
+
+# Agent scratch files
+.codex-anchor.patch
+template_ref.txt
