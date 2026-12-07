@@ -1,0 +1,17 @@
+import fs from 'node:fs'
+import { connectCdp, sleep } from './lib/cdp.mjs'
+const cdp = await connectCdp(9222)
+await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false })
+await sleep(300)
+await cdp.evaluate(`document.querySelector('.prose table').scrollIntoView({block:'center'})`)
+await sleep(500)
+const shot = await cdp.send('Page.captureScreenshot', { format: 'png' })
+fs.writeFileSync('shots/p325-table-1024-inview.png', Buffer.from(shot.data, 'base64'))
+await cdp.send('Emulation.setDeviceMetricsOverride', { width: 760, height: 900, deviceScaleFactor: 1, mobile: false })
+await sleep(400)
+await cdp.evaluate(`document.querySelector('.prose table').scrollIntoView({block:'center'})`)
+await sleep(400)
+const shot2 = await cdp.send('Page.captureScreenshot', { format: 'png' })
+fs.writeFileSync('shots/p325-table-760-inview.png', Buffer.from(shot2.data, 'base64'))
+await cdp.send('Emulation.clearDeviceMetricsOverride')
+cdp.close()
