@@ -961,13 +961,20 @@ pub async fn fetch_bili_preview(input: &str) -> Result<BiliVideoPreview, String>
     })
 }
 
-pub async fn bili_audio_url(bvid: &str, cid: i64) -> Result<String, String> {
+/// Resolve the audio tracks for a video. The primary URL is followed by every
+/// CDN backup Bilibili returns: individual edges intermittently answer 403,
+/// and falling back is far cheaper than failing the whole job.
+pub async fn bili_audio_urls(
+    bvid: &str,
+    cid: i64,
+    cookies: &str,
+) -> Result<Vec<String>, String> {
     let url = format!(
         "https://api.bilibili.com/x/player/playurl?bvid={}&cid={}&fnval=16&fourk=1&qn=64",
         urlencoding(bvid),
         cid
     );
-    let value = bili_json("", &url).await?;
+    let value = bili_json(cookies, &url).await?;
     let data = bili_code(&value)?;
     let audio = data
         .get("dash")
@@ -988,22 +995,41 @@ pub async fn bili_audio_url(bvid: &str, cid: i64) -> Result<String, String> {
                     })
             })
         });
+    let mut urls: Vec<String> = Vec::new();
     if let Some(audio) = audio {
         for key in ["baseUrl", "base_url"] {
             if let Some(url) = audio.get(key).and_then(Value::as_str) {
                 if !url.is_empty() {
-                    return Ok(url.to_string());
+                    urls.push(url.to_string());
                 }
             }
         }
-    }
-    data.get("durl")
+        for key in ["backupUrl", "backup_url"] {
+            if let Some(items) = audio.get(key).and_then(Value::as_array) {
+                for item in items {
+                    if let Some(url) = item.as_str() {
+                        if !url.is_empty() {
+                            urls.push(url.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    } else if let Some(url) = data
+        .get("durl")
         .and_then(Value::as_array)
         .and_then(|items| items.first())
         .and_then(|item| item.get("url"))
         .and_then(Value::as_str)
-        .map(|url| url.to_string())
-        .ok_or_else(|| "这条视频没有可下载的音轨".to_string())
+    {
+        urls.push(url.to_string());
+    }
+    let mut seen = HashSet::new();
+    urls.retain(|url| seen.insert(url.clone()));
+    if urls.is_empty() {
+        return Err("这条视频没有可下载的音轨".to_string());
+    }
+    Ok(urls)
 }
 
 /// Video stream for screen OCR. Uses the logged-in cookies when available;
@@ -1084,11 +1110,40 @@ pub async fn download_bili_video(
 }
 
 pub async fn download_bili_audio(
-    url: &str,
+    urls: &[String],
     target: &Path,
+    cookies: &str,
     token: &CancellationToken,
 ) -> Result<u64, String> {
-    let request = bili_headers(download_client()?.get(url), "")
+    let mut first_error = String::new();
+    for url in urls {
+        match download_bili_audio_once(url, target, cookies, token).await {
+            Ok(written) => return Ok(written),
+            Err(error) => {
+                let _ = tokio::fs::remove_file(target).await;
+                if token.is_cancelled() {
+                    return Err(error);
+                }
+                if first_error.is_empty() {
+                    first_error = error;
+                }
+            }
+        }
+    }
+    Err(if first_error.is_empty() {
+        "这条视频没有可下载的音轨".to_string()
+    } else {
+        first_error
+    })
+}
+
+async fn download_bili_audio_once(
+    url: &str,
+    target: &Path,
+    cookies: &str,
+    token: &CancellationToken,
+) -> Result<u64, String> {
+    let request = bili_headers(download_client()?.get(url), cookies)
         // 音轨是二进制流；要求 identity，避免 CDN 返回压缩体再由 reqwest 解码。
         .header(ACCEPT_ENCODING, "identity");
     let response = tokio::select! {

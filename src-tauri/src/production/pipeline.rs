@@ -1829,6 +1829,35 @@ fn subscription_author(store: &ProductionStore, job: &Job) -> Option<String> {
         .filter(|name| !name.is_empty())
 }
 
+/// Bilibili media URLs expire quickly and single CDN edges can answer 403
+/// under bursty traffic. Re-resolve the playurl and retry once before failing
+/// the whole job, so one bad edge does not turn into a red note.
+async fn download_source_audio(
+    bvid: &str,
+    cid: i64,
+    target: &Path,
+    cookies: &str,
+    token: &CancellationToken,
+) -> Result<(), String> {
+    let mut last = String::new();
+    for attempt in 0..2 {
+        if attempt > 0 {
+            tokio::select! {
+                _ = token.cancelled() => return Err("已取消".into()),
+                _ = tokio::time::sleep(std::time::Duration::from_millis(1_500)) => {}
+            }
+        }
+        match clients::bili_audio_urls(bvid, cid, cookies).await {
+            Ok(urls) => match clients::download_bili_audio(&urls, target, cookies, token).await {
+                Ok(_) => return Ok(()),
+                Err(error) => last = error,
+            },
+            Err(error) => last = error,
+        }
+    }
+    Err(last)
+}
+
 async fn resolve_source(
     store: &ProductionStore,
     job: &mut Job,
@@ -1839,6 +1868,11 @@ async fn resolve_source(
     tokio::fs::create_dir_all(&temp)
         .await
         .map_err(|error| error.to_string())?;
+    let cookies = store
+        .get_setting("production.bili.cookies")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
     if job.source.kind == "bili" {
         // Rebuild from the source list on resume; the persisted source already
         // contains the videos from the previous attempt.
@@ -1916,9 +1950,9 @@ async fn resolve_source(
                     if let Some(item) = cached_source_item(store, &job.id, &key, &input_hash)? {
                         item
                     } else {
-                        let audio_url = clients::bili_audio_url(&preview.bvid, page.cid).await?;
                         let audio = temp.join(format!("bili-{index}.m4s"));
-                        clients::download_bili_audio(&audio_url, &audio, token).await?;
+                        download_source_audio(&preview.bvid, page.cid, &audio, &cookies, token)
+                            .await?;
                         let page_title = if preview.pages.len() > 1 {
                             format!("{} · {}", preview.title, page.part)
                         } else {
@@ -1987,9 +2021,9 @@ async fn resolve_source(
                     if let Some(item) = cached_source_item(store, &job.id, &key, &input_hash)? {
                         item
                     } else {
-                        let audio_url = clients::bili_audio_url(&preview.bvid, page.cid).await?;
                         let audio = temp.join(format!("favorite-{index}.m4s"));
-                        clients::download_bili_audio(&audio_url, &audio, token).await?;
+                        download_source_audio(&preview.bvid, page.cid, &audio, &cookies, token)
+                            .await?;
                         let item = Item {
                             text: String::new(),
                             audio: Some(audio),

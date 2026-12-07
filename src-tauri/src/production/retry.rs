@@ -61,7 +61,11 @@ pub fn classify(error: &str) -> JobErrorKind {
         || error.contains("扫码")
         || error.contains("Key 无效")
         || lower.contains("401")
-        || lower.contains("403")
+        || (lower.contains("403")
+            && (error.contains("登录")
+                || error.contains("账号")
+                || error.contains("鉴权")
+                || error.contains("Cookie")))
     {
         return JobErrorKind::Auth;
     }
@@ -152,6 +156,10 @@ mod tests {
         );
         assert_eq!(classify("还没有配置 AI API Key"), JobErrorKind::Auth);
         assert_eq!(classify("B站登录已过期，请重新扫码"), JobErrorKind::Auth);
+        assert_eq!(
+            classify("下载 B站音轨失败：HTTP 403 Forbidden"),
+            JobErrorKind::Transient
+        );
         assert_eq!(classify("B站风控拦截（HTTP 412）"), JobErrorKind::Risk);
         assert_eq!(
             classify("B站空间请求失败：请求超时"),
