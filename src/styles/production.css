@@ -644,8 +644,7 @@
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: color-mix(in srgb, var(--ink) 34%, transparent);
-  backdrop-filter: blur(3px);
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
 }
 .prod-dialog {
   width: min(820px, 100%);
@@ -2273,3 +2272,539 @@
 .prod-wizard-legacy[open] summary::before { content: '▾ '; }
 .prod-wizard-legacy .prod-wizard-template-grid { margin-top: 10px; }
 .prod-wizard-legacy-note { margin: 10px 0 0; color: var(--ink-3); font-size: 11.5px; line-height: 1.6; }
+/* P362: task sheet, aligned with the desktop shell.
+ * A running task is a working surface, not a dashboard: one quiet header,
+ * underline tabs, a fixed-height workbench (stage timeline + log console) and
+ * no gradient hero. The sheet height is fixed and header/stage rows have fixed
+ * heights, so incoming logs and stage changes never resize the window. */
+.prod-task-dialog {
+  width: min(1160px, calc(100vw - 40px));
+  height: min(900px, calc(100dvh - 40px));
+  border: 1px solid var(--line);
+  border-radius: var(--shell-radius, 12.5px);
+  background: var(--surface);
+  box-shadow: 0 24px 80px color-mix(in srgb, var(--ink) 22%, transparent);
+  animation: prod-sheet-in 200ms var(--shell-ease, cubic-bezier(.22, 1, .36, 1));
+}
+@keyframes prod-sheet-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.prod-task-dialog .prod-task-top {
+  flex: none;
+  align-items: flex-start;
+  gap: 20px;
+  padding: 16px 22px 11px;
+  border-bottom: 0;
+  background: var(--surface);
+}
+.prod-task-dialog .prod-task-heading { gap: 5px; }
+.prod-task-dialog .prod-task-eyebrow { gap: 6px; }
+.prod-task-dialog .prod-task-template,
+.prod-task-dialog .prod-task-prompt {
+  height: 18px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  font-size: 10.5px;
+}
+.prod-task-dialog .prod-task-template { background: var(--paper); color: var(--ink-3); }
+.prod-task-dialog .prod-task-prompt { background: var(--blue-soft); color: var(--blue); }
+.prod-task-dialog .prod-auto-badge { height: 18px; font-size: 10.5px; }
+.prod-task-dialog .prod-task-status,
+.prod-task-dialog .prod-task-status.is-success,
+.prod-task-dialog .prod-task-status.is-error,
+.prod-task-dialog .prod-task-status.is-gold,
+.prod-task-dialog .prod-task-status.is-running {
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 11.5px;
+  font-weight: 400;
+}
+.prod-task-dialog .prod-task-title-row h2 {
+  font-size: 22px;
+  line-height: 1.3;
+  letter-spacing: -.005em;
+}
+.prod-task-dialog .prod-task-meta {
+  flex-wrap: nowrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 1px;
+  overflow: hidden;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.prod-task-runmeta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--ink-3);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.prod-task-runmeta > span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  flex: none;
+  white-space: nowrap;
+}
+.prod-task-runmeta b { color: var(--ink-2); font-weight: 500; }
+.prod-task-runline {
+  overflow: hidden;
+  max-width: 330px;
+  color: var(--ink-2);
+  font-family: var(--sans);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prod-task-runpct { color: var(--ink); font-weight: 500; }
+.prod-task-dialog .prod-task-actions { gap: 4px; }
+.prod-task-dialog .prod-task-actions .prod-btn {
+  min-height: 28px;
+  padding: 0 10px;
+  border-color: var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  font-size: 12px;
+}
+.prod-task-dialog .prod-task-actions .prod-btn:hover { border-color: var(--line-2); background: var(--paper); color: var(--ink); }
+.prod-task-dialog .prod-task-actions .prod-icon-btn {
+  width: 28px;
+  height: 28px;
+  border-color: transparent;
+  border-radius: 7px;
+}
+.prod-task-dialog .prod-task-actions .prod-icon-btn:hover { border-color: var(--line); background: var(--paper); }
+
+.prod-sheet-progress {
+  flex: none;
+  height: 2px;
+  overflow: hidden;
+  background: var(--line);
+}
+.prod-sheet-progress i {
+  display: block;
+  height: 100%;
+  background: var(--blue);
+  transition: width 320ms var(--shell-ease, cubic-bezier(.22, 1, .36, 1));
+}
+.prod-sheet-progress.is-success i { background: var(--green); }
+.prod-sheet-progress.is-error i { background: var(--red); }
+.prod-sheet-progress.is-gold i { background: var(--gold); }
+
+.prod-task-dialog .prod-task-tabbar {
+  flex: none;
+  padding: 0 22px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.prod-task-dialog .prod-task-tabs {
+  gap: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.prod-task-dialog .prod-task-tabs button {
+  min-height: 40px;
+  margin-bottom: -1px;
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+.prod-task-dialog .prod-task-tabs button:hover { color: var(--ink-2); }
+.prod-task-dialog .prod-task-tabs button.is-active {
+  border-bottom-color: var(--ink);
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink);
+}
+
+.prod-task-dialog .prod-task-layout {
+  flex: 1 1 auto;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+}
+.prod-task-dialog .prod-task-main {
+  min-height: 0;
+  padding: 12px 22px 14px;
+  overflow: hidden;
+}
+.prod-task-dialog .prod-task-panel.is-active {
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 10px;
+}
+.prod-task-dialog .prod-task-panel.is-run {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+}
+
+.prod-task-dialog .prod-run-workbench {
+  display: grid;
+  grid-template-columns: 252px minmax(0, 1fr);
+  flex: 1 1 auto;
+  gap: 0;
+  min-height: 0;
+  padding-top: 8px;
+}
+.prod-task-dialog .prod-stage-rail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin-right: 18px;
+  padding: 0 14px 8px 0;
+  overflow: auto;
+  border-right: 1px solid var(--line);
+}
+.prod-task-dialog .prod-stage-rail-head {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  height: 24px;
+  padding: 0 4px;
+  color: var(--ink-3);
+  font-size: 10.5px;
+  letter-spacing: .05em;
+}
+.prod-task-dialog .prod-stage-rail-head button { font-size: 10.5px; }
+.prod-task-dialog .prod-stage-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 48px;
+  flex: none;
+  padding: 0 8px 0 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+}
+.prod-task-dialog .prod-stage-row:hover { background: var(--paper); }
+.prod-task-dialog .prod-stage-row.is-selected {
+  background: var(--blue-soft);
+  box-shadow: inset 2px 0 0 var(--blue);
+}
+.prod-task-dialog .prod-stage-mark {
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--line-2);
+  border-radius: 50%;
+  color: var(--ink-3);
+  font-family: var(--mono);
+  font-size: 8.5px;
+  font-variant-numeric: tabular-nums;
+}
+.prod-task-dialog .prod-stage-row.is-running .prod-stage-mark {
+  border-color: var(--blue);
+  color: var(--blue);
+  box-shadow: none;
+}
+.prod-task-dialog .prod-stage-row.is-done .prod-stage-mark { border-color: var(--green); color: var(--green); }
+.prod-task-dialog .prod-stage-row.is-error .prod-stage-mark,
+.prod-task-dialog .prod-stage-row.is-interrupted .prod-stage-mark { border-color: var(--red); color: var(--red); }
+.prod-task-dialog .prod-stage-dot {
+  width: auto;
+  height: auto;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 8.5px;
+  line-height: 1;
+}
+.prod-task-dialog .prod-stage-copy { display: grid; gap: 1px; min-width: 0; }
+.prod-task-dialog .prod-stage-line { gap: 6px; }
+.prod-task-dialog .prod-stage-line b { font-size: 12.5px; }
+.prod-task-dialog .prod-stage-line em { font-size: 10.5px; }
+.prod-task-dialog .prod-stage-copy small {
+  display: block;
+  overflow: hidden;
+  margin-top: 0;
+  font-size: 10.5px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prod-task-dialog .prod-stage-badge { height: 16px; min-width: 16px; font-size: 9px; }
+
+.prod-task-dialog .prod-stage-detail {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 0 0 2px;
+}
+.prod-task-dialog .prod-stage-head {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  height: 46px;
+  padding: 0 0 7px;
+}
+.prod-task-dialog .prod-stage-head > div { min-width: 0; }
+.prod-task-dialog .prod-stage-kicker {
+  display: block;
+  color: var(--ink-3);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .04em;
+  line-height: 1.2;
+}
+.prod-task-dialog .prod-stage-head h3 {
+  overflow: hidden;
+  margin: 3px 0 0;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -.005em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prod-task-dialog .prod-stage-stats {
+  flex: none;
+  color: var(--ink-3);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.prod-task-dialog .prod-stage-summary {
+  flex: none;
+  overflow: hidden;
+  height: 20px;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prod-task-dialog .prod-stage-summary.is-error { color: var(--red); }
+.prod-task-dialog .prod-stage-artifacts {
+  position: relative;
+  flex: none;
+  height: 66px;
+  overflow: hidden;
+  padding: 2px 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+.prod-task-dialog .prod-stage-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 20px; }
+.prod-task-dialog .prod-stage-section-head > span { color: var(--ink-3); font-size: 10.5px; letter-spacing: .04em; }
+.prod-task-dialog .prod-stage-section-head > span em { color: var(--ink-3); font-style: normal; font-family: var(--mono); }
+.prod-task-dialog .prod-stage-section-head small { color: var(--ink-3); font-size: 10px; }
+.prod-task-dialog .prod-artifact-row { gap: 6px; margin-top: 6px; padding-bottom: 0; }
+.prod-task-dialog .prod-artifact-chip {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 11px;
+}
+.prod-task-dialog .prod-artifact-chip:hover,
+.prod-task-dialog .prod-artifact-chip.is-selected { border-color: var(--blue-line); background: var(--blue-soft); }
+.prod-task-dialog .prod-stage-empty { margin: 0; font-size: 11px; line-height: 24px; }
+.prod-task-dialog .prod-artifact-reading { display: inline-flex; align-items: center; gap: 4px; }
+
+/* The artifact rail keeps its 66px slot. Preview is a sheet-level popover over
+ * the log, so opening a file never moves the log or resizes the dialog. */
+.prod-task-dialog .prod-stage-artifacts.is-previewing {
+  z-index: 3;
+  overflow: visible;
+}
+.prod-task-dialog .prod-stage-artifacts.is-previewing .prod-artifact-preview {
+  position: absolute;
+  top: 66px;
+  right: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: min(340px, calc(100dvh - 400px));
+  margin-top: 0;
+  border-color: var(--line-2);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 18px 46px color-mix(in srgb, var(--ink) 16%, transparent);
+  animation: prod-artifact-in 140ms var(--shell-ease, cubic-bezier(.22, 1, .36, 1));
+}
+@keyframes prod-artifact-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+.prod-task-dialog .prod-artifact-preview-head {
+  flex: none;
+  height: 36px;
+  padding: 0 7px 0 10px;
+  background: var(--surface);
+}
+.prod-task-dialog .prod-artifact-preview-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--ink-3);
+}
+.prod-task-dialog .prod-artifact-preview-title b {
+  overflow: hidden;
+  color: var(--ink);
+  font: 500 11.5px/1.4 var(--sans);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prod-task-dialog .prod-artifact-preview-title small {
+  flex: none;
+  color: var(--ink-3);
+  font: 400 9.5px/1 var(--mono);
+}
+.prod-task-dialog .prod-artifact-preview-title small.is-error { color: var(--red); }
+.prod-task-dialog .prod-artifact-preview-actions { display: inline-flex; flex: none; align-items: center; gap: 2px; }
+.prod-task-dialog .prod-artifact-preview-actions button {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.prod-task-dialog .prod-artifact-preview-actions button:hover { background: var(--paper); color: var(--ink); }
+.prod-task-dialog .prod-artifact-preview-actions button.is-copied { color: var(--green); }
+.prod-task-dialog .prod-artifact-preview pre {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  padding: 10px 12px;
+  background: var(--paper);
+  color: var(--ink-2);
+  font: 400 11.5px/1.65 var(--mono);
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+
+.prod-task-dialog .prod-stage-log {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  padding-top: 8px;
+}
+.prod-task-dialog .prod-stage-log .prod-log {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  margin-top: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  font-size: 11.5px;
+  line-height: 1.6;
+  overflow: auto;
+  overflow-anchor: none;
+  scrollbar-gutter: stable;
+}
+.prod-task-dialog .prod-log-row {
+  grid-template-columns: 44px 40px minmax(0, 1fr);
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent);
+}
+.prod-task-dialog .prod-log-row:last-child { border-bottom: 0; }
+.prod-task-dialog .prod-log-time { font-size: 10px; }
+.prod-task-dialog .prod-log-level { font-size: 9.5px; letter-spacing: .06em; }
+.prod-task-dialog .prod-log-message { font-size: 11.5px; line-height: 1.55; }
+.prod-task-dialog .prod-log-scope { background: var(--surface); }
+.prod-task-dialog .prod-log-live { color: var(--blue); }
+.prod-task-dialog .prod-run-notice {
+  flex: none;
+  margin-bottom: 10px;
+  border-radius: 0 6px 6px 0;
+}
+.prod-task-dialog .prod-run-hint {
+  flex: none;
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-3);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.prod-task-dialog .prod-usage-stat {
+  border-radius: 10px;
+  background: var(--surface);
+}
+.prod-task-dialog .prod-usage-row {
+  grid-template-columns: minmax(0, 1fr) 90px 160px;
+}
+.prod-task-dialog .prod-usage-row > span:last-child { white-space: nowrap; }
+
+@media (max-width: 1100px) {
+  .prod-task-runline { display: none; }
+}
+@media (max-width: 900px) {
+  .prod-task-runstat { display: none !important; }
+  .prod-task-dialog .prod-run-workbench { grid-template-columns: 216px minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .prod-task-dialog { width: 100%; height: calc(100dvh - 16px); border-radius: 10px; }
+  .prod-task-dialog .prod-task-top { padding: 12px 14px 10px; }
+  .prod-task-dialog .prod-task-meta { white-space: normal; }
+  .prod-task-dialog .prod-task-runmeta { display: none; }
+  .prod-task-dialog .prod-task-tabbar { padding: 0 14px; }
+  .prod-task-dialog .prod-task-main { padding: 10px 14px 12px; }
+  .prod-task-dialog .prod-run-workbench { display: flex; flex-direction: column; gap: 10px; }
+  .prod-task-dialog .prod-stage-rail {
+    max-height: 208px;
+    margin-right: 0;
+    padding: 0 0 6px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .prod-task-dialog .prod-stage-detail { min-height: 320px; }
+  .prod-task-dialog .prod-stage-artifacts.is-previewing .prod-artifact-preview { max-height: min(300px, calc(100dvh - 300px)); }
+}
+@media (max-height: 680px) {
+  .prod-task-dialog .prod-task-top { padding-top: 10px; padding-bottom: 8px; }
+  .prod-task-dialog .prod-task-title-row h2 { font-size: 19px; }
+  .prod-task-dialog .prod-run-hint { display: none; }
+  .prod-task-dialog .prod-stage-row { height: 42px; }
+  .prod-task-dialog .prod-stage-artifacts.is-previewing .prod-artifact-preview { max-height: min(230px, calc(100dvh - 300px)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prod-task-dialog,
+  .prod-artifact-preview,
+  .prod-sheet-progress i,
+  .prod-spin { animation: none; transition: none; }
+}

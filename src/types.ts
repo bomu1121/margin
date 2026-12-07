@@ -211,6 +211,8 @@ export interface ProductionOptions {
   folder?: string
   auto?: boolean
   subscriptionId?: string
+  traceNoteId?: string
+  traceNotePath?: string
   noteTask?: string
   noteMode?: 'analysis' | 'operation' | string
   extraTerms?: string[]

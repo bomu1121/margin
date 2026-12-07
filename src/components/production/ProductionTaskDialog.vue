@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import {
   Check,
   CircleAlert,
+  Copy,
   Download,
   ExternalLink,
   FileText,
@@ -12,7 +13,6 @@ import {
   Pencil,
   Play,
   RotateCcw,
-  Sparkles,
   Square,
   Trash2,
   X,
@@ -50,8 +50,10 @@ const router = useRouter()
 const detail = ref<ProductionJobDetail | null>(null)
 const runGraph = ref<ProductionRunGraph | null>(null)
 const graphLoading = ref(false)
-const artifactPreview = ref<{ name: string; text: string } | null>(null)
+const artifactPreview = ref<{ name: string; text: string; bytes: number } | null>(null)
 const artifactLoading = ref(false)
+const artifactCopied = ref(false)
+const artifactCopyError = ref('')
 const selectedStageKey = ref('')
 const stagePicked = ref(false)
 const logScope = ref<'stage' | 'all'>('stage')
@@ -94,6 +96,7 @@ const traceFacts = ref<Fact[]>([])
 const traceFactsLoading = ref(false)
 const traceFactsError = ref('')
 let pollTimer: number | undefined
+let copyTimer: number | undefined
 
 const job = computed<ProductionJob | null>(() => {
   return production.jobs.find((item) => item.id === props.jobId) ?? detail.value?.job ?? null
@@ -105,8 +108,10 @@ const tabs = computed(() => {
   const items: Array<{ id: string; label: string }> = []
   // The note and the run are deliberately separate: one is the reading surface,
   // the other is the evidence surface. Neither repeats the other's summary.
-  if (hasNote.value) items.push({ id: 'note', label: '笔记' })
+  // Keep 运行 first: the note tab appears only after publish, and inserting it
+  // before 运行 used to shift every tab (and the active underline) mid-run.
   items.push({ id: 'run', label: '运行' })
+  if (hasNote.value) items.push({ id: 'note', label: '笔记' })
   if ((result.value?.variants.length ?? 0) >= 2) items.push({ id: 'compare', label: '对照' })
   if (result.value?.mindmap) items.push({ id: 'mindmap', label: '思维导图' })
   if ((result.value?.drill.length ?? 0) > 0) items.push({ id: 'drill', label: '练一练' })
@@ -170,6 +175,14 @@ const runningDetail = computed(() => {
   if (step?.detail) return step.detail
   if (step) return `${stepLabel(step.key, step.label)}进行中`
   return job.value?.currentStep?.trim() || (job.value?.status === 'queued' ? '等待开始…' : '正在准备素材…')
+})
+// One fixed-height line in the header carries the live step. Keeping it to a
+// single line (CSS clamps it) is what stops the sheet from resizing as stage
+// details get longer or shorter.
+const headerRunLine = computed(() => {
+  if (!job.value) return ''
+  if (!isActive.value) return runHeroDetail.value
+  return runHeroLabel.value
 })
 const costBreakdown = computed(() => detail.value?.cost ?? null)
 const costText = computed(() => {
@@ -342,14 +355,18 @@ let graphLoadingGuard = false
 async function loadRunGraph(silent = false): Promise<void> {
   if (!props.jobId || graphLoadingGuard) return
   graphLoadingGuard = true
-  graphLoading.value = true
+  // Only the first load may show the "正在读取…" state. Silent polling used
+  // to toggle it every 1.5s, which made the artifact slot flash between two
+  // empty-state labels for the whole run.
+  const showLoading = !silent && !runGraph.value
+  if (showLoading) graphLoading.value = true
   try {
     runGraph.value = await api.productionRunGraph(props.jobId)
   } catch (cause) {
     if (!silent) error.value = api.errorText(cause)
   } finally {
     graphLoadingGuard = false
-    graphLoading.value = false
+    if (showLoading) graphLoading.value = false
   }
 }
 
@@ -375,6 +392,10 @@ function selectStage(key: string): void {
 function followCurrentStage(): void {
   stagePicked.value = false
   selectedStageKey.value = autoStageKey.value
+}
+
+function stageIndexLabel(stage: RunNode): string {
+  return stage.stepIndex >= 0 ? String(stage.stepIndex + 1).padStart(2, '0') : '·'
 }
 
 function stageMeta(stage: RunNode): string {
@@ -406,12 +427,35 @@ async function openArtifact(artifact: ProductionRunArtifact): Promise<void> {
   artifactLoading.value = true
   try {
     const text = await api.productionArtifactText(artifact.id)
-    artifactPreview.value = { name: artifact.name, text }
+    window.clearTimeout(copyTimer)
+    artifactPreview.value = { name: artifact.name, text, bytes: artifact.bytes }
+    artifactCopied.value = false
+    artifactCopyError.value = ''
   } catch (cause) {
     error.value = api.errorText(cause)
   } finally {
     artifactLoading.value = false
   }
+}
+
+async function copyArtifact(): Promise<void> {
+  if (!artifactPreview.value) return
+  artifactCopyError.value = ''
+  try {
+    await navigator.clipboard.writeText(artifactPreview.value.text)
+    artifactCopied.value = true
+    window.clearTimeout(copyTimer)
+    copyTimer = window.setTimeout(() => { artifactCopied.value = false }, 1400)
+  } catch {
+    artifactCopyError.value = '复制失败'
+  }
+}
+
+function onPreviewKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || !artifactPreview.value) return
+  event.preventDefault()
+  artifactPreview.value = null
+  event.stopPropagation()
 }
 
 function onLogScroll(): void {
@@ -446,6 +490,8 @@ function stageIsLive(): boolean {
 
 watch(selectedStageKey, async () => {
   artifactPreview.value = null
+  artifactCopied.value = false
+  artifactCopyError.value = ''
   logStick.value = stageIsLive()
   if (logStick.value) await scrollLogsToEnd()
   else await scrollLogsToStart()
@@ -556,6 +602,19 @@ async function loadResumeInfo(): Promise<void> {
   }
 }
 
+function focusRun(): void {
+  activeTab.value = 'run'
+  stagePicked.value = false
+  selectedStageKey.value = autoStageKey.value
+  logScope.value = 'stage'
+  logStick.value = true
+  // Drop the previous run's graph so its artifacts do not linger next to the
+  // newly queued stage while the first refresh is in flight.
+  runGraph.value = null
+  syncPolling()
+  void loadRunGraph()
+}
+
 async function resume(): Promise<void> {
   if (!job.value) return
   resumeLoading.value = true
@@ -565,6 +624,7 @@ async function resume(): Promise<void> {
     upsertJob(next)
     resumeInfo.value = null
     confirmRerun.value = false
+    focusRun()
     await loadDetail()
   } catch (cause) {
     error.value = api.errorText(cause)
@@ -584,6 +644,7 @@ async function rerunAll(): Promise<void> {
     upsertJob(next)
     resumeInfo.value = null
     confirmRerun.value = false
+    focusRun()
     await loadDetail()
   } catch (cause) {
     error.value = api.errorText(cause)
@@ -619,6 +680,11 @@ function openNote(): void {
 }
 
 function selectTab(next: string): void {
+  if (next !== 'run') {
+    artifactPreview.value = null
+    artifactCopied.value = false
+    artifactCopyError.value = ''
+  }
   activeTab.value = next
 }
 
@@ -633,7 +699,7 @@ function optionClass(item: ProductionDrillItem, index: number): string {
 }
 
 function stepStatusLabel(status: string): string {
-  return ({ pending: '等待', running: '进行中', done: '完成', error: '失败', cancelled: '已取消', skipped: '跳过' } as Record<string, string>)[status] ?? status
+  return ({ pending: '等待', queued: '等待', running: '进行中', done: '完成', error: '失败', cancelled: '已取消', skipped: '跳过' } as Record<string, string>)[status] ?? status
 }
 
 watch(() => props.jobId, () => {
@@ -654,6 +720,7 @@ onMounted(() => {
   void loadRunGraph()
   syncPolling()
   void loadVersions()
+  window.addEventListener('keydown', onPreviewKeydown)
 })
 
 watch(currentTab, (tab) => {
@@ -691,13 +758,18 @@ watch(
   () => job.value?.status,
   (next, previous) => {
     if (next && next !== previous) {
+      syncPolling()
       void loadDetail(true)
       void loadRunGraph(true)
     }
   },
 )
 
-onBeforeUnmount(() => window.clearInterval(pollTimer))
+onBeforeUnmount(() => {
+  window.clearInterval(pollTimer)
+  window.clearTimeout(copyTimer)
+  window.removeEventListener('keydown', onPreviewKeydown)
+})
 </script>
 
 <template>
@@ -731,6 +803,13 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
             </template>
             <span class="prod-meta-sep">·</span>
             <span>{{ formatDate(job.updatedAt) }}</span>
+            <span class="prod-task-runmeta">
+              <span class="prod-task-runline" :title="headerRunLine">{{ headerRunLine }}</span>
+              <span class="prod-task-runstat"><b>{{ doneStepCount }}</b>/{{ job.steps.length }} 步</span>
+              <span class="prod-task-runstat">{{ formatDuration(elapsedSeconds) }}</span>
+              <span class="prod-task-runstat">{{ formatTokens(tokens) }} tok</span>
+              <span class="prod-task-runpct">{{ job.progress }}%</span>
+            </span>
           </div>
         </div>
         <div class="prod-task-actions">
@@ -768,6 +847,17 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
           </button>
           <button type="button" class="prod-icon-btn" aria-label="关闭" @click="close"><X :size="15" /></button>
         </div>
+      </div>
+
+      <div
+        class="prod-sheet-progress"
+        :class="statusClass(job.status)"
+        role="progressbar"
+        :aria-valuenow="job.progress"
+        aria-valuemin="0"
+        aria-valuemax="100"
+      >
+        <i :style="{ width: `${progressOf(job)}%` }" />
       </div>
 
       <div v-if="confirmDelete" class="prod-delete-confirm">
@@ -814,31 +904,6 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
           </section>
 
           <section v-else-if="currentTab === 'run'" class="prod-task-panel is-active is-run">
-            <div class="prod-run-hero" :class="statusClass(job.status)">
-              <div class="prod-run-orb" :class="{ 'is-live': job.status === 'running' }">
-                <LoaderCircle v-if="isActive" :size="19" class="prod-spin" />
-                <CircleAlert v-else-if="job.status === 'error' || job.status === 'interrupted'" :size="19" />
-                <Check v-else-if="job.status === 'success'" :size="19" />
-                <Sparkles v-else :size="19" />
-              </div>
-              <div class="prod-run-copy">
-                <div class="prod-run-heading">
-                  <b>{{ runHeroLabel }}</b>
-                  <span class="prod-run-count">{{ doneStepCount }} / {{ job.steps.length }} 步</span>
-                </div>
-                <p class="prod-run-detail">{{ runHeroDetail }}</p>
-                <div class="prod-run-meta">
-                  <span><b>{{ formatDuration(elapsedSeconds) }}</b> 已运行</span>
-                  <span><b>{{ formatTokens(tokens) }}</b> tok</span>
-                  <span><b>{{ job.progress }}%</b></span>
-                  <span v-if="isActive" class="prod-log-live"><i />实时</span>
-                </div>
-              </div>
-            </div>
-            <div class="prod-run-progress" role="progressbar" :aria-valuenow="job.progress" aria-valuemin="0" aria-valuemax="100">
-              <i :style="{ width: `${progressOf(job)}%` }" />
-            </div>
-
             <div v-if="job.status === 'error' || job.status === 'cancelled' || job.status === 'interrupted'" class="prod-run-notice" :class="`is-${job.status}`">
               <p v-if="job.auto && job.nextRetryAt">已自动安排重试：第 {{ job.retryCount }} 次失败，预计 {{ formatDate(job.nextRetryAt) }}。</p>
               <p v-else-if="job.auto && job.retryCount">已自动重试 {{ job.retryCount }} 次；依赖恢复后会自动继续。</p>
@@ -866,7 +931,7 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
                     <LoaderCircle v-if="stage.status === 'running'" :size="11" class="prod-spin" />
                     <Check v-else-if="stage.status === 'done'" :size="11" />
                     <CircleAlert v-else-if="stage.status === 'error' || stage.status === 'interrupted'" :size="11" />
-                    <span v-else class="prod-stage-dot" />
+                    <span v-else class="prod-stage-dot">{{ stageIndexLabel(stage) }}</span>
                   </span>
                   <span class="prod-stage-copy">
                     <span class="prod-stage-line">
@@ -889,14 +954,15 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
                     <span class="prod-stage-kicker">阶段 {{ selectedStage.stepIndex >= 0 ? selectedStage.stepIndex + 1 : '·' }} / {{ job.steps.length }} · {{ stepStatusLabel(selectedStage.status) }}</span>
                     <h3>{{ selectedStage.label }}</h3>
                   </div>
-                  <span class="prod-stage-stats">{{ stageMeta(selectedStage) || '—' }}</span>
+                  <span class="prod-stage-stats">{{ stageMeta(selectedStage) }}</span>
                 </header>
-                <p v-if="selectedStage.status !== 'running'" class="prod-stage-summary" :class="{ 'is-error': selectedStage.error }">{{ stageSummary(selectedStage) }}</p>
+                <p class="prod-stage-summary" :class="{ 'is-error': selectedStage.error }">{{ selectedStage.status === 'running' ? (selectedStage.stepDetail || '正在执行…') : stageSummary(selectedStage) }}</p>
 
-                <div class="prod-stage-artifacts">
+                <div class="prod-stage-artifacts" :class="{ 'is-previewing': Boolean(artifactPreview) }">
                   <div class="prod-stage-section-head">
                     <span>阶段产物</span>
-                    <small v-if="stageArtifacts.length">{{ stageArtifacts.length }} 个 · 点击预览</small>
+                    <small v-if="artifactLoading" class="prod-artifact-reading"><LoaderCircle :size="11" class="prod-spin" />正在读取…</small>
+                    <small v-else-if="stageArtifacts.length">{{ stageArtifacts.length }} 个 · 点击预览</small>
                     <small v-else-if="graphLoading">正在读取…</small>
                     <small v-else>还没有产物</small>
                   </div>
@@ -907,15 +973,25 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
                       <small>{{ formatBytes(artifact.bytes) }}</small>
                     </button>
                   </div>
-                  <div v-if="artifactLoading" class="prod-artifact-loading"><LoaderCircle :size="12" class="prod-spin" />正在读取产物…</div>
-                  <div v-else-if="artifactPreview" class="prod-artifact-preview">
+                  <div v-if="artifactPreview" class="prod-artifact-preview">
                     <div class="prod-artifact-preview-head">
-                      <span>{{ artifactPreview.name }}</span>
-                      <button type="button" aria-label="关闭产物预览" @click="artifactPreview = null"><X :size="12" /></button>
+                      <span class="prod-artifact-preview-title">
+                        <FileText :size="13" />
+                        <b>{{ artifactPreview.name }}</b>
+                        <small>{{ formatBytes(artifactPreview.bytes) }}</small>
+                        <small v-if="artifactCopyError" class="is-error">{{ artifactCopyError }}</small>
+                      </span>
+                      <span class="prod-artifact-preview-actions">
+                        <button type="button" :class="{ 'is-copied': artifactCopied }" :aria-label="artifactCopied ? '已复制' : '复制产物'" :title="artifactCopied ? '已复制' : '复制产物'" @click="copyArtifact">
+                          <Check v-if="artifactCopied" :size="12" />
+                          <Copy v-else :size="12" />
+                        </button>
+                        <button type="button" aria-label="关闭产物预览" title="关闭预览（Esc）" @click="artifactPreview = null"><X :size="12" /></button>
+                      </span>
                     </div>
                     <pre>{{ artifactPreview.text }}</pre>
                   </div>
-                  <p v-else-if="!stageArtifacts.length && !graphLoading" class="prod-stage-empty">这个阶段完成后会保留可校对的结果；运行中先看下面的日志。</p>
+                  <p v-if="!stageArtifacts.length && !graphLoading && !artifactLoading" class="prod-stage-empty">这个阶段完成后会保留可校对的结果；运行中先看下面的日志。</p>
                 </div>
 
                 <div class="prod-stage-log">
@@ -948,7 +1024,7 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
                 </div>
               </section>
             </div>
-            <p v-if="isActive" class="prod-run-hint">取消后已完成的阶段不会写进笔记；阶段产物和日志会保留到任务结束。</p>
+            <p class="prod-run-hint">{{ isActive ? '取消后已完成的阶段不会写进笔记；阶段产物和日志会保留到任务结束。' : '阶段产物和日志会保留到任务结束，可在左侧逐段查看。' }}</p>
           </section>
 
           <section v-else-if="currentTab === 'compare'" class="prod-task-panel is-active">

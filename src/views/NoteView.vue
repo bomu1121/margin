@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRoute, useRouter } from 'vue-router'
 
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
-import { ArrowUpRight, BookOpen, Check, ChevronRight, Copy, Crosshair, ExternalLink, Globe, GripVertical, Info, Link2, List, LoaderCircle, MessageCircle, MessageSquareText, Play, Quote, RectangleHorizontal, RectangleVertical, Sparkles, Volume2, VolumeX, X } from 'lucide-vue-next'
+import { ArrowUpRight, BookOpen, Check, ChevronRight, Copy, Crosshair, ExternalLink, Globe, GripVertical, Info, Link2, List, LoaderCircle, MessageCircle, MessageSquareText, Play, Quote, RectangleHorizontal, RectangleVertical, RotateCcw, Sparkles, Volume2, VolumeX, X } from 'lucide-vue-next'
 
 import AnnotationCard from '../components/AnnotationCard.vue'
 import AnnotationComposer from '../components/AnnotationComposer.vue'
@@ -12,19 +12,23 @@ import MapPanelLauncher from '../components/MapPanelLauncher.vue'
 import NoteBlock from '../components/NoteBlock.vue'
 import NoteChatPanel from '../components/NoteChatPanel.vue'
 import PluginCommandButton from '../components/PluginCommandButton.vue'
+import ProductionConflictDialog from '../components/production/ProductionConflictDialog.vue'
 import RelationGraph from '../components/RelationGraph.vue'
 import * as api from '../lib/api'
 import { toSimplified } from '../lib/t2s'
 import { parseNote, stripFrontMatter, type Block, type ParsedNote } from '../lib/markdown'
 import { buildHtmlNoteDoc, isHtmlNote, postHtmlNoteTheme } from '../lib/htmlNote'
+import { buildQuickBiliRequest, looksLikeBiliLink } from '../lib/production'
+import { ENGINE_PRESETS, isEngineTemplate, promptByName } from '../lib/productionEngine'
+import type { EngineTemplateId } from '../lib/productionEngine'
 import { onThemeChange } from '../lib/theme'
 import { canOpenHistoricalMap, extractMapPoints, type MapPoint } from '../lib/mapText'
 import { mapLinks, openMapPoint, setMapLinks } from '../stores/mapLinks'
 import { planAnchorRelocations } from '../lib/annotationAnchor'
-import type { Annotation, AnnotationSegment, ChatCitation, Fact, NoteCitation, NoteDetail, ProductionDuplicateNote, ProductionJob, ProductionVersion } from '../types'
+import type { Annotation, AnnotationSegment, ChatCitation, Fact, NoteCitation, NoteDetail, ProductionConflict, ProductionDuplicateNote, ProductionJob, ProductionStartRequest, ProductionVersion } from '../types'
 import { factHasEvidence, factRailState, factSourceSummary, factStatusClass, factStatusKey } from '../lib/facts'
 import { library, refreshNotes } from '../stores/library'
-import { loadProduction, production, productionUi } from '../stores/production'
+import { cancelProduction, loadProduction, production, productionUi, startProduction } from '../stores/production'
 
 // Cold-start measurement: first time a note has actually painted, tell Rust.
 // This is a diagnostic only; a missing command must never block the page.
@@ -40,10 +44,19 @@ interface VersionPreview {
   body: string
   parsed: ParsedNote
 }
+interface RailVersion extends ProductionVersion {
+  live?: boolean
+}
+interface LoadedVersions {
+  list: ProductionVersion[]
+  duplicates: ProductionDuplicateNote[]
+  error: string
+}
+const CURRENT_VERSION_ID = 'current-note'
 const noteVersions = ref<ProductionVersion[]>([])
-const selectedVersionId = ref('')
+const selectedVersionId = ref(CURRENT_VERSION_ID)
 const versionPreview = ref<VersionPreview | null>(null)
-const versionsLoading = ref(false)
+let versionSelectSeq = 0
 const versionsError = ref('')
 const versionBodyLoading = ref(false)
 const versionNoteDraft = ref('')
@@ -51,6 +64,17 @@ const versionNoteSaving = ref(false)
 const versionNoteSaved = ref(false)
 const duplicateNotes = ref<ProductionDuplicateNote[]>([])
 const consolidatingVersions = ref(false)
+const quickResetBusy = ref(false)
+const quickResetError = ref('')
+const quickResetEngine = ref<EngineTemplateId>('ai-note')
+const noteJobOutcome = ref<'' | 'success' | 'error'>('')
+const quickResetConflict = ref<ProductionConflict | null>(null)
+const quickResetPending = ref<{ request: ProductionStartRequest; seq: number } | null>(null)
+const noteJobBusy = ref(false)
+let quickResetSeq = 0
+let quickResetEngineTouched = false
+let observedNoteJobId = ''
+let noteJobOutcomeTimer = 0
 const consolidateMessage = ref('')
 const consolidateError = ref('')
 const annotations = ref<Annotation[]>([])
@@ -103,8 +127,16 @@ function storedRailNumber(): number {
 }
 const railPreferredWidth = ref(storedRailNumber())
 const railWidth = computed(() => Math.min(railPreferredWidth.value, railMaxWidth()))
+// The rail's open/closed state is an explicit reader preference. Mount closed
+// and apply the stored preference once, after the first note has loaded, so a
+// cold start never flashes an empty rail. After that, note switches leave the
+// state alone; only explicit actions change it. A first launch defaults to
+// open on a wide canvas; overlay windows always start closed.
+const storedRailCollapsed = window.localStorage.getItem('yebian.rail.collapsed.v2')
+const railDefaultOpen = storedRailCollapsed === '0'
+  || (storedRailCollapsed === null && window.innerWidth > 1080)
+const railInitialized = ref(false)
 const railCollapsed = ref(true)
-const railUserCollapsed = ref(window.localStorage.getItem('yebian.rail.collapsed.v2') === '1')
 // Codex switches its trailing panel to an overlay before the reading column
 // drops below 352px. The file tree stays put; the panel floats above the page.
 const isRailOverlay = computed(() => viewportWidth.value <= 1080)
@@ -118,13 +150,16 @@ watch(railCollapsed, () => broadcastRailState())
 const videoOpen = ref(false)
 const videoPortrait = ref(false)
 const VIDEO_RECT_KEY = 'yebian.video.rect.v1'
-const VIDEO_CHROME = 66
+const VIDEO_CHROME = 80
 const VIDEO_VOLUME_KEY = 'yebian.video.appVolume.v1'
 interface VideoRect {
   x: number
   y: number
   w: number
   h: number
+}
+interface StoredVideoRect extends VideoRect {
+  chrome?: number
 }
 const videoRect = ref<VideoRect | null>(null)
 const storedVideoVolumeRaw = window.localStorage.getItem(VIDEO_VOLUME_KEY)
@@ -137,7 +172,6 @@ const videoAppVolume = ref(
 const videoLastAudible = ref(videoAppVolume.value > 0 ? videoAppVolume.value : 100)
 const videoMuted = computed(() => videoAppVolume.value <= 0)
 let videoVolumeTimer = 0
-const railAutoOpened = ref(false)
 const floatingAnno = ref(false)
 const floatingAnnoId = ref('')
 const floatingStage = ref<'toolbar' | 'composer' | 'view' | ''>('')
@@ -192,9 +226,59 @@ const historyNote = computed(() => {
   return meta ? canOpenHistoricalMap(meta) : false
 })
 const artifact = computed(() => detail.value?.artifact ?? null)
-const selectedVersion = computed(() =>
-  noteVersions.value.find((version) => version.id === selectedVersionId.value) ?? null,
+// Reading-list ids can be path-derived when two files share the same front
+// matter id; generated revisions and manual snapshots are stored under the
+// stable front-matter id. Always use the artifact id for production records.
+const productionNoteId = computed(() => detail.value?.artifact?.noteId?.trim() || note.value?.id || '')
+function jobTargetsNote(job: ProductionJob): boolean {
+  const meta = note.value
+  if (!meta) return false
+  // A rerun started from this note carries its exact path. When duplicate
+  // copies share the same front-matter id, the path is the only safe match.
+  if (job.noteRelPath) return job.noteRelPath === meta.relPath
+  return job.noteId === meta.id
+}
+const noteActiveJob = computed<ProductionJob | null>(() => {
+  if (!note.value?.id) return null
+  const jobs = production.jobs.filter((job) => jobTargetsNote(job) && (job.status === 'queued' || job.status === 'running'))
+  return jobs.find((job) => job.status === 'running') ?? jobs.find((job) => job.status === 'queued') ?? null
+})
+const activeGeneratedVersion = computed(() =>
+  noteVersions.value.find((version) => version.isActive) ?? null,
 )
+const currentVersionRow = computed<RailVersion | null>(() => {
+  const meta = note.value
+  if (!artifact.value || !meta) return null
+  const active = activeGeneratedVersion.value
+  return {
+    id: CURRENT_VERSION_ID,
+    kind: 'current',
+    label: '当前正文',
+    isCurrent: true,
+    isActive: true,
+    reason: '当前正在阅读',
+    note: '',
+    revision: active?.revision ?? artifact.value.revision ?? null,
+    chars: meta.chars,
+    bytes: 0,
+    createdAt: meta.mtime,
+    live: true,
+  }
+})
+const versionRows = computed<RailVersion[]>(() => {
+  const current = currentVersionRow.value
+  if (!current) return []
+  return [current, ...noteVersions.value]
+})
+const selectedVersion = computed(() =>
+  versionRows.value.find((version) => version.id === selectedVersionId.value) ?? null,
+)
+const previewVersion = computed<ProductionVersion | null>(() => {
+  if (versionBodyLoading.value && selectedVersion.value && !selectedVersion.value.live) {
+    return selectedVersion.value
+  }
+  return versionPreview.value?.version ?? null
+})
 const displayParsed = computed(() => versionPreview.value?.parsed ?? parsed.value)
 
 function clearMapTokens(): void {
@@ -310,6 +394,33 @@ const sourceIsBili = computed(() => {
   return /bilibili\.com|b23\.tv/i.test(source.url) || /bili|B站/i.test(source.kind)
 })
 const sourceLinkLabel = computed(() => sourceIsBili.value ? '原视频' : '原文')
+const quickResetUrl = computed(() => {
+  const url = artifact.value?.source?.url?.trim() ?? ''
+  return looksLikeBiliLink(url) ? url : ''
+})
+const quickResetPromptName = computed(() => production.settings?.defaultPrompt?.trim() || '成稿 Agent')
+const quickResetEngines = ENGINE_PRESETS
+function engineTemplateId(value: string | undefined): EngineTemplateId | null {
+  const id = value?.trim() ?? ''
+  return isEngineTemplate(id) ? id : null
+}
+const quickResetDefaultEngine = computed<EngineTemplateId>(() => (
+  engineTemplateId(artifact.value?.run?.projectName)
+  ?? engineTemplateId(production.settings?.defaultTemplate)
+  ?? 'ai-note'
+))
+const quickResetRunHint = computed(() => (
+  quickResetEngine.value === 'tech-note'
+    ? '技术笔记 · 转写 + 画面识别 + 术语校正 · 全部分P'
+    : `AI 成稿 · ${quickResetPromptName.value} · 全部分P`
+))
+const quickResetErrorMessage = computed(() => {
+  const raw = quickResetError.value
+  // A CDN 403 is a transient Bilibili rejection, not an expired login. Say
+  // that plainly instead of leaving the raw HTTP string in the reading rail.
+  if (/403/.test(raw) && raw.includes('B站')) return 'B 站临时拒绝了音频下载（403），再试一次即可。'
+  return raw
+})
 const biliVideo = computed<{ bvid: string; page: number } | null>(() => {
   const source = artifact.value?.source
   if (!source || !sourceIsBili.value) return null
@@ -348,6 +459,8 @@ const videoStyle = computed(() => {
 })
 const authorTag = computed(() => (note.value?.tags ?? []).find((tag) => /^(?:UP主|作者)[/／]/.test(tag)) ?? '')
 const bylineAuthor = computed(() => authorTag.value.replace(/^(?:UP主|作者)[/／]\s*/, '').trim())
+const videoDisplayTitle = computed(() => note.value?.title?.trim() || artifact.value?.title?.trim() || '原视频')
+const videoAuthor = computed(() => bylineAuthor.value || artifact.value?.source?.author?.trim() || '')
 const visibleTags = computed(() => (note.value?.tags ?? []).filter((tag) => tag !== authorTag.value))
 function tagLabel(tag: string): string {
   return tag.includes('/') ? tag.split('/').pop() ?? tag : tag
@@ -577,6 +690,125 @@ async function openArtifact(): Promise<void> {
   void router.push('/studio')
 }
 
+function resetQuickReset(): void {
+  quickResetSeq += 1
+  quickResetEngineTouched = false
+  quickResetBusy.value = false
+  noteJobBusy.value = false
+  observedNoteJobId = ''
+  noteJobOutcome.value = ''
+  window.clearTimeout(noteJobOutcomeTimer)
+  quickResetError.value = ''
+  quickResetConflict.value = null
+  quickResetPending.value = null
+}
+
+function dismissQuickResetError(): void {
+  quickResetError.value = ''
+  noteJobOutcome.value = ''
+}
+
+function chooseQuickResetEngine(engine: EngineTemplateId): void {
+  quickResetEngineTouched = true
+  quickResetEngine.value = engine
+}
+
+async function runQuickReset(request: ProductionStartRequest, seq: number): Promise<void> {
+  const job = await startProduction(request)
+  if (seq !== quickResetSeq) return
+  quickResetPending.value = null
+  observedNoteJobId = job.id
+}
+
+function openNoteJob(): void {
+  const job = noteActiveJob.value
+  if (!job) return
+  productionUi.taskId = job.id
+  productionUi.view = 'home'
+  void router.push('/studio')
+}
+
+async function stopNoteJob(): Promise<void> {
+  const job = noteActiveJob.value
+  if (!job || noteJobBusy.value) return
+  if (!window.confirm(`停止「${job.title}」？尚未发布的步骤不会写回笔记。`)) return
+  noteJobBusy.value = true
+  quickResetError.value = ''
+  try {
+    await cancelProduction(job.id)
+  } catch (cause) {
+    quickResetError.value = api.errorText(cause)
+  } finally {
+    noteJobBusy.value = false
+  }
+}
+
+async function startQuickReset(): Promise<void> {
+  if (quickResetBusy.value) return
+  const url = quickResetUrl.value
+  if (!url) {
+    quickResetError.value = '这篇笔记没有可用的 B 站来源链接。'
+    return
+  }
+  const seq = ++quickResetSeq
+  quickResetBusy.value = true
+  quickResetError.value = ''
+  noteJobOutcome.value = ''
+  try {
+    await loadProduction()
+    const preview = await api.productionBiliPreview(url)
+    if (seq !== quickResetSeq) return
+    const promptName = production.settings?.defaultPrompt?.trim() || '成稿 Agent'
+    const noteTask = promptByName(production.prompts, promptName)?.system?.trim() ?? ''
+    const request = buildQuickBiliRequest(preview, url, {
+      prompt: promptName,
+      noteTask,
+      searchProvider: production.settings?.searchProvider ?? 'deepseek',
+      templateId: quickResetEngine.value,
+    })
+    const target = note.value
+    if (target) {
+      // Bind by exact file, not the index id: duplicate copies share front
+      // matter but have different path-derived ids in the reading list.
+      request.options.traceNotePath = target.relPath
+    }
+    const conflict = await api.productionConflictCheck(request)
+    if (seq !== quickResetSeq) return
+    if (conflict) {
+      quickResetPending.value = { request, seq }
+      quickResetConflict.value = conflict
+      return
+    }
+    await runQuickReset(request, seq)
+  } catch (cause) {
+    if (seq === quickResetSeq) quickResetError.value = api.errorText(cause)
+  } finally {
+    if (seq === quickResetSeq) quickResetBusy.value = false
+  }
+}
+
+async function applyQuickResetConflict(action: 'keep_both' | 'overwrite' | 'cancel'): Promise<void> {
+  const pending = quickResetPending.value
+  quickResetConflict.value = null
+  quickResetPending.value = null
+  if (action === 'cancel' || !pending) return
+  const seq = pending.seq
+  if (seq !== quickResetSeq) return
+  quickResetBusy.value = true
+  quickResetError.value = ''
+  try {
+    const request = {
+      ...pending.request,
+      options: { ...pending.request.options, conflictAction: action },
+    }
+    await runQuickReset(request, seq)
+  } catch (cause) {
+    if (seq === quickResetSeq) quickResetError.value = api.errorText(cause)
+  } finally {
+    if (seq === quickResetSeq) quickResetBusy.value = false
+  }
+}
+
 function clampVideoRect(rect: VideoRect): VideoRect {
   const viewW = window.innerWidth
   const viewH = window.innerHeight
@@ -647,11 +879,15 @@ function readVideoRect(): VideoRect | null {
   try {
     const raw = window.localStorage.getItem(VIDEO_RECT_KEY)
     if (!raw) return null
-    const saved = JSON.parse(raw) as Partial<VideoRect>
+    const saved = JSON.parse(raw) as Partial<StoredVideoRect>
     if (![saved.x, saved.y, saved.w, saved.h].every((value) => typeof value === 'number' && Number.isFinite(value))) {
       return null
     }
-    return clampVideoRect(saved as VideoRect)
+    // Older builds stored the outer height with a 66px chrome. Keep the stage
+    // height stable when the header/footer grow, instead of shrinking the video.
+    const base = saved as VideoRect
+    const previousChrome = typeof saved.chrome === 'number' ? saved.chrome : 66
+    return clampVideoRect({ ...base, h: base.h + VIDEO_CHROME - previousChrome })
   } catch {
     return null
   }
@@ -660,7 +896,7 @@ function readVideoRect(): VideoRect | null {
 function persistVideoRect(): void {
   if (!videoRect.value) return
   try {
-    window.localStorage.setItem(VIDEO_RECT_KEY, JSON.stringify(videoRect.value))
+    window.localStorage.setItem(VIDEO_RECT_KEY, JSON.stringify({ ...videoRect.value, chrome: VIDEO_CHROME }))
   } catch {
     // A locked-down webview can still use the geometry for this session.
   }
@@ -1444,19 +1680,15 @@ function applyRailWidth(value: number): void {
 }
 
 function toggleRail(): void {
-  railAutoOpened.value = false
+  railInitialized.value = true
   railCollapsed.value = !railCollapsed.value
-  railUserCollapsed.value = railCollapsed.value
   persistRail()
 }
 
 function selectRailTab(tab: RailTab): void {
-  railAutoOpened.value = false
-  railUserCollapsed.value = false
-  if (railCollapsed.value) {
-    railCollapsed.value = false
-    persistRail()
-  }
+  railInitialized.value = true
+  railCollapsed.value = false
+  persistRail()
   railTab.value = tab
   if (tab !== 'notes') annotationIndexOpen.value = false
   void nextTick(() => {
@@ -1538,19 +1770,14 @@ async function load(id: string): Promise<void> {
   traceNotice.value = ''
   relocateNotice.value = ''
   relocateError.value = ''
-  noteVersions.value = []
-  selectedVersionId.value = ''
-  versionPreview.value = null
-  versionsError.value = ''
-  versionNoteDraft.value = ''
-  versionNoteSaving.value = false
-  versionNoteSaved.value = false
-  duplicateNotes.value = []
-  consolidateMessage.value = ''
-  consolidateError.value = ''
   try {
     const data = await api.getNote(id)
     if (!data) {
+      noteVersions.value = []
+      duplicateNotes.value = []
+      selectedVersionId.value = CURRENT_VERSION_ID
+      versionPreview.value = null
+      versionSelectSeq += 1
       error.value = '没有找到这篇笔记。'
       detail.value = null
       parsed.value = null
@@ -1559,28 +1786,41 @@ async function load(id: string): Promise<void> {
       noteCitations.value = []
       return
     }
+    // Load versions before swapping the note. The reading pane must not render
+    // an intermediate "current row only" state, or the file block below bounces.
+    const versionState = await readVersions(
+      data.artifact?.noteId?.trim() || '',
+      Boolean(data.artifact),
+      id,
+      data.meta.relPath,
+    )
+    noteVersions.value = versionState.list
+    duplicateNotes.value = versionState.duplicates
+    versionsError.value = versionState.error
+    selectedVersionId.value = CURRENT_VERSION_ID
+    versionPreview.value = null
+    versionSelectSeq += 1
+    versionNoteDraft.value = ''
+    versionNoteSaving.value = false
+    versionNoteSaved.value = false
+    consolidateMessage.value = ''
+    consolidateError.value = ''
     detail.value = data
     parsed.value = parseNote(data.body, resolveWiki)
     factLocateError.value = ''
-    await Promise.all([loadAnnotations(id), loadFacts(id), loadCitations(id)])
-    void loadVersions(id)
     void restoreActiveTrace(id)
+    await Promise.all([loadAnnotations(id), loadFacts(id), loadCitations(id)])
     if (annotations.value.length && railTab.value !== 'chat') {
       railTab.value = 'notes'
     } else if (!annotations.value.length && railTab.value === 'notes') {
       // A pristine note should not open onto an empty annotation tray.
       railTab.value = tocItems.value.length ? 'toc' : 'info'
     }
-    await nextTick()
-    // Match Codex's trailing panel: open by default on a wide canvas, stay
-    // closed after the reader explicitly collapses it, and never auto-cover
-    // the document in overlay mode.
-    if (railCollapsed.value && !railUserCollapsed.value && window.innerWidth > 1080) {
-      railCollapsed.value = false
-      railAutoOpened.value = true
-      // Do not persist an automatic open: a later visit to a note without
-      // margin notes should return to the full-width default.
+    if (!railInitialized.value) {
+      railInitialized.value = true
+      if (railDefaultOpen && window.innerWidth > 1080) railCollapsed.value = false
     }
+    await nextTick()
     docScroll.value?.scrollTo({ top: 0 })
     const cite = typeof route.query.cite === 'string' ? route.query.cite : ''
     if (cite) await nextTick(() => scrollToQuote(cite))
@@ -1597,63 +1837,69 @@ async function load(id: string): Promise<void> {
   }
 }
 
-async function loadVersions(id: string): Promise<void> {
-  if (!id) {
-    noteVersions.value = []
-    duplicateNotes.value = []
-    return
+async function readVersions(
+  stableId: string,
+  hasArtifact: boolean,
+  fallbackId: string,
+  notePath: string,
+): Promise<LoadedVersions> {
+  const targetId = stableId || fallbackId
+  if (!hasArtifact) {
+    return {
+      list: [],
+      duplicates: await api.productionDuplicateNotes(targetId, notePath).catch(() => []),
+      error: '',
+    }
   }
-  if (!detail.value?.artifact) {
-    noteVersions.value = []
-    duplicateNotes.value = await api.productionDuplicateNotes(id).catch(() => [])
-    return
-  }
-  versionsLoading.value = true
-  versionsError.value = ''
+  const duplicatesPromise = api.productionDuplicateNotes(targetId, notePath).catch(() => [])
   try {
     const [list, duplicates] = await Promise.all([
-      api.productionVersions(id),
-      api.productionDuplicateNotes(id).catch(() => []),
+      api.productionVersions(targetId),
+      duplicatesPromise,
     ])
-    if (note.value?.id !== id) return
-    noteVersions.value = list
-    duplicateNotes.value = duplicates
-    if (!list.some((version) => version.id === selectedVersionId.value)) {
-      selectedVersionId.value = ''
-      versionNoteDraft.value = ''
+    return { list, duplicates, error: '' }
+  } catch (cause) {
+    const message = api.errorText(cause)
+    // A note can have a sidecar/front-matter artifact without a registry
+    // revision. That means "no history", not a broken version list.
+    const missing = message.includes('没有找到这篇笔记的生成记录')
+    return {
+      list: [],
+      duplicates: await duplicatesPromise,
+      error: missing ? '' : message,
     }
-  } catch {
-    if (note.value?.id !== id) return
-    noteVersions.value = []
-    duplicateNotes.value = []
-  } finally {
-    if (note.value?.id === id) versionsLoading.value = false
   }
 }
 
 async function openVersion(version: ProductionVersion): Promise<void> {
   const id = note.value?.id
-  if (!id) return
+  const targetId = productionNoteId.value
+  if (!id || !targetId) return
+  const seq = ++versionSelectSeq
   selectedVersionId.value = version.id
   versionNoteDraft.value = version.note ?? ''
   versionNoteSaved.value = false
   versionBodyLoading.value = true
   versionsError.value = ''
   try {
-    const body = stripFrontMatter(await api.productionVersionContent(id, version.id))
+    const body = stripFrontMatter(await api.productionVersionContent(targetId, version.id))
+    if (seq !== versionSelectSeq) return
     if (note.value?.id !== id) return
     versionPreview.value = { version, body, parsed: parseNote(body, resolveWiki) }
     await nextTick()
     docScroll.value?.scrollTo({ top: 0 })
     paintHighlights()
   } catch (cause) {
-    versionsError.value = api.errorText(cause)
+    if (seq === versionSelectSeq) versionsError.value = api.errorText(cause)
   } finally {
-    versionBodyLoading.value = false
+    if (seq === versionSelectSeq) versionBodyLoading.value = false
   }
 }
 
 function closeVersionPreview(): void {
+  versionSelectSeq += 1
+  selectedVersionId.value = CURRENT_VERSION_ID
+  versionBodyLoading.value = false
   if (!versionPreview.value) return
   versionPreview.value = null
   void nextTick(() => {
@@ -1663,14 +1909,23 @@ function closeVersionPreview(): void {
   })
 }
 
+function selectRailVersion(version: RailVersion): void {
+  if (version.live) {
+    closeVersionPreview()
+    return
+  }
+  void openVersion(version)
+}
+
 async function restorePreviewVersion(): Promise<void> {
   const version = versionPreview.value?.version
   const id = note.value?.id
-  if (!version || !id) return
+  const targetId = productionNoteId.value
+  if (!version || !id || !targetId) return
   if (!window.confirm(`恢复「${version.label}」？当前正文会先备份为手改备份，标注可能失效。`)) return
   versionsError.value = ''
   try {
-    await api.productionRestoreVersion(id, version.id)
+    await api.productionRestoreVersion(targetId, version.id)
     await load(id)
   } catch (cause) {
     versionsError.value = api.errorText(cause)
@@ -1680,13 +1935,14 @@ async function restorePreviewVersion(): Promise<void> {
 async function saveVersionNote(): Promise<void> {
   const version = selectedVersion.value
   const id = note.value?.id
-  if (!version || !id) return
+  const targetId = productionNoteId.value
+  if (!version || version.live || !id || !targetId) return
   const next = versionNoteDraft.value.trim()
   if (next === (version.note ?? '')) return
   versionNoteSaving.value = true
   versionsError.value = ''
   try {
-    await api.productionVersionAnnotate(id, version.id, next)
+    await api.productionVersionAnnotate(targetId, version.id, next)
     version.note = next
     versionNoteSaved.value = true
     window.setTimeout(() => { versionNoteSaved.value = false }, 1800)
@@ -1699,13 +1955,14 @@ async function saveVersionNote(): Promise<void> {
 
 async function consolidateDuplicateNotes(): Promise<void> {
   const id = note.value?.id
-  if (!id || !duplicateNotes.value.length || consolidatingVersions.value) return
+  const targetId = productionNoteId.value
+  if (!id || !targetId || !duplicateNotes.value.length || consolidatingVersions.value) return
   if (!window.confirm(`把 ${duplicateNotes.value.length} 篇同源旧稿收敛到当前笔记？旧稿会先存成版本，再移入回收站。`)) return
   consolidatingVersions.value = true
   consolidateMessage.value = ''
   consolidateError.value = ''
   try {
-    const report = await api.productionConsolidateVersions(id)
+    const report = await api.productionConsolidateVersions(targetId, note.value?.relPath ?? '')
     if (note.value?.id !== id) return
     await load(id)
     consolidateMessage.value = report.merged
@@ -1729,15 +1986,6 @@ watch(
       if (floatingStage.value === 'toolbar') return
       paintHighlights()
       layoutRailNotes()
-      if (
-        railAutoOpened.value &&
-        !noteCards.value.length &&
-        !pendingSegments.value.length &&
-        !editingAnnotationId.value
-      ) {
-        railAutoOpened.value = false
-        railCollapsed.value = true
-      }
     })
   },
   { deep: true },
@@ -1780,12 +2028,55 @@ watch(
 watch(
   () => route.params.id,
   (id) => {
+    resetQuickReset()
     if (id) {
       void load(String(id))
     }
   },
   { immediate: true },
 )
+
+watch(
+  () => [note.value?.id ?? '', quickResetDefaultEngine.value] as const,
+  ([noteId, engine], previous) => {
+    const noteChanged = previous?.[0] !== noteId
+    if (noteChanged) quickResetEngineTouched = false
+    if (noteChanged || !quickResetEngineTouched) quickResetEngine.value = engine
+  },
+  { immediate: true },
+)
+
+watch(noteActiveJob, (job) => {
+  if (job) {
+    observedNoteJobId = job.id
+    return
+  }
+  const finishedId = observedNoteJobId
+  if (!finishedId) return
+  observedNoteJobId = ''
+  const finished = production.jobs.find((item) => item.id === finishedId)
+  const noteId = note.value?.id
+  if (!finished || !noteId || !jobTargetsNote(finished)) return
+  if (finished.status === 'success') {
+    quickResetError.value = ''
+    noteJobOutcome.value = 'success'
+    window.clearTimeout(noteJobOutcomeTimer)
+    noteJobOutcomeTimer = window.setTimeout(() => {
+      if (noteJobOutcome.value === 'success') noteJobOutcome.value = ''
+    }, 4000)
+    const tab = railTab.value
+    const scrollTop = docScroll.value?.scrollTop ?? 0
+    void load(noteId).then(() => {
+      if (note.value?.id !== noteId) return
+      railTab.value = tab
+      void nextTick(() => docScroll.value?.scrollTo({ top: scrollTop }))
+      void refreshNotes()
+    })
+  } else if (finished.status === 'error') {
+    noteJobOutcome.value = 'error'
+    quickResetError.value = finished.error || '重制失败，详情见「制作记录」。'
+  }
+})
 
 function setPendingColor(value: string): void {
   if (pendingColor.value === value) return
@@ -2338,11 +2629,11 @@ function locateBlock(blockId: string): void {
   else window.setTimeout(() => flash(el), 180)
 }
 
-function revealRailForAnnotation(auto = false): void {
-  railAutoOpened.value = auto
+function revealRailForAnnotation(): void {
+  railInitialized.value = true
   if (!railCollapsed.value) return
   railCollapsed.value = false
-  if (!auto) persistRail()
+  persistRail()
 }
 
 function paintFloatingAnchor(el: Element | null): void {
@@ -2667,13 +2958,14 @@ onBeforeUnmount(() => {
       @scroll.passive="onDocScroll"
     >
       <div v-if="htmlNote && detail" class="html-note-view">
-        <div v-if="versionPreview" class="version-preview-bar html-version-preview" role="status">
+        <div v-if="previewVersion" class="version-preview-bar html-version-preview" role="status">
           <div class="version-preview-copy">
-            <b>正在看历史版本 · {{ versionPreview.version.label }}</b>
-            <span>{{ formatTime(versionPreview.version.createdAt) }} · {{ versionPreview.version.chars.toLocaleString('zh-CN') }} 字 · {{ versionPreview.version.reason || '生成稿' }}</span>
+            <b>{{ versionBodyLoading ? '正在读取历史版本' : '正在看历史版本' }} · {{ previewVersion.label }}</b>
+            <span v-if="versionBodyLoading">正在读取正文…</span>
+            <span v-else>{{ formatTime(previewVersion.createdAt) }} · {{ previewVersion.chars.toLocaleString('zh-CN') }} 字 · {{ previewVersion.reason || '生成稿' }}</span>
           </div>
           <div class="version-preview-actions">
-            <button type="button" @click="restorePreviewVersion">恢复为当前</button>
+            <button type="button" :disabled="versionBodyLoading" @click="restorePreviewVersion">恢复这一版</button>
             <button type="button" class="is-primary" @click="closeVersionPreview">回到当前</button>
           </div>
         </div>
@@ -2689,15 +2981,16 @@ onBeforeUnmount(() => {
         />
       </div>
 
-      <article v-else-if="detail && displayParsed" class="doc" :class="{ 'is-version-preview': versionPreview }">
+      <article v-else-if="detail && displayParsed" class="doc" :class="{ 'is-version-preview': previewVersion }">
         <div class="doc-main">
-        <div v-if="versionPreview" class="version-preview-bar" role="status">
+        <div v-if="previewVersion" class="version-preview-bar" role="status">
           <div class="version-preview-copy">
-            <b>正在看历史版本 · {{ versionPreview.version.label }}</b>
-            <span>{{ formatTime(versionPreview.version.createdAt) }} · {{ versionPreview.version.chars.toLocaleString('zh-CN') }} 字 · {{ versionPreview.version.reason || '生成稿' }}</span>
+            <b>{{ versionBodyLoading ? '正在读取历史版本' : '正在看历史版本' }} · {{ previewVersion.label }}</b>
+            <span v-if="versionBodyLoading">正在读取正文…</span>
+            <span v-else>{{ formatTime(previewVersion.createdAt) }} · {{ previewVersion.chars.toLocaleString('zh-CN') }} 字 · {{ previewVersion.reason || '生成稿' }}</span>
           </div>
           <div class="version-preview-actions">
-            <button type="button" @click="restorePreviewVersion">恢复为当前</button>
+            <button type="button" :disabled="versionBodyLoading" @click="restorePreviewVersion">恢复这一版</button>
             <button type="button" class="is-primary" @click="closeVersionPreview">回到当前</button>
           </div>
         </div>
@@ -2823,18 +3116,38 @@ onBeforeUnmount(() => {
       <div v-else class="loading">{{ error || '没有这篇笔记' }}</div>
     </div>
 
-    <aside v-if="videoOpen && biliVideo" class="video-dock" :style="videoStyle" aria-label="原视频">
+    <aside
+      v-if="videoOpen && biliVideo"
+      class="video-dock"
+      :style="videoStyle"
+      :aria-label="`原视频：${videoDisplayTitle}`"
+    >
       <header
         class="video-dock-head"
         title="拖动移动播放器；双击回到左下角"
         @pointerdown="startVideoDrag"
         @dblclick="onVideoHeadDoubleClick"
       >
-        <span class="video-dock-title">
-          <GripVertical :size="12" class="video-drag-handle" aria-hidden="true" />
-          <span>原视频</span>
+        <span class="video-dock-grip" aria-hidden="true">
+          <GripVertical :size="13" />
+        </span>
+        <span class="video-dock-copy">
+          <span class="video-dock-kicker">
+            <span class="video-dock-mark" aria-hidden="true"><Play :size="7" fill="currentColor" /></span>
+            <span>B 站</span>
+            <span v-if="videoAuthor" class="video-dock-author">{{ videoAuthor }}</span>
+          </span>
+          <span class="video-dock-name" :title="videoDisplayTitle">{{ videoDisplayTitle }}</span>
         </span>
         <div class="video-dock-actions">
+          <button
+            type="button"
+            title="在浏览器打开"
+            aria-label="在浏览器打开"
+            @click="openSourceVideoExternal"
+          >
+            <ExternalLink :size="13" />
+          </button>
           <button
             type="button"
             class="is-mode"
@@ -2842,9 +3155,9 @@ onBeforeUnmount(() => {
             :aria-label="videoPortrait ? '横屏显示' : '竖屏显示'"
             @click="toggleVideoPortrait"
           >
-            <RectangleHorizontal v-if="videoPortrait" :size="12" />
-            <RectangleVertical v-else :size="12" />
-            {{ videoPortrait ? '横屏' : '竖屏' }}
+            <RectangleHorizontal v-if="videoPortrait" :size="13" />
+            <RectangleVertical v-else :size="13" />
+            <span class="video-mode-label">{{ videoPortrait ? '横屏' : '竖屏' }}</span>
           </button>
           <button type="button" title="关闭视频" aria-label="关闭视频" @click="closeSourceVideo">
             <X :size="14" />
@@ -2864,10 +3177,11 @@ onBeforeUnmount(() => {
         />
       </div>
       <footer class="video-dock-foot">
-        <span class="video-dock-source" :title="biliVideo.bvid">
-          B 站播放器<template v-if="biliVideo.page > 1"> · P{{ biliVideo.page }}</template>
+        <span class="video-dock-source">
+          <span class="video-dock-source-label">B 站播放器</span>
+          <span class="video-dock-page">P{{ biliVideo.page }}</span>
         </span>
-        <div class="video-app-volume" title="应用音量">
+        <div class="video-app-volume" :title="`应用音量 ${videoAppVolume}%`">
           <button type="button" :aria-label="videoMuted ? '取消静音' : '静音'" :title="videoMuted ? '取消静音' : '静音'" @click="toggleVideoAppMute">
             <VolumeX v-if="videoMuted" :size="13" />
             <Volume2 v-else :size="13" />
@@ -2882,9 +3196,8 @@ onBeforeUnmount(() => {
             aria-label="应用音量"
             @input="onVideoAppVolumeInput"
           />
-          <span>{{ videoAppVolume }}</span>
+          <span class="video-volume-value">{{ videoAppVolume }}<span class="video-volume-unit">%</span></span>
         </div>
-        <button type="button" @click="openSourceVideoExternal">在浏览器打开 ↗</button>
       </footer>
       <button
         type="button"
@@ -3345,22 +3658,84 @@ onBeforeUnmount(() => {
               <span v-if="artifact.source?.publishedAt">{{ artifact.source.publishedAt }}</span>
             </p>
             <p v-if="sourceTitle" class="rail-source-title" :title="sourceTitle">{{ sourceTitle }}</p>
+            <div
+              v-if="quickResetUrl && !noteActiveJob && noteJobOutcome !== 'success'"
+              class="rail-regenerate"
+            >
+              <span class="rail-regenerate-label">引擎</span>
+              <div class="rail-engine-switch" role="group" aria-label="重新生成引擎">
+                <button
+                  v-for="engine in quickResetEngines"
+                  :key="engine.id"
+                  type="button"
+                  class="rail-engine-option"
+                  :class="{ 'is-active': quickResetEngine === engine.id }"
+                  :aria-pressed="quickResetEngine === engine.id"
+                  :title="engine.description"
+                  :disabled="quickResetBusy"
+                  @click="chooseQuickResetEngine(engine.id)"
+                >
+                  {{ engine.name }}
+                </button>
+              </div>
+            </div>
             <div class="rail-actions">
               <button v-if="artifact.source?.url" type="button" class="rail-action is-primary" @click="openSourceVideo">
                 <Play v-if="biliVideo" :size="12" />
                 <ExternalLink v-else :size="12" />
                 {{ biliVideo ? '在应用内看原视频' : `打开${sourceLinkLabel}` }}
               </button>
-              <button v-if="artifact.run" type="button" class="rail-action" @click="openArtifact">
+              <button v-if="artifact.run && !noteActiveJob" type="button" class="rail-action" @click="openArtifact">
                 <ArrowUpRight :size="12" /> 制作记录
               </button>
+              <template v-if="noteActiveJob">
+                <button
+                  type="button"
+                  class="rail-action is-primary rail-job-progress"
+                  :title="`${noteActiveJob.currentStep || '正在重制'} · 点击打开制作记录`"
+                  @click="openNoteJob"
+                >
+                  <LoaderCircle :size="12" class="prod-spin" />
+                  {{ noteActiveJob.status === 'queued' ? '排队中' : `${noteActiveJob.progress}%` }}
+                </button>
+                <button type="button" class="rail-action" :disabled="noteJobBusy" @click="stopNoteJob">
+                  {{ noteJobBusy ? '正在停止…' : '停止' }}
+                </button>
+              </template>
+              <button
+                v-else-if="noteJobOutcome === 'success'"
+                type="button"
+                class="rail-action rail-job-done"
+                disabled
+                title="重制完成，正文已刷新"
+              >
+                <Check :size="12" /> 已刷新
+              </button>
+              <button
+                v-else-if="quickResetUrl"
+                type="button"
+                class="rail-action"
+                :disabled="quickResetBusy"
+                :title="`按快速制作重跑：${quickResetRunHint}`"
+                @click="startQuickReset"
+              >
+                <LoaderCircle v-if="quickResetBusy" :size="12" class="prod-spin" />
+                <RotateCcw v-else :size="12" />
+                {{ quickResetBusy ? '准备中…' : '重新生成' }}
+              </button>
             </div>
+            <p v-if="quickResetError" class="rail-note-error" :title="quickResetError">
+              <span class="rail-note-error-text">{{ quickResetErrorMessage }}</span>
+              <button type="button" class="rail-note-error-dismiss" aria-label="关闭失败提示" @click="dismissQuickResetError">
+                <X :size="11" />
+              </button>
+            </p>
           </section>
 
           <section v-if="artifact || duplicateNotes.length" class="rail-info-block rail-version-block">
             <div class="rail-info-head">
               <b>版本</b>
-              <span v-if="noteVersions.length" class="rail-info-scope">{{ noteVersions.length }} 个</span>
+              <span v-if="versionRows.length" class="rail-info-scope">{{ versionRows.length }} 个</span>
             </div>
             <div v-if="duplicateNotes.length" class="rail-version-duplicates">
               <b>{{ duplicateNotes.length }} 篇同源旧稿还未收敛</b>
@@ -3382,31 +3757,31 @@ onBeforeUnmount(() => {
             </div>
             <p v-if="consolidateMessage" class="rail-version-success">{{ consolidateMessage }}</p>
             <p v-if="consolidateError" class="prod-error-box" style="margin: 8px 0">{{ consolidateError }}</p>
-            <div v-if="versionsLoading" class="rail-panel-hint">正在读取版本…</div>
-            <div v-else-if="artifact && !noteVersions.length" class="rail-panel-hint">还没有可切换的历史版本；重跑这个来源会自动生成新版本。</div>
-            <template v-else>
-              <button
-                v-for="version in noteVersions"
-                :key="version.id"
-                type="button"
-                class="rail-version-row"
-                :class="{ 'is-selected': selectedVersionId === version.id, 'is-previewed': versionPreview?.version.id === version.id, 'is-sibling': !version.isCurrent }"
-                @click="openVersion(version)"
-              >
-                <span class="rail-version-line">
-                  <span class="rail-version-title"><b>{{ version.label }}</b><em v-if="version.isActive" class="rail-version-current">当前</em></span>
-                  <span>{{ formatTime(version.createdAt) }}</span>
-                </span>
-                <span class="rail-version-reason">{{ version.reason || (version.kind === 'manual' ? '自动备份' : '生成稿') }}</span>
-                <span v-if="version.note" class="rail-version-note">{{ version.note }}</span>
-              </button>
-              <div v-if="selectedVersion" class="rail-version-memo">
-                <label for="versionMemo">这一版为什么产生</label>
-                <textarea id="versionMemo" v-model="versionNoteDraft" rows="2" maxlength="500" placeholder="例如：测试新提示词 / 去掉速览 / 校对改动" @blur="saveVersionNote" @keydown.ctrl.enter.prevent="saveVersionNote" />
-                <span class="rail-version-memo-state">{{ versionNoteSaving ? '保存中…' : versionNoteSaved ? '已保存' : '失焦或 Ctrl+Enter 保存' }}</span>
-              </div>
-              <p v-if="versionBodyLoading" class="rail-panel-hint">正在读取这一版…</p>
-            </template>
+            <button
+              v-for="version in versionRows"
+              :key="version.id"
+              type="button"
+              class="rail-version-row"
+              :class="{ 'is-selected': selectedVersionId === version.id, 'is-previewed': versionPreview?.version.id === version.id, 'is-sibling': !version.isCurrent, 'is-live': version.live }"
+              :aria-pressed="selectedVersionId === version.id"
+              @click="selectRailVersion(version)"
+            >
+              <span class="rail-version-line">
+                <span class="rail-version-title"><b>{{ version.label }}</b><em v-if="version.live" class="rail-version-current">当前</em></span>
+              <span class="rail-version-time">
+                <LoaderCircle v-if="versionBodyLoading && selectedVersionId === version.id" :size="10" class="prod-spin" aria-hidden="true" />
+                {{ versionBodyLoading && selectedVersionId === version.id ? '读取中' : formatTime(version.createdAt) }}
+              </span>
+              </span>
+              <span class="rail-version-reason">{{ version.reason || (version.kind === 'manual' ? '自动备份' : '生成稿') }}</span>
+              <span v-if="version.note" class="rail-version-note">{{ version.note }}</span>
+            </button>
+            <p v-if="artifact && !noteVersions.length" class="rail-panel-hint">还没有可切换的历史版本；重跑这个来源会自动生成新版本。</p>
+            <div v-if="selectedVersion && !selectedVersion.live" class="rail-version-memo">
+              <label for="versionMemo">这一版为什么产生</label>
+              <textarea id="versionMemo" v-model="versionNoteDraft" rows="2" maxlength="500" placeholder="例如：测试新提示词 / 去掉速览 / 校对改动" @blur="saveVersionNote" @keydown.ctrl.enter.prevent="saveVersionNote" />
+              <span class="rail-version-memo-state">{{ versionNoteSaving ? '保存中…' : versionNoteSaved ? '已保存' : '失焦或 Ctrl+Enter 保存' }}</span>
+            </div>
             <p v-if="versionsError" class="prod-error-box" style="margin: 8px 0 0">{{ versionsError }}</p>
           </section>
 
@@ -3512,6 +3887,12 @@ onBeforeUnmount(() => {
         />
       </template>
     </div>
+
+    <ProductionConflictDialog
+      :open="Boolean(quickResetConflict)"
+      :conflicts="quickResetConflict ? [quickResetConflict] : []"
+      @choose="applyQuickResetConflict"
+    />
 
   </div>
 </template>

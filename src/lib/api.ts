@@ -276,12 +276,18 @@ export function productionVersions(noteId: string): Promise<ProductionVersion[]>
   return invoke<ProductionVersion[]>('production_versions', { noteId })
 }
 
-export function productionDuplicateNotes(noteId: string): Promise<ProductionDuplicateNote[]> {
-  return invoke<ProductionDuplicateNote[]>('production_duplicate_notes', { noteId })
+export function productionDuplicateNotes(noteId: string, notePath = ''): Promise<ProductionDuplicateNote[]> {
+  return invoke<ProductionDuplicateNote[]>('production_duplicate_notes', {
+    noteId,
+    notePath: notePath || null,
+  })
 }
 
-export function productionConsolidateVersions(noteId: string): Promise<VersionConsolidationReport> {
-  return invoke<VersionConsolidationReport>('production_consolidate_versions', { noteId })
+export function productionConsolidateVersions(noteId: string, notePath = ''): Promise<VersionConsolidationReport> {
+  return invoke<VersionConsolidationReport>('production_consolidate_versions', {
+    noteId,
+    notePath: notePath || null,
+  })
 }
 
 export function productionVersionContent(noteId: string, versionId: string): Promise<string> {

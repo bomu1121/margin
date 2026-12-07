@@ -6,6 +6,7 @@ import type {
   ProductionStartRequest,
   ProductionTemplate,
 } from '../types'
+import type { EngineTemplateId } from './productionEngine'
 
 export function formatTokens(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return '—'
@@ -163,19 +164,24 @@ export interface QuickNoteDefaults {
   prompt: string
   noteTask: string
   searchProvider: string
+  templateId?: EngineTemplateId
 }
 
 /**
- * The quick path has exactly one recipe: AI 成稿, all pages, 待整理. Keeping the
- * request builder pure lets the UI and its checks agree on what "default" means.
+ * The quick path defaults to AI 成稿, all pages, 待整理. Callers may switch to
+ * 技术笔记 when the source needs screen OCR and technical terminology; the
+ * backend fills that mode's prompt/screen-reader defaults on start. Keeping the
+ * request builder pure lets the UI and its checks agree on what each engine runs.
  */
 export function buildQuickBiliRequest(
   preview: BiliVideoPreview,
   url: string,
   defaults: QuickNoteDefaults,
 ): ProductionStartRequest {
+  const templateId = defaults.templateId ?? 'ai-note'
+  const technical = templateId === 'tech-note'
   return {
-    templateId: 'ai-note',
+    templateId,
     title: preview.title,
     source: {
       kind: 'bili',
@@ -186,7 +192,7 @@ export function buildQuickBiliRequest(
       pages: preview.pages.map((page) => page.page),
     },
     options: {
-      prompt: defaults.prompt,
+      prompt: technical ? '技术笔记' : defaults.prompt,
       tags: [],
       fields: [],
       split: true,
@@ -198,10 +204,10 @@ export function buildQuickBiliRequest(
       traceClaims: 10,
       drillCount: 6,
       mindDepth: 3,
-      styles: [],
+      styles: technical ? ['技术笔记'] : [],
       destination: 'folder',
       folder: '待整理',
-      noteTask: defaults.noteTask,
+      noteTask: technical ? '' : defaults.noteTask,
     },
   }
 }
