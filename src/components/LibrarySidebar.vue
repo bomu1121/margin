@@ -233,14 +233,27 @@ const indexPct = computed(() => {
   return Math.min(100, Math.round((status.done / status.total) * 100))
 })
 const indexVisible = computed(() => !!library.index && library.index.state !== 'idle')
-const indexLabel = computed(() => {
+const indexProgress = computed(() => {
+  if (indexPct.value === null) return 0
+  return Math.max(0, Math.min(1, indexPct.value / 100))
+})
+const indexError = computed(() => indexStatus.value?.state === 'error')
+const indexPhase = computed(() => {
   const status = library.index
   if (!status) return ''
-  if (status.state === 'error') return status.error || '索引失败'
-  if (status.state === 'writing') return `写入索引 ${status.done.toLocaleString()} / ${status.total.toLocaleString()}`
+  if (status.state === 'error') return '索引失败'
+  if (status.state === 'writing') return '正在写入索引'
   if (status.state === 'committing') return '正在切换索引…'
-  if (status.total > 0) return `整理笔记 ${status.done.toLocaleString()} / ${status.total.toLocaleString()}`
   return '正在整理笔记库…'
+})
+const indexDetail = computed(() => {
+  const status = library.index
+  if (!status || status.state === 'idle') return ''
+  if (status.state === 'error') return status.error || '索引失败'
+  if (status.total > 0) {
+    return `${status.done.toLocaleString()} / ${status.total.toLocaleString()} · ${indexPct.value ?? 0}%`
+  }
+  return status.current || '准备中…'
 })
 
 const allCollapsed = computed(() => {
@@ -278,9 +291,26 @@ const upGroups = computed(() => {
     .sort((a, b) => compareVideoDate(a.latest, b.latest, 'desc') || a.name.localeCompare(b.name, 'zh-Hans-CN'))
 })
 
-/* Virtual rows stay in sync with sidebar.css: folder/note 32px. */
-const FOLDER_ROW_H = 32
-const NOTE_ROW_H = 32
+/* The virtual window must use the same row height the CSS actually renders.
+ * `.side-nav` defines a 34px base token while the Codex shell overrides it to
+ * 32px; hardcoding either one makes every row below a density change drift by
+ * 2px per row. Read the live token and re-measure when the shell resizes. */
+const FALLBACK_ROW_H = 32
+const treeRowHeight = ref(FALLBACK_ROW_H)
+
+function measureTreeRowHeight(): void {
+  const scroll = treeScrollRef.value
+  if (!scroll) return
+  const token = getComputedStyle(scroll).getPropertyValue('--sb-row').trim()
+  const parsed = Number.parseFloat(token)
+  if (Number.isFinite(parsed) && parsed > 0) {
+    treeRowHeight.value = parsed
+    return
+  }
+  const sample = scroll.querySelector<HTMLElement>('.tree-body .tree-row')
+  const measured = sample?.getBoundingClientRect().height ?? 0
+  if (measured > 0) treeRowHeight.value = measured
+}
 const TREE_OVERSCAN = 560
 type DisplayRow = TreeRow
 
@@ -288,18 +318,22 @@ const displayRows = computed<DisplayRow[]>(() => {
   return rows.value
 })
 
-function displayRowHeight(row: DisplayRow): number {
-  return row.folder ? FOLDER_ROW_H : NOTE_ROW_H
+function displayRowHeight(_row?: DisplayRow): number {
+  return treeRowHeight.value
 }
 
-const rowOffsets = computed(() => {
+function treeOffsetsFor(rows: DisplayRow[]): number[] {
   const out: number[] = []
   let top = 0
-  for (const row of displayRows.value) {
+  for (const row of rows) {
     out.push(top)
     top += displayRowHeight(row)
   }
   return out
+}
+
+const rowOffsets = computed(() => {
+  return treeOffsetsFor(displayRows.value)
 })
 
 const totalHeight = computed(() => {
@@ -309,6 +343,229 @@ const totalHeight = computed(() => {
 
 const treeScrollTop = ref(0)
 const treeViewport = ref(0)
+
+// Virtual rows are position:absolute-ish (translated window), so the browser's
+// native scroll anchoring can pick a row that is about to be recycled and then
+// fight the virtual window. Keep one explicit row anchor instead: capture the
+// first visible row before a model update, then put it back at the same screen
+// position after Vue patches the tree.
+type TreeAnchor = {
+  key: string
+  viewportTop: number
+  oldIndex: number
+  oldKeys: string[]
+  oldOffsets: number[]
+  oldScrollTop: number
+  oldBase: number
+}
+let treeAnchor: TreeAnchor | null = null
+let treeAnchorScheduled = false
+let treeAnchorClearTimer = 0
+let treeAnchorProgrammaticScroll = false
+let treeAnchorSuppressedUntil = 0
+
+function suppressTreeAnchor(ms = 220): void {
+  releaseTreeAnchor()
+  releaseUpAnchor()
+  treeAnchorSuppressedUntil = Math.max(treeAnchorSuppressedUntil, performance.now() + ms)
+}
+
+function treeAnchorActive(): boolean {
+  return (
+    performance.now() >= treeAnchorSuppressedUntil &&
+    grouping.value === 'folder' &&
+    !filtering.value &&
+    !newOnly.value
+  )
+}
+
+function captureTreeAnchor(rows: DisplayRow[] = displayRows.value): void {
+  // Several reactive patches (notes + folders + selection) can land in one
+  // flush. Keep the first pre-patch capture so every restore is measured
+  // against the DOM and row model the user actually saw.
+  if (treeAnchor) return
+  if (!treeAnchorActive()) {
+    treeAnchor = null
+    return
+  }
+  const scroll = treeScrollRef.value
+  const body = treeRef.value
+  if (!scroll || !body) return
+  const sr = scroll.getBoundingClientRect()
+  const visible = [...scroll.querySelectorAll<HTMLElement>('.tree-body [data-key]')]
+    .map((el) => ({
+      key: el.dataset.key || '',
+      note: el.classList.contains('note-row'),
+      rect: el.getBoundingClientRect(),
+    }))
+    .filter((row) => row.key && row.rect.bottom > sr.top + 1 && row.rect.top < sr.bottom - 1)
+    .sort((a, b) => a.rect.top - b.rect.top)
+  // A row clipped by a fraction of a pixel at the top is still "visible", but
+  // anchoring it pins a header the user cannot really read while the notes
+  // below re-sort. Prefer the first readable note row: folder headers can stay
+  // put while a note that re-sorts below them still shifts the text being read.
+  const first =
+    visible.find((row) => row.note && row.rect.top >= sr.top) ??
+    visible.find((row) => row.note && row.rect.bottom >= sr.top + 8) ??
+    visible.find((row) => row.note) ??
+    visible.find((row) => row.rect.top >= sr.top) ??
+    visible[0]
+  if (!first) {
+    treeAnchor = null
+    return
+  }
+  treeAnchor = {
+    key: first.key,
+    viewportTop: first.rect.top - sr.top,
+    oldIndex: rows.findIndex((row) => row.key === first.key),
+    oldKeys: rows.map((row) => row.key),
+    oldOffsets: treeOffsetsFor(rows),
+    oldScrollTop: scroll.scrollTop,
+    oldBase: body.getBoundingClientRect().top - sr.top + scroll.scrollTop,
+  }
+  window.clearTimeout(treeAnchorClearTimer)
+}
+
+function restoreTreeAnchor(): void {
+  const anchor = treeAnchor
+  if (!anchor || !treeAnchorActive()) return
+  const scroll = treeScrollRef.value
+  const body = treeRef.value
+  if (!scroll || !body) return
+  let viewportTop = anchor.viewportTop
+  let index = displayRows.value.findIndex((row) => row.key === anchor.key)
+  // Deleting the row that was under the pointer is a normal operation, not a
+  // reason to yank the whole list upward. Pin the first surviving row that used
+  // to sit at or below the anchor to the screen position it had before the
+  // patch, so single deletes, batch deletes and whole-folder removals all leave
+  // the remaining rows exactly where the user was reading.
+  if (index < 0) {
+    const newKeys = displayRows.value.map((row) => row.key)
+    for (let old = Math.max(0, anchor.oldIndex + 1); old < anchor.oldKeys.length; old++) {
+      const next = newKeys.indexOf(anchor.oldKeys[old])
+      if (next >= 0) {
+        index = next
+        viewportTop = anchor.oldBase + anchor.oldOffsets[old] - anchor.oldScrollTop
+        break
+      }
+    }
+    if (index < 0) {
+      for (let old = Math.min(anchor.oldIndex - 1, anchor.oldKeys.length - 1); old >= 0; old--) {
+        const prev = newKeys.indexOf(anchor.oldKeys[old])
+        if (prev >= 0) {
+          index = prev
+          viewportTop = anchor.oldBase + anchor.oldOffsets[old] - anchor.oldScrollTop
+          break
+        }
+      }
+    }
+  }
+  if (index < 0) return
+  const base = body.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop
+  const top = base + rowOffsets.value[index]
+  const desired = Math.max(
+    0,
+    Math.min(scroll.scrollHeight - scroll.clientHeight, top - viewportTop),
+  )
+  if (Math.abs(desired - scroll.scrollTop) < 0.5) return
+  treeAnchorProgrammaticScroll = true
+  scroll.scrollTop = desired
+  treeScrollTop.value = scroll.scrollTop
+  requestAnimationFrame(() => {
+    treeAnchorProgrammaticScroll = false
+  })
+}
+
+function releaseTreeAnchor(): void {
+  treeAnchor = null
+  window.clearTimeout(treeAnchorClearTimer)
+}
+
+function scheduleTreeAnchorRestore(): void {
+  if (!treeAnchor || treeAnchorScheduled) return
+  treeAnchorScheduled = true
+  void nextTick(() => {
+    treeAnchorScheduled = false
+    restoreTreeAnchor()
+    // Keep the pre-burst snapshot through follow-up patches (a batch delete
+    // removes files one by one). Release shortly after the model settles, or
+    // immediately when the user scrolls.
+    window.clearTimeout(treeAnchorClearTimer)
+    treeAnchorClearTimer = window.setTimeout(releaseTreeAnchor, 500)
+  })
+}
+
+function captureTreeAnchorFor(action: () => void): void {
+  captureTreeAnchor()
+  action()
+  scheduleTreeAnchorRestore()
+}
+
+// The UP view is not virtualised, but its rows are ordinary flow elements that
+// the browser cannot anchor through a full re-sort: changing 视频时间 reverses
+// every row inside a group, so the note under the cursor moves by several rows
+// while native scroll anchoring keeps the offset unchanged. Pin the first
+// visible UP row by key for the duration of the patch burst instead.
+type UpAnchor = { key: string; viewportTop: number }
+let upAnchor: UpAnchor | null = null
+let upAnchorScheduled = false
+let upAnchorClearTimer = 0
+
+function captureUpAnchor(): void {
+  if (upAnchor) return
+  if (grouping.value !== 'up' || filtering.value || newOnly.value) return
+  const scroll = treeScrollRef.value
+  if (!scroll) return
+  const sr = scroll.getBoundingClientRect()
+  const visible = [...scroll.querySelectorAll<HTMLElement>('.up-view [data-key]')]
+    .map((el) => ({ key: el.dataset.key || '', rect: el.getBoundingClientRect() }))
+    .filter((row) => row.key && row.rect.bottom > sr.top + 1 && row.rect.top < sr.bottom - 1)
+    .sort((a, b) => a.rect.top - b.rect.top)
+  const first = visible.find((row) => row.rect.top >= sr.top) ?? visible.find((row) => row.rect.bottom >= sr.top + 8) ?? visible[0]
+  if (!first) return
+  upAnchor = { key: first.key, viewportTop: first.rect.top - sr.top }
+  window.clearTimeout(upAnchorClearTimer)
+}
+
+function restoreUpAnchor(): void {
+  const anchor = upAnchor
+  if (!anchor) return
+  if (grouping.value !== 'up' || filtering.value || newOnly.value) {
+    releaseUpAnchor()
+    return
+  }
+  const scroll = treeScrollRef.value
+  if (!scroll) return
+  const el = scroll.querySelector<HTMLElement>(`.up-view [data-key="${CSS.escape(anchor.key)}"]`)
+  if (!el) {
+    releaseUpAnchor()
+    return
+  }
+  const delta = el.getBoundingClientRect().top - scroll.getBoundingClientRect().top - anchor.viewportTop
+  if (Math.abs(delta) < 0.5) return
+  treeAnchorProgrammaticScroll = true
+  scroll.scrollTop += delta
+  treeScrollTop.value = scroll.scrollTop
+  requestAnimationFrame(() => {
+    treeAnchorProgrammaticScroll = false
+  })
+}
+
+function releaseUpAnchor(): void {
+  upAnchor = null
+  window.clearTimeout(upAnchorClearTimer)
+}
+
+function scheduleUpAnchorRestore(): void {
+  if (!upAnchor || upAnchorScheduled) return
+  upAnchorScheduled = true
+  void nextTick(() => {
+    upAnchorScheduled = false
+    restoreUpAnchor()
+    window.clearTimeout(upAnchorClearTimer)
+    upAnchorClearTimer = window.setTimeout(releaseUpAnchor, 500)
+  })
+}
 
 function offsetAt(y: number): number {
   const offsets = rowOffsets.value
@@ -360,7 +617,15 @@ function ensureRowVisible(key: string, center = false): void {
 
 function onTreeScroll(): void {
   const el = treeScrollRef.value
-  if (el) treeScrollTop.value = el.scrollTop
+  if (!el) return
+  treeScrollTop.value = el.scrollTop
+  // A real user scroll is an explicit navigation; stop re-pinning the burst
+  // anchor so the list does not fight the wheel. Programmatic scrollTop writes
+  // from restoreTreeAnchor are ignored for one frame.
+  if (!treeAnchorProgrammaticScroll) {
+    releaseTreeAnchor()
+    releaseUpAnchor()
+  }
 }
 
 // Whether any part of a row is inside the tree viewport. External navigation
@@ -495,9 +760,17 @@ function expandAll(paths: string[]): void {
 }
 
 function toggleAll(): void {
+  // Expand/collapse-all is a structure-level view change. Anchoring a note
+  // that sits near the bottom edge (while the top shows collapsed folders)
+  // would scroll the list thousands of pixels just to keep that note glued in
+  // place. Reset to the top once, like switching grouping, and suppress the
+  // row anchor for this patch.
+  suppressTreeAnchor()
   const next = allCollapsed.value ? new Set<string>() : new Set(folderPaths(tree.value))
   collapsed.value = next
   persist(COLLAPSED_KEY, [...next])
+  if (treeScrollRef.value) treeScrollRef.value.scrollTop = 0
+  treeScrollTop.value = 0
 }
 
 const TREE_MOVE = { duration: 300, easing: 'cubic-bezier(.19, 1, .22, 1)' }
@@ -606,6 +879,7 @@ function toggleFolder(path: string, key = `d:${path}`): void {
   setContextFolder(path)
   const wasCollapsed = collapsed.value.has(path)
   const before = captureTreeRows()
+  suppressTreeAnchor(TREE_MOVE.duration + 80)
   const index = rows.value.findIndex((row) => row.key === key)
   const depth = rows.value[index]?.depth ?? 0
   const removed = new Set<string>()
@@ -903,6 +1177,7 @@ function toggleSortPop(): void {
 }
 
 function setGrouping(value: Grouping): void {
+  suppressTreeAnchor()
   grouping.value = value
   persist(GROUPING_KEY, value)
   if (value === 'up') newOnly.value = false
@@ -925,11 +1200,13 @@ function toggleUpGroup(name: string): void {
 }
 
 function togglePin(id: string): void {
-  const next = pinned.value.includes(id)
-    ? pinned.value.filter((item) => item !== id)
-    : [...pinned.value, id]
-  pinned.value = next
-  persist(PINNED_KEY, next)
+  captureTreeAnchorFor(() => {
+    const next = pinned.value.includes(id)
+      ? pinned.value.filter((item) => item !== id)
+      : [...pinned.value, id]
+    pinned.value = next
+    persist(PINNED_KEY, next)
+  })
 }
 
 function isPinned(id: string): boolean {
@@ -937,11 +1214,14 @@ function isPinned(id: string): boolean {
 }
 
 function togglePinnedOpen(): void {
-  pinnedOpen.value = !pinnedOpen.value
+  captureTreeAnchorFor(() => {
+    pinnedOpen.value = !pinnedOpen.value
+  })
   persist(PINNED_OPEN_KEY, pinnedOpen.value)
 }
 
 function toggleNewOnly(): void {
+  suppressTreeAnchor()
   newOnly.value = !newOnly.value
   if (newOnly.value) {
     query.value = ''
@@ -1609,8 +1889,10 @@ onMounted(() => {
   window.addEventListener('yb-new-folder', onNewFolder)
   const el = treeScrollRef.value
   if (el) {
+    measureTreeRowHeight()
     treeViewport.value = el.clientHeight
     treeResizeObserver = new ResizeObserver(() => {
+      measureTreeRowHeight()
       const height = el.clientHeight
       if (height !== treeViewport.value) treeViewport.value = height
     })
@@ -1620,6 +1902,8 @@ onMounted(() => {
   // scroll container. Re-run once refs are mounted so a cold start still
   // lands on the note currently open in the reading pane.
   void nextTick(() => {
+    measureTreeRowHeight()
+    suppressTreeAnchor(400)
     revealedFor = ''
     revealActiveNote()
   })
@@ -1651,6 +1935,7 @@ watch(
 )
 
 watch(query, (value) => {
+  suppressTreeAnchor(260)
   if (treeScrollRef.value) treeScrollRef.value.scrollTop = 0
   treeScrollTop.value = 0
   selectedKeys.value = new Set()
@@ -1699,6 +1984,9 @@ function revealActiveNote(): void {
   const note = props.notes.find((item) => item.id === id)
   if (!note) return
   revealedFor = id
+  // A note switch may expand ancestors or scroll to an off-screen row; that is
+  // an explicit navigation, not a data refresh to anchor against.
+  suppressTreeAnchor(400)
   setContextFolder(parentOf(note.relPath))
   expandAll(ancestorPaths(note.relPath))
   void nextTick(() => {
@@ -1713,6 +2001,27 @@ watch(
   () => [props.activeId, props.notes, grouping.value] as const,
   () => revealActiveNote(),
   { immediate: true },
+)
+
+// Data refreshes (index idle, watcher deltas, rename/move, delete/undo) replace
+// the row model. Capture before the patch and restore after it so the user's
+// reading position survives insertions, removals and re-sorts above the viewport.
+watch(
+  displayRows,
+  (_rows, prevRows) => {
+    captureTreeAnchor(prevRows)
+    scheduleTreeAnchorRestore()
+  },
+  { flush: 'pre' },
+)
+
+watch(
+  upGroups,
+  () => {
+    captureUpAnchor()
+    scheduleUpAnchorRestore()
+  },
+  { flush: 'pre' },
 )
 </script>
 
@@ -1832,17 +2141,10 @@ watch(
       </div>
     </div>
 
-    <div v-if="indexVisible" class="index-state" :class="`is-${indexStatus?.state}`">
-      <div class="index-line">
-        <span>{{ indexLabel }}</span>
-        <span v-if="indexPct !== null" class="index-pct">{{ indexPct }}%</span>
-      </div>
-      <div class="index-track"><i :style="{ width: `${indexPct ?? 0}%` }" /></div>
-    </div>
-
     <div
       ref="treeScrollRef"
       class="tree-scroll side-scroll"
+      :class="{ 'is-virtual-tree': grouping === 'folder' && !filtering && !newOnly }"
       @scroll.passive="onTreeScroll"
       @dragover="onTreeDragOver"
       @click.self="clearSelection"
@@ -2176,6 +2478,7 @@ watch(
               v-for="note in group.notes"
               :key="note.id"
               class="tree-row note-row up-row"
+              :data-key="`n:${note.id}`"
               :class="{ 'is-active': note.id === activeId }"
               role="treeitem"
               tabindex="0"
@@ -2227,12 +2530,24 @@ watch(
       </button>
     </div>
 
-    <footer class="side-statusbar">
-      <span class="side-sync-state" :title="library.vault ?? ''">
-        <span class="side-vault-dot" :class="{ 'is-busy': indexVisible }"></span>
-        {{ indexVisible ? '正在整理索引' : '已同步' }}
+    <footer
+      class="side-statusbar"
+      :class="{ 'is-indexing': indexVisible, 'is-error': indexError }"
+      :style="{ '--index-progress': String(indexProgress) }"
+      :title="indexError ? indexDetail : ''"
+    >
+      <span class="side-sync-state" :title="indexError ? indexDetail : (library.vault ?? '')">
+        <span class="side-vault-dot" :class="{ 'is-busy': indexVisible, 'is-error': indexError }"></span>
+        {{ indexVisible ? indexPhase : '已同步' }}
       </span>
-      <span>{{ indexVisible ? (indexPct !== null ? `${indexPct}%` : '…') : `${notes.length} 篇` }}</span>
+      <button
+        v-if="indexError"
+        type="button"
+        class="side-status-link"
+        title="在设置中查看索引错误"
+        @click="router.push('/settings/storage')"
+      >查看</button>
+      <span v-else class="side-status-meta">{{ indexVisible ? indexDetail : `${notes.length} 篇` }}</span>
     </footer>
 
     <Teleport to="body">
