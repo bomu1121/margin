@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { RotateCcw } from 'lucide-vue-next'
+import { Check, RotateCcw } from 'lucide-vue-next'
 
 import {
+  DEFAULT_SELECTION_COLOR,
   READING_FONT_OPTIONS,
   READING_LEADING_OPTIONS,
   READING_MEASURE_OPTIONS,
+  READING_SELECTION_OPTIONS,
   READING_SIZE_OPTIONS,
   reading,
   readingLeading,
@@ -22,8 +24,18 @@ const previewStyle = computed<Record<string, string>>(() => ({
 }))
 
 const isDefault = computed(() =>
-  reading.size === 'standard' && reading.leading === 'normal' && reading.measure === 'wide' && reading.font === 'serif',
+  reading.size === 'standard' &&
+  reading.leading === 'normal' &&
+  reading.measure === 'wide' &&
+  reading.font === 'serif' &&
+  reading.selection === 'theme' &&
+  reading.selectionColor === DEFAULT_SELECTION_COLOR,
 )
+
+function pickSelectionColor(color: string): void {
+  reading.selection = 'custom'
+  reading.selectionColor = color
+}
 </script>
 
 <template>
@@ -97,6 +109,52 @@ const isDefault = computed(() =>
             :aria-pressed="reading.font === option.id"
             @click="reading.font = option.id"
           >{{ option.label }}</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="settings-group">
+      <div class="settings-group-head">
+        <h2>划词底色</h2>
+        <p>鼠标划过正文、选中文字时的高亮颜色。只影响阅读视图，既有的标注颜色不变。</p>
+      </div>
+
+      <div class="settings-row">
+        <div class="settings-row-copy">
+          <b>选区颜色</b>
+          <span>默认跟随主题的赭石；也可以自己取一个颜色。</span>
+        </div>
+        <div class="settings-selection-colors" role="radiogroup" aria-label="划词底色">
+          <button
+            v-for="option in READING_SELECTION_OPTIONS"
+            :key="option.id"
+            type="button"
+            role="radio"
+            class="settings-color-swatch"
+            :style="{ '--swatch': option.color }"
+            :class="{ 'is-active': reading.selection === option.id }"
+            :aria-checked="reading.selection === option.id"
+            :aria-label="option.label"
+            :title="option.label"
+            @click="reading.selection = option.id"
+          >
+            <Check v-if="reading.selection === option.id" :size="12" :stroke-width="2.6" aria-hidden="true" />
+          </button>
+          <label
+            class="settings-color-pick"
+            :class="{ 'is-active': reading.selection === 'custom' }"
+            :style="{ '--pick': reading.selectionColor }"
+            title="自定义选区颜色"
+            @click="reading.selection = 'custom'"
+          >
+            <input
+              type="color"
+              :value="reading.selectionColor"
+              aria-label="自定义选区颜色"
+              @input="pickSelectionColor(($event.target as HTMLInputElement).value)"
+            />
+            <Check v-if="reading.selection === 'custom'" :size="12" :stroke-width="2.6" aria-hidden="true" />
+          </label>
         </div>
       </div>
     </section>

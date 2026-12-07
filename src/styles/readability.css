@@ -50,6 +50,7 @@
 .tag-row,
 .mode button,
 .q-clear { font-size: var(--fs-meta); }
+
 .gloss-cat,
 .gloss-head span,
 .graph-actions,
@@ -275,4 +276,15 @@
 .doc-main .prose .step-k.is-note { color: var(--gold); }
 .doc-main .prose .step-k.is-link,
 .doc-main .prose .step-k.is-cmd { color: var(--ink-3); }
+
+/* Reader selection tint. The base stylesheet paints every selection with the
+ * theme gold; notes use the user's "划词底色" instead. Scoped to reading
+ * surfaces so the rest of the shell keeps its own selection treatment. */
+.doc ::selection,
+.doc::selection,
+.source-reader ::selection,
+.source-reader::selection {
+  background: color-mix(in srgb, var(--reader-selection, var(--gold)) 24%, transparent);
+  color: var(--ink);
+}
 

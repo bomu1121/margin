@@ -456,6 +456,89 @@
   color: var(--shell-ink-3);
 }
 
+.settings-selection-colors {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+}
+
+.settings-color-swatch,
+.settings-color-pick {
+  position: relative;
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--shell-border);
+  border-radius: 50%;
+  background: var(--swatch);
+  color: var(--shell-surface);
+  cursor: pointer;
+}
+
+.settings-color-swatch {
+  background: color-mix(in srgb, var(--swatch) 32%, var(--shell-surface));
+}
+
+.settings-color-swatch::after {
+  position: absolute;
+  inset: 3px;
+  border: 1px solid color-mix(in srgb, var(--swatch) 48%, transparent);
+  border-radius: inherit;
+  content: '';
+}
+
+.settings-color-swatch svg,
+.settings-color-pick svg {
+  position: relative;
+  z-index: 1;
+  color: color-mix(in srgb, var(--swatch, var(--pick)) 72%, var(--shell-ink));
+}
+
+.settings-color-pick {
+  background: conic-gradient(#d95f6a, #d5a62f, #4f9d6d, #4a85d8, #a469c4, #d95f6a);
+}
+
+.settings-color-pick::before {
+  position: absolute;
+  inset: 4px;
+  border-radius: inherit;
+  background: var(--pick);
+  content: '';
+}
+
+.settings-color-pick svg {
+  color: color-mix(in srgb, var(--pick) 72%, var(--shell-ink));
+}
+
+.settings-color-pick input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.settings-color-swatch:hover,
+.settings-color-pick:hover {
+  border-color: var(--shell-border-strong);
+}
+
+.settings-color-swatch.is-active,
+.settings-color-pick.is-active {
+  border-color: var(--shell-ink-2);
+  box-shadow: 0 0 0 2px var(--shell-surface), 0 0 0 3px var(--shell-border-strong);
+}
+
+.settings-color-swatch:focus-visible,
+.settings-color-pick:focus-within {
+  outline: 2px solid var(--shell-accent, var(--blue));
+  outline-offset: 2px;
+}
+
 /* ---------- tabs, search results and small states ---------- */
 
 .settings-tabs {
