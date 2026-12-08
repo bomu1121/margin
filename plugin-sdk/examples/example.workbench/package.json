@@ -1,0 +1,25 @@
+{
+  "name": "example.workbench",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "最小可运行面板：跟随宿主主题，用插件私有存储保存一份只读清单。",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "verify": "npm run typecheck && npm run sdk:check && npm run build && node tools/verify.mjs",
+    "install:local": "npm run build && node tools/install-local.mjs",
+    "package": "npm run build && node tools/package.mjs",
+    "sdk:check": "node tools/check-sdk.mjs"
+  },
+  "dependencies": {
+    "preact": "^10.25.4"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "^2.9.2",
+    "fflate": "^0.8.4",
+    "typescript": "~5.7.3",
+    "vite": "^6.0.7"
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "id": "example.workbench",
+  "name": "Example Workbench",
+  "version": "0.1.0",
+  "apiVersion": 2,
+  "minAppVersion": "0.1.0",
+  "description": "最小可运行面板：跟随宿主主题，用插件私有存储保存一份只读清单。",
+  "author": "yebian",
+  "license": "MIT",
+  "features": [
+    "跟随宿主主题和激活状态",
+    "用 storage:readwrite 保存自己的清单，不碰笔记正文",
+    "不访问 Git、资源监控或网络",
+    "独立页面使用 SDK fixtures，安装后走真实宿主 storage"
+  ],
+  "main": "main.js",
+  "permissions": [
+    "storage:readwrite"
+  ],
+  "panels": [
+    {
+      "id": "workbench",
+      "title": "Example Workbench",
+      "url": "https://example.invalid/",
+      "local": "index.html",
+      "width": 1280,
+      "height": 800,
+      "context": "workbench",
+      "capabilities": [],
+      "fields": []
+    }
+  ]
+}
