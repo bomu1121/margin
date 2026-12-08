@@ -1,5 +1,10 @@
 // Wensu panel SDK. Copy this file into your plugin; it has no dependencies.
 //
+// SDK_VERSION tracks this file, not the host app version. Host `apiVersion: 2`
+// accepts SDK 1.x; the host's tools/sync-plugin-sdk.mjs writes sdk.lock.json
+// beside every plugin copy so CI can detect a hand-edited or stale SDK.
+export const SDK_VERSION = '1.1.0'
+//
 // The host loads a panel in an iframe, then speaks a small `pane:` protocol:
 //   iframe -> host  pane:ready | pane:painted | pane:rpc | pane:cancel | pane:close
 //   host -> iframe  pane:theme | pane:active | pane:rpc-progress | pane:rpc-result

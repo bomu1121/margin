@@ -17,7 +17,9 @@
     "measure:resources": "node tools/measure-resources.mjs",
     "sync:force-push": "node --experimental-sqlite --no-warnings tools/force-push.cjs",
     "sync:push-baseline": "node --experimental-sqlite --no-warnings tools/push-baseline.cjs",
-    "eval:chat": "node --no-warnings tools/eval-chat-retrieval.mjs"
+    "eval:chat": "node --no-warnings tools/eval-chat-retrieval.mjs",
+    "sdk:sync": "node tools/sync-plugin-sdk.mjs",
+    "sdk:check": "node tools/sync-plugin-sdk.mjs --check"
   },
   "dependencies": {
     "@fontsource/bricolage-grotesque": "^5.3.0",
