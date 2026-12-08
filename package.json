@@ -19,7 +19,8 @@
     "sync:push-baseline": "node --experimental-sqlite --no-warnings tools/push-baseline.cjs",
     "eval:chat": "node --no-warnings tools/eval-chat-retrieval.mjs",
     "sdk:sync": "node tools/sync-plugin-sdk.mjs",
-    "sdk:check": "node tools/sync-plugin-sdk.mjs --check"
+    "sdk:check": "node tools/sync-plugin-sdk.mjs --check",
+    "create:plugin": "node plugin-sdk/create-wensu-plugin/bin.mjs"
   },
   "dependencies": {
     "@fontsource/bricolage-grotesque": "^5.3.0",

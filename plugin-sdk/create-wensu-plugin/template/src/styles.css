@@ -1,0 +1,119 @@
+:root {
+  --pane-bg: #f6f1e7;
+  --pane-surface: #fffaf0;
+  --pane-text: #22201c;
+  --pane-muted: #6b645a;
+  --pane-line: #d8cdbb;
+  --pane-accent: #1f6f5c;
+  color-scheme: light dark;
+  font-family: "Sora", "Segoe UI", system-ui, sans-serif;
+}
+
+:root[data-mode='dark'] {
+  --pane-bg: #161513;
+  --pane-surface: #211f1b;
+  --pane-text: #f2ece0;
+  --pane-muted: #a8a093;
+  --pane-line: #3a352d;
+  --pane-accent: #7fd3b6;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--pane-bg);
+  color: var(--pane-text);
+}
+
+.shell {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 40px 28px 56px;
+}
+
+.eyebrow {
+  margin: 0 0 8px;
+  color: var(--pane-accent);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(30px, 5vw, 52px);
+  line-height: 1.05;
+}
+
+.meta {
+  margin: 10px 0 0;
+  color: var(--pane-muted);
+  font-size: 14px;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 28px 0;
+  color: var(--pane-muted);
+  font-size: 13px;
+}
+
+button {
+  border: 1px solid var(--pane-line);
+  border-radius: 999px;
+  padding: 9px 16px;
+  background: var(--pane-surface);
+  color: var(--pane-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:hover { border-color: var(--pane-accent); }
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.card {
+  border: 1px solid var(--pane-line);
+  border-radius: 18px;
+  padding: 20px;
+  background: var(--pane-surface);
+}
+
+.card h2 { margin: 0 0 8px; font-size: 17px; }
+.card p { margin: 0 0 16px; color: var(--pane-muted); line-height: 1.6; }
+
+.tag {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 3px 9px;
+  background: color-mix(in srgb, var(--pane-accent) 14%, transparent);
+  color: var(--pane-accent);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+footer {
+  margin-top: 30px;
+  padding-top: 18px;
+  border-top: 1px solid var(--pane-line);
+  color: var(--pane-muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+code {
+  border-radius: 4px;
+  padding: 1px 5px;
+  background: color-mix(in srgb, var(--pane-line) 45%, transparent);
+  color: var(--pane-text);
+}

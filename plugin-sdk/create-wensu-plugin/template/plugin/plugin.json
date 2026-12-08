@@ -1,0 +1,29 @@
+{
+  "id": "{{PLUGIN_ID}}",
+  "name": "{{PLUGIN_NAME}}",
+  "version": "0.1.0",
+  "apiVersion": 2,
+  "minAppVersion": "0.1.0",
+  "description": "{{DESCRIPTION}}",
+  "author": "{{AUTHOR}}",
+  "license": "MIT",
+  "features": [
+    "最小可运行面板：主题、激活状态和本地 fixture",
+    "内置 SDK 版本校验、构建检查、ZIP 打包和本地安装脚本"
+  ],
+  "main": "main.js",
+  "permissions": [],
+  "panels": [
+    {
+      "id": "workbench",
+      "title": "{{PLUGIN_NAME}}",
+      "url": "https://example.invalid/",
+      "local": "index.html",
+      "width": 1280,
+      "height": 800,
+      "context": "workbench",
+      "capabilities": [],
+      "fields": []
+    }
+  ]
+}
