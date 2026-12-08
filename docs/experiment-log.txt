@@ -6962,3 +6962,9 @@ pm run build 通过（main **852.96 kB / gzip 281.94 kB**、CSS **456.26 kB / gz
 - **方案**：新增 `docs/PLUGIN_M4_PLAN.md`，写明 catalog v1 schema、索引托管、Rust command、安装链路、Ed25519 载荷与密钥环、市场信息架构、CSP 截图边界、文件地图、两天执行顺序和完成定义。
 - **基线**：功能提交 `cf54689`，SDK 1.2.0 / `4e20c9984765`；三个插件仓库 SDK 同步提交已推送。M4 代码尚未开始，文档不把方案写成已实现。
 - **边界**：本轮不做评分、评论、下载量、后台自动更新、WASM/sidecar；未签名手动 ZIP 保留但明确标记，市场安装强制签名。
+2026-12-09 — P418 插件面板首屏去假骨架
+
+- **问题**：`PluginPanelHost` 对 `context: "workbench"` 的 GitPane、CommonPages、ResourcePane、WeekPane 统一盖 `PluginPaneBoot` 通用假卡片，并等 `pane:painted` 后再延迟 120ms 才显示 iframe，2.5s 超时兜底。热打开实测骨架存在约 **404ms**；这不是网络或插件渲染慢，而是宿主主动隐藏了插件自己的首屏。
+- **修正**：删除 `src/components/PluginPaneBoot.vue`、workbench boot 导入、浮层和 paint/reveal/generation timer。iframe 直接显示；`pane:painted` 只调用 `markPanelMetricLoaded()`。保留宿主与 iframe 的中性背景，避免深色模式白闪。路由级四个 Boot 组件保留，用于插件列表元数据未就绪时的路由页，不是面板浮层。
+- **验证**：`npm run build` 通过（main 909.52kB / gzip 298.42kB，CSS 492.33kB / gzip 75.68kB）。真实 dev WebView2 1764×1100：四个面板 `.pane-boot` 均为 0，iframe 进入 DOM 约 1–7ms；CommonPages 约 80ms 出现真实布局；深色模式 0ms 中性深底、80ms 真实布局，无白闪。截图 `shots/p418-*` 仅本地验收。
+- **边界**：仍有 iframe 启动和插件自身首屏的极短过渡；插件首屏拉数据时应自己显示加载态。不是“零加载”，而是不再用通用假内容覆盖真实面板。

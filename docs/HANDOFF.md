@@ -7,6 +7,10 @@
 
 ## 1. 当前状态
 
+- **插件面板首屏去假骨架（2026-12-09，P418）**：`PluginPanelHost` 对四个 workbench 面板统一盖了一层通用假卡片骨架，并等插件 `pane:painted` 后再延迟 120ms 才显示 iframe，2.5s 超时兜底。实测热打开骨架约 **404ms**，原因是宿主主动隐藏真实 iframe，不是插件或网络慢。现已删除 `PluginPaneBoot.vue`、workbench boot 导入/浮层与相关 timer，iframe 立即显示，`pane:painted` 只用于标记指标加载完成；宿主与 iframe 仍保留中性背景，避免深色模式白闪。
+  - **验证**：`npm run build` 通过（main **909.52kB / gzip 298.42kB**，CSS **492.33kB / gzip 75.68kB**）。真实 dev WebView2 在 1764×1100 下四个面板（CommonPages / GitPane / ResourcePane / WeekPane）均 `.pane-boot` 为 **0**，iframe 进入 DOM 约 **1–7ms**；CommonPages 约 **80ms** 出现真实布局；深色模式 0ms 为中性深底、80ms 为真实布局，无白闪。截图 `shots/p418-*` 仅本地验收，不提交。
+  - **边界**：仍有 iframe 启动和插件自身首屏的极短过渡，但不再出现覆盖真实面板的通用假内容；插件若首屏要拉数据，应自己负责加载态。路由级 `GitPaneBoot` / `CommonPagesBoot` / `ResourcePaneBoot` / `WeekPaneBoot` 保留，用于插件列表元数据未就绪时的路由页，不是本次移除的面板浮层。
+
 - **SDK 存储与浏览器 helper（2026-12-09，P416）**：`plugin-sdk/wensu-pane.ts` 升到 **1.2.0**，新增 `pane.storage.get(key)` / `pane.storage.set(key, value)` 与 `pane.browser.open(url)`，分别走宿主已有的 `host:storage-get` / `host:storage-set` / `host:browser-open`。`wensu-pane-mock.ts` 同步实现：独立页面用 `localStorage` / `window.open`；`mock-smoke.mjs` 已覆盖存储与浏览器调用。
   - **验证**：SDK 哈希 `4e20c9984765`；`npm run sdk:check` 三仓库 ok；`node plugin-sdk/test/mock-smoke.mjs` 通过；gitpane / resourcepane / weekpane 的 `npm run verify` 均通过（gitpane 需 `YEBIAN_ROOT=D:\Develop\margin`）。三个插件仓库的 SDK 副本和 `sdk.lock.json` 已同步并推送：gitpane `838ebab`、resourcepane `ae7d8bd`、weekpane `01f8b00`。
   - **边界**：`storage` 只读写当前插件 id 的 `.storage/<id>.json`，key 1–128 字节，value 必须是字符串；`browser.open` 需要 `browser:open`，打开后宿主会关闭当前面板。SDK 1.2.0 仍是 1.x，宿主 `apiVersion: 2` 兼容。

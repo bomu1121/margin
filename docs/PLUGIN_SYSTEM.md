@@ -579,4 +579,12 @@ P405 参考 VS Code Marketplace、Obsidian Community、Raycast、Chrome Web Stor
 - **验证**：真实 dev WebView2 在开发入口与打包站点两条路径都跑通添加、落盘、关闭重开恢复；生产产物 JS 36.40 kB / gzip 14.19 kB，CSS 2.57 kB / gzip 0.92 kB。验收后卸载插件、删除私有存储并停止 Vite，插件列表回到 5 个。
 - **边界**：只演示私有存储，不包含命令、Git、AI 或网络；正式发布前必须删除 `devPaneUrl`，补 `repository` / `registry` 后才能作为可分发包。
 
+## 28. 面板首屏去假骨架（2026-12-09，P418）
+
+- **问题**：`PluginPanelHost` 对所有 `context: "workbench"` 面板统一覆盖 `PluginPaneBoot` 通用假卡片，并等插件 `pane:painted` 后再延迟 120ms 才显示 iframe，2.5s 超时兜底。热打开实测骨架约 **404ms**；插件本身并不慢，是宿主主动隐藏了真实 iframe。
+- **修正**：删除 `PluginPaneBoot.vue`、workbench boot 导入/浮层与 paint/reveal/generation timer。iframe 直接显示，插件自己的首屏负责第一帧；`pane:painted` 现在只标记指标会话加载完成。宿主与 iframe 保留中性背景，深色模式不白闪。
+- **保留项**：`GitPaneBoot` / `CommonPagesBoot` / `ResourcePaneBoot` / `WeekPaneBoot` 仍用于对应路由页在插件列表元数据未就绪时的首屏，不属于本次移除的面板浮层。
+- **验证**：`npm run build` 通过（main 909.52kB / gzip 298.42kB，CSS 492.33kB / gzip 75.68kB）。真实 dev WebView2 1764×1100：四个面板 `.pane-boot` 均为 0，iframe 进入 DOM 约 1–7ms；CommonPages 约 80ms 显示真实布局；深色模式 0ms 中性深底、80ms 真实布局，无白闪。
+- **边界**：仍有 iframe 启动和插件自身首屏的极短过渡，但不是通用假内容；插件首屏若拉数据，应由插件自己显示加载态，而不是宿主用假卡片盖住。
+
 后续排期（四插件收口、剩余安装项、脚手架、签名与市场）见 [`PLUGIN_ROADMAP.md`](PLUGIN_ROADMAP.md)。

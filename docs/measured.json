@@ -5812,5 +5812,21 @@
       "devPaneUrl must be removed before release",
       "no repository/registry/signature yet; still not a marketplace package"
     ]
+  },
+  "pluginPanelBootRemoval20261209": {
+    "date": "2026-12-09",
+    "entry": "src/components/PluginPanelHost.vue",
+    "problem": "workbench panels were covered by a generic PluginPaneBoot fake skeleton until pane:painted plus a 120ms delay (2.5s timeout); hot open measured about 404ms of skeleton because the host hid the real iframe",
+    "implementation": "removed PluginPaneBoot.vue, workbench boot imports/overlay, paint/reveal/generation timers and markWorkbenchPainted; iframe renders immediately and pane:painted only marks the metric session loaded; neutral host/iframe background is kept for dark mode",
+    "verification": {
+      "build": "npm run build passed; main 909.52 kB / gzip 298.42 kB, CSS 492.33 kB / gzip 75.68 kB",
+      "live": "dev WebView2 at 1764x1100: CommonPages, GitPane, ResourcePane and WeekPane all had 0 .pane-boot nodes; iframe entered DOM in 1-7ms; CommonPages showed real layout at about 80ms; dark mode showed neutral dark at 0ms and real layout at 80ms with no white flash"
+    },
+    "limits": [
+      "a short iframe boot and plugin-owned first paint still exist; this is not zero-loading",
+      "plugins that fetch on first paint must own their loading state",
+      "route-level GitPaneBoot/CommonPagesBoot/ResourcePaneBoot/WeekPaneBoot remain for routes whose plugin list metadata is not ready",
+      "shots/p418-* are local verification artifacts and are not committed"
+    ]
   }
 }
