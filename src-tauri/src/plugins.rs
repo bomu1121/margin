@@ -5,10 +5,14 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 
+use futures_util::{future::join_all, StreamExt};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use serde_json::{json, Value};
 
 pub const API_VERSION: u32 = 2;
@@ -23,6 +27,9 @@ pub const MAX_SCREENSHOTS: usize = 3;
 pub const MAX_STORAGE_KEY_BYTES: usize = 128;
 pub const MAX_STORAGE_VALUE_BYTES: usize = 256 * 1024;
 pub const MAX_STORAGE_TOTAL_BYTES: usize = 1024 * 1024;
+const MAX_REGISTRY_BYTES: usize = 64 * 1024;
+const MAX_CHECKSUM_BYTES: u64 = 4 * 1024;
+const REGISTRY_TIMEOUT_SECS: u64 = 8;
 const MAX_STORAGE_FILE_BYTES: u64 = 2 * 1024 * 1024;
 pub const ALLOWED_PERMISSIONS: &[&str] = &[
     "notes:read",
@@ -76,6 +83,9 @@ pub struct PluginManifest {
     pub homepage: String,
     #[serde(default)]
     pub repository: String,
+    /// Optional HTTPS registry used by the plugin page's update check.
+    #[serde(default)]
+    pub registry: String,
     #[serde(default)]
     pub license: String,
     /// Minimum Wensu version, `x.y.z`. Empty means no requirement.
@@ -210,6 +220,7 @@ pub struct PluginInfo {
     pub author: String,
     pub homepage: String,
     pub repository: String,
+    pub registry: String,
     pub license: String,
     pub min_app_version: String,
     pub features: Vec<String>,
@@ -225,6 +236,9 @@ pub struct PluginInfo {
     pub commands: Vec<PluginCommand>,
     #[serde(default)]
     pub panels: Vec<PluginPanel>,
+    /// Version kept in the hidden `.previous-<id>` directory, if any.
+    #[serde(default)]
+    pub previous_version: String,
     pub error: String,
     pub path: String,
 }
@@ -235,6 +249,37 @@ pub struct PluginInstallResult {
     pub plugin: PluginInfo,
     pub replaced: bool,
     pub previous_version: String,
+    /// Permissions declared by the new manifest but not by the installed one.
+    pub added_permissions: Vec<String>,
+    /// Permissions declared by the installed manifest but not by the new one.
+    pub removed_permissions: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginUpdateStatus {
+    pub id: String,
+    pub name: String,
+    pub current_version: String,
+    pub latest_version: String,
+    pub update_available: bool,
+    pub compatible: bool,
+    pub min_app_version: String,
+    pub zip: String,
+    pub sha256: String,
+    pub source: String,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PluginRegistryEntry {
+    id: String,
+    version: String,
+    zip: String,
+    sha256: String,
+    #[serde(default)]
+    min_app_version: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -318,6 +363,7 @@ impl PluginManager {
                 author: String::new(),
                 homepage: String::new(),
                 repository: String::new(),
+                registry: String::new(),
                 license: String::new(),
                 min_app_version: String::new(),
                 features: Vec::new(),
@@ -332,6 +378,7 @@ impl PluginManager {
                 settings_values: json!({}),
                 commands: Vec::new(),
                 panels: Vec::new(),
+                previous_version: previous_plugin_version(&self.root, &dir_id),
                 error: String::new(),
                 path: dir.to_string_lossy().to_string(),
             };
@@ -363,6 +410,9 @@ impl PluginManager {
                 }
             };
             let mut info = info_from_manifest(&manifest, &dir);
+            if manifest.id == dir_id {
+                info.previous_version = previous_plugin_version(&self.root, &manifest.id);
+            }
             if info.error.is_empty() && manifest.id != dir_id {
                 info.error = format!("manifest id「{}」与目录名「{dir_id}」不一致", manifest.id);
             }
@@ -505,6 +555,11 @@ impl PluginManager {
 
     pub fn uninstall(&self, id: &str) -> Result<(), String> {
         validate_id(id)?;
+        let previous = previous_plugin_dir(&self.root, id);
+        if previous.exists() {
+            fs::remove_dir_all(&previous)
+                .map_err(|error| format!("删除上一版目录失败：{error}"))?;
+        }
         let dir = self.root.join(id);
         if dir.exists() {
             fs::remove_dir_all(&dir).map_err(|error| format!("删除插件目录失败：{error}"))?;
@@ -517,11 +572,18 @@ impl PluginManager {
     /// Installs or replaces a plugin from a ZIP. The archive may keep
     /// `plugin.json` at its root or wrap everything in one top-level folder
     /// (normally the plugin id). Only the plugin directory is replaced, so
-    /// `state.json` keeps enabled/permissions/settings.
-    pub fn install_zip(&self, path: &Path) -> Result<PluginInstallResult, String> {
+    /// `state.json` keeps enabled/permissions/settings. The replaced version is
+    /// kept in `.previous-<id>` for rollback; downgrades require an explicit
+    /// `allow_downgrade` so a test build cannot silently replace a newer one.
+    pub fn install_zip(
+        &self,
+        path: &Path,
+        allow_downgrade: bool,
+    ) -> Result<PluginInstallResult, String> {
         if path.extension().and_then(|value| value.to_str()).map(|value| value.eq_ignore_ascii_case("zip")) != Some(true) {
             return Err("请选择 .zip 插件包".into());
         }
+        verify_zip_checksum(path)?;
         let file = fs::File::open(path).map_err(|error| format!("打开 ZIP 失败：{error}"))?;
         let mut archive =
             zip::ZipArchive::new(file).map_err(|error| format!("不是有效的 ZIP：{error}"))?;
@@ -612,23 +674,68 @@ impl PluginManager {
             }
 
             let target = self.root.join(&manifest.id);
-            let previous_version = fs::read_to_string(target.join("plugin.json"))
-                .ok()
-                .and_then(|text| serde_json::from_str::<PluginManifest>(&text).ok())
-                .map(|value| value.version)
-                .unwrap_or_default();
+            let previous_version = read_plugin_version(&target).unwrap_or_default();
+            let previous_permissions = read_plugin_permissions(&target).unwrap_or_default();
+            let added_permissions = manifest
+                .permissions
+                .iter()
+                .filter(|permission| !previous_permissions.contains(permission))
+                .cloned()
+                .collect();
+            let removed_permissions = previous_permissions
+                .iter()
+                .filter(|permission| !manifest.permissions.contains(permission))
+                .cloned()
+                .collect();
+            if !previous_version.is_empty()
+                && version_cmp(&manifest.version, &previous_version) < 0
+                && !allow_downgrade
+            {
+                return Err(format!(
+                    "检测到降级：{previous_version} → {}；当前版本已保留。确认允许降级后再安装。",
+                    manifest.version
+                ));
+            }
             let replaced = target.exists();
             if replaced {
                 let backup = self
                     .root
                     .join(format!(".backup-{}", uuid::Uuid::new_v4().simple()));
-                fs::rename(&target, &backup)
-                    .map_err(|error| format!("备份旧插件失败：{error}"))?;
+                let previous = previous_plugin_dir(&self.root, &manifest.id);
+                let stale = if previous.exists() {
+                    let trash = self
+                        .root
+                        .join(format!(".trash-{}", uuid::Uuid::new_v4().simple()));
+                    fs::rename(&previous, &trash)
+                        .map_err(|error| format!("备份上一版失败：{error}"))?;
+                    Some(trash)
+                } else {
+                    None
+                };
+                if let Err(error) = fs::rename(&target, &backup) {
+                    if let Some(trash) = &stale {
+                        let _ = fs::rename(trash, &previous);
+                    }
+                    return Err(format!("备份旧插件失败：{error}"));
+                }
                 if let Err(error) = fs::rename(&staging, &target) {
                     let _ = fs::rename(&backup, &target);
+                    if let Some(trash) = &stale {
+                        let _ = fs::rename(trash, &previous);
+                    }
                     return Err(format!("替换插件目录失败：{error}"));
                 }
-                let _ = fs::remove_dir_all(&backup);
+                // The replaced version becomes the rollback target. If this
+                // move fails, restore the older previous copy rather than
+                // leaving the user with no rollback at all.
+                if fs::rename(&backup, &previous).is_err() {
+                    if let Some(trash) = &stale {
+                        let _ = fs::rename(trash, &previous);
+                    }
+                }
+                if let Some(trash) = stale {
+                    let _ = fs::remove_dir_all(trash);
+                }
             } else {
                 fs::rename(&staging, &target)
                     .map_err(|error| format!("安装插件目录失败：{error}"))?;
@@ -637,12 +744,77 @@ impl PluginManager {
                 plugin: self.find_info(&manifest.id)?,
                 replaced,
                 previous_version,
+                added_permissions,
+                removed_permissions,
             })
         })();
         if result.is_err() {
             let _ = fs::remove_dir_all(&staging);
         }
         result
+    }
+
+    /// Swaps the installed plugin with `.previous-<id>`. User state lives in
+    /// `state.json`, so enabled/permissions/settings survive the swap. The
+    /// replaced current version becomes the next previous version, which lets
+    /// users switch back without downloading the ZIP again.
+    pub fn rollback(&self, id: &str) -> Result<PluginInfo, String> {
+        validate_id(id)?;
+        let target = self.root.join(id);
+        if !target.is_dir() {
+            return Err("插件不存在".into());
+        }
+        let previous = previous_plugin_dir(&self.root, id);
+        if !previous.is_dir() {
+            return Err("没有可回滚的上一版".into());
+        }
+        let manifest = fs::read_to_string(previous.join("plugin.json"))
+            .ok()
+            .and_then(|text| serde_json::from_str::<PluginManifest>(&text).ok())
+            .ok_or_else(|| "上一版插件清单损坏，无法回滚".to_string())?;
+        if manifest.id != id {
+            return Err("上一版目录与插件 ID 不一致，无法回滚".into());
+        }
+        let info = info_from_manifest(&manifest, &previous);
+        if !info.error.is_empty() {
+            return Err(format!("上一版插件不可用：{}", info.error));
+        }
+        let swap = self
+            .root
+            .join(format!(".rollback-{}", uuid::Uuid::new_v4().simple()));
+        fs::rename(&target, &swap).map_err(|error| format!("准备回滚失败：{error}"))?;
+        if let Err(error) = fs::rename(&previous, &target) {
+            let _ = fs::rename(&swap, &target);
+            return Err(format!("回滚插件目录失败：{error}"));
+        }
+        if fs::rename(&swap, &previous).is_err() {
+            let _ = fs::remove_dir_all(&swap);
+        }
+        self.find_info(id)
+    }
+
+    /// Fetches each installed plugin's optional registry entry. This never
+    /// installs anything and never turns a network/404 failure into a command
+    /// error: the plugin page renders per-plugin status instead.
+    pub async fn check_updates(&self) -> Result<Vec<PluginUpdateStatus>, String> {
+        let plugins: Vec<PluginInfo> = self
+            .scan()
+            .into_iter()
+            .filter(|info| info.error.is_empty() && !info.registry.is_empty())
+            .collect();
+        if plugins.is_empty() {
+            return Ok(Vec::new());
+        }
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(REGISTRY_TIMEOUT_SECS))
+            .user_agent(format!("Wensu/{}", HOST_VERSION))
+            .build()
+            .map_err(|error| format!("创建更新检查客户端失败：{error}"))?;
+        let checks = plugins.into_iter().map(|info| {
+            let client = client.clone();
+            async move { check_plugin_update(&client, &info).await }
+        });
+        Ok(join_all(checks).await)
     }
 
     pub fn open_dir(&self) -> Result<String, String> {
@@ -789,6 +961,7 @@ fn info_from_manifest(manifest: &PluginManifest, dir: &Path) -> PluginInfo {
         author: manifest.author.clone(),
         homepage: manifest.homepage.clone(),
         repository: manifest.repository.clone(),
+        registry: manifest.registry.clone(),
         license: manifest.license.clone(),
         min_app_version: manifest.min_app_version.clone(),
         features: manifest.features.clone(),
@@ -803,6 +976,7 @@ fn info_from_manifest(manifest: &PluginManifest, dir: &Path) -> PluginInfo {
         settings_values: normalize_settings(&manifest.settings, Value::Null),
         commands: manifest.commands.clone(),
         panels: manifest.panels.clone(),
+        previous_version: String::new(),
         error,
         path: dir.to_string_lossy().to_string(),
     }
@@ -840,6 +1014,9 @@ fn validate_manifest(manifest: &PluginManifest) -> String {
     }
     if !manifest.repository.is_empty() && !valid_https_url(&manifest.repository, 500) {
         return "repository 必须是 https:// 地址".into();
+    }
+    if !manifest.registry.is_empty() && !valid_registry_url(&manifest.registry) {
+        return "registry 必须是 https:// 地址".into();
     }
     if manifest.license.chars().count() > 40 || manifest.license.contains('\n') {
         return "license 最多 40 个字符且不能换行".into();
@@ -1121,6 +1298,64 @@ fn valid_https_url(value: &str, max: usize) -> bool {
         && !value.chars().any(|ch| ch.is_whitespace())
 }
 
+fn valid_registry_url(value: &str) -> bool {
+    valid_https_url(value, 2000)
+}
+
+fn valid_sha256(value: &str) -> bool {
+    value.len() == 64 && value.chars().all(|ch| ch.is_ascii_hexdigit())
+}
+
+fn checksum_path(path: &Path) -> PathBuf {
+    let mut value = path.as_os_str().to_os_string();
+    value.push(".sha256");
+    PathBuf::from(value)
+}
+
+fn file_sha256(path: &Path) -> Result<String, String> {
+    let mut file = fs::File::open(path).map_err(|error| format!("读取 ZIP 失败：{error}"))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|error| format!("读取 ZIP 失败：{error}"))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
+fn verify_zip_checksum(path: &Path) -> Result<(), String> {
+    let sidecar = checksum_path(path);
+    if !sidecar.exists() {
+        return Ok(());
+    }
+    let metadata = fs::metadata(&sidecar).map_err(|error| format!("读取 SHA256 文件失败：{error}"))?;
+    if !metadata.is_file() {
+        return Err("SHA256 校验路径不是普通文件".into());
+    }
+    if metadata.len() > MAX_CHECKSUM_BYTES {
+        return Err(format!("SHA256 文件超过 {} KiB", MAX_CHECKSUM_BYTES / 1024));
+    }
+    let text = fs::read_to_string(&sidecar)
+        .map_err(|error| format!("读取 SHA256 文件失败：{error}"))?;
+    let expected = text
+        .split_whitespace()
+        .find(|token| valid_sha256(token))
+        .ok_or_else(|| "SHA256 文件里没有 64 位十六进制校验值".to_string())?
+        .to_ascii_lowercase();
+    let actual = file_sha256(path)?;
+    if actual != expected {
+        return Err(format!(
+            "ZIP SHA256 校验失败：期望 {expected}，实际 {actual}。请重新下载；当前插件未改动。"
+        ));
+    }
+    Ok(())
+}
+
 fn valid_asset_path(value: &str) -> bool {
     let value = value.trim();
     !value.is_empty()
@@ -1188,6 +1423,142 @@ fn zip_root_folder(files: &[(usize, String)]) -> Result<String, String> {
         return Err("ZIP 必须只有一个顶层插件目录".into());
     }
     Ok(roots.into_iter().next().unwrap_or_default())
+}
+
+async fn check_plugin_update(client: &reqwest::Client, info: &PluginInfo) -> PluginUpdateStatus {
+    let mut status = PluginUpdateStatus {
+        id: info.id.clone(),
+        name: info.name.clone(),
+        current_version: info.version.clone(),
+        latest_version: String::new(),
+        update_available: false,
+        compatible: true,
+        min_app_version: String::new(),
+        zip: String::new(),
+        sha256: String::new(),
+        source: info.registry.clone(),
+        error: String::new(),
+    };
+    let response = match client.get(&info.registry).send().await {
+        Ok(response) => response,
+        Err(error) => {
+            status.error = format!("无法连接更新源：{error}");
+            return status;
+        }
+    };
+    if !response.status().is_success() {
+        status.error = format!("更新源返回 HTTP {}", response.status().as_u16());
+        return status;
+    }
+    let text = match read_registry_body(response).await {
+        Ok(text) => text,
+        Err(error) => {
+            status.error = error;
+            return status;
+        }
+    };
+    let value: Value = match serde_json::from_str(&text) {
+        Ok(value) => value,
+        Err(error) => {
+            status.error = format!("更新源不是有效 JSON：{error}");
+            return status;
+        }
+    };
+    let entry = match select_registry_entry(value, &info.id) {
+        Ok(entry) => entry,
+        Err(error) => {
+            status.error = error;
+            return status;
+        }
+    };
+    status.latest_version = entry.version.clone();
+    status.update_available = version_cmp(&entry.version, &info.version) > 0;
+    status.min_app_version = entry.min_app_version.clone();
+    status.compatible = entry.min_app_version.is_empty()
+        || version_cmp(HOST_VERSION, &entry.min_app_version) >= 0;
+    status.zip = entry.zip;
+    status.sha256 = entry.sha256;
+    status
+}
+
+async fn read_registry_body(response: reqwest::Response) -> Result<String, String> {
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_REGISTRY_BYTES as u64)
+    {
+        return Err(format!("更新源超过 {} KiB", MAX_REGISTRY_BYTES / 1024));
+    }
+    let mut body = Vec::new();
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|error| format!("读取更新源失败：{error}"))?;
+        if body.len() + chunk.len() > MAX_REGISTRY_BYTES {
+            return Err(format!("更新源超过 {} KiB", MAX_REGISTRY_BYTES / 1024));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    String::from_utf8(body).map_err(|_| "更新源不是 UTF-8 文本".into())
+}
+
+fn select_registry_entry(value: Value, id: &str) -> Result<PluginRegistryEntry, String> {
+    let candidate = if let Some(items) = value.get("plugins").and_then(Value::as_array) {
+        items
+            .iter()
+            .find(|item| item.get("id").and_then(Value::as_str) == Some(id))
+            .cloned()
+            .ok_or_else(|| format!("更新源里没有插件 {id}"))?
+    } else if let Some(items) = value.as_array() {
+        items
+            .iter()
+            .find(|item| item.get("id").and_then(Value::as_str) == Some(id))
+            .cloned()
+            .ok_or_else(|| format!("更新源里没有插件 {id}"))?
+    } else {
+        value
+    };
+    let entry: PluginRegistryEntry = serde_json::from_value(candidate)
+        .map_err(|error| format!("registry 字段不完整：{error}"))?;
+    validate_registry_entry(&entry, id)?;
+    Ok(entry)
+}
+
+fn validate_registry_entry(entry: &PluginRegistryEntry, id: &str) -> Result<(), String> {
+    if entry.id != id {
+        return Err(format!("registry id 不匹配：{} != {id}", entry.id));
+    }
+    if !valid_version(&entry.version) {
+        return Err("registry version 必须是 x.y.z".into());
+    }
+    if !valid_https_url(&entry.zip, 2000) {
+        return Err("registry zip 必须是 https:// 地址".into());
+    }
+    if !valid_sha256(&entry.sha256) {
+        return Err("registry sha256 必须是 64 位十六进制".into());
+    }
+    if !entry.min_app_version.is_empty() && !valid_version(&entry.min_app_version) {
+        return Err("registry minAppVersion 必须是 x.y.z".into());
+    }
+    Ok(())
+}
+
+fn read_plugin_version(dir: &Path) -> Option<String> {
+    let text = fs::read_to_string(dir.join("plugin.json")).ok()?;
+    let manifest: PluginManifest = serde_json::from_str(&text).ok()?;
+    (!manifest.version.is_empty()).then_some(manifest.version)
+}
+
+fn read_plugin_permissions(dir: &Path) -> Option<Vec<String>> {
+    let text = fs::read_to_string(dir.join("plugin.json")).ok()?;
+    let manifest: PluginManifest = serde_json::from_str(&text).ok()?;
+    Some(manifest.permissions)
+}
+
+fn previous_plugin_dir(root: &Path, id: &str) -> PathBuf {
+    root.join(format!(".previous-{id}"))
+}
+
+fn previous_plugin_version(root: &Path, id: &str) -> String {
+    read_plugin_version(&previous_plugin_dir(root, id)).unwrap_or_default()
 }
 
 fn version_cmp(left: &str, right: &str) -> i32 {
@@ -1536,6 +1907,22 @@ mod tests {
         writer.finish().unwrap();
     }
 
+    fn write_version_zip(path: &Path, id: &str, version: &str, marker: &str, permissions: &[&str]) {
+        let permissions = permissions
+            .iter()
+            .map(|permission| format!("\"{permission}\""))
+            .collect::<Vec<_>>()
+            .join(",");
+        let manifest = format!(
+            r#"{{"id":"{id}","name":"ZIP 插件","version":"{version}","apiVersion":1,"main":"main.js","permissions":[{permissions}]}}"#
+        );
+        let main = format!("margin.commands.run = async () => ({{ message: '{marker}' }})");
+        write_zip(
+            path,
+            &[("plugin.json", manifest.as_str()), ("main.js", main.as_str())],
+        );
+    }
+
     #[test]
     fn panel_capabilities_must_be_known_and_declare_permissions() {
         let root = temp_root();
@@ -1602,7 +1989,7 @@ mod tests {
             ],
         );
 
-        let result = manager.install_zip(&zip_path).unwrap();
+        let result = manager.install_zip(&zip_path, false).unwrap();
         assert_eq!(result.plugin.version, "2.0.0");
         assert_eq!(result.previous_version, "1.0.0");
         assert!(result.replaced);
@@ -1628,9 +2015,54 @@ mod tests {
                 ("main.js", ""),
             ],
         );
-        let result = manager.install_zip(&zip_path).unwrap();
+        let result = manager.install_zip(&zip_path, false).unwrap();
         assert_eq!(result.plugin.id, "test.flat");
         assert!(!result.replaced);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn zip_install_accepts_matching_sidecar_checksum() {
+        let root = temp_root();
+        let manager = PluginManager::open(root.clone());
+        let zip_path = root.join("checked.zip");
+        write_zip(
+            &zip_path,
+            &[
+                (
+                    "plugin.json",
+                    r#"{"id":"test.checked","name":"校验包","version":"1.0.0","apiVersion":1,"main":"main.js"}"#,
+                ),
+                ("main.js", ""),
+            ],
+        );
+        let digest = file_sha256(&zip_path).unwrap();
+        fs::write(checksum_path(&zip_path), format!("{digest}  checked.zip\n")).unwrap();
+        let result = manager.install_zip(&zip_path, false).unwrap();
+        assert_eq!(result.plugin.id, "test.checked");
+        assert!(!result.replaced);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn zip_install_rejects_mismatched_sidecar_and_keeps_current_version() {
+        let root = temp_root();
+        plugin(&root, "test.zip", "\"notes:read\"");
+        let manager = PluginManager::open(root.clone());
+        let zip_path = root.join("update.zip");
+        write_version_zip(&zip_path, "test.zip", "2.0.0", "v2", &["notes:read"]);
+        fs::write(
+            checksum_path(&zip_path),
+            format!("{}  update.zip\n", "0".repeat(64)),
+        )
+        .unwrap();
+        let error = manager.install_zip(&zip_path, false).unwrap_err();
+        assert!(error.contains("SHA256 校验失败"), "{error}");
+        let current = manager.scan().pop().unwrap();
+        assert_eq!(current.version, "1.0.0");
+        assert!(fs::read_to_string(root.join("test.zip/main.js"))
+            .unwrap()
+            .contains("'ok'"));
         let _ = fs::remove_dir_all(root);
     }
 
@@ -1649,7 +2081,7 @@ mod tests {
                 ("../escaped.txt", "x"),
             ],
         );
-        assert!(manager.install_zip(&traversal).is_err());
+        assert!(manager.install_zip(&traversal, false).is_err());
 
         let two_roots = root.join("two-roots.zip");
         write_zip(
@@ -1662,8 +2094,307 @@ mod tests {
                 ("two/main.js", ""),
             ],
         );
-        assert!(manager.install_zip(&two_roots).is_err());
+        assert!(manager.install_zip(&two_roots, false).is_err());
         assert!(!root.join("test.right").exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn zip_upgrade_keeps_the_previous_version_for_rollback() {
+        let root = temp_root();
+        plugin(&root, "test.zip", "\"notes:read\"");
+        let manager = PluginManager::open(root.clone());
+        manager
+            .set_enabled("test.zip", true, vec!["notes:read".into()])
+            .unwrap();
+        let zip_path = root.join("v2.zip");
+        write_version_zip(&zip_path, "test.zip", "2.0.0", "v2", &["notes:read"]);
+
+        let result = manager.install_zip(&zip_path, false).unwrap();
+        assert!(result.replaced);
+        assert_eq!(result.previous_version, "1.0.0");
+        assert_eq!(result.plugin.version, "2.0.0");
+        assert_eq!(result.plugin.previous_version, "1.0.0");
+        assert!(result.plugin.enabled);
+        assert!(manager.source("test.zip").unwrap().contains("'v2'"));
+        let previous_main = fs::read_to_string(root.join(".previous-test.zip/main.js")).unwrap();
+        assert!(previous_main.contains("'ok'"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn zip_upgrade_reports_permission_changes_and_pauses_an_enabled_plugin() {
+        let root = temp_root();
+        plugin(&root, "test.zip", "\"notes:read\"");
+        let manager = PluginManager::open(root.clone());
+        manager
+            .set_enabled("test.zip", true, vec!["notes:read".into()])
+            .unwrap();
+        let zip_path = root.join("v2.zip");
+        write_version_zip(&zip_path, "test.zip", "2.0.0", "v2", &["ai:use"]);
+
+        let result = manager.install_zip(&zip_path, false).unwrap();
+        assert!(result.replaced);
+        assert_eq!(result.added_permissions, vec!["ai:use"]);
+        assert_eq!(result.removed_permissions, vec!["notes:read"]);
+        assert!(result.plugin.enabled);
+        assert!(result.plugin.needs_permission);
+        assert_eq!(result.plugin.granted_permissions, vec!["notes:read"]);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn rollback_restores_the_previous_version_and_keeps_user_state() {
+        let root = temp_root();
+        plugin(&root, "test.zip", "\"notes:read\"");
+        let manifest_path = root.join("test.zip/plugin.json");
+        let mut manifest: Value =
+            serde_json::from_str(&fs::read_to_string(&manifest_path).unwrap()).unwrap();
+        manifest["settings"] = json!([
+            { "key": "mode", "label": "模式", "type": "text", "default": "a" }
+        ]);
+        fs::write(&manifest_path, serde_json::to_string(&manifest).unwrap()).unwrap();
+        let manager = PluginManager::open(root.clone());
+        manager
+            .set_enabled("test.zip", true, vec!["notes:read".into()])
+            .unwrap();
+        manager
+            .save_settings("test.zip", json!({ "mode": "x" }))
+            .unwrap();
+        let zip_path = root.join("v2.zip");
+        write_version_zip(&zip_path, "test.zip", "2.0.0", "v2", &["notes:read"]);
+        manager.install_zip(&zip_path, false).unwrap();
+
+        let rolled = manager.rollback("test.zip").unwrap();
+        assert_eq!(rolled.version, "1.0.0");
+        assert_eq!(rolled.previous_version, "2.0.0");
+        assert!(rolled.enabled);
+        assert_eq!(rolled.granted_permissions, vec!["notes:read"]);
+        assert_eq!(rolled.settings_values["mode"], "x");
+        assert!(manager.source("test.zip").unwrap().contains("'ok'"));
+
+        let switched = manager.rollback("test.zip").unwrap();
+        assert_eq!(switched.version, "2.0.0");
+        assert_eq!(switched.previous_version, "1.0.0");
+        assert!(manager.source("test.zip").unwrap().contains("'v2'"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn downgrade_requires_explicit_confirmation_and_keeps_the_current_version() {
+        let root = temp_root();
+        plugin(&root, "test.zip", "\"notes:read\"");
+        let manager = PluginManager::open(root.clone());
+        manager
+            .set_enabled("test.zip", true, vec!["notes:read".into()])
+            .unwrap();
+        let v2 = root.join("v2.zip");
+        write_version_zip(&v2, "test.zip", "2.0.0", "v2", &["notes:read"]);
+        manager.install_zip(&v2, false).unwrap();
+        let v1 = root.join("v1.zip");
+        write_version_zip(&v1, "test.zip", "1.0.0", "v1", &["notes:read"]);
+
+        let error = manager.install_zip(&v1, false).unwrap_err();
+        assert!(error.contains("检测到降级"), "{error}");
+        assert!(error.contains("2.0.0"), "{error}");
+        let current = manager.scan().pop().unwrap();
+        assert_eq!(current.version, "2.0.0");
+        assert_eq!(current.previous_version, "1.0.0");
+        assert!(manager.source("test.zip").unwrap().contains("'v2'"));
+
+        let result = manager.install_zip(&v1, true).unwrap();
+        assert_eq!(result.plugin.version, "1.0.0");
+        assert_eq!(result.previous_version, "2.0.0");
+        assert!(result.plugin.enabled);
+        assert!(manager.source("test.zip").unwrap().contains("'v1'"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn rollback_without_a_previous_version_is_a_clear_error() {
+        let root = temp_root();
+        plugin(&root, "test.zip", "\"notes:read\"");
+        let manager = PluginManager::open(root.clone());
+        let error = manager.rollback("test.zip").unwrap_err();
+        assert!(error.contains("上一版"), "{error}");
+        assert_eq!(manager.scan().pop().unwrap().version, "1.0.0");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn uninstall_removes_the_current_and_previous_versions() {
+        let root = temp_root();
+        plugin(&root, "test.zip", "\"notes:read\"");
+        let manager = PluginManager::open(root.clone());
+        let v2 = root.join("v2.zip");
+        write_version_zip(&v2, "test.zip", "2.0.0", "v2", &["notes:read"]);
+        manager.install_zip(&v2, false).unwrap();
+        assert!(root.join(".previous-test.zip").is_dir());
+
+        manager.uninstall("test.zip").unwrap();
+        assert!(!root.join("test.zip").exists());
+        assert!(!root.join(".previous-test.zip").exists());
+        assert!(manager.scan().is_empty());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn failed_zip_install_keeps_the_current_and_previous_versions() {
+        let root = temp_root();
+        plugin(&root, "test.zip", "\"notes:read\"");
+        let manager = PluginManager::open(root.clone());
+        let v2 = root.join("v2.zip");
+        write_version_zip(&v2, "test.zip", "2.0.0", "v2", &["notes:read"]);
+        manager.install_zip(&v2, false).unwrap();
+
+        let bad = root.join("bad.zip");
+        write_zip(
+            &bad,
+            &[(
+                "plugin.json",
+                r#"{"id":"test.zip","name":"坏包","version":"3.0.0","apiVersion":1,"main":"main.js"}"#,
+            )],
+        );
+        let error = manager.install_zip(&bad, false).unwrap_err();
+        assert!(error.contains("入口文件不存在"), "{error}");
+        let current = manager.scan().pop().unwrap();
+        assert_eq!(current.version, "2.0.0");
+        assert_eq!(current.previous_version, "1.0.0");
+        assert!(fs::read_to_string(root.join("test.zip/main.js"))
+            .unwrap()
+            .contains("'v2'"));
+        assert!(root.join(".previous-test.zip/plugin.json").is_file());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn manifest_registry_requires_https_and_is_exposed() {
+        let root = temp_root();
+        let dir = root.join("test.update");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("plugin.json"),
+            r#"{"id":"test.update","name":"更新","version":"1.0.0","apiVersion":1,"main":"main.js","registry":"http://example.com/registry.json"}"#,
+        )
+        .unwrap();
+        fs::write(dir.join("main.js"), "margin.commands.run = () => ({})").unwrap();
+        let manager = PluginManager::open(root.clone());
+        assert!(manager.scan()[0].error.contains("registry"));
+
+        fs::write(
+            dir.join("plugin.json"),
+            r#"{"id":"test.update","name":"更新","version":"1.0.0","apiVersion":1,"main":"main.js","registry":"https://example.com/registry.json"}"#,
+        )
+        .unwrap();
+        let info = manager.scan().pop().unwrap();
+        assert!(info.error.is_empty(), "{}", info.error);
+        assert_eq!(info.registry, "https://example.com/registry.json");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn registry_entries_accept_supported_shapes_and_reject_unsafe_values() {
+        let sha = "a".repeat(64);
+        let entry = json!({
+            "id": "test.update",
+            "version": "1.1.0",
+            "zip": "https://example.com/test.update-1.1.0.zip",
+            "sha256": sha,
+            "minAppVersion": "0.1.0"
+        });
+        for shape in [
+            entry.clone(),
+            json!([entry.clone()]),
+            json!({ "plugins": [entry.clone()] }),
+        ] {
+            let selected = select_registry_entry(shape, "test.update").unwrap();
+            assert_eq!(selected.version, "1.1.0");
+            assert_eq!(selected.min_app_version, "0.1.0");
+        }
+
+        let cases = [
+            (json!({"id":"other","version":"1.1.0","zip":"https://example.com/a.zip","sha256":"a".repeat(64)}), "不匹配"),
+            (json!({"id":"test.update","version":"1.1","zip":"https://example.com/a.zip","sha256":"a".repeat(64)}), "version"),
+            (json!({"id":"test.update","version":"1.1.0","zip":"http://example.com/a.zip","sha256":"a".repeat(64)}), "https"),
+            (json!({"id":"test.update","version":"1.1.0","zip":"https://example.com/a.zip","sha256":"abc"}), "sha256"),
+            (json!({"id":"test.update","version":"1.1.0","zip":"https://example.com/a.zip","sha256":"a".repeat(64),"minAppVersion":"next"}), "minAppVersion"),
+        ];
+        for (value, expected) in cases {
+            let error = select_registry_entry(value, "test.update").unwrap_err();
+            assert!(error.contains(expected), "{error}");
+        }
+    }
+
+    #[tokio::test]
+    async fn update_check_reads_registry_and_reports_failures_per_plugin() {
+        use axum::{routing::get, Json, Router};
+
+        async fn latest() -> Json<Value> {
+            Json(json!({
+                "plugins": [{
+                    "id": "test.update",
+                    "version": "1.1.0",
+                    "zip": "https://example.com/test.update-1.1.0.zip",
+                    "sha256": "b".repeat(64),
+                    "minAppVersion": "0.1.0"
+                }]
+            }))
+        }
+
+        async fn future() -> Json<Value> {
+            Json(json!({
+                "id": "test.update",
+                "version": "2.0.0",
+                "zip": "https://example.com/test.update-2.0.0.zip",
+                "sha256": "c".repeat(64),
+                "minAppVersion": "99.0.0"
+            }))
+        }
+
+        async fn large() -> String {
+            "x".repeat(MAX_REGISTRY_BYTES + 1)
+        }
+
+        let app = Router::new()
+            .route("/latest.json", get(latest))
+            .route("/future.json", get(future))
+            .route("/large.json", get(large));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let root = temp_root();
+        plugin(&root, "test.update", "");
+        let manager = PluginManager::open(root.clone());
+        let mut info = manager.scan().pop().unwrap();
+        let client = reqwest::Client::new();
+
+        info.registry = format!("http://{address}/latest.json");
+        let latest = check_plugin_update(&client, &info).await;
+        assert!(latest.error.is_empty(), "{}", latest.error);
+        assert_eq!(latest.latest_version, "1.1.0");
+        assert!(latest.update_available);
+        assert!(latest.compatible);
+
+        info.registry = format!("http://{address}/future.json");
+        let future = check_plugin_update(&client, &info).await;
+        assert!(future.update_available);
+        assert!(!future.compatible);
+        assert_eq!(future.min_app_version, "99.0.0");
+
+        info.registry = format!("http://{address}/large.json");
+        let large = check_plugin_update(&client, &info).await;
+        assert!(large.error.contains("超过"), "{}", large.error);
+        assert!(!large.update_available);
+
+        info.registry = format!("http://{address}/missing.json");
+        let missing = check_plugin_update(&client, &info).await;
+        assert!(missing.error.contains("HTTP 404"), "{}", missing.error);
+
+        info.registry.clear();
+        assert!(manager.check_updates().await.unwrap().is_empty());
         let _ = fs::remove_dir_all(root);
     }
 }

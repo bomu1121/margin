@@ -205,8 +205,23 @@ fn plugins_install_examples(state: State<'_, AppState>) -> Result<Vec<plugins::P
 fn plugins_install_zip(
     state: State<'_, AppState>,
     path: String,
+    allow_downgrade: bool,
 ) -> Result<plugins::PluginInstallResult, String> {
-    state.plugins.install_zip(std::path::Path::new(&path))
+    state
+        .plugins
+        .install_zip(std::path::Path::new(&path), allow_downgrade)
+}
+
+#[tauri::command(async)]
+async fn plugins_check_updates(
+    state: State<'_, AppState>,
+) -> Result<Vec<plugins::PluginUpdateStatus>, String> {
+    state.plugins.check_updates().await
+}
+
+#[tauri::command]
+fn plugins_rollback(state: State<'_, AppState>, id: String) -> Result<plugins::PluginInfo, String> {
+    state.plugins.rollback(&id)
 }
 
 #[tauri::command]
@@ -2745,6 +2760,8 @@ pub fn run() {
             plugins_open_dir,
             plugins_install_examples,
             plugins_install_zip,
+            plugins_check_updates,
+            plugins_rollback,
             plugins_uninstall,
             plugins_site_url,
             resource_snapshot,
