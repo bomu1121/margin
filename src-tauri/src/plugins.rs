@@ -250,6 +250,12 @@ pub struct PluginInfo {
     /// Version kept in the hidden `.previous-<id>` directory, if any.
     #[serde(default)]
     pub previous_version: String,
+    /// Recursive size of the installed plugin directory, in bytes.
+    #[serde(default)]
+    pub size_bytes: u64,
+    /// Size of `.storage/<id>.json`, in bytes. Zero means no private storage.
+    #[serde(default)]
+    pub storage_bytes: u64,
     pub error: String,
     pub path: String,
 }
@@ -418,6 +424,8 @@ impl PluginManager {
                 commands: Vec::new(),
                 panels: Vec::new(),
                 previous_version: previous_plugin_version(&self.root, &dir_id),
+                size_bytes: path_size(&dir),
+                storage_bytes: self.storage_size(&dir_id),
                 error: String::new(),
                 path: dir.to_string_lossy().to_string(),
             };
@@ -452,6 +460,8 @@ impl PluginManager {
             if manifest.id == dir_id {
                 info.previous_version = previous_plugin_version(&self.root, &manifest.id);
             }
+            info.size_bytes = path_size(&dir);
+            info.storage_bytes = self.storage_size(&manifest.id);
             if info.error.is_empty() && manifest.id != dir_id {
                 info.error = format!("manifest id「{}」与目录名「{dir_id}」不一致", manifest.id);
             }
@@ -592,7 +602,10 @@ impl PluginManager {
         Ok(self.scan())
     }
 
-    pub fn uninstall(&self, id: &str) -> Result<(), String> {
+    /// Removes the installed plugin and its `.previous-<id>` copy. Private
+    /// storage is preserved by default because it may be the only copy of
+    /// user-created data; `remove_storage` is an explicit opt-in.
+    pub fn uninstall(&self, id: &str, remove_storage: bool) -> Result<(), String> {
         validate_id(id)?;
         let previous = previous_plugin_dir(&self.root, id);
         if previous.exists() {
@@ -605,7 +618,19 @@ impl PluginManager {
         }
         let mut state = self.state.lock().map_err(|_| "插件状态锁损坏")?;
         state.plugins.remove(id);
-        save_state(&self.root, &state)
+        save_state(&self.root, &state)?;
+        if remove_storage {
+            let storage = self.storage_path(id)?;
+            if storage.is_file() {
+                fs::remove_file(&storage).map_err(|error| {
+                    format!(
+                        "插件已卸载，但私有存储清理失败：{error}；可手动删除 {}",
+                        storage.display()
+                    )
+                })?;
+            }
+        }
+        Ok(())
     }
 
     /// Installs or replaces a plugin from a ZIP. The archive may keep
@@ -1009,6 +1034,15 @@ impl PluginManager {
         Ok(self.root.join(".storage").join(format!("{id}.json")))
     }
 
+    fn storage_size(&self, id: &str) -> u64 {
+        if validate_id(id).is_err() {
+            return 0;
+        }
+        fs::metadata(self.root.join(".storage").join(format!("{id}.json")))
+            .map(|meta| meta.len())
+            .unwrap_or(0)
+    }
+
     fn read_storage(&self, id: &str) -> Result<BTreeMap<String, String>, String> {
         let path = self.storage_path(id)?;
         if !path.exists() {
@@ -1100,9 +1134,35 @@ fn info_from_manifest(manifest: &PluginManifest, dir: &Path) -> PluginInfo {
         commands: manifest.commands.clone(),
         panels: manifest.panels.clone(),
         previous_version: String::new(),
+        size_bytes: path_size(dir),
+        storage_bytes: 0,
         error,
         path: dir.to_string_lossy().to_string(),
     }
+}
+
+/// Recursive byte count for a plugin directory. Hidden previous/install
+/// staging folders live beside the plugin, not inside it, so they are excluded.
+fn path_size(path: &Path) -> u64 {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return 0;
+    };
+    if meta.file_type().is_symlink() {
+        return 0;
+    }
+    if meta.is_file() {
+        return meta.len();
+    }
+    if !meta.is_dir() {
+        return 0;
+    }
+    let Ok(entries) = fs::read_dir(path) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|entry| path_size(&entry.path()))
+        .fold(0u64, u64::saturating_add)
 }
 
 fn validate_manifest(manifest: &PluginManifest) -> String {
@@ -2098,6 +2158,13 @@ mod tests {
             .is_err());
         let storage_file = root.join(".storage").join("test.storage.json");
         assert!(storage_file.is_file());
+        let info = manager
+            .scan()
+            .into_iter()
+            .find(|item| item.id == "test.storage")
+            .unwrap();
+        assert!(info.size_bytes > 0);
+        assert!(info.storage_bytes >= 20, "{}", info.storage_bytes);
         assert!(!manager.scan().iter().any(|item| item.id.starts_with('.')));
 
         let reopened = PluginManager::open(root.clone());
@@ -2573,10 +2640,35 @@ mod tests {
         manager.install_zip(&v2, false).unwrap();
         assert!(root.join(".previous-test.zip").is_dir());
 
-        manager.uninstall("test.zip").unwrap();
+        manager.uninstall("test.zip", false).unwrap();
         assert!(!root.join("test.zip").exists());
         assert!(!root.join(".previous-test.zip").exists());
         assert!(manager.scan().is_empty());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn uninstall_clears_storage_only_when_requested() {
+        let root = temp_root();
+        plugin(&root, "test.storage-keep", "\"storage:readwrite\"");
+        plugin(&root, "test.storage-clear", "\"storage:readwrite\"");
+        let manager = PluginManager::open(root.clone());
+        for id in ["test.storage-keep", "test.storage-clear"] {
+            manager
+                .set_enabled(id, true, vec!["storage:readwrite".into()])
+                .unwrap();
+            manager.storage_set(id, "settings", "{\"kept\":true}").unwrap();
+        }
+        let keep = root.join(".storage").join("test.storage-keep.json");
+        let clear = root.join(".storage").join("test.storage-clear.json");
+        assert!(keep.is_file());
+        assert!(clear.is_file());
+
+        manager.uninstall("test.storage-keep", false).unwrap();
+        assert!(keep.is_file());
+        manager.uninstall("test.storage-clear", true).unwrap();
+        assert!(!clear.is_file());
+        assert!(!root.join("test.storage-clear").exists());
         let _ = fs::remove_dir_all(root);
     }
 

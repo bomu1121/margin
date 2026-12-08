@@ -233,8 +233,12 @@ fn plugins_rollback(state: State<'_, AppState>, id: String) -> Result<plugins::P
 }
 
 #[tauri::command]
-fn plugins_uninstall(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    state.plugins.uninstall(&id)
+fn plugins_uninstall(
+    state: State<'_, AppState>,
+    id: String,
+    remove_storage: bool,
+) -> Result<(), String> {
+    state.plugins.uninstall(&id, remove_storage)
 }
 
 #[tauri::command]
