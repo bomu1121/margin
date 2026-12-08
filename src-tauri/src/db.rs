@@ -64,6 +64,30 @@ pub struct Annotation {
     pub created_at: i64,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommonPage {
+    pub id: String,
+    pub url: String,
+    pub title: String,
+    pub group_name: String,
+    pub sort_order: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub last_opened_at: i64,
+    pub favicon: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommonPageInput {
+    pub id: Option<String>,
+    pub url: String,
+    pub title: String,
+    pub group_name: String,
+    pub sort_order: Option<i64>,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IndexStats {
@@ -89,6 +113,164 @@ pub struct AppStats {
     pub notes: usize,
     pub annotations: usize,
     pub vault: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginMetricInput {
+    pub plugin_id: String,
+    pub command_id: String,
+    #[serde(default)]
+    pub note_id: String,
+    pub started_at: i64,
+    pub ok: bool,
+    #[serde(default)]
+    pub wall_ms: u64,
+    #[serde(default)]
+    pub source_ms: u64,
+    #[serde(default)]
+    pub worker_boot_ms: u64,
+    #[serde(default)]
+    pub run_ms: u64,
+    #[serde(default)]
+    pub host_ms: u64,
+    #[serde(default)]
+    pub cpu_ms: u64,
+    #[serde(default)]
+    pub renderer_cpu_ms: u64,
+    #[serde(default)]
+    pub read_bytes: u64,
+    #[serde(default)]
+    pub write_bytes: u64,
+    #[serde(default)]
+    pub memory_delta_bytes: i64,
+    #[serde(default)]
+    pub renderer_memory_delta_bytes: i64,
+    #[serde(default)]
+    pub worker_heap_bytes: Option<u64>,
+    #[serde(default)]
+    pub result_bytes: u64,
+    #[serde(default)]
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginMetricRecord {
+    pub id: i64,
+    pub plugin_id: String,
+    pub command_id: String,
+    pub note_id: String,
+    pub started_at: i64,
+    pub ok: bool,
+    pub wall_ms: u64,
+    pub source_ms: u64,
+    pub worker_boot_ms: u64,
+    pub run_ms: u64,
+    pub host_ms: u64,
+    pub cpu_ms: u64,
+    pub renderer_cpu_ms: u64,
+    pub read_bytes: u64,
+    pub write_bytes: u64,
+    pub memory_delta_bytes: i64,
+    pub renderer_memory_delta_bytes: i64,
+    pub worker_heap_bytes: Option<u64>,
+    pub result_bytes: u64,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginMetricSummary {
+    pub plugin_id: String,
+    pub runs: usize,
+    pub ok_runs: usize,
+    pub failed_runs: usize,
+    pub last_started_at: i64,
+    pub last_error: String,
+    pub wall_p50_ms: u64,
+    pub wall_p95_ms: u64,
+    pub wall_max_ms: u64,
+    pub boot_p50_ms: u64,
+    pub run_p50_ms: u64,
+    pub run_p95_ms: u64,
+    pub cpu_p50_ms: u64,
+    pub cpu_p95_ms: u64,
+    pub renderer_cpu_p50_ms: u64,
+    pub renderer_cpu_p95_ms: u64,
+    pub memory_delta_p50_bytes: i64,
+    pub renderer_memory_delta_p50_bytes: i64,
+    pub result_p50_bytes: u64,
+    pub total_cpu_ms: u64,
+    pub total_read_bytes: u64,
+    pub total_write_bytes: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginPanelMetricInput {
+    pub plugin_id: String,
+    pub panel_id: String,
+    #[serde(default)]
+    pub note_id: String,
+    pub opened_at: i64,
+    #[serde(default)]
+    pub duration_ms: u64,
+    #[serde(default)]
+    pub load_ms: u64,
+    #[serde(default)]
+    pub cpu_ms: u64,
+    #[serde(default)]
+    pub renderer_cpu_ms: u64,
+    #[serde(default)]
+    pub read_bytes: u64,
+    #[serde(default)]
+    pub write_bytes: u64,
+    #[serde(default)]
+    pub memory_delta_bytes: i64,
+    #[serde(default)]
+    pub renderer_memory_delta_bytes: i64,
+    #[serde(default)]
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginPanelMetricRecord {
+    pub id: i64,
+    pub plugin_id: String,
+    pub panel_id: String,
+    pub note_id: String,
+    pub opened_at: i64,
+    pub duration_ms: u64,
+    pub load_ms: u64,
+    pub cpu_ms: u64,
+    pub renderer_cpu_ms: u64,
+    pub read_bytes: u64,
+    pub write_bytes: u64,
+    pub memory_delta_bytes: i64,
+    pub renderer_memory_delta_bytes: i64,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginPanelMetricSummary {
+    pub plugin_id: String,
+    pub panel_id: String,
+    pub sessions: usize,
+    pub rated_sessions: usize,
+    pub total_open_ms: u64,
+    pub total_cpu_ms: u64,
+    pub total_renderer_cpu_ms: u64,
+    pub cpu_per_min_ms: u64,
+    pub renderer_cpu_per_min_ms: u64,
+    pub load_p50_ms: u64,
+    pub duration_p50_ms: u64,
+    pub memory_delta_p50_bytes: i64,
+    pub renderer_memory_delta_p50_bytes: i64,
+    pub last_opened_at: i64,
+    pub last_error: String,
 }
 
 pub struct Store {
@@ -172,11 +354,89 @@ impl Store {
               note_id TEXT PRIMARY KEY,
               created_at INTEGER NOT NULL
             );
+
+            -- User-owned shortcuts. These are deliberately separate from the
+            -- note index: saving a page never fetches its HTML or favicon.
+            CREATE TABLE IF NOT EXISTS common_pages (
+              id TEXT PRIMARY KEY,
+              url TEXT NOT NULL,
+              title TEXT NOT NULL,
+              group_name TEXT NOT NULL DEFAULT '默认',
+              sort_order INTEGER NOT NULL DEFAULT 0,
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL,
+              last_opened_at INTEGER NOT NULL DEFAULT 0,
+              favicon TEXT NOT NULL DEFAULT ''
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_common_pages_order
+              ON common_pages(group_name, sort_order, updated_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_common_pages_last_opened
+              ON common_pages(last_opened_at DESC);
+
+            -- Per-device plugin impact samples. This is deliberately in the
+            -- user database: it is diagnostics, not synced content.
+            CREATE TABLE IF NOT EXISTS plugin_metrics (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              plugin_id TEXT NOT NULL,
+              command_id TEXT NOT NULL,
+              note_id TEXT NOT NULL DEFAULT '',
+              started_at INTEGER NOT NULL,
+              ok INTEGER NOT NULL,
+              wall_ms INTEGER NOT NULL DEFAULT 0,
+              source_ms INTEGER NOT NULL DEFAULT 0,
+              worker_boot_ms INTEGER NOT NULL DEFAULT 0,
+              run_ms INTEGER NOT NULL DEFAULT 0,
+              host_ms INTEGER NOT NULL DEFAULT 0,
+              cpu_ms INTEGER NOT NULL DEFAULT 0,
+              renderer_cpu_ms INTEGER NOT NULL DEFAULT 0,
+              read_bytes INTEGER NOT NULL DEFAULT 0,
+              write_bytes INTEGER NOT NULL DEFAULT 0,
+              memory_delta_bytes INTEGER NOT NULL DEFAULT 0,
+              renderer_memory_delta_bytes INTEGER NOT NULL DEFAULT 0,
+              worker_heap_bytes INTEGER,
+              result_bytes INTEGER NOT NULL DEFAULT 0,
+              error TEXT NOT NULL DEFAULT ''
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_plugin_metrics_started
+              ON plugin_metrics(started_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_plugin_metrics_plugin
+              ON plugin_metrics(plugin_id, started_at DESC);
+
+            -- Visible plugin-panel sessions (iframe / workbench). Duration is
+            -- wall time the panel was open; CPU is a shared process-tree delta.
+            CREATE TABLE IF NOT EXISTS plugin_panel_metrics (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              plugin_id TEXT NOT NULL,
+              panel_id TEXT NOT NULL,
+              note_id TEXT NOT NULL DEFAULT '',
+              opened_at INTEGER NOT NULL,
+              duration_ms INTEGER NOT NULL DEFAULT 0,
+              load_ms INTEGER NOT NULL DEFAULT 0,
+              cpu_ms INTEGER NOT NULL DEFAULT 0,
+              renderer_cpu_ms INTEGER NOT NULL DEFAULT 0,
+              read_bytes INTEGER NOT NULL DEFAULT 0,
+              write_bytes INTEGER NOT NULL DEFAULT 0,
+              memory_delta_bytes INTEGER NOT NULL DEFAULT 0,
+              renderer_memory_delta_bytes INTEGER NOT NULL DEFAULT 0,
+              error TEXT NOT NULL DEFAULT ''
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_plugin_panel_metrics_opened
+              ON plugin_panel_metrics(opened_at DESC);
             ",
         )
         .map_err(err)?;
         ensure_column(&user, "annotations", "color", "TEXT NOT NULL DEFAULT 'gold'")?;
         ensure_column(&user, "annotations", "segments_json", "TEXT NOT NULL DEFAULT '[]'")?;
+        ensure_column(&user, "plugin_metrics", "renderer_cpu_ms", "INTEGER NOT NULL DEFAULT 0")?;
+        ensure_column(
+            &user,
+            "plugin_metrics",
+            "renderer_memory_delta_bytes",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
         drop(user);
 
         // Crash recovery around the file-level index swap.
@@ -841,6 +1101,103 @@ impl Store {
         self.set_setting("vault_path", path)
     }
 
+    pub fn list_common_pages(&self) -> Result<Vec<CommonPage>, String> {
+        let guard = self.conn.lock().map_err(lock_err)?;
+        let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, url, title, group_name, sort_order, created_at, updated_at,
+                        last_opened_at, favicon
+                 FROM user.common_pages
+                 ORDER BY group_name COLLATE NOCASE ASC, sort_order ASC, updated_at DESC",
+            )
+            .map_err(err)?;
+        let rows = stmt.query_map([], row_to_common_page).map_err(err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(err)
+    }
+
+    pub fn save_common_page(&self, input: &CommonPageInput) -> Result<CommonPage, String> {
+        let url = validate_common_page_url(&input.url)?;
+        let title = input.title.trim();
+        let title = if title.is_empty() {
+            url::Url::parse(&url)
+                .ok()
+                .and_then(|parsed| parsed.host_str().map(str::to_string))
+                .filter(|host| !host.is_empty())
+                .ok_or_else(|| "标题不能为空".to_string())?
+        } else {
+            title.to_string()
+        };
+        if title.chars().count() > 200 {
+            return Err("标题不能超过 200 个字符".into());
+        }
+        let group_name = input.group_name.trim();
+        let group_name = if group_name.is_empty() { "默认" } else { group_name };
+        if group_name.chars().count() > 60 {
+            return Err("分组名不能超过 60 个字符".into());
+        }
+        let sort_order = input.sort_order.unwrap_or(0);
+        let id = input
+            .id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("p{}", Uuid::new_v4().simple()));
+        let now = chrono::Utc::now().timestamp_millis();
+
+        let guard = self.conn.lock().map_err(lock_err)?;
+        let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
+        conn.execute(
+            "INSERT INTO user.common_pages
+              (id, url, title, group_name, sort_order, created_at, updated_at, last_opened_at, favicon)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, 0, '')
+             ON CONFLICT(id) DO UPDATE SET
+               url = excluded.url,
+               title = excluded.title,
+               group_name = excluded.group_name,
+               sort_order = excluded.sort_order,
+               updated_at = excluded.updated_at",
+            params![id, url, title, group_name, sort_order, now],
+        )
+        .map_err(err)?;
+        conn.query_row(
+            "SELECT id, url, title, group_name, sort_order, created_at, updated_at,
+                    last_opened_at, favicon
+             FROM user.common_pages WHERE id = ?1",
+            params![id],
+            row_to_common_page,
+        )
+        .map_err(err)
+    }
+
+    pub fn delete_common_page(&self, id: &str) -> Result<(), String> {
+        let guard = self.conn.lock().map_err(lock_err)?;
+        let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
+        conn.execute("DELETE FROM user.common_pages WHERE id = ?1", params![id])
+            .map_err(err)?;
+        Ok(())
+    }
+
+    pub fn touch_common_page(&self, id: &str) -> Result<Option<CommonPage>, String> {
+        let guard = self.conn.lock().map_err(lock_err)?;
+        let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
+        conn.execute(
+            "UPDATE user.common_pages SET last_opened_at = ?2 WHERE id = ?1",
+            params![id, chrono::Utc::now().timestamp_millis()],
+        )
+        .map_err(err)?;
+        conn.query_row(
+            "SELECT id, url, title, group_name, sort_order, created_at, updated_at,
+                    last_opened_at, favicon
+             FROM user.common_pages WHERE id = ?1",
+            params![id],
+            row_to_common_page,
+        )
+        .optional()
+        .map_err(err)
+    }
+
     /// Rewrite legacy vault paths (`D:\a\b`) to the canonical key (`D:/a/b`).
     /// Rows are matched by exact string, so mixing separators used to hide a
     /// whole vault worth of jobs, subscriptions and seen videos.
@@ -898,6 +1255,585 @@ impl Store {
             annotations: annotations.max(0) as usize,
             vault,
         })
+    }
+
+    pub fn record_plugin_metric(&self, input: &PluginMetricInput) -> Result<(), String> {
+        let plugin_id = clipped(input.plugin_id.trim(), 128);
+        let command_id = clipped(input.command_id.trim(), 128);
+        if plugin_id.is_empty() || command_id.is_empty() {
+            return Err("pluginId 和 commandId 不能为空".into());
+        }
+        let note_id = clipped(input.note_id.trim(), 128);
+        let error = clipped(input.error.trim(), 4000);
+        let worker_heap = input.worker_heap_bytes.and_then(|value| i64::try_from(value).ok());
+        let cutoff = input.started_at.saturating_sub(90 * 24 * 60 * 60 * 1000);
+
+        let guard = self.conn.lock().map_err(lock_err)?;
+        let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
+        conn.execute(
+            "INSERT INTO user.plugin_metrics (
+               plugin_id, command_id, note_id, started_at, ok, wall_ms, source_ms,
+               worker_boot_ms, run_ms, host_ms, cpu_ms, renderer_cpu_ms, read_bytes,
+               write_bytes, memory_delta_bytes, renderer_memory_delta_bytes,
+               worker_heap_bytes, result_bytes, error
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
+                       ?15, ?16, ?17, ?18, ?19)",
+            params![
+                plugin_id,
+                command_id,
+                note_id,
+                input.started_at,
+                i64::from(input.ok),
+                input.wall_ms as i64,
+                input.source_ms as i64,
+                input.worker_boot_ms as i64,
+                input.run_ms as i64,
+                input.host_ms as i64,
+                input.cpu_ms as i64,
+                input.renderer_cpu_ms as i64,
+                input.read_bytes as i64,
+                input.write_bytes as i64,
+                input.memory_delta_bytes,
+                input.renderer_memory_delta_bytes,
+                worker_heap,
+                input.result_bytes as i64,
+                error,
+            ],
+        )
+        .map_err(err)?;
+        // Diagnostics have a bounded lifetime; keep the table small without a
+        // background job. The indexed cutoff makes this cheap on every insert.
+        conn.execute(
+            "DELETE FROM user.plugin_metrics WHERE started_at < ?1",
+            params![cutoff],
+        )
+        .map_err(err)?;
+        Ok(())
+    }
+
+    pub fn plugin_metrics_summary(
+        &self,
+        since: Option<i64>,
+        limit: Option<usize>,
+    ) -> Result<Vec<PluginMetricSummary>, String> {
+        let cutoff = since.unwrap_or_else(|| {
+            chrono::Utc::now().timestamp_millis() - 30 * 24 * 60 * 60 * 1000
+        });
+        let limit = limit.unwrap_or(5000).clamp(1, 20_000);
+        let records = self.plugin_metrics_since(cutoff, limit)?;
+        let mut grouped: std::collections::BTreeMap<String, Vec<PluginMetricRecord>> =
+            std::collections::BTreeMap::new();
+        for record in records {
+            grouped.entry(record.plugin_id.clone()).or_default().push(record);
+        }
+
+        let mut out = Vec::with_capacity(grouped.len());
+        for (plugin_id, records) in grouped {
+            let runs = records.len();
+            let ok_runs = records.iter().filter(|record| record.ok).count();
+            let last = records.first();
+            let last_started_at = last.map(|record| record.started_at).unwrap_or(0);
+            let last_error = records
+                .iter()
+                .find(|record| !record.ok)
+                .map(|record| record.error.clone())
+                .unwrap_or_default();
+            let mut wall = records.iter().map(|record| record.wall_ms).collect::<Vec<_>>();
+            let mut boot = records
+                .iter()
+                .map(|record| record.worker_boot_ms)
+                .collect::<Vec<_>>();
+            let mut run = records.iter().map(|record| record.run_ms).collect::<Vec<_>>();
+            let mut cpu = records.iter().map(|record| record.cpu_ms).collect::<Vec<_>>();
+            let mut renderer_cpu = records
+                .iter()
+                .map(|record| record.renderer_cpu_ms)
+                .collect::<Vec<_>>();
+            let mut memory = records
+                .iter()
+                .map(|record| record.memory_delta_bytes)
+                .collect::<Vec<_>>();
+            let mut renderer_memory = records
+                .iter()
+                .map(|record| record.renderer_memory_delta_bytes)
+                .collect::<Vec<_>>();
+            let mut result = records
+                .iter()
+                .map(|record| record.result_bytes)
+                .collect::<Vec<_>>();
+            wall.sort_unstable();
+            boot.sort_unstable();
+            run.sort_unstable();
+            cpu.sort_unstable();
+            renderer_cpu.sort_unstable();
+            memory.sort_unstable();
+            renderer_memory.sort_unstable();
+            result.sort_unstable();
+
+            out.push(PluginMetricSummary {
+                plugin_id,
+                runs,
+                ok_runs,
+                failed_runs: runs.saturating_sub(ok_runs),
+                last_started_at,
+                last_error,
+                wall_p50_ms: percentile_u64(&wall, 0.50),
+                wall_p95_ms: percentile_u64(&wall, 0.95),
+                wall_max_ms: wall.last().copied().unwrap_or(0),
+                boot_p50_ms: percentile_u64(&boot, 0.50),
+                run_p50_ms: percentile_u64(&run, 0.50),
+                run_p95_ms: percentile_u64(&run, 0.95),
+                cpu_p50_ms: percentile_u64(&cpu, 0.50),
+                cpu_p95_ms: percentile_u64(&cpu, 0.95),
+                renderer_cpu_p50_ms: percentile_u64(&renderer_cpu, 0.50),
+                renderer_cpu_p95_ms: percentile_u64(&renderer_cpu, 0.95),
+                memory_delta_p50_bytes: percentile_i64(&memory, 0.50),
+                renderer_memory_delta_p50_bytes: percentile_i64(&renderer_memory, 0.50),
+                result_p50_bytes: percentile_u64(&result, 0.50),
+                total_cpu_ms: records.iter().map(|record| record.cpu_ms).sum(),
+                total_read_bytes: records.iter().map(|record| record.read_bytes).sum(),
+                total_write_bytes: records.iter().map(|record| record.write_bytes).sum(),
+            });
+        }
+        out.sort_by(|left, right| {
+            right
+                .cpu_p95_ms
+                .cmp(&left.cpu_p95_ms)
+                .then_with(|| right.wall_p95_ms.cmp(&left.wall_p95_ms))
+        });
+        Ok(out)
+    }
+
+    pub fn plugin_metrics_recent(&self, limit: Option<usize>) -> Result<Vec<PluginMetricRecord>, String> {
+        let limit = limit.unwrap_or(80).clamp(1, 500);
+        let guard = self.conn.lock().map_err(lock_err)?;
+        let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
+        let mut statement = conn
+            .prepare(
+                "SELECT id, plugin_id, command_id, note_id, started_at, ok, wall_ms,
+                        source_ms, worker_boot_ms, run_ms, host_ms, cpu_ms, renderer_cpu_ms,
+                        read_bytes, write_bytes, memory_delta_bytes,
+                        renderer_memory_delta_bytes, worker_heap_bytes, result_bytes, error
+                 FROM user.plugin_metrics
+                 ORDER BY started_at DESC, id DESC
+                 LIMIT ?1",
+            )
+            .map_err(err)?;
+        let rows = statement
+            .query_map(params![limit as i64], metric_from_row)
+            .map_err(err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(err)
+    }
+
+    pub fn clear_plugin_metrics(&self) -> Result<(), String> {
+        let guard = self.conn.lock().map_err(lock_err)?;
+        let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
+        conn.execute("DELETE FROM user.plugin_metrics", []).map_err(err)?;
+        conn.execute("DELETE FROM user.plugin_panel_metrics", []).map_err(err)?;
+        Ok(())
+    }
+
+    pub fn record_plugin_panel_metric(&self, input: &PluginPanelMetricInput) -> Result<(), String> {
+        let plugin_id = clipped(input.plugin_id.trim(), 128);
+        let panel_id = clipped(input.panel_id.trim(), 128);
+        if plugin_id.is_empty() || panel_id.is_empty() {
+            return Err("pluginId 和 panelId 不能为空".into());
+        }
+        let note_id = clipped(input.note_id.trim(), 128);
+        let error = clipped(input.error.trim(), 4000);
+        let cutoff = input.opened_at.saturating_sub(90 * 24 * 60 * 60 * 1000);
+        let guard = self.conn.lock().map_err(lock_err)?;
+        let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
+        conn.execute(
+            "INSERT INTO user.plugin_panel_metrics (
+               plugin_id, panel_id, note_id, opened_at, duration_ms, load_ms, cpu_ms,
+               renderer_cpu_ms, read_bytes, write_bytes, memory_delta_bytes,
+               renderer_memory_delta_bytes, error
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            params![
+                plugin_id,
+                panel_id,
+                note_id,
+                input.opened_at,
+                input.duration_ms as i64,
+                input.load_ms as i64,
+                input.cpu_ms as i64,
+                input.renderer_cpu_ms as i64,
+                input.read_bytes as i64,
+                input.write_bytes as i64,
+                input.memory_delta_bytes,
+                input.renderer_memory_delta_bytes,
+                error,
+            ],
+        )
+        .map_err(err)?;
+        conn.execute(
+            "DELETE FROM user.plugin_panel_metrics WHERE opened_at < ?1",
+            params![cutoff],
+        )
+        .map_err(err)?;
+        Ok(())
+    }
+
+    pub fn plugin_panel_metrics_summary(
+        &self,
+        since: Option<i64>,
+        limit: Option<usize>,
+    ) -> Result<Vec<PluginPanelMetricSummary>, String> {
+        let cutoff = since.unwrap_or_else(|| {
+            chrono::Utc::now().timestamp_millis() - 30 * 24 * 60 * 60 * 1000
+        });
+        let limit = limit.unwrap_or(5000).clamp(1, 20_000);
+        let records = self.plugin_panel_metrics_since(cutoff, limit)?;
+        let mut grouped: std::collections::BTreeMap<(String, String), Vec<PluginPanelMetricRecord>> =
+            std::collections::BTreeMap::new();
+        for record in records {
+            grouped
+                .entry((record.plugin_id.clone(), record.panel_id.clone()))
+                .or_default()
+                .push(record);
+        }
+
+        let mut out = Vec::with_capacity(grouped.len());
+        for ((plugin_id, panel_id), records) in grouped {
+            let sessions = records.len();
+            let total_open_ms: u64 = records.iter().map(|record| record.duration_ms).sum();
+            let total_cpu_ms: u64 = records.iter().map(|record| record.cpu_ms).sum();
+            let total_renderer_cpu_ms: u64 =
+                records.iter().map(|record| record.renderer_cpu_ms).sum();
+            let mut load = records.iter().map(|record| record.load_ms).collect::<Vec<_>>();
+            let mut duration = records
+                .iter()
+                .map(|record| record.duration_ms)
+                .collect::<Vec<_>>();
+            let mut memory = records
+                .iter()
+                .map(|record| record.memory_delta_bytes)
+                .collect::<Vec<_>>();
+            let mut renderer_memory = records
+                .iter()
+                .map(|record| record.renderer_memory_delta_bytes)
+                .collect::<Vec<_>>();
+            load.sort_unstable();
+            duration.sort_unstable();
+            memory.sort_unstable();
+            renderer_memory.sort_unstable();
+            // Per-minute rates are normalized per session, then reduced with a
+            // median. Sessions under two seconds are kept in totals but left
+            // out of the rate: a dev HMR reload or a quick peek otherwise
+            // dominates the aggregate with a noisy CPU spike.
+            let rated = records
+                .iter()
+                .filter(|record| record.duration_ms >= 2_000)
+                .collect::<Vec<_>>();
+            let rated_sessions = rated.len();
+            let per_min_p50 = |pick: fn(&PluginPanelMetricRecord) -> u64| -> u64 {
+                if rated.is_empty() {
+                    return 0;
+                }
+                let mut rates = rated
+                    .iter()
+                    .map(|record| {
+                        let duration = record.duration_ms.max(1);
+                        ((pick(record) as u128 * 60_000) / duration as u128)
+                            .min(u64::MAX as u128) as u64
+                    })
+                    .collect::<Vec<_>>();
+                rates.sort_unstable();
+                percentile_u64(&rates, 0.50)
+            };
+            let last = records.first();
+            out.push(PluginPanelMetricSummary {
+                plugin_id,
+                panel_id,
+                sessions,
+                rated_sessions,
+                total_open_ms,
+                total_cpu_ms,
+                total_renderer_cpu_ms,
+                cpu_per_min_ms: per_min_p50(|record| record.cpu_ms),
+                renderer_cpu_per_min_ms: per_min_p50(|record| record.renderer_cpu_ms),
+                load_p50_ms: percentile_u64(&load, 0.50),
+                duration_p50_ms: percentile_u64(&duration, 0.50),
+                memory_delta_p50_bytes: percentile_i64(&memory, 0.50),
+                renderer_memory_delta_p50_bytes: percentile_i64(&renderer_memory, 0.50),
+                last_opened_at: last.map(|record| record.opened_at).unwrap_or(0),
+                last_error: records
+                    .iter()
+                    .find(|record| !record.error.is_empty())
+                    .map(|record| record.error.clone())
+                    .unwrap_or_default(),
+            });
+        }
+        out.sort_by(|left, right| {
+            right
+                .renderer_cpu_per_min_ms
+                .cmp(&left.renderer_cpu_per_min_ms)
+                .then_with(|| right.cpu_per_min_ms.cmp(&left.cpu_per_min_ms))
+        });
+        Ok(out)
+    }
+
+    pub fn plugin_panel_metrics_recent(
+        &self,
+        limit: Option<usize>,
+    ) -> Result<Vec<PluginPanelMetricRecord>, String> {
+        let limit = limit.unwrap_or(40).clamp(1, 200);
+        let guard = self.conn.lock().map_err(lock_err)?;
+        let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
+        let mut statement = conn
+            .prepare(
+                "SELECT id, plugin_id, panel_id, note_id, opened_at, duration_ms, load_ms,
+                        cpu_ms, renderer_cpu_ms, read_bytes, write_bytes,
+                        memory_delta_bytes, renderer_memory_delta_bytes, error
+                 FROM user.plugin_panel_metrics
+                 ORDER BY opened_at DESC, id DESC
+                 LIMIT ?1",
+            )
+            .map_err(err)?;
+        let rows = statement
+            .query_map(params![limit as i64], panel_metric_from_row)
+            .map_err(err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(err)
+    }
+
+    fn plugin_panel_metrics_since(
+        &self,
+        cutoff: i64,
+        limit: usize,
+    ) -> Result<Vec<PluginPanelMetricRecord>, String> {
+        let guard = self.conn.lock().map_err(lock_err)?;
+        let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
+        let mut statement = conn
+            .prepare(
+                "SELECT id, plugin_id, panel_id, note_id, opened_at, duration_ms, load_ms,
+                        cpu_ms, renderer_cpu_ms, read_bytes, write_bytes,
+                        memory_delta_bytes, renderer_memory_delta_bytes, error
+                 FROM user.plugin_panel_metrics
+                 WHERE opened_at >= ?1
+                 ORDER BY opened_at DESC, id DESC
+                 LIMIT ?2",
+            )
+            .map_err(err)?;
+        let rows = statement
+            .query_map(params![cutoff, limit as i64], panel_metric_from_row)
+            .map_err(err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(err)
+    }
+
+    fn plugin_metrics_since(&self, cutoff: i64, limit: usize) -> Result<Vec<PluginMetricRecord>, String> {
+        let guard = self.conn.lock().map_err(lock_err)?;
+        let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
+        let mut statement = conn
+            .prepare(
+                "SELECT id, plugin_id, command_id, note_id, started_at, ok, wall_ms,
+                        source_ms, worker_boot_ms, run_ms, host_ms, cpu_ms, renderer_cpu_ms,
+                        read_bytes, write_bytes, memory_delta_bytes,
+                        renderer_memory_delta_bytes, worker_heap_bytes, result_bytes, error
+                 FROM user.plugin_metrics
+                 WHERE started_at >= ?1
+                 ORDER BY started_at DESC, id DESC
+                 LIMIT ?2",
+            )
+            .map_err(err)?;
+        let rows = statement
+            .query_map(params![cutoff, limit as i64], metric_from_row)
+            .map_err(err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(err)
+    }
+}
+
+fn clipped(value: &str, max_chars: usize) -> String {
+    value.chars().take(max_chars).collect()
+}
+
+fn metric_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PluginMetricRecord> {
+    Ok(PluginMetricRecord {
+        id: row.get(0)?,
+        plugin_id: row.get(1)?,
+        command_id: row.get(2)?,
+        note_id: row.get(3)?,
+        started_at: row.get(4)?,
+        ok: row.get::<_, i64>(5)? != 0,
+        wall_ms: row.get::<_, i64>(6)?.max(0) as u64,
+        source_ms: row.get::<_, i64>(7)?.max(0) as u64,
+        worker_boot_ms: row.get::<_, i64>(8)?.max(0) as u64,
+        run_ms: row.get::<_, i64>(9)?.max(0) as u64,
+        host_ms: row.get::<_, i64>(10)?.max(0) as u64,
+        cpu_ms: row.get::<_, i64>(11)?.max(0) as u64,
+        renderer_cpu_ms: row.get::<_, i64>(12)?.max(0) as u64,
+        read_bytes: row.get::<_, i64>(13)?.max(0) as u64,
+        write_bytes: row.get::<_, i64>(14)?.max(0) as u64,
+        memory_delta_bytes: row.get(15)?,
+        renderer_memory_delta_bytes: row.get(16)?,
+        worker_heap_bytes: row.get::<_, Option<i64>>(17)?.and_then(|value| u64::try_from(value).ok()),
+        result_bytes: row.get::<_, i64>(18)?.max(0) as u64,
+        error: row.get(19)?,
+    })
+}
+
+fn panel_metric_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PluginPanelMetricRecord> {
+    Ok(PluginPanelMetricRecord {
+        id: row.get(0)?,
+        plugin_id: row.get(1)?,
+        panel_id: row.get(2)?,
+        note_id: row.get(3)?,
+        opened_at: row.get(4)?,
+        duration_ms: row.get::<_, i64>(5)?.max(0) as u64,
+        load_ms: row.get::<_, i64>(6)?.max(0) as u64,
+        cpu_ms: row.get::<_, i64>(7)?.max(0) as u64,
+        renderer_cpu_ms: row.get::<_, i64>(8)?.max(0) as u64,
+        read_bytes: row.get::<_, i64>(9)?.max(0) as u64,
+        write_bytes: row.get::<_, i64>(10)?.max(0) as u64,
+        memory_delta_bytes: row.get(11)?,
+        renderer_memory_delta_bytes: row.get(12)?,
+        error: row.get(13)?,
+    })
+}
+
+fn percentile_u64(sorted: &[u64], ratio: f64) -> u64 {
+    if sorted.is_empty() {
+        return 0;
+    }
+    let index = ((sorted.len() as f64 - 1.0) * ratio).round() as usize;
+    sorted[index.min(sorted.len() - 1)]
+}
+
+fn percentile_i64(sorted: &[i64], ratio: f64) -> i64 {
+    if sorted.is_empty() {
+        return 0;
+    }
+    let index = ((sorted.len() as f64 - 1.0) * ratio).round() as usize;
+    sorted[index.min(sorted.len() - 1)]
+}
+
+#[cfg(test)]
+mod plugin_metrics_tests {
+    use super::*;
+
+    #[test]
+    fn plugin_metrics_roundtrip_and_summary() {
+        let root = std::env::temp_dir().join(format!("yebian-plugin-metrics-{}", Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let store = Store::open(&root.join("yebian.sqlite")).unwrap();
+        let now = chrono::Utc::now().timestamp_millis();
+        for (index, cpu_ms) in [10_u64, 20, 30].into_iter().enumerate() {
+            store
+                .record_plugin_metric(&PluginMetricInput {
+                    plugin_id: "demo.plugin".into(),
+                    command_id: "run".into(),
+                    note_id: "note-1".into(),
+                    started_at: now + index as i64,
+                    ok: index != 1,
+                    wall_ms: cpu_ms + 50,
+                    source_ms: 2,
+                    worker_boot_ms: 4,
+                    run_ms: cpu_ms,
+                    host_ms: 1,
+                    cpu_ms,
+                    renderer_cpu_ms: cpu_ms / 2,
+                    read_bytes: 100,
+                    write_bytes: 200,
+                    memory_delta_bytes: 1024,
+                    renderer_memory_delta_bytes: 512,
+                    worker_heap_bytes: Some(2048),
+                    result_bytes: 16,
+                    error: if index == 1 { "boom".into() } else { String::new() },
+                })
+                .unwrap();
+        }
+
+        let summary = store.plugin_metrics_summary(Some(now - 1), None).unwrap();
+        assert_eq!(summary.len(), 1);
+        assert_eq!(summary[0].runs, 3);
+        assert_eq!(summary[0].ok_runs, 2);
+        assert_eq!(summary[0].failed_runs, 1);
+        assert_eq!(summary[0].cpu_p50_ms, 20);
+        assert_eq!(summary[0].cpu_p95_ms, 30);
+        assert_eq!(summary[0].last_error, "boom");
+        assert_eq!(summary[0].total_cpu_ms, 60);
+        assert_eq!(summary[0].total_read_bytes, 300);
+
+        let recent = store.plugin_metrics_recent(Some(10)).unwrap();
+        assert_eq!(recent.len(), 3);
+        assert_eq!(recent[0].started_at, now + 2);
+
+        store
+            .record_plugin_panel_metric(&PluginPanelMetricInput {
+                plugin_id: "demo.plugin".into(),
+                panel_id: "panel".into(),
+                note_id: "note-1".into(),
+                opened_at: now,
+                duration_ms: 60_000,
+                load_ms: 120,
+                cpu_ms: 3_000,
+                renderer_cpu_ms: 1_200,
+                read_bytes: 10,
+                write_bytes: 20,
+                memory_delta_bytes: 4096,
+                renderer_memory_delta_bytes: 2048,
+                error: String::new(),
+            })
+            .unwrap();
+        // A short session must stay in totals but not distort the per-minute
+        // median (dev HMR reloads create these regularly).
+        store
+            .record_plugin_panel_metric(&PluginPanelMetricInput {
+                plugin_id: "demo.plugin".into(),
+                panel_id: "panel".into(),
+                note_id: "note-1".into(),
+                opened_at: now + 1,
+                duration_ms: 500,
+                load_ms: 20,
+                cpu_ms: 50_000,
+                renderer_cpu_ms: 50_000,
+                read_bytes: 10,
+                write_bytes: 20,
+                memory_delta_bytes: 4096,
+                renderer_memory_delta_bytes: 2048,
+                error: String::new(),
+            })
+            .unwrap();
+        store
+            .record_plugin_panel_metric(&PluginPanelMetricInput {
+                plugin_id: "demo.plugin".into(),
+                panel_id: "short-only".into(),
+                note_id: "note-1".into(),
+                opened_at: now + 2,
+                duration_ms: 400,
+                load_ms: 15,
+                cpu_ms: 20_000,
+                renderer_cpu_ms: 20_000,
+                read_bytes: 10,
+                write_bytes: 20,
+                memory_delta_bytes: 4096,
+                renderer_memory_delta_bytes: 2048,
+                error: String::new(),
+            })
+            .unwrap();
+        let panels = store.plugin_panel_metrics_summary(Some(now - 1), None).unwrap();
+        assert_eq!(panels.len(), 2);
+        let demo = panels.iter().find(|panel| panel.panel_id == "panel").unwrap();
+        assert_eq!(demo.sessions, 2);
+        assert_eq!(demo.rated_sessions, 1);
+        assert_eq!(demo.cpu_per_min_ms, 3_000);
+        assert_eq!(demo.renderer_cpu_per_min_ms, 1_200);
+        assert_eq!(demo.total_cpu_ms, 53_000);
+        let short = panels
+            .iter()
+            .find(|panel| panel.panel_id == "short-only")
+            .unwrap();
+        assert_eq!(short.sessions, 1);
+        assert_eq!(short.rated_sessions, 0);
+        assert_eq!(short.cpu_per_min_ms, 0);
+        assert_eq!(short.renderer_cpu_per_min_ms, 0);
+        assert_eq!(short.total_cpu_ms, 20_000);
+        assert_eq!(store.plugin_panel_metrics_recent(Some(5)).unwrap().len(), 3);
+
+        store.clear_plugin_metrics().unwrap();
+        assert!(store.plugin_metrics_recent(None).unwrap().is_empty());
+        assert!(store.plugin_panel_metrics_recent(None).unwrap().is_empty());
+        let _ = fs::remove_dir_all(root);
     }
 }
 
@@ -1108,6 +2044,35 @@ fn row_to_meta(row: &rusqlite::Row<'_>) -> rusqlite::Result<NoteMeta> {
     })
 }
 
+fn row_to_common_page(row: &rusqlite::Row<'_>) -> rusqlite::Result<CommonPage> {
+    Ok(CommonPage {
+        id: row.get(0)?,
+        url: row.get(1)?,
+        title: row.get(2)?,
+        group_name: row.get(3)?,
+        sort_order: row.get(4)?,
+        created_at: row.get(5)?,
+        updated_at: row.get(6)?,
+        last_opened_at: row.get(7)?,
+        favicon: row.get(8)?,
+    })
+}
+
+fn validate_common_page_url(value: &str) -> Result<String, String> {
+    let url = value.trim();
+    if url.is_empty() {
+        return Err("网址不能为空".into());
+    }
+    if url.chars().count() > 2048 {
+        return Err("网址不能超过 2048 个字符".into());
+    }
+    let parsed = url::Url::parse(url).map_err(|_| "网址格式不正确".to_string())?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        return Err("只支持 http/https 网址".into());
+    }
+    Ok(url.to_string())
+}
+
 fn is_cjk(ch: char) -> bool {
     ('\u{3400}'..='\u{4DBF}').contains(&ch)
         || ('\u{4E00}'..='\u{9FFF}').contains(&ch)
@@ -1311,6 +2276,72 @@ mod bench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn common_pages_round_trip_order_touch_and_delete() {
+        let dir = std::env::temp_dir().join(format!("yebian-common-{}", uuid::Uuid::new_v4().simple()));
+        fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(&dir.join("yebian.sqlite")).unwrap();
+
+        let first = store
+            .save_common_page(&CommonPageInput {
+                id: None,
+                url: "https://example.com/docs".into(),
+                title: String::new(),
+                group_name: String::new(),
+                sort_order: Some(20),
+            })
+            .unwrap();
+        assert_eq!(first.title, "example.com");
+        assert_eq!(first.group_name, "默认");
+        assert_eq!(first.last_opened_at, 0);
+
+        let second = store
+            .save_common_page(&CommonPageInput {
+                id: None,
+                url: "https://example.org".into(),
+                title: "资料".into(),
+                group_name: "研究".into(),
+                sort_order: Some(10),
+            })
+            .unwrap();
+
+        let listed = store.list_common_pages().unwrap();
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].group_name, "研究");
+
+        let touched = store.touch_common_page(&second.id).unwrap().unwrap();
+        assert!(touched.last_opened_at > 0);
+
+        let updated = store
+            .save_common_page(&CommonPageInput {
+                id: Some(second.id.clone()),
+                url: "https://example.org/updated".into(),
+                title: "资料库".into(),
+                group_name: "研究".into(),
+                sort_order: Some(5),
+            })
+            .unwrap();
+        assert_eq!(updated.id, second.id);
+        assert_eq!(updated.created_at, second.created_at);
+        assert_eq!(updated.last_opened_at, touched.last_opened_at);
+        assert_eq!(updated.title, "资料库");
+        assert_eq!(updated.sort_order, 5);
+
+        assert!(store
+            .save_common_page(&CommonPageInput {
+                id: None,
+                url: "file:///tmp/private.html".into(),
+                title: "本地文件".into(),
+                group_name: String::new(),
+                sort_order: None,
+            })
+            .is_err());
+
+        store.delete_common_page(&first.id).unwrap();
+        assert_eq!(store.list_common_pages().unwrap().len(), 1);
+        let _ = fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn relocates_annotations_only_within_their_note() {
