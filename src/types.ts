@@ -1374,6 +1374,7 @@ export interface PluginInfo {
   author: string
   homepage: string
   repository: string
+  registry: string
   license: string
   minAppVersion: string
   features: string[]
@@ -1388,6 +1389,7 @@ export interface PluginInfo {
   settingsValues: Record<string, unknown>
   commands: PluginCommand[]
   panels: PluginPanel[]
+  previousVersion: string
   error: string
   path: string
 }
@@ -1396,6 +1398,22 @@ export interface PluginInstallResult {
   plugin: PluginInfo
   replaced: boolean
   previousVersion: string
+  addedPermissions: string[]
+  removedPermissions: string[]
+}
+
+export interface PluginUpdateStatus {
+  id: string
+  name: string
+  currentVersion: string
+  latestVersion: string
+  updateAvailable: boolean
+  compatible: boolean
+  minAppVersion: string
+  zip: string
+  sha256: string
+  source: string
+  error: string
 }
 
 export interface PluginRunResult {

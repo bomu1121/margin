@@ -15,6 +15,7 @@ import {
   PanelTop,
   Puzzle,
   RefreshCw,
+  RotateCcw,
   Scale,
   Search,
   ShieldCheck,
@@ -32,20 +33,32 @@ import {
   setPluginEnabled,
   uninstallPlugin,
 } from '../stores/plugins'
-import type { PluginInfo, PluginPanel, PluginSetting } from '../types'
+import type { PluginInfo, PluginPanel, PluginSetting, PluginUpdateStatus } from '../types'
 
 type FilterKey = 'all' | 'enabled' | 'panels' | 'examples'
 type Tone = 'on' | 'warn' | 'bad' | 'off'
+type PermissionChange = {
+  pluginId: string
+  name: string
+  from: string
+  to: string
+  added: string[]
+  removed: string[]
+  needsGrant: boolean
+}
 
 const notice = ref('')
 const actionError = ref('')
 const busy = ref('')
 const drafts = reactive<Record<string, Record<string, unknown>>>({})
 const uninstallArmed = ref('')
+const pendingDowngrade = ref<{ path: string; message: string } | null>(null)
+const pendingPermissionChange = ref<PermissionChange | null>(null)
 const query = ref('')
 const filter = ref<FilterKey>('all')
 const selectedId = ref('')
 const assets = reactive<Record<string, { icon: string; screenshots: string[] }>>({})
+const updateStatuses = reactive<Record<string, PluginUpdateStatus>>({})
 
 const permissionLabels: Record<string, string> = {
   'notes:read': '读取笔记正文',
@@ -119,6 +132,53 @@ function toggleLabel(plugin: PluginInfo): string {
   return plugin.needsPermission ? '重新授权' : '启用'
 }
 
+function compareVersion(left: string, right: string): number {
+  const parse = (value: string) => value.split('.').map((part) => Number.parseInt(part, 10) || 0)
+  const a = parse(left)
+  const b = parse(right)
+  for (let index = 0; index < 3; index += 1) {
+    const x = a[index] ?? 0
+    const y = b[index] ?? 0
+    if (x !== y) return x > y ? 1 : -1
+  }
+  return 0
+}
+
+function rollbackLabel(plugin: PluginInfo): string {
+  const verb = compareVersion(plugin.previousVersion, plugin.version) > 0 ? '切回' : '回滚到'
+  return `${verb} v${plugin.previousVersion}`
+}
+
+function updateFor(plugin: PluginInfo): PluginUpdateStatus | undefined {
+  return updateStatuses[plugin.id]
+}
+
+function updateTone(plugin: PluginInfo): string {
+  const status = updateFor(plugin)
+  if (!status) return ''
+  if (status.error || (status.updateAvailable && !status.compatible)) return 'is-warn'
+  if (status.updateAvailable) return 'is-new'
+  return 'is-current'
+}
+
+function updateLabel(plugin: PluginInfo): string {
+  const status = updateFor(plugin)
+  if (!status) return ''
+  if (status.error) return '更新源不可用'
+  if (status.updateAvailable && !status.compatible) {
+    return `v${status.latestVersion} 需要文溯 ${status.minAppVersion}`
+  }
+  if (status.updateAvailable) return `可更新 v${status.currentVersion} → v${status.latestVersion}`
+  return `已是最新 v${status.currentVersion}`
+}
+
+function pruneUpdateStatuses(): void {
+  for (const status of Object.values(updateStatuses)) {
+    const plugin = plugins.items.find((item) => item.id === status.id)
+    if (!plugin || plugin.version !== status.currentVersion) delete updateStatuses[status.id]
+  }
+}
+
 function isExample(plugin: PluginInfo): boolean {
   return plugin.id.startsWith('example.')
 }
@@ -157,6 +217,7 @@ const selectedShot = computed(() => {
   if (!plugin) return ''
   return assets[plugin.id]?.screenshots[0] || ''
 })
+const selectedUpdate = computed(() => (selected.value ? updateFor(selected.value) : undefined))
 
 const activePlugins = computed(() =>
   plugins.items.filter((plugin) => plugin.enabled && !plugin.error && !plugin.needsPermission),
@@ -225,7 +286,38 @@ async function refresh(): Promise<void> {
     await loadPlugins(true)
     for (const plugin of plugins.items) resetDraft(plugin)
     await resolveAssets()
+    pruneUpdateStatuses()
     ensureSelection()
+  } catch (cause) {
+    actionError.value = api.errorText(cause)
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function checkUpdates(): Promise<void> {
+  busy.value = 'updates'
+  actionError.value = ''
+  try {
+    const results = await api.pluginCheckUpdates()
+    for (const id of Object.keys(updateStatuses)) delete updateStatuses[id]
+    for (const status of results) updateStatuses[status.id] = status
+    if (!results.length) {
+      flash('没有插件声明更新源；插件需在 plugin.json 里配置 registry。')
+      return
+    }
+    const failed = results.filter((status) => status.error).length
+    const available = results.filter((status) => status.updateAvailable && status.compatible).length
+    const blocked = results.filter((status) => status.updateAvailable && !status.compatible).length
+    if (failed) {
+      flash(`检查完成：${available} 个可更新，${failed} 个更新源不可用。`)
+    } else if (available) {
+      flash(`检查完成：${available} 个插件有新版。`)
+    } else if (blocked) {
+      flash(`检查完成：${blocked} 个新版需要更高版本的文溯。`)
+    } else {
+      flash(`检查完成：${results.length} 个插件已是最新。`)
+    }
   } catch (cause) {
     actionError.value = api.errorText(cause)
   } finally {
@@ -258,22 +350,76 @@ async function installExamples(): Promise<void> {
   }
 }
 
-async function installFromZip(): Promise<void> {
+async function installFromZip(allowDowngrade = false, retryPath = ''): Promise<void> {
   busy.value = 'install-zip'
   actionError.value = ''
+  let path = retryPath
   try {
-    const path = await api.pickPluginZip()
+    if (!path) {
+      pendingDowngrade.value = null
+      pendingPermissionChange.value = null
+      path = (await api.pickPluginZip()) || ''
+    }
     if (!path) return
-    const result = await api.pluginInstallZip(path)
+    const result = await api.pluginInstallZip(path, allowDowngrade)
+    delete updateStatuses[result.plugin.id]
+    pendingDowngrade.value = null
     await loadPlugins(true)
     for (const plugin of plugins.items) resetDraft(plugin)
     await resolveAssets()
     selectedId.value = result.plugin.id
-    flash(
-      result.replaced
-        ? `已更新「${result.plugin.name}」${result.previousVersion} → ${result.plugin.version}；启用状态、权限和设置已保留。`
-        : `已安装「${result.plugin.name}」${result.plugin.version}。启用后授予声明的权限。`,
-    )
+    const permissionChanged =
+      result.replaced &&
+      (result.addedPermissions.length > 0 || result.removedPermissions.length > 0)
+    if (permissionChanged) {
+      pendingPermissionChange.value = {
+        pluginId: result.plugin.id,
+        name: result.plugin.name,
+        from: result.previousVersion,
+        to: result.plugin.version,
+        added: result.addedPermissions,
+        removed: result.removedPermissions,
+        needsGrant: result.plugin.enabled && result.plugin.needsPermission,
+      }
+      flash(`已更新「${result.plugin.name}」${result.previousVersion} → ${result.plugin.version}；权限声明有变化，请确认。`)
+    } else {
+      pendingPermissionChange.value = null
+      flash(
+        result.replaced
+          ? `已更新「${result.plugin.name}」${result.previousVersion} → ${result.plugin.version}；启用状态、权限和设置已保留。`
+          : `已安装「${result.plugin.name}」${result.plugin.version}。启用后授予声明的权限。`,
+      )
+    }
+  } catch (cause) {
+    const message = api.errorText(cause)
+    if (!allowDowngrade && path && message.includes('检测到降级')) {
+      pendingDowngrade.value = { path, message }
+    } else {
+      actionError.value = message
+    }
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function confirmDowngrade(): Promise<void> {
+  const pending = pendingDowngrade.value
+  if (!pending) return
+  pendingDowngrade.value = null
+  await installFromZip(true, pending.path)
+}
+
+async function grantPermissionChange(): Promise<void> {
+  const pending = pendingPermissionChange.value
+  if (!pending) return
+  const plugin = plugins.items.find((item) => item.id === pending.pluginId)
+  if (!plugin) return
+  busy.value = `permission:${plugin.id}`
+  actionError.value = ''
+  try {
+    const next = await setPluginEnabled(plugin, true)
+    pendingPermissionChange.value = null
+    flash(`已授权「${next.name}」的新权限，插件已恢复运行。`)
   } catch (cause) {
     actionError.value = api.errorText(cause)
   } finally {
@@ -313,9 +459,33 @@ async function remove(plugin: PluginInfo): Promise<void> {
   actionError.value = ''
   try {
     await uninstallPlugin(plugin.id)
+    delete updateStatuses[plugin.id]
     uninstallArmed.value = ''
     flash(`已卸载「${plugin.name}」`)
     ensureSelection()
+  } catch (cause) {
+    actionError.value = api.errorText(cause)
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function rollback(plugin: PluginInfo): Promise<void> {
+  const from = plugin.version
+  busy.value = `rollback:${plugin.id}`
+  actionError.value = ''
+  try {
+    const next = await api.pluginRollback(plugin.id)
+    delete updateStatuses[next.id]
+    await loadPlugins(true)
+    for (const item of plugins.items) resetDraft(item)
+    await resolveAssets()
+    selectedId.value = next.id
+    ensureSelection()
+    const chain = next.previousVersion
+      ? ` 上一版现在是 v${next.previousVersion}，可再次切回。`
+      : ''
+    flash(`已回滚「${next.name}」v${from} → v${next.version}；启用状态、权限和设置已保留。${chain}`)
   } catch (cause) {
     actionError.value = api.errorText(cause)
   } finally {
@@ -360,11 +530,21 @@ onMounted(() => {
           type="button"
           class="prod-btn"
           :disabled="busy === 'install-zip'"
-          title="从 GitHub Release 下载的 .zip 安装或更新插件"
-          @click="installFromZip"
+          title="选择 ZIP 安装或更新；同目录有 .sha256 时会先校验"
+          @click="installFromZip()"
         >
           <LoaderCircle v-if="busy === 'install-zip'" :size="13" class="plugin-spin" />
           <Upload v-else :size="13" /> 从 ZIP 安装
+        </button>
+        <button
+          type="button"
+          class="prod-btn"
+          :disabled="busy === 'updates' || busy === 'refresh'"
+          title="读取各插件声明的 registry.json，只检查版本，不会自动下载或安装"
+          @click="checkUpdates"
+        >
+          <LoaderCircle v-if="busy === 'updates'" :size="13" class="plugin-spin" />
+          <RefreshCw v-else :size="13" /> 检查更新
         </button>
         <button type="button" class="prod-btn is-icon" title="打开插件目录" @click="openFolder">
           <FolderOpen :size="14" />
@@ -379,6 +559,73 @@ onMounted(() => {
     <p v-if="notice" class="plugins-notice">{{ notice }}</p>
     <p v-if="actionError" class="plugins-error">{{ actionError }}</p>
     <p v-else-if="plugins.error" class="plugins-error">{{ plugins.error }}</p>
+    <div v-if="pendingDowngrade" class="plugins-downgrade">
+      <p>{{ pendingDowngrade.message }}</p>
+      <div>
+        <button
+          type="button"
+          class="prod-btn is-small is-danger"
+          :disabled="busy === 'install-zip'"
+          @click="confirmDowngrade"
+        >
+          确认降级安装
+        </button>
+        <button
+          type="button"
+          class="prod-btn is-small"
+          :disabled="busy === 'install-zip'"
+          @click="pendingDowngrade = null"
+        >
+          取消
+        </button>
+      </div>
+    </div>
+    <div v-if="pendingPermissionChange" class="plugins-permission-change">
+      <p>
+        <b>「{{ pendingPermissionChange.name }}」{{ pendingPermissionChange.from }} → {{ pendingPermissionChange.to }}</b>
+        的权限声明有变化。
+      </p>
+      <ul>
+        <li v-for="permission in pendingPermissionChange.added" :key="`added-${permission}`">
+          <span class="is-added">本次新增</span>
+          <b>{{ permissionLabel(permission) }}</b>
+          <code>{{ permission }}</code>
+        </li>
+        <li v-for="permission in pendingPermissionChange.removed" :key="`removed-${permission}`">
+          <span class="is-removed">本次移除</span>
+          <b>{{ permissionLabel(permission) }}</b>
+          <code>{{ permission }}</code>
+        </li>
+      </ul>
+      <p v-if="pendingPermissionChange.needsGrant" class="plugins-permission-pause">
+        新增权限尚未授权，插件已暂停运行；授权后继续使用，已保存的设置不变。
+      </p>
+      <p v-else-if="pendingPermissionChange.added.length" class="plugins-permission-pause">
+        插件当前未启用；下次启用时需要授予上述新增权限。
+      </p>
+      <p v-else-if="pendingPermissionChange.removed.length" class="plugins-permission-pause">
+        新版本不再声明已移除的权限；插件状态和已有设置保持不变。
+      </p>
+      <div>
+        <button
+          v-if="pendingPermissionChange.needsGrant"
+          type="button"
+          class="prod-btn is-small is-primary"
+          :disabled="busy === `permission:${pendingPermissionChange.pluginId}`"
+          @click="grantPermissionChange"
+        >
+          <LoaderCircle
+            v-if="busy === `permission:${pendingPermissionChange.pluginId}`"
+            :size="12"
+            class="plugin-spin"
+          />
+          授权并启用
+        </button>
+        <button type="button" class="prod-btn is-small" @click="pendingPermissionChange = null">
+          稍后处理
+        </button>
+      </div>
+    </div>
 
     <div v-if="plugins.loading && !plugins.items.length" class="plugins-empty">
       <LoaderCircle :size="16" class="plugin-spin" /> 正在读取插件…
@@ -425,6 +672,9 @@ onMounted(() => {
             <span class="plugin-row-body">
               <span class="plugin-row-title">{{ plugin.name }} <em>v{{ plugin.version || '?' }}</em></span>
               <span class="plugin-row-desc">{{ plugin.description || '没有描述' }}</span>
+              <span v-if="updateStatuses[plugin.id]" class="plugin-update-tag" :class="updateTone(plugin)">
+                {{ updateLabel(plugin) }}
+              </span>
               <span v-if="isExample(plugin)" class="plugin-tag">示例</span>
             </span>
             <span class="plugin-status-dot" :class="`is-${pluginStatus(plugin).tone}`" :title="pluginStatus(plugin).label" />
@@ -461,6 +711,18 @@ onMounted(() => {
             >
               <LoaderCircle v-if="busy === selected.id" :size="12" class="plugin-spin" />
               {{ toggleLabel(selected) }}
+            </button>
+            <button
+              v-if="selected.previousVersion"
+              type="button"
+              class="prod-btn is-small"
+              :disabled="busy === `rollback:${selected.id}`"
+              title="切换回隐藏保存的上一版；启用状态、权限和设置保留"
+              @click="rollback(selected)"
+            >
+              <LoaderCircle v-if="busy === `rollback:${selected.id}`" :size="12" class="plugin-spin" />
+              <RotateCcw v-else :size="12" />
+              {{ rollbackLabel(selected) }}
             </button>
             <template v-if="uninstallArmed === selected.id">
               <button
@@ -502,6 +764,32 @@ onMounted(() => {
         <p v-if="selected.license" class="plugin-license-note">
           许可证以仓库 LICENSE 为准；站点内第三方数据可能另有限制。
         </p>
+
+        <div v-if="selectedUpdate" class="plugin-update" :class="updateTone(selected)">
+          <div class="plugin-update-head">
+            <div>
+              <b>{{ updateLabel(selected) }}</b>
+              <small>更新源：{{ selectedUpdate.source }}</small>
+            </div>
+            <button
+              v-if="selectedUpdate.updateAvailable && selectedUpdate.zip"
+              type="button"
+              class="prod-btn is-small"
+              title="在系统浏览器下载 ZIP，下载后回到这里安装"
+              @click="openLink(selectedUpdate.zip)"
+            >
+              <Globe :size="12" /> 打开下载包
+            </button>
+          </div>
+          <p v-if="selectedUpdate.error" class="plugin-update-error">{{ selectedUpdate.error }}</p>
+          <p v-else-if="selectedUpdate.updateAvailable && !selectedUpdate.compatible">
+            新版要求文溯 {{ selectedUpdate.minAppVersion }} 或更高；当前宿主暂不能安装。
+          </p>
+          <p v-else-if="selectedUpdate.updateAvailable">
+            这里只检查版本，不会自动下载或安装；下载 ZIP 后从上方「从 ZIP 安装」更新。
+          </p>
+          <p v-else>当前版本与更新源一致。</p>
+        </div>
 
         <figure v-if="selectedShot" class="plugin-shot">
           <img :src="selectedShot" :alt="`${selected.name} 截图`" loading="lazy" />
@@ -624,6 +912,9 @@ onMounted(() => {
               <div><dt>API 版本</dt><dd>{{ selected.apiVersion }}</dd></div>
               <div v-if="selected.minAppVersion">
                 <dt>最低宿主</dt><dd>文溯 {{ selected.minAppVersion }}</dd>
+              </div>
+              <div v-if="selected.previousVersion">
+                <dt>上一版</dt><dd>v{{ selected.previousVersion }}</dd>
               </div>
               <div><dt>入口文件</dt><dd>{{ selected.main }}</dd></div>
               <div><dt>安装路径</dt><dd class="is-path">{{ selected.path }}</dd></div>

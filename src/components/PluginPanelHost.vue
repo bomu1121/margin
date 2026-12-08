@@ -926,6 +926,15 @@ watch(() => props.active, () => {
   else beginMetricSession()
 })
 
+// ZIP updates and rollbacks replace the plugin files under a live iframe.
+// Reload the frame so a kept-alive workbench does not keep running old JS.
+watch(
+  () => `${props.plugin.version}|${props.plugin.path}`,
+  (value, previous) => {
+    if (previous && value !== previous) reload()
+  },
+)
+
 onMounted(() => {
   if (props.active !== false) beginMetricSession()
   if (isWorkbench.value) {

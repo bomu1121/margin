@@ -113,7 +113,10 @@ async function resourceRead(method: string, params: Record<string, unknown>): Pr
         panels: item.panels.map((panel) => ({
           id: panel.id,
           context: panel.context,
-          capabilities: panel.capabilities,
+          // This result is posted through `window.postMessage`; Vue's
+          // reactive arrays cannot be structurally cloned. Copy the strings
+          // so the RPC boundary stays plain JSON data.
+          capabilities: [...panel.capabilities],
         })),
       }))
     }

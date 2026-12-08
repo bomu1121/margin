@@ -92,6 +92,7 @@ import type {
   MapContextInput,
   PluginInfo,
   PluginInstallResult,
+  PluginUpdateStatus,
   McpConfigView,
   McpTestResult,
 } from '../types'
@@ -1126,8 +1127,19 @@ export function pluginInstallExamples(): Promise<PluginInfo[]> {
   return invoke<PluginInfo[]>('plugins_install_examples')
 }
 
-export function pluginInstallZip(path: string): Promise<PluginInstallResult> {
-  return invoke<PluginInstallResult>('plugins_install_zip', { path })
+export function pluginInstallZip(
+  path: string,
+  allowDowngrade = false,
+): Promise<PluginInstallResult> {
+  return invoke<PluginInstallResult>('plugins_install_zip', { path, allowDowngrade })
+}
+
+export function pluginCheckUpdates(): Promise<PluginUpdateStatus[]> {
+  return invoke<PluginUpdateStatus[]>('plugins_check_updates')
+}
+
+export function pluginRollback(id: string): Promise<PluginInfo> {
+  return invoke<PluginInfo>('plugins_rollback', { id })
 }
 
 export async function pickPluginZip(): Promise<string | null> {
