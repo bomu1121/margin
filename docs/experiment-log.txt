@@ -6882,3 +6882,11 @@ pm run build 通过（main **852.96 kB / gzip 281.94 kB**、CSS **456.26 kB / gz
 - **样式清理**：删除 `plugins.css` 中 144–314 行旧版插件管理器规则（约 190 行），共享 CSS 产物 **97.17kB → 87.83kB**，只保留 v2 一套选择器。
 - **验证**：`cargo test --lib --no-default-features plugins::tests` **29/29**；`npm run build` 通过（main **894.48kB / gzip 295.29kB**，CSS **489.38kB / gzip 75.19kB**）。真实 dev WebView2 启动后插件目录只剩 GitPane、ResourcePane、WeekPane、常用页、江山时序 5 个；页面无“旧示例”文本，筛选为「全部 5 / 已启用 5 / 有面板 5」；1400/960/700/480 四档无横向溢出，滚动条右缘误差 <0.001px。截图 `shots/p408-clean-plugins-top.png`、`p408-clean-960.png`、`p408-clean-480.png`。
 - **边界**：只清理这三个历史内置示例；不新增示例市场、远程下载或评分；用户自建/第三方 `example.*` 插件仍按普通插件显示。
+
+2026-12-09 — P409 插件一键更新
+
+- **问题**：P403 的「检查更新」只读 registry，发现新版后仍要求用户打开浏览器下载 ZIP，再回插件页「从 ZIP 安装」。这正是用户反复问“什么时候摆脱 ZIP”的卡点：不是包格式，而是安装动作。
+- **后端**：新增 `PluginManager::install_registry_update` + Tauri `plugins_install_registry_update`。点击更新时重新读取 registry，校验 id/version/minAppVersion/SHA256 格式和 HTTPS；用 180s 超时客户端流式下载到 `.update-<uuid>.zip`，边写边算 SHA256，`Content-Length` 和实际字节双重限制 64 MiB；拒绝非 HTTPS 重定向。下载完成后读取 ZIP 内 `plugin.json`，要求 id 与已安装插件、version 与 registry 完全一致，再调用现有 `install_zip`。因此 `state.json` 保留、权限差集、降级保护和 `.previous-<id>` 回滚全部复用；同插件并发更新用进程内租约拒绝，临时文件成功/失败都删除。
+- **前端**：更新卡从「下载安装包」改为「更新到 vX」；下载期间显示「正在下载并校验…」，成功后刷新列表、清空搜索/筛选、选中该插件，提示启用状态/权限/设置已保留、可回滚；失败走行内错误。顶栏「从 ZIP 安装」保留为首次/离线入口。
+- **验证**：`cargo test --lib --no-default-features plugins::tests` **32/32**（正常更新、坏 SHA、404、版本不匹配、非 HTTPS、无更高版本、不兼容、状态保留/回滚）；`npm run build` 通过（main **895.21kB / gzip 295.45kB**，CSS **489.38kB / gzip 75.19kB**）。真实 dev WebView2 用 Cloudflare 快速隧道把本地 registry/ZIP 暴露成 HTTPS：1.0.0 → 1.0.1 只点一次，`state.json` 的启用、`notes:read` 授权和 `threshold=7` 全部保留；坏 SHA 显示「当前插件未改动」且版本仍为 1.0.0；回滚/切回成功。截图 `shots/p409-update-available.png`、`p409-update-sha-fail.png`、`p409-update-notice.png`；测试插件与临时隧道已清理。
+- **边界**：首次安装仍需 ZIP/内置安装；没有签名、市场、评分和自动发布；四个正式插件的 GitHub Release 仍未上传 `registry.json`，真实稳定地址目前仍 404，需发新版本后才会显示可更新。只验 dev WebView2，未重打安装包。

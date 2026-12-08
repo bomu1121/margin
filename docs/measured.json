@@ -5622,5 +5622,29 @@
       "the error is surfaced through the existing plugin-page action error",
       "dev WebView2 only; installer not rebuilt"
     ]
+  },
+  "pluginRegistryUpdate20261209": {
+    "date": "2026-12-09",
+    "entry": "/plugins -> 检查更新 -> 更新到 vX",
+    "flow": "registry -> HTTPS zip -> streaming SHA256 -> manifest id/version check -> install_zip",
+    "parameters": {
+      "timeoutSeconds": 180,
+      "zipBytes": 67108864,
+      "httpsOnly": true,
+      "redirect": "HTTPS only"
+    },
+    "verification": {
+      "rust": "plugins::tests 32/32",
+      "build": "main 895.21 kB / gzip 295.45 kB; CSS 489.38 kB / gzip 75.19 kB",
+      "live": "Cloudflare quick tunnel + local HTTPS registry: test.update-e2e 1.0.0 -> 1.0.1 in one click; enabled, notes:read grant and threshold=7 preserved; rollback to 1.0.0 and switch back both succeeded",
+      "failure": "bad SHA rejected; version stayed 1.0.0 with an explicit '当前插件未改动' error; 404, version mismatch, non-HTTPS and no-newer cases covered by unit tests",
+      "screenshots": ["shots/p409-update-available.png", "shots/p409-update-sha-fail.png", "shots/p409-update-notice.png"]
+    },
+    "limits": [
+      "first install still needs ZIP or built-in install",
+      "no signature, market, rating or auto-publish",
+      "official registries still return 404 until releases include registry.json",
+      "dev WebView2 only; installer not rebuilt"
+    ]
   }
 }

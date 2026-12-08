@@ -228,6 +228,7 @@ Worker 生命周期：
 - 安装内置插件：Rust 把内置插件写到 plugins 目录，已存在不覆盖；目前只剩江山时序。
 - 安装自己的插件：把目录放进 plugins，点“重新扫描”。
 - ZIP 安装/更新：安装器校验清单、路径和大小，保留 `state.json`，上一版放 `.previous-<id>`；低版本默认拒绝，权限变化在插件页显式提示。
+- 一键更新：插件 manifest 声明 `registry` 后，插件页「检查更新」只读版本；点「更新到 vX」时 Rust 重新读取 registry，只接受 HTTPS ZIP，流式下载并同步计算 SHA256，校验通过才复用 `install_zip`。包内 `id/version` 必须与 registry 一致；失败不改变当前版本和上一版。
 - 卸载：删除目录 + state 条目；只允许 app data 下的插件目录。
 - 失败：manifest 错误显示在插件页；运行错误显示在结果弹窗；不自动禁用（v1），但可以手动禁用。
 
@@ -245,6 +246,7 @@ Worker 生命周期：
 - 入口/清单大小限制；路径只允许单层文件名。
 - 插件状态本地保存，不进同步。
 - `storage:readwrite` 给面板/命令插件一份按插件隔离的本机 JSON 存储（单值 256KiB、总量 1MiB），仍要求插件有效、启用且显式授权；不是通用数据库，不参与同步。
+- registry 一键更新只接受 HTTPS，限制单包 64 MiB、180s 超时，拒绝非 HTTPS 重定向；下载边写盘边算 SHA256，并在换入前核对 ZIP 内 `plugin.json` 的 id/version，避免“registry 说是 A、包其实是 B”。
 
 **没做 / 后续**
 - 没有签名/审核/市场；本地插件等同“用户信任的代码”。
@@ -449,9 +451,9 @@ Worker 生命周期：
 
 - **清单与发布**：`PluginManifest` 新增可选 `registry`，只接受 HTTPS；四个插件仓库在 `plugin.json` 声明 `https://github.com/bomu1121/<repo>/releases/latest/download/registry.json`。`tools/package.mjs` 用实际 ZIP 计算 SHA256，生成 `dist/registry.json`，Release 与 CI artifact 都包含 ZIP、`.sha256` 和 registry。
 - **宿主**：新增 `PluginManager::check_updates` + Tauri `plugins_check_updates`。并发检查每个已安装且有 registry 的插件；8 秒超时、响应最多 64 KiB；支持 `{ "plugins": [...] }`、顶层数组和单对象三种形态；校验 id 匹配、`x.y.z`、HTTPS ZIP、64 位 SHA256 和可选 `minAppVersion`。单个插件网络/404/JSON/字段错误只写入该条 `error`，不整体失败。
-- **插件页**：顶栏「检查更新」；列表逐项显示「可更新 vA → vB」「已是最新」「vB 需要文溯 x.y.z」「更新源不可用」；详情卡显示更新源、兼容性和错误。「打开下载包」只打开外部 ZIP，不自动下载或安装。
+- **插件页**：顶栏「检查更新」；列表逐项显示「可更新 vA → vB」「已是最新」「vB 需要文溯 x.y.z」「更新源不可用」；详情卡显示更新源、兼容性和错误。P403 时「打开下载包」只打开外部 ZIP，不自动下载或安装；P409 已改为「更新到 vX」的一键更新。
 - **验证**：`plugins::tests` **26/26**；`npm run build` 通过（main **883.26kB / gzip 292.31kB**，CSS **488.33kB / gzip 75.02kB**）。真实 dev WebView2 的 404/断网路径显示逐插件「更新源不可用」，无全局错误弹窗；临时 HTTPS registry 返回 0.2.1 时显示「可更新 v0.2.0 → v0.2.1」。截图 `shots/p403/plugin-update-source-error.png`、`shots/p403/plugin-update-available.png`。
-- **边界**：只检查，不自动下载、校验安装包或安装；registry 里的 SHA256 只做格式校验，安装前只比对用户放在 ZIP 同目录的 `.sha256`（P404），不会自动下载验证文件。当前四个 GitHub Release 还是旧资产，没有 `registry.json`，所以稳定地址暂时返回 404；需要发布包含该文件的新版本，或给已有 Release 手动补传。
+- **边界**：P403 只检查，不自动下载、校验安装包或安装；P409 已补一键更新。P409 前 registry 里的 SHA256 只做格式校验，手动安装只比对用户放在 ZIP 同目录的 `.sha256`（P404）。当前四个 GitHub Release 还是旧资产，没有 `registry.json`，所以稳定地址暂时返回 404；需要发布包含该文件的新版本，或给已有 Release 手动补传。
 
 ## 17. ZIP SHA256 校验（2026-12-09，P404）
 
@@ -476,7 +478,7 @@ P405 参考 VS Code Marketplace、Obsidian Community、Raycast、Chrome Web Stor
 - 首屏：图标、名称、版本、作者、状态、主操作。GitPane / WeekPane / ResourcePane / 常用页显示“打开 GitPane / WeekPane / 资源监控 / 常用页”并进入正式工作区路由；其他可打开面板显示“打开面板”；没有可打开入口时显示“启用 / 授权并启用 / 停用”。
 - 内容顺序：描述 → 能做什么 → 多图截图画廊 → 使用方式（命令/工作区/面板）→ 设置 → 权限 → 折叠的“维护与详细信息”。
 - 设置只提供 manifest 已声明的字段；脏状态标“未保存”，可保存或还原。权限用用户语言解释，并区分已授权、启用时授权、缺少授权。
-- 更新卡只显示可操作或有异常的状态：可更新、需要更高宿主、更新源不可用；“已是最新”压成一行。下载按钮只打开 ZIP，不自动安装。
+- 更新卡只显示可操作或有异常的状态：可更新、需要更高宿主、更新源不可用；“已是最新”压成一行。可更新时提供「更新到 vX」，直接下载、校验 SHA256 并安装；手动 ZIP 安装仍保留在顶栏。
 - 技术信息默认折叠：插件 ID、API 版本、最低宿主、入口文件、更新源、上一版、安装路径、回滚、打开目录、卸载。
 - 坏 `plugin.json` 进入独立错误态，只显示错误、目录、重新扫描、打开目录和卸载；不再渲染功能、设置、权限或技术字段，避免把 fallback 值误当作真实配置。
 
@@ -488,7 +490,7 @@ P405 参考 VS Code Marketplace、Obsidian Community、Raycast、Chrome Web Stor
 
 ### 18.4 边界
 
-- 没有远程市场、评分、下载量、审核、README 长文渲染或自动安装；真实四个 registry 仍因 Release 尚未上传新资产而返回 404。
+- 没有远程市场、评分、下载量、审核或 README 长文渲染；真实四个 registry 仍因 Release 尚未上传新资产而返回 404，需发布含 `registry.json` 的新版本后才有一键更新。
 - 多图截图画廊已支持左右切换和缩略图，但本机只有江山时序提供一张截图；其余插件暂不展示伪造预览。
 - 只验 dev WebView2，未重打安装包；未做手机软键盘和触屏拖拽验收。
 
@@ -500,4 +502,14 @@ P405 参考 VS Code Marketplace、Obsidian Community、Raycast、Chrome Web Stor
 - 选中项跟随可见集合：筛选或启用状态变化后，如果当前插件离开列表，自动切到下一个可见插件；筛选数量归零时回到「全部」；安装 ZIP 后清空搜索/筛选并选中新插件。
 - 顶栏「更多」菜单支持点击外部与 Esc 关闭；插件目录读取失败显示独立错误态，避免把加载失败误报成“还没有插件”。
 
-后续排期（四插件收口、更新/回滚、脚手架、签名与市场）见 [`PLUGIN_ROADMAP.md`](PLUGIN_ROADMAP.md)。
+## 19. 一键更新（2026-12-09，P409）
+
+- **入口**：插件页更新卡；声明了 `registry` 且 registry 返回更高兼容版本时显示「更新到 vX」。顶栏「从 ZIP 安装」继续作为离线/首次安装入口。
+- **后端**：新增 `PluginManager::install_registry_update` + Tauri `plugins_install_registry_update`。它重新读取 registry（不信任前端缓存的检查结果），校验 id、版本、`minAppVersion`、SHA256 格式和 HTTPS 地址，然后流式下载到 `.update-<uuid>.zip`。下载过程同步计算 SHA256，并用 `Content-Length` 与实际字节双重限制 64 MiB。
+- **换入前校验**：读取 ZIP 内 `plugin.json`，要求 id 与已安装插件一致、version 与 registry 声明一致；随后调用现有 `install_zip`，因此降级保护、权限差集、`state.json` 保留和 `.previous-<id>` 回滚全部复用。
+- **失败语义**：断网、HTTP 404、超时、超过大小、SHA 不匹配、ZIP 不是有效包、id/version 不匹配或磁盘写入失败，都在替换目录前终止；临时文件删除，当前版本不变，上一版也不被覆盖。同一插件的并发更新由进程内租约拒绝。
+- **前端**：下载期间按钮显示「正在下载并校验…」并禁用；成功后刷新列表、清空搜索/筛选、选中该插件，并提示「启用状态、权限和设置已保留，可回滚」；失败走现有行内错误提示。
+- **验证**：`plugins::tests` **32/32**（新增正常更新、坏 SHA、404、版本不匹配、非 HTTPS、无更高版本、不兼容和状态保留/回滚）；`npm run build` 通过。真实 dev WebView2 用 Cloudflare 快速隧道挂本地 HTTPS registry：1.0.0 → 1.0.1 只点一次更新完成，`state.json` 的启用/权限/设置保留；坏 SHA 显示明确错误且版本保持 1.0.0；回滚/切回均成功。截图 `shots/p409-update-available.png`、`p409-update-sha-fail.png`、`p409-update-notice.png`。
+- **边界**：首次安装仍要 ZIP/内置安装；没有签名、市场、评分和自动发布；registry 的 HTTPS 证书依赖宿主 rustls 根证书；测试用的 `http://127.0.0.1` 放行只在 `cfg(test)` 编译，release 不放行。只验 dev WebView2，未重打安装包。
+
+后续排期（四插件收口、剩余安装项、脚手架、签名与市场）见 [`PLUGIN_ROADMAP.md`](PLUGIN_ROADMAP.md)。

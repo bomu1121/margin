@@ -145,7 +145,7 @@ pane.markPainted()
 - 卸载会同时删除当前目录和 `.previous-<id>`；插件私有存储（`.storage/<id>.json`）仍默认保留，清理选项属于 M2-05。
 - 覆盖安装结果包含 `addedPermissions` / `removedPermissions`。插件页会保留一条权限变更提示；新增权限未授权时插件状态为「缺少权限」并暂停运行，用户点「授权并启用」后才恢复。只移除权限时保持原启用状态。
 
-- 更新源：`plugin.json` 可选 `registry`，必须是 HTTPS；宿主「检查更新」只读取它，不自动下载或安装。推荐稳定地址 `https://github.com/<owner>/<repo>/releases/latest/download/registry.json`。最小格式：
+- 更新源：`plugin.json` 可选 `registry`，必须是 HTTPS；宿主「检查更新」只读取它，只有用户点「更新到 vX」才会下载并安装。推荐稳定地址 `https://github.com/<owner>/<repo>/releases/latest/download/registry.json`。最小格式：
 
 ```json
 {
@@ -162,13 +162,14 @@ pane.markPainted()
 ```
 
 - registry 也接受顶层数组或单对象。宿主最多读 64 KiB、8 秒超时，校验 id、`x.y.z` 版本、HTTPS ZIP、64 位 SHA256 和可选 `minAppVersion`；单个插件失败只写该条 `error`，不影响其他插件。
+- 一键更新由 `plugins_install_registry_update` 执行：重新读取 registry，只接受 HTTPS ZIP（拒绝非 HTTPS 重定向），180s 超时，单包最多 64 MiB；流式下载并同步计算 SHA256。下载完成后要求 ZIP 内 `plugin.json` 的 id 与已安装插件一致、version 与 registry 声明一致，才调用 `install_zip`。任何一步失败都不改变当前版本和上一版。
 
 ## 8. 诚实边界
 
 - 能力是宿主定义的白名单，不是任意 RPC。插件不能自己发明能力名。
 - 能力校验在宿主前端完成；Rust 侧仍然只暴露固定的 Tauri 命令，插件拿不到 `invoke`。
 - `git.write` / `week.ai` 这类能力会真实改动仓库或消耗模型额度，授权文案必须让用户看懂。
-- 目前没有签名、市场和下载量统计；更新检查只提示版本差，不自动下载或安装。安装前只校验用户放在 ZIP 同目录的 `.sha256`；registry 的 `sha256` 不会自动下载和比对。
+- 目前没有签名、市场和下载量统计；「检查更新」只提示版本差，一键更新只在用户点击后下载并安装。手动 ZIP 安装仍只校验用户放在同目录的 `.sha256`；一键更新使用 registry 的 `sha256`，不会额外下载 sidecar。
 - 回滚只保证插件目录和 `state.json`；如果新版本已经改过插件私有存储的格式，回滚后的旧代码仍会看到新数据，插件需要自己做兼容或迁移。
 - 权限差集按新旧 manifest 的 `permissions` 声明比较，不按用户已授权集合比较；移除权限不会删除 `state.json` 里的历史授权项，但新 manifest 没有声明就不会生效。
 - 失败保护保证当前版本和上一版不被半写入破坏，但 Windows 上如果旧面板仍占用文件，替换阶段仍可能报错；此时需要关闭对应面板后重试。

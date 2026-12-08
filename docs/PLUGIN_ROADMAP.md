@@ -2,7 +2,7 @@
 
 2026-12-08。这是插件体系后续工作的**唯一待办入口**；新需求先归类到这里，不再零散改协议。
 
-> 当前基线：声明式能力 + `pane:` 协议 + ZIP 安装已落地；GitPane、ResourcePane、WeekPane、CommonPages 均为 0.2.0 并已迁到 `workbench`。ZIP 降级保护、回滚、权限变更提示、更新检查、`.sha256` 安装校验、插件页信息架构重构和 P406 交互纠偏已落地（P401–P406）。宿主 `plugins::tests` 28/28，`npm run build` 通过。
+> 当前基线：声明式能力 + `pane:` 协议 + ZIP 安装已落地；GitPane、ResourcePane、WeekPane、CommonPages 均为 0.2.0 并已迁到 `workbench`。ZIP 降级保护、回滚、权限变更提示、更新检查、`.sha256` 安装校验、插件页信息架构重构、P406–P408 交互/残留清理和 P409 一键更新已落地（P401–P409）。宿主 `plugins::tests` **32/32**，`npm run build` 通过。
 
 相关：[PLUGIN_SDK.md](PLUGIN_SDK.md) · [PLUGIN_SYSTEM.md](PLUGIN_SYSTEM.md) · [RESOURCE_MONITOR.md](RESOURCE_MONITOR.md)
 
@@ -64,13 +64,15 @@
 | M2-04 | SHA256 校验 | **已完成（P404）**：`install_zip` 发现 ZIP 同目录有 `<name>.zip.sha256` 时，流式计算并强制比对；文件最多 4 KiB，取第一个 64 位十六进制值，不匹配在改动当前版本前拒绝 | 匹配 sidecar 安装成功；篡改 ZIP 后安装失败并保留当前版本；`plugins::tests` 28/28 |
 | M2-05 | 卸载清理选项 | 卸载时可选「同时删除插件私有存储」 | 默认保留；勾选后 `.storage/<id>.json` 删除 |
 | M2-06 | 安装体积/存储展示 | 插件页显示目录体积、storage 占用 | 数字与磁盘一致（±1 KiB） |
-| M2-07 | 一键更新（不手选 ZIP） | **待做**：从 registry 下载 ZIP 与 SHA256，校验后调用 `install_zip`；失败保留当前版本。手动 ZIP 保留为离线安装 | 用户只点「更新」即可完成下载/校验/安装；断网或校验失败不改变版本 |
+| M2-07 | 一键更新（不手选 ZIP） | **已完成（P409）**：`install_registry_update` 读取 registry，流式下载 ZIP 并同步计算 SHA256，校验通过后复用 `install_zip`；只接受 HTTPS，180s 超时，ZIP 最多 64 MiB，包内 id/version 必须与 registry 一致，同插件并发更新互斥。手动 ZIP 保留为离线安装 | 用户只点「更新到 vX」即可完成下载/校验/安装；断网、404、坏 SHA 或版本不匹配都不改变当前版本 |
 
 M2-02 原来是 P1（静默降级会把用户环境降坏）；P401 已修，并补了失败保护、上一版目录和双向切换。
 
 M2-03 已修：权限差集在 Rust 安装阶段计算，前端不再用一句“权限已保留”盖过 manifest 变化；只移除权限不误停插件，新增权限必须重新授权。
 
-M2-07 不改变底层包格式（仍是 ZIP），但会消除“先保存 ZIP、再回插件页选文件”的手工流程；完全的市场化安装要等 M4-01/02/08。开发阶段要免 ZIP，优先做 M3-04 的 debug `devPaneUrl`。
+M2-07 不改变底层包格式（仍是 ZIP），但已消除“先保存 ZIP、再回插件页选文件”的手工流程：声明了 `registry` 的插件可以在插件页直接更新。**首次安装仍需要 ZIP 或内置安装**；完全的市场化安装要等 M4-01/02/08。开发阶段要免 ZIP，优先做 M3-04 的 debug `devPaneUrl`。
+
+M2 剩余两项：**M2-05 卸载清理选项**、**M2-06 安装体积/存储展示**。做完后建议把 **M4-06 长任务进度/取消** 提前，再进入 M3 的脚手架和开发入口。
 
 ### M3 第三方可开发（预计 3–5 天）
 

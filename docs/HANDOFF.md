@@ -5,7 +5,12 @@
 
 ## 1. 当前状态
 
-- **插件页旧示例与旧版样式清理（2026-12-09，P408，未提交）**：插件页仍保留三层旧东西：顶部“发现 N 个旧版内置示例”提示条、`旧示例` 筛选和详情提示、以及 `example.word-count / example.heading-audit / example.link-audit` 三个旧内置示例。它们不是用户插件，却长期占用页面空间和状态文件。现在后端在 `PluginManager::open` 时只按这三个精确 ID 删除目录、`.previous-*` 和 state 条目，`scan` 也跳过它们；不会误删用户自建的 `example.*` 插件。前端删除旧示例提示条、筛选、chip、详情提示和清理逻辑，`isLegacyExample` 收紧为精确 ID 白名单作为兜底。
+- **插件一键更新（2026-12-09，P409，待提交）**：此前「检查更新」只显示新版，用户仍要打开浏览器下载 ZIP，再回插件页手动选择。现在新增 `PluginManager::install_registry_update` + Tauri `plugins_install_registry_update`：后端重新读取 registry，只接受 HTTPS ZIP，180s 超时，流式下载并同步计算 SHA256，包大小同时受 `Content-Length` 和实际字节限制（64 MiB）；下载完成后先核对 ZIP 内 `plugin.json` 的 id/version 与 registry 一致，再复用 `install_zip`，所以 `state.json`、权限差集、降级保护和 `.previous-<id>` 回滚都沿用原路径。同一插件的并发更新用进程内租约拒绝，临时 `.update-<uuid>.zip` 在成功或失败后删除。
+  - **前端**：更新卡的可更新状态从「下载安装包」改为「更新到 vX」；下载期间显示「正在下载并校验…」，成功后刷新列表并提示启用状态/权限/设置已保留、可回滚；失败走行内错误，当前版本不变。顶栏「从 ZIP 安装」继续作为首次/离线入口。
+  - **验证**：`cargo test --lib --no-default-features plugins::tests` **32/32**（新增正常更新、坏 SHA、404、版本不匹配、非 HTTPS、无更高版本、不兼容、状态保留和回滚）；`npm run build` 通过（main **895.21kB / gzip 295.45kB**，CSS **489.38kB / gzip 75.19kB**）。真实 dev WebView2 用 Cloudflare 快速隧道挂本地 HTTPS registry + ZIP：`test.update-e2e` 1.0.0 → 1.0.1 只点一次「更新到 v1.0.1」完成；`state.json` 的 `enabled=true`、`notes:read` 授权、`threshold=7` 保留；坏 SHA 显示「当前插件未改动」且版本保持 1.0.0；回滚/切回成功。截图 `shots/p409-update-available.png`、`p409-update-sha-fail.png`、`p409-update-notice.png`；测试插件和临时隧道已清理。
+  - **边界**：首次安装仍要 ZIP/内置安装；没有签名、市场、评分和自动发布；四个正式插件的 GitHub Release 仍未上传 `registry.json`，所以真实稳定地址目前仍是 404，需发新版本后才会在界面上出现可更新。只验 dev WebView2，未重打安装包。
+
+- **插件页旧示例与旧版样式清理（2026-12-09，P408，已提交 4e54554）**：插件页仍保留三层旧东西：顶部“发现 N 个旧版内置示例”提示条、`旧示例` 筛选和详情提示、以及 `example.word-count / example.heading-audit / example.link-audit` 三个旧内置示例。它们不是用户插件，却长期占用页面空间和状态文件。现在后端在 `PluginManager::open` 时只按这三个精确 ID 删除目录、`.previous-*` 和 state 条目，`scan` 也跳过它们；不会误删用户自建的 `example.*` 插件。前端删除旧示例提示条、筛选、chip、详情提示和清理逻辑，`isLegacyExample` 收紧为精确 ID 白名单作为兜底。
   - **样式清理**：`plugins.css` 中 144–314 行的旧版插件管理器规则已完全被 v2 覆盖，整段删除（约 190 行）；共享 CSS 产物从 **97.17kB** 降到 **87.83kB**。插件页现在只保留一套 v2 样式。
   - **验证**：`cargo test --lib --no-default-features plugins::tests` **29/29**（新增旧示例清理且不误删用户 `example.*` 的用例）；`npm run build` 通过（main **894.48kB / gzip 295.29kB**，CSS **489.38kB / gzip 75.19kB**）。真实 dev WebView2 确认插件目录只剩 5 个正式插件，页面无“旧示例/旧版内置示例”文本，筛选为「全部 5 / 已启用 5 / 有面板 5」；1400/960/700/480 四档无横向溢出，滚动条右缘误差 <0.001px。截图 `shots/p408-clean-plugins-top.png`、`p408-clean-960.png`、`p408-clean-480.png`。
   - **边界**：只清理这三个历史内置示例；用户自建或第三方 `example.*` 插件保留。没有新增“示例市场”或远程下载。
@@ -40,9 +45,9 @@
   - **验证**：`plugins::tests` **28/28**（新增匹配 sidecar 安装、篡改包拒绝且保留当前版本）；`npm run build` 通过（main **883.27kB / gzip 292.33kB**，CSS **488.33kB / gzip 75.02kB**）。 真实 dev WebView2 用临时 `codex.checksum-test`：错误 sidecar 返回校验失败且插件列表仍为 8 个；修正 sidecar 后安装 v1.0.0 成功，再卸载清理。
   - **边界**：只校验用户放在 ZIP 旁的 sidecar，不会自动下载验证文件，也不把 registry 的 `sha256` 直接接到安装；没有 sidecar 的旧包仍按原流程安装。
 
-- **插件更新检查（2026-12-09，P403，未提交）**：插件清单新增可选 `registry`（HTTPS），四个插件仓库都声明 `releases/latest/download/registry.json`；`tools/package.mjs` 按实际 ZIP 生成 `dist/registry.json`，Release/CI 同时带 ZIP、`.sha256` 与 registry。宿主新增 `plugins_check_updates`：并发检查、8 秒超时、64 KiB 上限，支持 `{plugins:[...]}`/数组/单对象，校验 id、版本、HTTPS ZIP、SHA256 和 `minAppVersion`；单个插件 404/断网/格式错误只写行内状态，不整体报错。插件页顶栏与详情卡显示「可更新 / 已是最新 / 需要文溯 x.y.z / 更新源不可用」，只提示，不自动下载或安装。
+- **插件更新检查（2026-12-09，P403，未提交）**：插件清单新增可选 `registry`（HTTPS），四个插件仓库都声明 `releases/latest/download/registry.json`；`tools/package.mjs` 按实际 ZIP 生成 `dist/registry.json`，Release/CI 同时带 ZIP、`.sha256` 与 registry。宿主新增 `plugins_check_updates`：并发检查、8 秒超时、64 KiB 上限，支持 `{plugins:[...]}`/数组/单对象，校验 id、版本、HTTPS ZIP、SHA256 和 `minAppVersion`；单个插件 404/断网/格式错误只写行内状态，不整体报错。插件页顶栏与详情卡显示「可更新 / 已是最新 / 需要文溯 x.y.z / 更新源不可用」，只提示，不自动下载或安装（P409 已补一键更新）。
   - **验证**：`plugins::tests` **26/26**；`npm run build` 通过（main **883.26kB / gzip 292.31kB**，CSS **488.33kB / gzip 75.02kB**）。真实 dev 404/断网路径四个插件均显示「更新源不可用」且无全局弹窗，截图 `shots/p403/plugin-update-source-error.png`；临时 HTTPS registry 返回 0.2.1 时显示「可更新 v0.2.0 → v0.2.1」，截图 `shots/p403/plugin-update-available.png`。
-  - **边界**：只检查，不自动下载/安装；安装包的 `.sha256` 已由 P404 校验；registry 里的 SHA256 仍只做格式校验。当前四个 GitHub Release 还没有 `registry.json`，稳定地址暂时 404；需要提交插件仓库改动并发布含该资产的新版本，或给已有 Release 手动补传。
+  - **边界**：P403 只检查，不自动下载/安装；P409 已补一键更新。安装包的 `.sha256` 已由 P404 校验；registry 里的 SHA256 在 P409 前只做格式校验。当前四个 GitHub Release 还没有 `registry.json`，稳定地址暂时 404；需要提交插件仓库改动并发布含该资产的新版本，或给已有 Release 手动补传。
 
 - **插件升级权限变更提示（2026-12-08，P402，未提交）**：`PluginInstallResult` 新增 `addedPermissions` / `removedPermissions`，安装前比较新旧 manifest。插件页安装后保留权限变更条，逐项列出「本次新增 / 本次移除」；新增权限未授权时状态显示「缺少权限」并明确暂停运行，提供「授权并启用」；只移除权限仍保持启用。真实 dev 跑通 v1 `notes:read` → v2 增加 `ai:use`（提示、暂停、授权恢复）→ v3 移除 `notes:read`（提示移除、仍启用）。
   - **验证**：`plugins::tests` **23/23**；`npm run build` 通过（main **880.50kB / gzip 291.49kB**，CSS **488.33kB / gzip 75.02kB**）。截图 `shots/p402/plugin-permission-change.png`；临时插件、ZIP 和临时目录已清理。
