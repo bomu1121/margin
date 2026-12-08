@@ -7,6 +7,12 @@ import { ExternalLink, LoaderCircle, RefreshCw, SlidersHorizontal, X } from 'luc
 
 import * as api from '../lib/api'
 import { extractMapPoints, type MapPoint } from '../lib/mapText'
+import {
+  finishPanelMetric,
+  markPanelMetricLoaded,
+  startPanelMetric,
+  type PanelMetricSession,
+} from '../lib/panelMetrics'
 import { mapLinks, setMapLinks, setMapLinksEnabled } from '../stores/mapLinks'
 import type { PluginInfo, PluginPanel } from '../types'
 
@@ -44,6 +50,7 @@ const layers = ref<Record<LayerKey, boolean>>(readLayers())
 const layersOpen = ref(false)
 const layersEl = ref<HTMLElement | null>(null)
 const frameEl = ref<HTMLIFrameElement | null>(null)
+let metricSession: PanelMetricSession | null = null
 
 function readLayers(): Record<LayerKey, boolean> {
   const value: Record<LayerKey, boolean> = {
@@ -135,6 +142,7 @@ function startLoadTimer(): void {
 function frameLoaded(): void {
   window.clearTimeout(loadTimer)
   loading.value = false
+  markPanelMetricLoaded(metricSession)
   postLayers()
 }
 
@@ -322,6 +330,7 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 onMounted(async () => {
+  metricSession = startPanelMetric(props.plugin.id, props.panel.id, props.noteId || '')
   await resolveLocalBase()
   await loadPoints()
   apply()
@@ -330,6 +339,8 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  finishPanelMetric(metricSession, error.value)
+  metricSession = null
   window.clearTimeout(loadTimer)
   window.removeEventListener('keydown', onKeydown)
   document.removeEventListener('pointerdown', onDocPointerDown, true)
