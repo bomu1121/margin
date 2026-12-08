@@ -6866,3 +6866,10 @@ pm run build 通过（main **852.96 kB / gzip 281.94 kB**、CSS **456.26 kB / gz
 - **问题**：页面本身没有滚动容器，外层 `.shell-main-frame` 是 `overflow: hidden`；插件页高度 1105px 而可视区 883px，底部权限、维护与安全说明只能用脚本改 `scrollTop` 到达，真实滚轮没有反应。上一轮验收用 `frame.scrollTop=0` 和截图取样，掩盖了这个问题。
 - **修复**：`.plugins-page` 改为 `height: 100%; overflow-y: auto; overscroll-behavior: contain` 的滚动容器；横向居中从 `max-width + margin:auto` 改为 `padding-inline: max(36px, calc((100% - 1360px) / 2))`，滚动条保持在内容区右缘；顶部间距移到 `.plugins-head`，sticky 左栏在页面滚动时固定在顶部 16px。
 - **验证**：用 CDP `Input.dispatchMouseEvent` 真实滚轮，在 1764×929、1200×900、900×800、700×800、480×800 五档都能从顶部滚到最底部（例如 1764 为 281/282），安全与边界说明进入视口；15 个临时插件时列表先滚到 772/773，再链到页面 281/282；左栏滚轮在列表未溢出时直接滚页面。截图 `shots/p406-top-1400.png`、`shots/p406-bottom-1400.png`、`shots/p406-bottom-900.png`。
+
+2026-12-09 — P407 插件页滚动条回到主框架右缘
+
+- **问题**：P406 只给 `.plugins-page` 加了滚动能力，但文件更早的旧规则仍保留 `max-width: 1280px; margin: 0 auto`。1764px 窗口下元素实际宽 1280px、右缘停在 x=1548.3，滚动条距 `.shell-main-frame` 右缘 **215.7px**，内容可用宽度只剩 **928px**；史料库/制作页是全宽滚动容器，所以用户看到插件页滚动条悬在内容中间。
+- **修复**：在 v2 规则中显式重置 `width: 100%; max-width: none; margin: 0`，继续用 `padding-inline: max(36px, calc((100% - 1360px) / 2))` 控制最大可读宽度。现在宽屏内容恢复到约 1360px，滚动条贴在主框架右缘；全局 10px 细滚动条、透明轨道和 12% thumb 不变。
+- **验证**：`node tools/verify-scrollbars.mjs` 新增 `/plugins` 抽样与右缘断言，实测页面右缘与主框架差 **-0.00004px**；CDP 真实滚轮在 2048×1063、1764×929、1400×900、1200×800、900×800、700×800、480×800 七档都能滚到底，横向溢出均为 **0**；硬刷新后 1764 视口为 **201.3/202**。暗色 thumb 为白色 12%；与已验证的史料库滚动条 token 一致。`npm run build` 通过（main **896.39kB / gzip 295.76kB**，CSS **489.38kB / gzip 75.19kB**）。截图 `shots/p407-scrollbar-2048.png`、`p407-scrollbar-900.png`、`p407-scrollbar-480.png`、`p407-scrollbar-dark-1400.png`。
+- **边界**：只改插件页容器宽度与滚动条落点，不隐藏 WebView2 原生滚动条按钮；明暗两态和史料库/制作页保持同一套全局滚动条。

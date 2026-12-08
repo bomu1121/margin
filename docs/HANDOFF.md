@@ -5,13 +5,17 @@
 
 ## 1. 当前状态
 
+- **插件页滚动条右缘对齐（2026-12-09，P407，未提交）**：P406 已让页面可滚，但旧的 `.plugins-page { max-width: 1280px; margin: 0 auto; }` 仍在生效，后加的滚动容器规则没有重置它。1764px 窗口下页面实际只有 1280px 宽、右缘停在 x=1548.3，滚动条距主框架右缘 215.7px，内容也被压到 928px；史料库等页面则是全宽滚动容器。现改为 `width: 100%; max-width: none; margin: 0`，继续用 `padding-inline: max(36px, calc((100% - 1360px) / 2))` 控制最大内容宽度，滚动条回到主框架右缘。
+  - **验证**：`node tools/verify-scrollbars.mjs` 已把 `/plugins` 纳入全局滚动条抽样，并断言 `.plugins-page` 右缘与 `.shell-main-frame` 差值 ≤0.5px；实测 **-0.00004px**。CDP 真实滚轮在 2048/1764/1400/1200/900/700/480 七档都到达底部，横向溢出为 **0**；硬刷新后 1764×929 仍为 201.3/202，浅色 thumb **12%**、暗色 **白色 12%**。`npm run build` 通过（main **896.39kB / gzip 295.76kB**，CSS **489.38kB / gzip 75.19kB**）。截图 `shots/p407-scrollbar-2048.png`、`p407-scrollbar-900.png`、`p407-scrollbar-480.png`、`p407-scrollbar-dark-1400.png`。
+  - **边界**：只修插件页容器宽度与滚动条落点，不改全局滚动条 token；WebView2 仍保留原生 10px 滚动条与顶部按钮，和史料库/制作页一致。
+
 - **插件页实现纠偏（2026-12-09，P406，未提交）**：P405 的页面结构保留，修真实交互与内容错误：
   - GitPane / WeekPane / ResourcePane / 常用页不再在插件页里用全屏浮层。此前浮层只给 git/week 补了全屏规则，ResourcePane、常用页没有；所有 workbench 又因标题栏写成 `v-if="!isWorkbench"` 而没有关闭按钮。现在四者直接 `router.push` 到正式路由 `/gitpane`、`/weekpane`、`/metrics`、`/common`，详情主操作分别叫「打开 GitPane / WeekPane / 资源监控 / 常用页」，从工作区返回插件页仍保留上次选中。
   - 未内置路由的第三方 workbench 继续走浮层；`PluginPanelHost` 对所有非 embedded 面板显示标题栏、重新加载、外部打开和关闭按钮。临时 `codex.generic-test` 实测浮层可关闭、卸载后目录清空。
   - 文案按真实入口纠正：命令主操作在笔记标题下方主操作区，次要命令在「更多」菜单；江山时序面板由标题下方「打开地图」主操作进入；更新包下载后用「从 ZIP 安装」。
   - 列表一致性：可见插件集合变化时重新校验选中项（例如在「已启用」筛选里停用当前插件会切到下一个）；筛选按钮数量归零自动回「全部」；安装 ZIP 后清搜索/筛选并选中新插件；顶栏「更多」支持点击外部和 Esc 关闭。
   - 插件目录读取失败显示独立错误态和「重新扫描」，不再同时误显示「还没有插件」。
-  - 页面滚动修复：插件页此前没有自己的滚动容器，外层 `.shell-main-frame` 是 `overflow: hidden`，超过一屏的权限、维护与安全说明无法用滚轮到达；上一轮用脚本设置 `scrollTop` 验收，掩盖了这个问题。现在 `.plugins-page` 自身是 `height: 100%; overflow-y: auto` 的滚动容器，左右留白改用 padding 计算，滚动条仍在内容区右缘；左栏在滚动时 sticky 在顶部 16px。真实滚轮从 0 到 281/282，900/700/480 单列也都到得了底部。
+  - 页面滚动修复：插件页此前没有自己的滚动容器，外层 `.shell-main-frame` 是 `overflow: hidden`，超过一屏的权限、维护与安全说明无法用滚轮到达；上一轮用脚本设置 `scrollTop` 验收，掩盖了这个问题。现在 `.plugins-page` 自身是 `height: 100%; overflow-y: auto` 的滚动容器，左右留白改用 padding 计算；P407 再修掉遗留的 1280px 居中盒，滚动条已到主框架右缘；左栏在滚动时 sticky 在顶部 16px。真实滚轮从 0 到 281/282，900/700/480 单列也都到得了底部。
   - **验证**：`npm run build` 通过（main **896.39kB / gzip 295.76kB**，CSS **489.38kB / gzip 75.19kB**）。真实 dev WebView2 四个工作区路由全部进入并返回；临时通用 workbench 浮层标题/关闭通过；江山设置 en → zh 保存并回读；启用/停用在「已启用」筛选下选中迁移；搜索、旧示例、空态、更新 404、浅/暗色 1400/900 复测；1764/1200/900/700/480 五档真实滚轮都能从顶部滚到最底部，列表溢出时先滚列表再链到页面。截图 `shots/p406-top-1400.png`、`shots/p406-bottom-1400.png`、`shots/p406-bottom-900.png`、`shots/p406-dark-1200.png`。
   - **边界**：只修插件页与宿主浮层，不改四个工作区内部；更新源仍是 404，下载后仍需手动选 ZIP 安装。
 
