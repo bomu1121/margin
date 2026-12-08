@@ -3,10 +3,12 @@
 > 状态快照，不是永久规范。新会话以 `git status/log` 和当前文件为准；数字冲突以最新实测为准。
 > 永久流程看 [`SESSION_START.md`](SESSION_START.md)，主题/配色看 [`THEMES.md`](THEMES.md)、[`COLOR_RESEARCH.md`](COLOR_RESEARCH.md)。
 
+> **明日开工**：先看 [`PLUGIN_M4_PLAN.md`](PLUGIN_M4_PLAN.md)。当前分支 `feat/native-production-facts-ui`，功能基线 `cf54689`（拉取后 HEAD 会多一个仅文档提交，以 `git log -1` 为准）；M4-01/02/08 尚未开始，工单里已写清步骤、文件、命令和验收。
+
 ## 1. 当前状态
 
 - **SDK 存储与浏览器 helper（2026-12-09，P416）**：`plugin-sdk/wensu-pane.ts` 升到 **1.2.0**，新增 `pane.storage.get(key)` / `pane.storage.set(key, value)` 与 `pane.browser.open(url)`，分别走宿主已有的 `host:storage-get` / `host:storage-set` / `host:browser-open`。`wensu-pane-mock.ts` 同步实现：独立页面用 `localStorage` / `window.open`；`mock-smoke.mjs` 已覆盖存储与浏览器调用。
-  - **验证**：SDK 哈希 `4e20c9984765`；`npm run sdk:check` 三仓库 ok；`node plugin-sdk/test/mock-smoke.mjs` 通过；gitpane / resourcepane / weekpane 的 `npm run verify` 均通过（gitpane 需 `YEBIAN_ROOT=D:\Develop\margin`）。三个插件仓库的 SDK 副本和 `sdk.lock.json` 已同步，待提交。
+  - **验证**：SDK 哈希 `4e20c9984765`；`npm run sdk:check` 三仓库 ok；`node plugin-sdk/test/mock-smoke.mjs` 通过；gitpane / resourcepane / weekpane 的 `npm run verify` 均通过（gitpane 需 `YEBIAN_ROOT=D:\Develop\margin`）。三个插件仓库的 SDK 副本和 `sdk.lock.json` 已同步并推送：gitpane `838ebab`、resourcepane `ae7d8bd`、weekpane `01f8b00`。
   - **边界**：`storage` 只读写当前插件 id 的 `.storage/<id>.json`，key 1–128 字节，value 必须是字符串；`browser.open` 需要 `browser:open`，打开后宿主会关闭当前面板。SDK 1.2.0 仍是 1.x，宿主 `apiVersion: 2` 兼容。
 
 - **最小示例插件（2026-12-09，P417）**：新增 `plugin-sdk/examples/example.workbench`，只声明 `storage:readwrite`，演示主题、`active`、`pane.storage` 和 `createDevPaneClient()`。默认 fixture 3 条，Vite 端口 3945；`npm run verify` 通过（JS 36.40 kB / gzip 14.19 kB，CSS 2.57 kB / gzip 0.92 kB）。

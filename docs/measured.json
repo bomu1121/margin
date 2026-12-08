@@ -5794,7 +5794,7 @@
       "storage keys are 1-128 bytes and values must be strings",
       "no cross-plugin storage, quota UI or binary values",
       "browser.open requires browser:open",
-      "plugin repos still need their SDK sync commits"
+      "SDK sync commits pushed: gitpane 838ebab, resourcepane ae7d8bd, weekpane 01f8b00"
     ]
   },
   "pluginExampleWorkbench20261209": {

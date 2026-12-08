@@ -6955,3 +6955,10 @@ pm run build 通过（main **852.96 kB / gzip 281.94 kB**、CSS **456.26 kB / gz
 - **验证**：`npm run verify` 通过（JS 36.40 kB / gzip 14.19 kB，CSS 2.57 kB / gzip 0.92 kB）。真实 dev WebView2 先走 `devPaneUrl`：输入 `XYZ`、`requestSubmit()` 后状态变为「已保存到插件私有存储」，关闭重开恢复 4 条；删除 `devPaneUrl` 并 `install:local` 后走 `site/index.html`：恢复 4 条，用真实鼠标点击 + `Input.insertText` 输入「内置包验收条目」，保存后 5 条，关闭重开仍为 5 条，`.storage/example.workbench.json` 与界面一致。
 - **清理**：关闭面板，`plugins_uninstall` 以 `removeStorage: true` 卸载示例，插件列表回到 5 个，3945 Vite 已停止。
 - **边界**：只覆盖私有存储，不包含命令 worker、Git、AI、资源监控或网络；正式发布前必须删除 `devPaneUrl` 并补 `repository` / `registry`。它是开发示例，不是市场分发包。
+
+2026-12-09 — M4 插件市场开发方案（开工工单）
+
+- **目的**：把 M4-01 统一索引、M4-02 签名、M4-08 市场拆成明天可以直接执行的任务，避免再从 UI 试错开始。
+- **方案**：新增 `docs/PLUGIN_M4_PLAN.md`，写明 catalog v1 schema、索引托管、Rust command、安装链路、Ed25519 载荷与密钥环、市场信息架构、CSP 截图边界、文件地图、两天执行顺序和完成定义。
+- **基线**：功能提交 `cf54689`，SDK 1.2.0 / `4e20c9984765`；三个插件仓库 SDK 同步提交已推送。M4 代码尚未开始，文档不把方案写成已实现。
+- **边界**：本轮不做评分、评论、下载量、后台自动更新、WASM/sidecar；未签名手动 ZIP 保留但明确标记，市场安装强制签名。

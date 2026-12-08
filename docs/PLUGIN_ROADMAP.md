@@ -4,7 +4,7 @@
 
 > 当前基线：声明式能力 + `pane:` 协议 + ZIP 安装已落地；GitPane、ResourcePane、WeekPane、CommonPages 均为 0.2.0 并已迁到 `workbench`。ZIP 降级保护、回滚、权限变更提示、更新检查、`.sha256` 安装校验、插件页信息架构重构、P406–P408 交互/残留清理、P409 一键更新、P410 体积/卸载清理、P411 长任务进度/取消、P412 SDK 版本化/漂移检查、P413 debug 开发入口、P414 插件脚手架、P415 离线能力 fixtures、P416 SDK 存储/浏览器 helper 和 P417 最小示例插件已落地（P401–P417）。宿主 `plugins::tests` **34/34**、`weekpane::tests` **6/6**，`npm run build`、`npm run sdk:check` 通过；SDK 当前 **1.2.0 / `4e20c9984765`**，三个插件仓库 `sdk:check` 与构建通过，`example.workbench` 已真机验收。
 
-相关：[PLUGIN_SDK.md](PLUGIN_SDK.md) · [PLUGIN_SYSTEM.md](PLUGIN_SYSTEM.md) · [RESOURCE_MONITOR.md](RESOURCE_MONITOR.md)
+相关：[PLUGIN_SDK.md](PLUGIN_SDK.md) · [PLUGIN_SYSTEM.md](PLUGIN_SYSTEM.md) · [RESOURCE_MONITOR.md](RESOURCE_MONITOR.md) · [PLUGIN_M4_PLAN.md](PLUGIN_M4_PLAN.md)
 
 ## 0. 已经稳定、不要再改的部分
 
@@ -101,6 +101,8 @@ M3-04 已按 `cfg!(debug_assertions)` 收口：字段在 release 读取时清空
 | M4-06 | 长任务协议 | **已完成（P411）**：`pane:rpc-progress` + `pane:cancel`；宿主默认 120s 看门狗、`week.ai` 300s；`weekpane_cancel` 用 `CancellationToken` 真正终止 Git 扫描（drop 子进程）和模型 HTTP 请求。WeekPane 显示阶段进度和取消按钮 | 真实生成显示 `scan 5% → ai 40% → validate 85%`；1.5s 取消返回「已取消」；完整生成成功并写入历史 |
 | M4-07 | 单插件进程归因 | 评估 Extism/WASM 或 sidecar，换掉共享 renderer 口径 |
 | M4-08 | 市场 | 下载量、评分、审核；在 M4-01/02 之前不做 |
+
+M4-01/02/08 的具体 catalog schema、Rust command、Ed25519 载荷、市场交互、文件清单和两日执行顺序见 [`PLUGIN_M4_PLAN.md`](PLUGIN_M4_PLAN.md)。该文档是开工工单，不代表已实现。
 
 M4-06 已提前到 M2 之后完成（P411）：长任务现在有真实进度和取消，不再只靠把超时从 20s 拉到 120s。M3-01/M3-02/P416 已把 SDK 收口到 1.2.0 并接入漂移检查，M3 全部完成。下一步按 **M4-01 统一索引 → M4-02 签名 → M4-08 市场** 推进；在此之前普通用户仍需要 ZIP 或内置安装。
 
