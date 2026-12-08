@@ -2,6 +2,7 @@
 // 默认选中上次选择或第一个可见插件，不再偏向任何内置插件。
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   Check,
   ChevronLeft,
@@ -50,8 +51,10 @@ type PermissionChange = {
   needsGrant: boolean
 }
 type PanelPreview = { plugin: PluginInfo; panel: PluginPanel }
+type WorkbenchEntry = { path: string; navLabel: string; actionLabel: string }
 
 const SELECTED_KEY = 'wensu.plugins.selected'
+const router = useRouter()
 const OPENABLE_PANEL_CONTEXTS = new Set([
   'workbench',
   'git-workbench',
@@ -75,6 +78,7 @@ const assets = reactive<Record<string, { icon: string; screenshots: string[] }>>
 const shotIndexes = reactive<Record<string, number>>({})
 const updateStatuses = reactive<Record<string, PluginUpdateStatus>>({})
 const panelPreview = ref<PanelPreview | null>(null)
+const moreMenu = ref<HTMLDetailsElement | null>(null)
 let noticeTimer = 0
 
 const permissionLabels: Record<string, string> = {
@@ -122,22 +126,71 @@ function panelOpenable(panel: PluginPanel): boolean {
   return OPENABLE_PANEL_CONTEXTS.has(panel.context || '')
 }
 
-function panelEntryText(panel: PluginPanel): string {
+function workbenchEntry(plugin: PluginInfo): WorkbenchEntry | null {
+  if (plugin.id === 'gitpane.workbench') {
+    return { path: '/gitpane', navLabel: 'GitPane', actionLabel: '打开 GitPane' }
+  }
+  if (plugin.id === 'weekpane.workbench') {
+    return { path: '/weekpane', navLabel: 'WeekPane', actionLabel: '打开 WeekPane' }
+  }
+  if (plugin.id === 'resourcepane.workbench') {
+    return { path: '/metrics', navLabel: '资源', actionLabel: '打开资源监控' }
+  }
+  if (plugin.id === 'commonpages.workbench') {
+    return { path: '/common', navLabel: '常用', actionLabel: '打开常用页' }
+  }
+  return null
+}
+
+function workspacePanel(panel: PluginPanel): boolean {
+  return (panel.context || '').includes('workbench')
+}
+
+function panelActionLabel(plugin: PluginInfo, panel: PluginPanel): string {
+  if (!workspacePanel(panel)) return '打开面板'
+  return workbenchEntry(plugin)?.actionLabel || '打开工作区'
+}
+
+function panelKindLabel(panel: PluginPanel): string {
+  return workspacePanel(panel) ? '工作区' : '面板'
+}
+
+function openActionLabel(plugin: PluginInfo): string {
+  const panel = plugin.panels.find(panelOpenable)
+  return panel ? panelActionLabel(plugin, panel) : '打开面板'
+}
+
+function panelEntryText(plugin: PluginInfo, panel: PluginPanel): string {
+  const entry = workbenchEntry(plugin)
+  const ready = plugin.enabled && !plugin.needsPermission
+  if (entry) {
+    return ready
+      ? `从左侧轨道的「${entry.navLabel}」入口或这里进入独立工作区。`
+      : `启用后可从左侧轨道的「${entry.navLabel}」入口或这里进入独立工作区。`
+  }
   if (panel.context === 'historical-map') {
-    return '从历史笔记标题旁的「插件」菜单打开；面板会读取当前笔记的年份和地点。'
+    return ready
+      ? '在能识别年代的历史笔记里，标题下方会直接出现「打开地图」主操作。'
+      : '启用后，在能识别年代的历史笔记里，标题下方会出现「打开地图」主操作。'
   }
   if (panelOpenable(panel)) {
+    if (workspacePanel(panel)) return '在插件页直接打开工作区；关闭用标题栏按钮或 Esc。'
     return panel.fields.length
-      ? '可直接打开，或在笔记的「插件」菜单中带参数打开。'
-      : '可直接打开，也可从笔记的「插件」菜单进入。'
+      ? '在插件页直接打开，填写参数后加载。'
+      : '在插件页直接打开；关闭用标题栏按钮或 Esc。'
   }
   return '由插件命令打开。'
 }
 
 function commandEntryText(command: PluginInfo['commands'][number]): string {
-  if (command.primary) return '显示在笔记标题栏，可直接运行。'
-  if (command.when === 'history') return '仅在历史笔记中显示，在标题下方的「插件」菜单运行。'
-  return '在笔记标题下方的「插件」菜单运行。'
+  if (command.primary && command.when === 'history') {
+    return '只在能识别年代的历史笔记里显示，位于标题下方的主操作区。'
+  }
+  if (command.primary) return '在笔记标题下方的主操作区直接显示。'
+  if (command.when === 'history') {
+    return '只在历史笔记里出现；打开标题下方的「更多」菜单运行。'
+  }
+  return '打开笔记标题下方的「更多」菜单运行。'
 }
 
 function settingsDraft(plugin: PluginInfo): Record<string, unknown> {
@@ -264,8 +317,11 @@ function pluginInitial(plugin: PluginInfo): string {
 }
 
 function pluginKind(plugin: PluginInfo): string {
+  const workspace = Boolean(workbenchEntry(plugin)) && plugin.panels.some(workspacePanel)
+  if (plugin.commands.length && workspace) return '命令 + 工作区'
   if (plugin.commands.length && plugin.panels.length) return '命令 + 面板'
   if (plugin.commands.length) return '命令'
+  if (workspace) return '工作区'
   if (plugin.panels.length) return '面板'
   return '插件'
 }
@@ -339,6 +395,12 @@ const commandCount = computed(() =>
 const panelCount = computed(() =>
   catalogPlugins.value.reduce((sum, plugin) => sum + plugin.panels.length, 0),
 )
+const workspacePanelCount = computed(() =>
+  catalogPlugins.value
+    .filter((plugin) => workbenchEntry(plugin))
+    .reduce((sum, plugin) => sum + plugin.panels.filter(workspacePanel).length, 0),
+)
+const regularPanelCount = computed(() => Math.max(0, panelCount.value - workspacePanelCount.value))
 const legacyExamples = computed(() => plugins.items.filter(isLegacyExample))
 const updateAvailableCount = computed(
   () =>
@@ -360,14 +422,20 @@ function canOpenPanel(plugin: PluginInfo | null): boolean {
   )
 }
 
-function openPanel(plugin: PluginInfo, panel: PluginPanel): void {
+async function openPanel(plugin: PluginInfo, panel: PluginPanel): Promise<void> {
   if (!canOpenPanel(plugin) || !panelOpenable(panel)) return
+  const entry = workspacePanel(panel) ? workbenchEntry(plugin) : null
+  if (entry) {
+    panelPreview.value = null
+    await router.push(entry.path)
+    return
+  }
   panelPreview.value = { plugin, panel }
 }
 
 function openFirstPanel(plugin: PluginInfo): void {
   const panel = plugin.panels.find(panelOpenable)
-  if (panel) openPanel(plugin, panel)
+  if (panel) void openPanel(plugin, panel)
 }
 
 const filterOptions = computed<Array<{ key: FilterKey; label: string; count: number }>>(() => {
@@ -400,7 +468,16 @@ const filteredPlugins = computed(() => {
       ...plugin.commands.flatMap((command) => [command.title, command.description]),
       ...plugin.panels.map((panel) => panel.title),
     ].join(' ')
-    return [plugin.name, plugin.id, plugin.author, plugin.description, ...plugin.features, permissionText, entryText]
+    return [
+      plugin.name,
+      plugin.id,
+      plugin.author,
+      plugin.description,
+      pluginKind(plugin),
+      ...plugin.features,
+      permissionText,
+      entryText,
+    ]
       .join(' ')
       .toLowerCase()
       .includes(keyword)
@@ -444,9 +521,18 @@ function showLegacyExamples(): void {
   legacyArmed.value = false
 }
 
-watch([query, filter], () => {
-  ensureSelection()
-})
+watch(
+  () => filteredPlugins.value.map((plugin) => plugin.id).join('|'),
+  () => ensureSelection(),
+)
+
+watch(
+  filterOptions,
+  (options) => {
+    if (!options.some((option) => option.key === filter.value)) filter.value = 'all'
+  },
+  { flush: 'post' },
+)
 
 watch(selectedId, (id) => {
   panelPreview.value = null
@@ -552,6 +638,8 @@ async function installFromZip(allowDowngrade = false, retryPath = ''): Promise<v
     await loadPlugins(true)
     for (const plugin of plugins.items) resetDraft(plugin)
     await resolveAssets()
+    filter.value = 'all'
+    query.value = ''
     selectedId.value = result.plugin.id
     const permissionChanged =
       result.replaced &&
@@ -721,17 +809,31 @@ function closeMore(event: MouseEvent): void {
   ;(event.currentTarget as HTMLElement | null)?.closest('details')?.removeAttribute('open')
 }
 
+function onDocumentPointerDown(event: PointerEvent): void {
+  if (!moreMenu.value?.open) return
+  if (event.target instanceof Node && moreMenu.value.contains(event.target)) return
+  moreMenu.value.open = false
+}
+
+function onDocumentKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && moreMenu.value?.open) moreMenu.value.open = false
+}
+
 function onViewportResize(): void {
   window.requestAnimationFrame(revealSelectedRow)
 }
 
 onMounted(() => {
   window.addEventListener('resize', onViewportResize)
+  document.addEventListener('pointerdown', onDocumentPointerDown, true)
+  document.addEventListener('keydown', onDocumentKeydown)
   void refresh()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onViewportResize)
+  document.removeEventListener('pointerdown', onDocumentPointerDown, true)
+  document.removeEventListener('keydown', onDocumentKeydown)
   window.clearTimeout(noticeTimer)
 })
 </script>
@@ -741,8 +843,10 @@ onBeforeUnmount(() => {
       <div class="plugins-heading">
         <h1>插件</h1>
         <p>
-          {{ catalogPlugins.length }} 个插件 · {{ enabledCount }} 个已启用 · {{ commandCount }} 个命令、{{ panelCount }}
-          个面板
+          {{ catalogPlugins.length }} 个插件 · {{ enabledCount }} 个已启用 · {{ commandCount }} 个命令<template
+            v-if="workspacePanelCount"
+          >、{{ workspacePanelCount }} 个工作区</template><template v-if="regularPanelCount"
+          >、{{ regularPanelCount }} 个面板</template>
           <template v-if="updateAvailableCount"> · {{ updateAvailableCount }} 个可更新</template>
         </p>
       </div>
@@ -778,7 +882,7 @@ onBeforeUnmount(() => {
           <LoaderCircle v-if="busy === 'refresh'" :size="14" class="plugin-spin" />
           <RefreshCw v-else :size="14" />
         </button>
-        <details class="plugins-more">
+        <details ref="moreMenu" class="plugins-more">
           <summary title="更多操作" aria-label="更多操作"><MoreHorizontal :size="16" /></summary>
           <div class="plugins-more-menu">
             <button
@@ -798,7 +902,7 @@ onBeforeUnmount(() => {
 
     <p v-if="notice" class="plugins-notice" role="status">{{ notice }}</p>
     <p v-if="actionError" class="plugins-error" role="alert">{{ actionError }}</p>
-    <p v-else-if="plugins.error" class="plugins-error" role="alert">{{ plugins.error }}</p>
+    <p v-else-if="plugins.error && plugins.items.length" class="plugins-error" role="alert">{{ plugins.error }}</p>
 
     <div v-if="pendingDowngrade" class="plugins-downgrade">
       <p>{{ pendingDowngrade.message }}</p>
@@ -900,6 +1004,17 @@ onBeforeUnmount(() => {
     <div v-if="plugins.loading && !plugins.items.length" class="plugins-loading">
       <LoaderCircle :size="17" class="plugin-spin" /> 正在读取插件…
     </div>
+    <div v-else-if="plugins.error && !plugins.items.length" class="plugins-empty" role="alert">
+      <CircleAlert :size="24" />
+      <b>读取插件失败</b>
+      <p>{{ plugins.error }}</p>
+      <div class="plugins-empty-actions">
+        <button type="button" class="prod-btn is-primary" :disabled="busy === 'refresh'" @click="refresh">
+          <LoaderCircle v-if="busy === 'refresh'" :size="13" class="plugin-spin" />
+          <RefreshCw v-else :size="13" /> 重新扫描
+        </button>
+      </div>
+    </div>
     <div v-else-if="!plugins.items.length" class="plugins-empty">
       <Puzzle :size="24" />
       <b>还没有插件</b>
@@ -983,7 +1098,7 @@ onBeforeUnmount(() => {
             <button type="button" @click="clearFilters">清除筛选</button>
           </p>
         </div>
-        <p class="plugin-rail-hint">运行入口在笔记标题下方的「插件」菜单；有面板的插件可以直接打开。</p>
+        <p class="plugin-rail-hint">笔记里的主操作在标题下方，其余插件命令收在「更多」菜单；有工作区的插件可直接打开。</p>
       </aside>
 
       <section v-if="selected" class="plugin-detail">
@@ -1017,7 +1132,7 @@ onBeforeUnmount(() => {
               class="prod-btn is-small is-primary"
               @click="openFirstPanel(selected)"
             >
-              <PanelTop :size="13" /> 打开面板
+              <PanelTop :size="13" /> {{ openActionLabel(selected) }}
             </button>
             <button
               v-if="!selected.error"
@@ -1077,7 +1192,7 @@ onBeforeUnmount(() => {
           <p v-else-if="!selectedUpdate.compatible">
             新版要求文溯 {{ selectedUpdate.minAppVersion }} 或更高；当前宿主暂不能安装。
           </p>
-          <p v-else>下载后在「安装插件」中选择 ZIP；同目录有 .sha256 时会先校验。</p>
+          <p v-else>下载后回到插件页，用「从 ZIP 安装」选择文件；同目录有 .sha256 时会先校验。</p>
         </div>
         <p v-else-if="!selected.error && selectedUpdate" class="plugin-update-current">
           更新源 {{ updateSourceHost(selectedUpdate.source) }} · {{ updateDetailLabel(selected) }}
@@ -1192,9 +1307,9 @@ onBeforeUnmount(() => {
                 <div class="plugin-entry-body">
                   <div class="plugin-entry-title">
                     <b>{{ panel.title }}</b>
-                    <em class="plugin-chip">面板</em>
+                    <em class="plugin-chip">{{ panelKindLabel(panel) }}</em>
                   </div>
-                  <small class="plugin-entry-note">{{ panelEntryText(panel) }}</small>
+                  <small class="plugin-entry-note">{{ panelEntryText(selected, panel) }}</small>
                 </div>
                 <button
                   v-if="panelOpenable(panel)"
@@ -1361,8 +1476,8 @@ onBeforeUnmount(() => {
     <details class="plugins-security">
       <summary>安全与边界</summary>
       <p>
-        命令插件在独立 Worker 中运行，不能直接写笔记、联网或访问 Tauri IPC；面板插件只拿 URL
-        参数，在跨域 sandbox iframe 中加载，不共享登录态。权限按插件声明逐项授权，启用即表示你信任它读取相应数据。
+        命令插件在独立 Worker 中运行，不能直接写笔记、联网或访问 Tauri IPC；面板插件在跨域
+        sandbox iframe 中加载，只能通过声明的权限和白名单 RPC 读写宿主数据，不共享登录态。权限按插件声明逐项授权，启用即表示你信任它读取相应数据。
         插件状态和私有存储默认只保存在本机，不参与同步。
       </p>
     </details>

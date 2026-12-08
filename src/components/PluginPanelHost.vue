@@ -991,7 +991,7 @@ window.addEventListener('message', handleWorkbenchMessage)
         :aria-label="panel.title"
         :style="embedded ? undefined : frameStyle"
       >
-        <header v-if="!isWorkbench" class="plugin-panel-head">
+        <header v-if="!embedded" class="plugin-panel-head">
           <div class="plugin-panel-title">
             <span class="plugin-panel-kicker">{{ plugin.name }}</span>
             <div class="plugin-panel-heading">
