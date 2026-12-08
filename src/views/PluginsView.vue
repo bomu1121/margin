@@ -39,7 +39,7 @@ import {
 } from '../stores/plugins'
 import type { PluginInfo, PluginPanel, PluginSetting, PluginUpdateStatus } from '../types'
 
-type FilterKey = 'all' | 'enabled' | 'attention' | 'updates' | 'panels' | 'legacy'
+type FilterKey = 'all' | 'enabled' | 'attention' | 'updates' | 'panels'
 type Tone = 'on' | 'warn' | 'bad' | 'off'
 type PermissionChange = {
   pluginId: string
@@ -54,6 +54,11 @@ type PanelPreview = { plugin: PluginInfo; panel: PluginPanel }
 type WorkbenchEntry = { path: string; navLabel: string; actionLabel: string }
 
 const SELECTED_KEY = 'wensu.plugins.selected'
+const LEGACY_EXAMPLE_IDS = new Set([
+  'example.word-count',
+  'example.heading-audit',
+  'example.link-audit',
+])
 const router = useRouter()
 const OPENABLE_PANEL_CONTEXTS = new Set([
   'workbench',
@@ -68,7 +73,6 @@ const actionError = ref('')
 const busy = ref('')
 const drafts = reactive<Record<string, Record<string, unknown>>>({})
 const uninstallArmed = ref('')
-const legacyArmed = ref(false)
 const pendingDowngrade = ref<{ path: string; message: string } | null>(null)
 const pendingPermissionChange = ref<PermissionChange | null>(null)
 const query = ref('')
@@ -303,7 +307,7 @@ function pruneUpdateStatuses(): void {
 }
 
 function isLegacyExample(plugin: PluginInfo): boolean {
-  return plugin.id.startsWith('example.')
+  return LEGACY_EXAMPLE_IDS.has(plugin.id)
 }
 
 function avatarTone(plugin: PluginInfo): string {
@@ -401,7 +405,6 @@ const workspacePanelCount = computed(() =>
     .reduce((sum, plugin) => sum + plugin.panels.filter(workspacePanel).length, 0),
 )
 const regularPanelCount = computed(() => Math.max(0, panelCount.value - workspacePanelCount.value))
-const legacyExamples = computed(() => plugins.items.filter(isLegacyExample))
 const updateAvailableCount = computed(
   () =>
     Object.values(updateStatuses).filter(
@@ -449,15 +452,13 @@ const filterOptions = computed<Array<{ key: FilterKey; label: string; count: num
       label: '有面板',
       count: catalogPlugins.value.filter((plugin) => plugin.panels.length > 0).length,
     },
-    { key: 'legacy', label: '旧示例', count: legacyExamples.value.length },
   ]
   return options.filter((option) => option.key === 'all' || option.count > 0)
 })
 
 const filteredPlugins = computed(() => {
   const keyword = query.value.trim().toLowerCase()
-  const source = filter.value === 'legacy' ? legacyExamples.value : catalogPlugins.value
-  return source.filter((plugin) => {
+  return catalogPlugins.value.filter((plugin) => {
     if (filter.value === 'enabled' && !(plugin.enabled && !plugin.error && !plugin.needsPermission)) return false
     if (filter.value === 'attention' && !needsAttention(plugin)) return false
     if (filter.value === 'updates' && !(updateFor(plugin)?.updateAvailable && updateFor(plugin)?.compatible)) return false
@@ -508,17 +509,11 @@ function revealSelectedRow(): void {
 function select(id: string): void {
   selectedId.value = id
   uninstallArmed.value = ''
-  legacyArmed.value = false
 }
 
 function clearFilters(): void {
   query.value = ''
   filter.value = 'all'
-}
-
-function showLegacyExamples(): void {
-  filter.value = 'legacy'
-  legacyArmed.value = false
 }
 
 watch(
@@ -552,7 +547,6 @@ watch(
 async function refresh(): Promise<void> {
   busy.value = 'refresh'
   actionError.value = ''
-  legacyArmed.value = false
   try {
     await loadPlugins(true)
     for (const plugin of plugins.items) resetDraft(plugin)
@@ -737,31 +731,6 @@ async function remove(plugin: PluginInfo): Promise<void> {
     panelPreview.value = null
     flash(`已卸载「${plugin.name}」`)
     ensureSelection()
-  } catch (cause) {
-    actionError.value = api.errorText(cause)
-  } finally {
-    busy.value = ''
-  }
-}
-
-async function removeLegacyExamples(): Promise<void> {
-  if (!legacyArmed.value) {
-    legacyArmed.value = true
-    return
-  }
-  const targets = [...legacyExamples.value]
-  if (!targets.length) return
-  busy.value = 'legacy'
-  actionError.value = ''
-  try {
-    for (const plugin of targets) await uninstallPlugin(plugin.id)
-    await loadPlugins(true)
-    for (const plugin of plugins.items) resetDraft(plugin)
-    await resolveAssets()
-    legacyArmed.value = false
-    if (!legacyExamples.value.length) filter.value = 'all'
-    ensureSelection()
-    flash(`已清理 ${targets.length} 个旧版内置示例。`)
   } catch (cause) {
     actionError.value = api.errorText(cause)
   } finally {
@@ -973,34 +942,6 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div v-if="legacyExamples.length" class="plugins-legacy">
-      <div>
-        <b>发现 {{ legacyExamples.length }} 个旧版内置示例</b>
-        <p>已从主列表隔离，避免与正式插件混排；保留不影响使用，也可以一次清理。</p>
-      </div>
-      <div class="plugins-legacy-actions">
-        <button type="button" class="prod-btn is-small" :disabled="busy === 'legacy'" @click="showLegacyExamples">
-          查看
-        </button>
-        <button
-          v-if="!legacyArmed"
-          type="button"
-          class="prod-btn is-small"
-          :disabled="busy === 'legacy'"
-          @click="removeLegacyExamples"
-        >
-          清理旧示例
-        </button>
-        <template v-else>
-          <button type="button" class="prod-btn is-small is-danger" :disabled="busy === 'legacy'" @click="removeLegacyExamples">
-            <LoaderCircle v-if="busy === 'legacy'" :size="12" class="plugin-spin" />
-            确认卸载 {{ legacyExamples.length }} 个
-          </button>
-          <button type="button" class="prod-btn is-small" @click="legacyArmed = false">取消</button>
-        </template>
-      </div>
-    </div>
-
     <div v-if="plugins.loading && !plugins.items.length" class="plugins-loading">
       <LoaderCircle :size="17" class="plugin-spin" /> 正在读取插件…
     </div>
@@ -1015,7 +956,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </div>
-    <div v-else-if="!plugins.items.length" class="plugins-empty">
+    <div v-else-if="!catalogPlugins.length" class="plugins-empty">
       <Puzzle :size="24" />
       <b>还没有插件</b>
       <p>从 ZIP 安装第三方插件，或恢复随文溯提供的江山时序。</p>
@@ -1081,8 +1022,7 @@ onBeforeUnmount(() => {
                 <span class="plugin-status" :class="`is-${pluginStatus(plugin).tone}`">
                   {{ pluginStatus(plugin).label }}
                 </span>
-                <span v-if="isLegacyExample(plugin)" class="plugin-chip is-muted">旧示例</span>
-                <span v-else-if="!plugin.error" class="plugin-chip is-muted">{{ pluginKind(plugin) }}</span>
+                <span v-if="!plugin.error" class="plugin-chip is-muted">{{ pluginKind(plugin) }}</span>
                 <span
                   v-if="updateShortLabel(plugin)"
                   class="plugin-chip"
@@ -1122,7 +1062,6 @@ onBeforeUnmount(() => {
               <span class="plugin-status" :class="`is-${pluginStatus(selected).tone}`">
                 {{ pluginStatus(selected).label }}
               </span>
-              <span v-if="isLegacyExample(selected)" class="plugin-chip is-muted">旧示例</span>
             </div>
           </div>
           <div class="plugin-detail-actions">
@@ -1149,10 +1088,6 @@ onBeforeUnmount(() => {
         </header>
 
         <p v-if="!selected.error" class="plugin-detail-desc">{{ selected.description || '这个插件没有写描述。' }}</p>
-        <p v-if="!selected.error && isLegacyExample(selected)" class="plugin-legacy-note">
-          这是旧版内置示例，仍然可用，但已不再随应用安装；可以在「旧示例」筛选或上方提示条里清理。
-        </p>
-
         <div
           v-if="!selected.error && (selected.homepage || selected.repository || selected.license)"
           class="plugin-links"
