@@ -1,5 +1,6 @@
 # 插件开发套件（P396）
 
+- ZIP 旁若存在 `<name>.zip.sha256`，`plugins_install_zip` 会在打开 ZIP 前流式计算 SHA256 并强制比对；校验文件最多 4 KiB，取第一个 64 位十六进制值，大小写不敏感。不匹配返回明确错误并保留当前安装，不会进入覆盖或降级流程。
 2026-12-08。目标：把“每个面板插件都要改宿主”变成“声明能力即可接入”，并给同时在开发的多个插件一条统一的对接路径。
 
 > 后续里程碑、四个插件的迁移顺序和技术债见 [`PLUGIN_ROADMAP.md`](PLUGIN_ROADMAP.md)。
@@ -118,7 +119,7 @@ pane.markPainted()
 
 | 插件 | 目标 context | 能力 | 要改的地方 |
 | --- | --- | --- | --- |
-| GitPane | `workbench` | `git.read` + `git.write` | 消息前缀 `gitpane:` → `pane:`；RPC 增加 `capability` 字段 |
+| GitPane | `workbench` | `git.read` + `git.write` | 0.2.0 已迁移；消息前缀 `pane:`，RPC 带 `capability` |
 | WeekPane | `workbench` | `week.read` + `week.ai` | 同上；`generate` 要同时有 `git:read` 和 `ai:use`；0.2.0 已迁移（P398） |
 | ResourcePane | `workbench` | `resource.read` + `resource.write` | 同上；0.2.0 已迁移，可作参考实现 |
 | 常用页 / CommonPages | `workbench` | 留空 | 只用 `pane:` 主题/active/painted；存储走通用消息 |
@@ -128,7 +129,7 @@ pane.markPainted()
 1. 清单：`context` 改成 `workbench`，加 `capabilities` 和 `minAppVersion`；权限保持不变。
 2. 页面：前缀换成 `pane`，`ready` / `painted` / `theme` / `active` 的消息名跟着换。
 3. RPC：`{ type: 'pane:rpc', id, capability, method, params }`；把原来的方法名搬到 `method`。
-4. 用 `npm run install:local` 或插件页「从 ZIP 安装」覆盖安装；`state.json` 里的启用状态和权限不会丢。
+4. 用 `npm run install:local` 或插件页「从 ZIP 安装」覆盖安装；`state.json` 里的启用状态、权限和设置不会丢，上一版会保存在隐藏目录。
 5. 打开面板确认：主题生效、`pane:painted` 后骨架消失、每个能力调用都有结果或明确错误。
 
 旧协议不会立刻删除：已安装的 GitPane / CommonPages 和 WeekPane / ResourcePane 0.1.x 仍能用旧前缀运行，宿主保留兼容分支。等四个插件都迁移完，再删旧分支。
@@ -136,15 +137,40 @@ pane.markPainted()
 ## 7. 安装与打包
 
 - 本地开发：`npm run install:local`，或直接替换 `%APPDATA%\com.yebian.notes\plugins\<id>\`。
-- 交付：GitHub Release 上传 `resourcepane.workbench-<version>.zip` 这种目录包；插件页「从 ZIP 安装」会校验路径、大小、清单和 id。
+- 交付：GitHub Release 上传 `resourcepane.workbench-<version>.zip`、对应的 `.sha256` 和 `registry.json`；插件页「从 ZIP 安装」会校验路径、大小、清单和 id。
 - ZIP 可以根目录放 `plugin.json`，也可以套一层目录；套层时只允许一个顶层目录。
-- 覆盖安装只替换插件目录，保留 `state.json`。
+- 覆盖安装只替换插件目录，保留 `state.json`；被替换的版本保存在 `plugins/.previous-<id>/`（`scan()` 跳过隐藏目录，不会当成第二个插件）。
+- 新版本号低于当前版本时，`plugins_install_zip` 默认拒绝并返回 `检测到降级：A → B`。插件页捕获后显示行内「确认降级安装」，只有用户确认才以 `allowDowngrade: true` 重试。
+- `plugins_rollback` 把当前目录与 `.previous-<id>` 交换；回滚后原当前版本变成新的上一版，所以可以再次切回。启用状态、权限和设置都在 `state.json`，不随目录交换丢失。
+- 卸载会同时删除当前目录和 `.previous-<id>`；插件私有存储（`.storage/<id>.json`）仍默认保留，清理选项属于 M2-05。
+- 覆盖安装结果包含 `addedPermissions` / `removedPermissions`。插件页会保留一条权限变更提示；新增权限未授权时插件状态为「缺少权限」并暂停运行，用户点「授权并启用」后才恢复。只移除权限时保持原启用状态。
+
+- 更新源：`plugin.json` 可选 `registry`，必须是 HTTPS；宿主「检查更新」只读取它，不自动下载或安装。推荐稳定地址 `https://github.com/<owner>/<repo>/releases/latest/download/registry.json`。最小格式：
+
+```json
+{
+  "plugins": [
+    {
+      "id": "resourcepane.workbench",
+      "version": "0.2.0",
+      "zip": "https://github.com/bomu1121/resourcepane/releases/download/v0.2.0/resourcepane.workbench-0.2.0.zip",
+      "sha256": "<64 位十六进制>",
+      "minAppVersion": "0.1.0"
+    }
+  ]
+}
+```
+
+- registry 也接受顶层数组或单对象。宿主最多读 64 KiB、8 秒超时，校验 id、`x.y.z` 版本、HTTPS ZIP、64 位 SHA256 和可选 `minAppVersion`；单个插件失败只写该条 `error`，不影响其他插件。
 
 ## 8. 诚实边界
 
 - 能力是宿主定义的白名单，不是任意 RPC。插件不能自己发明能力名。
 - 能力校验在宿主前端完成；Rust 侧仍然只暴露固定的 Tauri 命令，插件拿不到 `invoke`。
 - `git.write` / `week.ai` 这类能力会真实改动仓库或消耗模型额度，授权文案必须让用户看懂。
-- 目前没有签名、市场、自动更新和下载量统计；ZIP 安装是本地信任模型。
+- 目前没有签名、市场和下载量统计；更新检查只提示版本差，不自动下载或安装。安装前只校验用户放在 ZIP 同目录的 `.sha256`；registry 的 `sha256` 不会自动下载和比对。
+- 回滚只保证插件目录和 `state.json`；如果新版本已经改过插件私有存储的格式，回滚后的旧代码仍会看到新数据，插件需要自己做兼容或迁移。
+- 权限差集按新旧 manifest 的 `permissions` 声明比较，不按用户已授权集合比较；移除权限不会删除 `state.json` 里的历史授权项，但新 manifest 没有声明就不会生效。
+- 失败保护保证当前版本和上一版不被半写入破坏，但 Windows 上如果旧面板仍占用文件，替换阶段仍可能报错；此时需要关闭对应面板后重试。
 - 面板仍是 iframe + postMessage，不是 sidecar；单插件独立进程 CPU/IO 归因还做不到。
 - `minAppVersion` 只比较 `x.y.z` 数字段，不支持预发布标记和范围表达式。

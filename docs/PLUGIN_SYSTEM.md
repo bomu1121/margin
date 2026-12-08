@@ -1,9 +1,9 @@
 # 插件系统设计与调研
-
+- **边界**：只覆盖 `install_zip`；内置示例插件 `install_examples` 仍是直接覆盖，没有上一版。回滚不回滚插件私有存储格式。Windows 上旧面板占用文件时替换仍可能失败，但失败不会破坏当前版本和上一版。P401 时还没有签名、SHA256、更新检查和市场；P403 已补只读更新检查，安装前 SHA256 校验仍属于 M2-04。
 > 2026-11-25 · 目标：给页边笔记加一层可安装、可禁用、权限可见的插件框架；先做只读命令，后续再扩面板、写入、agent 工具。
 >
 > 结论先说：**manifest 声明 + 独立 Worker 运行插件 JS + 宿主窄 RPC + 默认拒绝的权限**。不把 Tauri `invoke` 或 Node 交给插件，也不把插件代码塞进主渲染进程。
-
+- **边界**：只覆盖 `install_zip`；内置示例插件 `install_examples` 仍是直接覆盖，没有上一版。回滚不回滚插件私有存储格式。Windows 上旧面板占用文件时替换仍可能失败，但失败不会破坏当前版本和上一版。P401 时还没有签名、SHA256、更新检查和市场；P403 已补只读更新检查，P404 已补 ZIP 同目录 `.sha256` 校验。
 ## 1. 调研：主流产品怎么接插件
 
 ### 1.1 横向对比
@@ -208,6 +208,7 @@ Worker 生命周期：
 - `notes:read` / `browser.open` / `resources:*` 的 RPC 在**前端宿主**检查：插件已启用 + 已授权 + 当前命令/面板存在；Rust 侧只提供 `get_note`、现有 `note-browser`、资源快照和插件指标等已有命令。
 - 插件拿不到 Tauri IPC。Worker 启动时覆盖 `fetch` / `XMLHttpRequest` / `WebSocket` / `EventSource` / `importScripts` / 子 Worker；实测 `fetch("https://example.com")` 返回「插件 v1 不允许联网」。CSP 的 `connect-src` 仍是第二层防线。
 - 禁用/卸载会终止该插件当前 Worker；状态文件原子写入。
+- ZIP 覆盖安装后比较新旧 manifest 的权限声明：新增权限未授权时保留 `enabled=true` 但标记 `needsPermission`，插件页暂停运行并提供「授权并启用」；移除权限只更新可用范围，不误停仍满足新清单的插件。
 - 插件配置存 `<app_data>/plugins/state.json`，**不进同步**；换机器需要重新启用/配置。
 
 ## 6. 目录与生命周期
@@ -215,6 +216,7 @@ Worker 生命周期：
 ```
 <app_data>/plugins/
 ├── state.json
+├── .previous-<id>/          # ZIP 覆盖安装保留的上一版
 ├── jiangshan.atlas/
 │   ├── plugin.json
 │   ├── main.js
@@ -225,6 +227,7 @@ Worker 生命周期：
 - 扫描：应用启动/打开插件页/点“重新扫描”时读取。
 - 安装内置插件：Rust 把内置插件写到 plugins 目录，已存在不覆盖；目前只剩江山时序。
 - 安装自己的插件：把目录放进 plugins，点“重新扫描”。
+- ZIP 安装/更新：安装器校验清单、路径和大小，保留 `state.json`，上一版放 `.previous-<id>`；低版本默认拒绝，权限变化在插件页显式提示。
 - 卸载：删除目录 + state 条目；只允许 app data 下的插件目录。
 - 失败：manifest 错误显示在插件页；运行错误显示在结果弹窗；不自动禁用（v1），但可以手动禁用。
 
@@ -425,9 +428,35 @@ Worker 生命周期：
 - **面板形态**：`capabilities` 可以为空，纯展示面板仍可用 `pane:theme/active/painted` 和通用 `host:storage-*` / `host:browser-open`；`context` 不是 `workbench` 时不允许声明能力。
 - **minAppVersion**：清单新增 `minAppVersion`（`x.y.z`，空为不限制），Rust 用 `CARGO_PKG_VERSION` 与 `tauri.conf.json` 的 `0.1.0` 对齐；高于当前宿主时插件页显示“需要文溯 x 或更高版本”。
 - **ZIP 安装**：Rust `PluginManager::install_zip` + Tauri `plugins_install_zip`；插件页新增「从 ZIP 安装」。支持根目录 `plugin.json` 或单一顶层目录；拒绝 `..`、绝对路径、反斜杠、盘符、符号链接、超过 2000 条目 / 16MiB 单文件 / 64MiB 总解压量；解压到 `.install-<uuid>` 后再换入，失败回滚备份，`state.json` 的启用状态、权限和设置保留。
-- **SDK**：`plugin-sdk/wensu-pane.ts` 零依赖，提供 `ready / call / markPainted / onTheme / onActive / close`；`docs/PLUGIN_SDK.md` 给出清单、能力表、消息契约、四个插件的迁移步骤。ResourcePane 0.2.0 与 WeekPane 0.2.0 已迁移，可作为参考实现。
-- **兼容**：旧 `git-workbench` / `weekly-workbench` / `resource-workbench` / `commonpages-workbench` 与旧前缀保留；`resourcepane:` 0.1.x 仍能用，宿主按方法名映射到 `resource.read/write` 能力。WeekPane 0.2.0 已迁到 `workbench` + `week.read/week.ai`，`/weekpane` 优先按能力名查找面板并兼容旧 `weekly-workbench`；独立仓库见 `bomu1121/weekpane`，发布 ZIP 可在插件页直接安装。四个插件迁完后再删旧分支。
+- **SDK**：`plugin-sdk/wensu-pane.ts` 零依赖，提供 `ready / call / markPainted / onTheme / onActive / close`；`docs/PLUGIN_SDK.md` 给出清单、能力表、消息契约、四个插件的迁移步骤。GitPane 0.2.0、ResourcePane 0.2.0、WeekPane 0.2.0、CommonPages 0.2.0 均已迁移，可作为参考实现。
+- **兼容**：旧 `git-workbench` / `weekly-workbench` / `resource-workbench` / `commonpages-workbench` 与旧前缀保留；`resourcepane:` 0.1.x 等旧安装仍能用，宿主按方法名映射到对应能力。四个仓库现在都是 0.2.0 的 `workbench` + `pane:` 实现；旧分支只做兼容，待一轮真机后删除。
 - **验证**：`cargo test --lib --no-default-features plugins::tests` **16/16**（新增能力权限、未知能力、minAppVersion、ZIP 安装/覆盖/根目录/遍历/多顶层目录）；`npm run build` 通过（main **876.11kB / gzip 290.31kB**，CSS **488.33kB / gzip 75.02kB**）；ResourcePane `npm run verify` 通过（JS **34.98kB / gzip 12.91kB**，transport **2.44kB**）；真实 dev WebView2：`/metrics` 加载 `workbench` 面板，`pane:rpc` 返回真实进程树（9 进程、私有 570.6MiB、工作集 893.5MiB、整机 2.0%）；对 0.2.0 ZIP 调 `plugins_install_zip` 返回 `replaced=true`，启用状态和两项权限保留。
 - **边界**：能力仍是宿主白名单，插件不能自定义；校验在前端，Rust 只暴露固定命令；ZIP 安装是本地信任模型，没有签名、市场、自动更新和下载量；`minAppVersion` 只比较 `x.y.z` 数字段；面板仍是 iframe + postMessage，不是 sidecar。
+
+## 15. ZIP 降级保护与回滚（2026-12-08，P401）
+
+- **问题**：P397 的 `install_zip` 只要清单合法就覆盖，低于当前版本也会静默安装；旧目录在换入新版本后直接删除，用户回退测试或装错包时没有上一版可用。
+- **签名**：`PluginManager::install_zip(path, allow_downgrade)` 与 Tauri `plugins_install_zip { path, allowDowngrade }`。新版本号低于当前版本且未明确允许时返回 `检测到降级：2.0.0 → 1.0.0；当前版本已保留。确认允许降级后再安装。`，不触碰当前目录。
+- **上一版目录**：升级时把旧当前目录落到 `plugins/.previous-<id>/`；已有上一版先移到 `.trash-<uuid>`，新版本换入成功后再清理。失败时恢复旧当前目录和旧上一版。`scan()` 跳过所有 `.` 开头目录，不会把上一版当第二个插件。
+- **回滚**：`plugins_rollback { id }` 把当前目录与 `.previous-<id>` 交换；被换下的当前版本成为新的上一版，所以可以连续「回滚 → 切回」。`PluginInfo.previousVersion` 暴露上一版号，插件页按版本关系显示「回滚到 vX」或「切回 vX」。
+- **状态**：启用、权限和设置都在插件目录外的 `state.json`，目录交换不读写它；实测 v1→v2→v1→v2 后 `enabled=true`、`notes:read`、`mode=x` 都保留。
+- **前端**：降级错误在插件页变成行内确认条，按钮「确认降级安装 / 取消」，不以浏览器原生 `confirm` 作为唯一交互；详情页有上一版信息与回滚按钮。`PluginPanelHost` 监听 `plugin.version/path`，覆盖安装或回滚后自动重载仍保活的 iframe，避免 GitPane 继续跑旧 JS。
+- **卸载**：同时删除当前目录和 `.previous-<id>`；插件私有存储 `.storage/<id>.json` 默认保留（清理选项仍属于 M2-05）。
+- **验证**：`cargo test --lib --no-default-features plugins::tests` **22/22**；`npm run build` 通过（main **878.21kB / gzip 290.97kB**，CSS **488.33kB / gzip 75.02kB**）；真实 dev WebView2 用临时 `codex.rollback-test` 跑完 v1 安装→启用/设置→v2 覆盖→回滚 v1→切回 v2→未确认降级被拒→确认降级成功→卸载清理，`state.json` 全程保留，测试插件和隐藏目录均已删除。
+- **边界**：只覆盖 `install_zip`；内置示例插件 `install_examples` 仍是直接覆盖，没有上一版。回滚不回滚插件私有存储格式。Windows 上旧面板占用文件时替换仍可能失败，但失败不会破坏当前版本和上一版。P401 时还没有签名、SHA256、更新检查和市场；P403 已补只读更新检查，P404 已补 ZIP 同目录 `.sha256` 校验。
+
+## 16. 插件更新检查（2026-12-09，P403）
+
+- **清单与发布**：`PluginManifest` 新增可选 `registry`，只接受 HTTPS；四个插件仓库在 `plugin.json` 声明 `https://github.com/bomu1121/<repo>/releases/latest/download/registry.json`。`tools/package.mjs` 用实际 ZIP 计算 SHA256，生成 `dist/registry.json`，Release 与 CI artifact 都包含 ZIP、`.sha256` 和 registry。
+- **宿主**：新增 `PluginManager::check_updates` + Tauri `plugins_check_updates`。并发检查每个已安装且有 registry 的插件；8 秒超时、响应最多 64 KiB；支持 `{ "plugins": [...] }`、顶层数组和单对象三种形态；校验 id 匹配、`x.y.z`、HTTPS ZIP、64 位 SHA256 和可选 `minAppVersion`。单个插件网络/404/JSON/字段错误只写入该条 `error`，不整体失败。
+- **插件页**：顶栏「检查更新」；列表逐项显示「可更新 vA → vB」「已是最新」「vB 需要文溯 x.y.z」「更新源不可用」；详情卡显示更新源、兼容性和错误。「打开下载包」只打开外部 ZIP，不自动下载或安装。
+- **验证**：`plugins::tests` **26/26**；`npm run build` 通过（main **883.26kB / gzip 292.31kB**，CSS **488.33kB / gzip 75.02kB**）。真实 dev WebView2 的 404/断网路径显示逐插件「更新源不可用」，无全局错误弹窗；临时 HTTPS registry 返回 0.2.1 时显示「可更新 v0.2.0 → v0.2.1」。截图 `shots/p403/plugin-update-source-error.png`、`shots/p403/plugin-update-available.png`。
+- **边界**：只检查，不自动下载、校验安装包或安装；registry 里的 SHA256 只做格式校验，安装前只比对用户放在 ZIP 同目录的 `.sha256`（P404），不会自动下载验证文件。当前四个 GitHub Release 还是旧资产，没有 `registry.json`，所以稳定地址暂时返回 404；需要发布包含该文件的新版本，或给已有 Release 手动补传。
+
+## 17. ZIP SHA256 校验（2026-12-09，P404）
+
+- **实现**：`install_zip` 在解析 ZIP 前检查同目录 `<name>.zip.sha256`。存在时最多读 4 KiB，取第一个 64 位十六进制值，流式计算 ZIP 的 SHA256 并比对，大小写不敏感。校验失败返回「ZIP SHA256 校验失败：期望 …，实际 …。请重新下载；当前插件未改动。」，在覆盖安装和降级确认之前终止。
+- **测试**：新增匹配 sidecar 成功安装、篡改 ZIP 拒绝且保留当前版本两个用例；`plugins::tests` **28/28**。 真实 dev WebView2 用临时 `codex.checksum-test`：错误 sidecar 被拒绝且插件列表仍为 8 个；修正 sidecar 后安装成功，再卸载清理。
+- **边界**：只校验用户放在 ZIP 旁的 sidecar，不会从 registry 自动下载验证文件，也没有签名；无 sidecar 的旧包仍按原流程安装。
 
 后续排期（四插件收口、更新/回滚、脚手架、签名与市场）见 [`PLUGIN_ROADMAP.md`](PLUGIN_ROADMAP.md)。

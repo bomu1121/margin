@@ -6801,3 +6801,43 @@ pm run build 通过（main **852.96 kB / gzip 281.94 kB**、CSS **456.26 kB / gz
 - **发布**：独立仓库 `D:\Develop\commonpages` → `https://github.com/bomu1121/commonpages`；新增 `tools/install-local.mjs`、`tools/package.mjs`、`.github/workflows/ci.yml`、`release.yml`；`package.json` / `plugin.json` 同版本 0.2.0。
 - **验证**：插件 `npm run verify` 通过（JS **31.08kB / gzip 12.06kB**，CSS **11.22kB / gzip 2.69kB**）；`npm run package` 产出 `commonpages.workbench-0.2.0.zip` **16.6KiB**，SHA256 与文件一致；宿主 `npm run build` 通过（main **876.23kB / gzip 290.39kB**，CSS **488.33kB / gzip 75.02kB**）。真实 dev WebView2 验收：空态、添加、搜索、编辑、页内浏览器打开/关闭、删除、深色/浅色主题令牌跟随、ZIP 覆盖安装均通过；ZIP 安装返回 `replaced=true`，`state.json` 的启用状态和两项权限保留。
 - **边界**：单视图浏览器，无多标签/下载/登录态隔离/崩溃恢复；收藏按机器保存、不按笔记库隔离、不同步；没有签名、市场、自动更新；全部为 dev/WebView2 数字，release 安装包稳态未重测；GitPane 仍在旧协议，四插件收口未完成。
+
+2026-12-08 — P400 ResourcePane 能力回包结构化克隆修复
+
+- **现象**：资源页点「运行基准」完成时，基准样本已写入，但同一轮 `refreshAll()` 同时显示红色 `Failed to execute 'postMessage' on 'Window': [object Object] could not be cloned.`。
+- **根因**：`resourceRead('plugins')` 把 Vue 响应式数组 `panel.capabilities` 直接放进 `pane:rpc-result`；跨 iframe `postMessage` 不能结构化克隆 Vue Proxy。
+- **修复**：能力边界改为复制普通字符串数组 `[...panel.capabilities]`，不改变清单、协议或方法白名单。
+- **验证**：`npm run build` 通过（main **876.33kB / gzip 290.40kB**，CSS **488.33kB / gzip 75.02kB**）；`node tools/measure-resources.mjs --bench --recent` 通过；`resource.read/plugins` 返回 **8** 个插件，`resourcepane.workbench` 能力仍为 `resource.read/resource.write`，无错误；`resource.write/baseline` 返回 boot **9ms** / run **0.3ms** / total **9ms**。
+- **边界**：只修能力回包克隆，不改变采样口径；数字仍来自 dev/debug WebView2。
+
+2026-12-08 — P401 ZIP 降级保护与回滚
+
+- **问题**：`install_zip` 只要清单合法就覆盖，低版本会静默降级；旧目录换入后直接删除，用户装错包或回退测试时没有上一版。
+- **实现**：`install_zip(path, allow_downgrade)`；新版本低于当前版本且未确认时返回 `检测到降级：A → B` 并保留当前目录。覆盖安装把旧当前目录保存到 `plugins/.previous-<id>/`，已有上一版先移到 `.trash-<uuid>` 再清理；失败恢复当前目录和上一版。新增 `plugins_rollback { id }`，当前目录与上一版交换，换下的当前版本成为新的上一版，可连续切回。`PluginInfo.previousVersion` 暴露上一版号；卸载同时删除 `.previous-<id>`，私有存储默认保留。
+- **前端**：降级错误转成插件页行内「确认降级安装 / 取消」；详情页显示上一版号和「回滚到 vX / 切回 vX」。`PluginPanelHost` 监听插件版本/路径，覆盖安装或回滚后自动重载保活 iframe，避免 GitPane 继续运行旧 JS。
+- **验证**：`cargo test --lib --no-default-features plugins::tests` **22/22**；`npm run build` 通过（main **878.21kB / gzip 290.97kB**，CSS **488.33kB / gzip 75.02kB**）。真实 dev WebView2 用临时 `codex.rollback-test`：v1 安装→启用 `notes:read`→设置 `mode=x`→v2 覆盖（`previousVersion=1.0.0`，状态保留）→插件页点「回滚到 v1.0.0」（`previousVersion=2.0.0`）→点「切回 v2.0.0」→未确认降级 v1 被拒且仍是 v2→行内确认后降级到 v1（`previousVersion=2.0.0`，状态保留）→卸载后当前目录、`.previous-<id>` 和列表项都消失。截图 `shots/p401/plugin-downgrade-prompt.png`；测试插件已清理。
+- **边界**：只覆盖 ZIP 安装；`install_examples` 仍直接覆盖，没有上一版。回滚不回滚插件私有存储格式。Windows 旧面板占用文件时替换仍可能失败，但不会破坏当前版本和上一版。没有签名、SHA256、更新检查和市场。
+
+2026-12-08 — P402 插件升级权限变更提示
+
+- **问题**：覆盖安装会保留 `enabled`，新 manifest 如果增加权限，`scan()` 虽然会置 `needsPermission=true`，但插件页只 flash 一句「启用状态、权限和设置已保留」，用户看不到到底新增了什么，也容易把「已启用」理解为仍在正常运行。
+- **后端**：`PluginInstallResult` 新增 `added_permissions` / `removed_permissions`，安装前读取旧 manifest 与新 manifest 比较，按声明顺序返回差集；未确认降级仍先被拦下，不产生半安装结果。
+- **前端**：插件页安装成功后保留权限变更条，逐项显示「本次新增 / 本次移除」及中文权限说明。新增权限未授权时状态为「缺少权限」，提示「插件已暂停运行」，提供「授权并启用」；授权走原有 `plugins_set_enabled`，保留设置。只移除权限时不误停插件，只提示新版本不再声明。
+- **验证**：`cargo test --lib --no-default-features plugins::tests` **23/23**；`npm run build` 通过（main **880.50kB / gzip 291.49kB**，CSS **488.33kB / gzip 75.02kB**）。真实 dev WebView2 用临时 `codex.permission-test`：v1 `notes:read` 启用 → v2 增加 `ai:use`，提示列出新增、状态「缺少权限」、`enabled=true`/`needsPermission=true` → 点「授权并启用」后 `grantedPermissions=[notes:read,ai:use]`、状态「已启用」→ v3 移除 `notes:read`，提示列出移除且插件仍启用 → 卸载后列表回到 8 个插件。截图 `shots/p402/plugin-permission-change.png`；测试插件、ZIP 和临时目录已清理。
+- **边界**：只覆盖 `install_zip`；`install_examples` 仍直接覆盖，不展示权限差集。差集按新旧 manifest 声明比较，不按用户已授权集合比较；`state.json` 保留新版本已移除的历史授权项，但新 manifest 没有声明就不会生效。没有签名、SHA256、更新检查或市场。
+
+2026-12-09 — P403 插件更新检查
+
+- **问题**：插件页没有版本更新入口，用户只能手动看仓库 Release；四个插件仓库也没有给宿主读取的稳定更新元数据。
+- **发布侧**：`plugin/plugin.json` 新增可选 `registry`（HTTPS）；四个仓库统一指向 `https://github.com/bomu1121/<repo>/releases/latest/download/registry.json`。`tools/package.mjs` 先算 ZIP 的实际 SHA256，再生成 `dist/registry.json`；`release.yml` 上传 ZIP、`.sha256` 和 `registry.json`，`ci.yml` artifact 也包含 registry。
+- **宿主**：`PluginManifest` / `PluginInfo` 暴露 `registry`；新增 `PluginManager::check_updates` 与 Tauri `plugins_check_updates`。检查并发执行，8 秒超时、响应最多 64 KiB，支持 `{"plugins":[...]}`、顶层数组和单对象；逐条校验 id 匹配、`x.y.z`、HTTPS ZIP、64 位 SHA256 和可选 `minAppVersion`。网络/404/JSON/字段错误只写入该插件的 `error`，不把整次检查变成命令错误。
+- **前端**：插件页顶栏新增「检查更新」；左侧逐项显示「可更新 vA → vB」「已是最新」「vB 需要文溯 x.y.z」「更新源不可用」，详情卡显示更新源、兼容性和错误；「打开下载包」只打开外部 ZIP，不自动下载或安装。
+- **验证**：`cargo test --lib --no-default-features plugins::tests` **26/26**；`npm run build` 通过（main **883.26kB / gzip 292.31kB**，CSS **488.33kB / gzip 75.02kB**）。真实 dev WebView2 的 404/断网路径四个插件都显示行内「更新源不可用」，没有全局错误弹窗；临时 HTTPS registry 返回 0.2.1 时显示「可更新 v0.2.0 → v0.2.1」。截图 `shots/p403/plugin-update-source-error.png`、`shots/p403/plugin-update-available.png`。
+- **边界**：只检查版本，不自动下载、不校验安装包、不自动安装；registry 里的 SHA256 目前只做格式校验，安装前强制比对属于 M2-04。当前本机访问 GitHub 不稳定，真实地址出现 8 秒超时；四个仓库现有 Release 也还没有 `registry.json`，所以稳定地址暂时 404。需要提交插件仓库改动并发布含 registry 的新版本，或给已有 Release 手动补传后，才能做线上正向验收。
+
+2026-12-09 — P404 ZIP 安装 SHA256 校验
+
+- **问题**：打包脚本已经生成 `.zip.sha256`，但 `install_zip` 不读它；下载损坏或被替换的 ZIP 仍会进入覆盖安装。
+- **实现**：`install_zip` 在打开 ZIP 前查找同目录 `<name>.zip.sha256`。存在时最多读 4 KiB，取第一个 64 位十六进制值，流式计算 ZIP 的 SHA256 并比对，大小写不敏感；失败返回「ZIP SHA256 校验失败：期望 …，实际 …。请重新下载；当前插件未改动。」，在覆盖安装和降级确认之前终止。`MAX_CHECKSUM_BYTES = 4 KiB`。
+- **验证**：`cargo test --lib --no-default-features plugins::tests` **28/28**（新增匹配 sidecar 安装、篡改 ZIP 拒绝且保留当前版本）；`npm run build` 通过（main **883.27kB / gzip 292.33kB**，CSS **488.33kB / gzip 75.02kB**）。 真实 dev WebView2 用临时 `codex.checksum-test` 验证：错误 sidecar 返回明确 SHA256 错误，插件列表仍为 8 个；修正 sidecar 后安装 v1.0.0 成功，再卸载清理。
+- **边界**：只校验用户放在 ZIP 旁的 sidecar，不会从 registry 自动下载验证文件，也没有签名；无 sidecar 的旧包仍按原流程安装。

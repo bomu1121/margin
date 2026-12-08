@@ -2,7 +2,7 @@
 
 2026-12-08。这是插件体系后续工作的**唯一待办入口**；新需求先归类到这里，不再零散改协议。
 
-> 当前基线：声明式能力 + `pane:` 协议 + ZIP 安装已落地；ResourcePane 0.2.0、WeekPane 0.2.0、CommonPages 0.2.0 已迁移。GitPane 仍在旧协议。宿主 `plugins::tests` 16/16，`npm run build` 通过。
+> 当前基线：声明式能力 + `pane:` 协议 + ZIP 安装已落地；GitPane、ResourcePane、WeekPane、CommonPages 均为 0.2.0 并已迁到 `workbench`。ZIP 降级保护、回滚、权限变更提示、更新检查和 `.sha256` 安装校验已落地（P401–P404）。宿主 `plugins::tests` 28/28，`npm run build` 通过。
 
 相关：[PLUGIN_SDK.md](PLUGIN_SDK.md) · [PLUGIN_SYSTEM.md](PLUGIN_SYSTEM.md) · [RESOURCE_MONITOR.md](RESOURCE_MONITOR.md)
 
@@ -15,6 +15,7 @@
 | 能力注册表 `src/lib/pluginCapabilities.ts` ↔ Rust `CAPABILITIES` | 已落地，双向同名 |
 | `minAppVersion` | 已落地，只比 `x.y.z` |
 | ZIP 安装（路径/大小/符号链接/清单校验、覆盖保留 state） | 已落地 |
+| ZIP 降级保护、`.previous-<id>` 上一版、插件页回滚 | 已落地（P401） |
 | 零依赖 SDK `plugin-sdk/wensu-pane.ts` | 已落地 |
 | 资源/命令/面板性能量化 | 已落地，见 `RESOURCE_MONITOR.md` |
 
@@ -39,15 +40,15 @@
 
 | 编号 | 事项 | 现状 | 验收 |
 | --- | --- | --- | --- |
-| M1-01 | GitPane 迁到 `workbench` + `git.read/git.write` | 0.1.10，`gitpane:` 8 处 | 版本 0.2.0；面板打开、仓库列表、状态、diff、暂存、提交各一次成功 |
-| M1-02 | WeekPane 迁到 `workbench` + `week.read/week.ai` | **0.2.0 已完成（P398）**；verify/package/install 与宿主测试通过，真实生成与 `/weekpane` 重开待验 | 扫描、生成、历史报告读回成功 |
+| M1-01 | GitPane 迁到 `workbench` + `git.read/git.write` | **已完成** 0.2.0；`context: workbench`、两项能力，`install:local` / `package` 已补 | 版本 0.2.0；面板打开、仓库列表、状态、diff、暂存、提交各一次成功 |
+| M1-02 | WeekPane 迁到 `workbench` + `week.read/week.ai` | **已完成（P398）** 0.2.0；verify/package/install、真实生成与历史回读通过 | 扫描、生成、历史报告读回成功 |
 | M1-03 | CommonPages 迁到 `workbench`，能力留空 | **已完成** 0.2.0；`context: workbench`、`capabilities: []`、`pane:` 主题/active/painted | 0.2.0；收藏读写、页内打开、主题跟随 |
-| M1-04 | 三个仓库补 `install:local` / `package` / CI | GitPane 缺；CommonPages 0.2.0 已补 | 每个仓库都能产 ZIP，CI 跑 verify |
-| M1-05 | 旧分支下线 | 兼容中 | 四个插件都 ≥0.2.0 并真机一轮后，删除旧 context/prefix 分支 |
+| M1-04 | 三个仓库补 `install:local` / `package` / CI | **已完成**；GitPane / WeekPane / ResourcePane / CommonPages 均可产 ZIP | 每个仓库都能产 ZIP，CI 跑 verify |
+| M1-05 | 旧分支下线 | 兼容中；四个插件均已 ≥0.2.0，待一轮真机后删除 | 四个插件都 ≥0.2.0 并真机一轮后，删除旧 context/prefix 分支 |
 
 具体文件：
 
-- GitPane：`src/lib/transport.ts`（4 处）、`src/main.tsx`（3 处）、`src/App.tsx`（1 处）；`tools/` 已有，拷 `install-local.mjs` / `package.mjs` 改 id。
+- GitPane：已完成（0.2.0）。`transport.ts` 改用 `wensu-pane.ts`，manifest 为 `workbench` + `git.read/git.write`；`install:local` / `package` 已补。
 - WeekPane：已完成（P398）。`transport.ts` 改用 `wensu-pane.ts`；`verify/package` 已断言 `workbench` + 两项能力 + 无旧 `weekpane:` 残留。
 - CommonPages：已完成 `workbench` 迁移，补齐 `tools/install-local.mjs`、`tools/package.mjs`、`.github/workflows/ci.yml`、`release.yml`；产物 `commonpages.workbench-0.2.0.zip`。
 
@@ -57,14 +58,16 @@
 
 | 编号 | 事项 | 说明 | 验收 |
 | --- | --- | --- | --- |
-| M2-01 | 更新检查 | 插件仓库发 `registry.json`（id/version/zip/sha256/minAppVersion）；插件页「检查更新」 | 有新版显示版本差；无网络/404 只提示，不报错弹窗 |
-| M2-02 | 降级保护与回滚 | `install_zip` 保留上一版到 `.previous-<id>`；降级时二次确认；插件页「回滚」 | v1→v2→回滚 v1，`state.json` 的启用/权限/设置都保留 |
-| M2-03 | 权限变更提示 | 安装结果返回新增/移除权限；插件页列出「本次新增：ai:use」 | 新版加权限时不静默变成“已启用” |
-| M2-04 | SHA256 校验 | ZIP 旁有 `.sha256` 时强制校验，不一致拒绝安装 | 改一个字节后安装失败并说明原因 |
+| M2-01 | 更新检查 | **已完成（P403）**：四个插件声明稳定 `registry.json`，打包脚本生成 id/version/zip/sha256/minAppVersion；插件页「检查更新」并发读取，单插件 404/断网/格式错误只显示行内状态 | 有新版显示版本差；无网络/404 只提示，不报错弹窗。当前 GitHub Release 尚未上传 registry，需发布新版本后才能从稳定地址读到 |
+| M2-02 | 降级保护与回滚 | **已完成（P401）**：`install_zip(path, allow_downgrade)` 保留上一版到 `.previous-<id>`，降级未确认直接拒绝；插件页行内「确认降级安装」和「回滚 / 切回」 | v1→v2→回滚 v1→切回 v2；`state.json` 的启用/权限/设置都保留；失败包不改变当前版本 |
+| M2-03 | 权限变更提示 | **已完成（P402）**：安装结果返回 `addedPermissions` / `removedPermissions`；插件页列出「本次新增 / 本次移除」，新增未授权时暂停并提供「授权并启用」 | v1→v2 新增 `ai:use` 显示缺少权限并可授权恢复；v3 移除权限仍保持启用 |
+| M2-04 | SHA256 校验 | **已完成（P404）**：`install_zip` 发现 ZIP 同目录有 `<name>.zip.sha256` 时，流式计算并强制比对；文件最多 4 KiB，取第一个 64 位十六进制值，不匹配在改动当前版本前拒绝 | 匹配 sidecar 安装成功；篡改 ZIP 后安装失败并保留当前版本；`plugins::tests` 28/28 |
 | M2-05 | 卸载清理选项 | 卸载时可选「同时删除插件私有存储」 | 默认保留；勾选后 `.storage/<id>.json` 删除 |
 | M2-06 | 安装体积/存储展示 | 插件页显示目录体积、storage 占用 | 数字与磁盘一致（±1 KiB） |
 
-M2-02 是 P1：现在 `install_zip` 允许静默降级，插件作者回退测试时容易把用户环境降坏。
+M2-02 原来是 P1（静默降级会把用户环境降坏）；P401 已修，并补了失败保护、上一版目录和双向切换。
+
+M2-03 已修：权限差集在 Rust 安装阶段计算，前端不再用一句“权限已保留”盖过 manifest 变化；只移除权限不误停插件，新增权限必须重新授权。
 
 ### M3 第三方可开发（预计 3–5 天）
 
@@ -103,7 +106,7 @@ M4-06 建议提前到 M2 之后：WeekPane 的真实生成很容易超过 SDK �
 | R-01 | 宿主仓库有暂存的 GitPane 改动（`lib.rs` / `api.ts` 为 `MM`） | 提交前按层拆；资源监控和插件协议不要混进 GitPane commit |
 | R-02 | 能力白名单前端校验，Rust 只暴露固定命令 | 新增能力必须同时改两处；CI 加一致性测试 |
 | R-03 | 面板 RPC 没有宿主侧超时 | M2 加默认 30s 上限，避免 pending 无限增长 |
-| R-04 | `install_zip` 覆盖时如果进程正读文件，Windows 可能占用失败 | 失败回滚已做；M2-02 再补“关闭面板后重试”提示 |
+| R-04 | `install_zip` 覆盖时如果进程正读文件，Windows 可能占用失败 | P401 已保证失败不改变当前版本、上一版也保留；仍可能提示替换失败，尚未做“关闭面板后重试”的专门文案 |
 | R-05 | 旧前缀长期保留导致双协议维护 | M1-05 设明确删除条件，不做无限兼容 |
 | R-06 | 四个插件各自复制 SDK 会漂移 | M3-02 用哈希校验，不引入 npm 私服 |
 

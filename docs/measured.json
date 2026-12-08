@@ -5368,6 +5368,32 @@
     ]
   }
 ,
+  "pluginRollback20261208": {
+    "date": "2026-12-08",
+    "entry": "/plugins -> ZIP install / rollback",
+    "implementation": {
+      "command": "plugins_install_zip { path, allowDowngrade } / plugins_rollback { id }",
+      "previousDir": "%APPDATA%\\com.yebian.notes\\plugins\\.previous-<id>\\",
+      "downgrade": "new version lower than current and allowDowngrade=false -> rejected; current directory untouched",
+      "rollback": "swap current and .previous-<id>; the replaced current version becomes the next previous version",
+      "uninstall": "removes current and .previous-<id>; private storage is kept by default",
+      "reload": "PluginPanelHost watches plugin version/path and reloads a kept-alive iframe"
+    },
+    "measurements": {
+      "rustTests": "plugins:: 22 passed",
+      "hostBuild": "main 878.21 kB / gzip 290.97 kB; CSS 488.33 kB / gzip 75.02 kB",
+      "cdp": "temp codex.rollback-test: v1 -> enable notes:read + settings mode=x -> v2 overwrite previousVersion=1.0.0 -> UI rollback to v1 previousVersion=2.0.0 -> UI switch back to v2 -> unconfirmed downgrade rejected (still v2) -> confirm downgrade to v1 previousVersion=2.0.0 -> uninstall removed current, .previous-<id> and list item",
+      "state": "enabled=true, permissions=[notes:read], settings={mode:x} preserved through upgrade, rollback, switch-back and confirmed downgrade",
+      "shot": "shots/p401/plugin-downgrade-prompt.png",
+      "cleanup": "temp plugin, ZIPs and hidden previous directory removed"
+    },
+    "boundaries": [
+      "only install_zip; install_examples still overwrites without a previous copy",
+      "plugin private storage is not rolled back",
+      "Windows file locks can still fail replacement; current and previous versions are preserved",
+      "no signature, SHA256, update check or marketplace"
+    ]
+  },
   "commonPagesPlugin20261208": {
     "date": "2026-12-08",
     "entry": "/common -> commonpages-workbench plugin",
@@ -5520,6 +5546,81 @@
       "no signing, marketplace, or auto-update",
       "minAppVersion compares numeric x.y.z only",
       "panels stay iframe + postMessage, not sidecar"
+    ]
+  },
+  "pluginPermissionChanges20261208": {
+    "date": "2026-12-08",
+    "entry": "/plugins -> install/update from ZIP",
+    "installResult": [
+      "addedPermissions",
+      "removedPermissions"
+    ],
+    "build": {
+      "host": "main 880.50 kB / gzip 291.49 kB; CSS 488.33 kB / gzip 75.02 kB"
+    },
+    "verification": {
+      "rust": "plugins::tests 23/23",
+      "live": "temporary codex.permission-test: v1 notes:read enabled -> v2 adds ai:use shows banner, enabled=true, needsPermission=true; grant restores grantedPermissions [notes:read, ai:use] -> v3 removes notes:read, banner lists removal and plugin stays enabled",
+      "cleanup": "test plugin uninstalled; plugin list returned to 8 entries; ZIP source and temp directory removed",
+      "screenshot": "shots/p402/plugin-permission-change.png"
+    },
+    "limits": [
+      "ZIP install only; install_examples does not report permission changes",
+      "diff compares manifest declarations, not the user's granted set",
+      "state.json keeps historical grants removed from the new manifest; they are inert without a declaration",
+    "dev WebView2 only; installer not rebuilt"
+    ]
+  },
+  "pluginUpdateCheck20261209": {
+    "date": "2026-12-09",
+    "entry": "/plugins -> 检查更新",
+    "manifest": "optional registry URL, HTTPS only",
+    "registryShapes": ["{plugins:[...]}", "top-level array", "single object"],
+    "limits": {
+      "timeoutSeconds": 8,
+      "responseBytes": 65536,
+      "version": "x.y.z",
+      "sha256": "64 lowercase or uppercase hex"
+    },
+    "build": {
+      "host": "main 883.26 kB / gzip 292.31 kB; CSS 488.33 kB / gzip 75.02 kB"
+    },
+    "verification": {
+      "rust": "plugins::tests 26/26",
+      "errorPath": "real dev 404/offline: four installed plugins each show 更新源不可用 with no global error dialog",
+      "positivePath": "temporary HTTPS registry returned 0.2.1; UI showed 可更新 v0.2.0 → v0.2.1",
+      "pluginPackaging": "all four npm run package passed; ZIP, .sha256 and registry.json generated",
+      "hostInstall": "all four plugin ZIPs reinstalled through plugins_install_zip with replaced=true, enabled=true and no permission diff",
+      "screenshots": ["shots/p403/plugin-update-source-error.png", "shots/p403/plugin-update-available.png"]
+    },
+    "limits": [
+      "check only; no automatic ZIP download, checksum enforcement or install",
+      "registry SHA256 is format-validated only; install checks a sidecar .sha256 when present (P404)",
+      "current GitHub releases do not contain registry.json; stable URLs currently return 404",
+      "local GitHub access also timed out at 8 seconds in this session; positive path used a temporary HTTPS registry",
+    "dev WebView2 only; installer not rebuilt"
+    ]
+  },
+  "pluginZipChecksum20261209": {
+    "date": "2026-12-09",
+    "entry": "/plugins -> 从 ZIP 安装",
+    "sidecar": "<name>.zip.sha256 next to the selected ZIP; optional",
+    "algorithm": "SHA-256, streaming; first 64-hex token; case-insensitive",
+    "limits": {
+      "checksumFileBytes": 4096
+    },
+    "verification": {
+      "rust": "plugins::tests 28/28",
+      "matching": "matching sidecar installs successfully",
+      "mismatch": "tampered ZIP is rejected and the current version remains unchanged",
+      "build": "main 883.27 kB / gzip 292.33 kB; CSS 488.33 kB / gzip 75.02 kB",
+      "live": "temporary codex.checksum-test: bad sidecar rejected with a clear SHA256 error and plugin list stayed at 8; corrected sidecar installed v1.0.0, then uninstalled"
+    },
+    "limits": [
+      "only the sidecar next to the ZIP is checked; the registry sha256 is not downloaded or used during install",
+      "no signature; packages without a sidecar keep the old install path",
+      "the error is surfaced through the existing plugin-page action error",
+      "dev WebView2 only; installer not rebuilt"
     ]
   }
 }

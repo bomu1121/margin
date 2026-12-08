@@ -1,9 +1,27 @@
-# 当前交接卡（2026-12-08）
+# 当前交接卡（2026-12-09）
 
 > 状态快照，不是永久规范。新会话以 `git status/log` 和当前文件为准；数字冲突以最新实测为准。
 > 永久流程看 [`SESSION_START.md`](SESSION_START.md)，主题/配色看 [`THEMES.md`](THEMES.md)、[`COLOR_RESEARCH.md`](COLOR_RESEARCH.md)。
 
 ## 1. 当前状态
+
+- **ZIP 安装 SHA256 校验（2026-12-09，P404，未提交）**：`install_zip` 在打开 ZIP 前检查同目录 `<name>.zip.sha256`；存在时流式计算 SHA256 并强制比对，文件最多 4 KiB，取第一个 64 位十六进制值，大小写不敏感。不匹配返回「ZIP SHA256 校验失败：期望 …，实际 …。请重新下载；当前插件未改动。」，不会进入覆盖安装或降级确认。
+  - **验证**：`plugins::tests` **28/28**（新增匹配 sidecar 安装、篡改包拒绝且保留当前版本）；`npm run build` 通过（main **883.27kB / gzip 292.33kB**，CSS **488.33kB / gzip 75.02kB**）。 真实 dev WebView2 用临时 `codex.checksum-test`：错误 sidecar 返回校验失败且插件列表仍为 8 个；修正 sidecar 后安装 v1.0.0 成功，再卸载清理。
+  - **边界**：只校验用户放在 ZIP 旁的 sidecar，不会自动下载验证文件，也不把 registry 的 `sha256` 直接接到安装；没有 sidecar 的旧包仍按原流程安装。
+
+- **插件更新检查（2026-12-09，P403，未提交）**：插件清单新增可选 `registry`（HTTPS），四个插件仓库都声明 `releases/latest/download/registry.json`；`tools/package.mjs` 按实际 ZIP 生成 `dist/registry.json`，Release/CI 同时带 ZIP、`.sha256` 与 registry。宿主新增 `plugins_check_updates`：并发检查、8 秒超时、64 KiB 上限，支持 `{plugins:[...]}`/数组/单对象，校验 id、版本、HTTPS ZIP、SHA256 和 `minAppVersion`；单个插件 404/断网/格式错误只写行内状态，不整体报错。插件页顶栏与详情卡显示「可更新 / 已是最新 / 需要文溯 x.y.z / 更新源不可用」，只提示，不自动下载或安装。
+  - **验证**：`plugins::tests` **26/26**；`npm run build` 通过（main **883.26kB / gzip 292.31kB**，CSS **488.33kB / gzip 75.02kB**）。真实 dev 404/断网路径四个插件均显示「更新源不可用」且无全局弹窗，截图 `shots/p403/plugin-update-source-error.png`；临时 HTTPS registry 返回 0.2.1 时显示「可更新 v0.2.0 → v0.2.1」，截图 `shots/p403/plugin-update-available.png`。
+  - **边界**：只检查，不自动下载/安装；安装包的 `.sha256` 已由 P404 校验；registry 里的 SHA256 仍只做格式校验。当前四个 GitHub Release 还没有 `registry.json`，稳定地址暂时 404；需要提交插件仓库改动并发布含该资产的新版本，或给已有 Release 手动补传。
+
+- **插件升级权限变更提示（2026-12-08，P402，未提交）**：`PluginInstallResult` 新增 `addedPermissions` / `removedPermissions`，安装前比较新旧 manifest。插件页安装后保留权限变更条，逐项列出「本次新增 / 本次移除」；新增权限未授权时状态显示「缺少权限」并明确暂停运行，提供「授权并启用」；只移除权限仍保持启用。真实 dev 跑通 v1 `notes:read` → v2 增加 `ai:use`（提示、暂停、授权恢复）→ v3 移除 `notes:read`（提示移除、仍启用）。
+  - **验证**：`plugins::tests` **23/23**；`npm run build` 通过（main **880.50kB / gzip 291.49kB**，CSS **488.33kB / gzip 75.02kB**）。截图 `shots/p402/plugin-permission-change.png`；临时插件、ZIP 和临时目录已清理。
+  - **边界**：只覆盖 ZIP 安装；`install_examples` 不提示。差集按 manifest 声明比较，不按已授权集合比较；`state.json` 保留被新版本移除的历史授权项，但新 manifest 未声明则不会生效。
+
+- **插件 ZIP 降级保护与回滚（2026-12-08，P401，未提交）**：`install_zip` 原来允许静默降级，且替换后直接删除旧目录。现在签名为 `install_zip(path, allow_downgrade)`：低版本未确认时返回 `检测到降级：A → B` 并保留当前目录；覆盖安装把旧版本存到 `plugins/.previous-<id>`，失败恢复当前版本和上一版。新增 Tauri `plugins_rollback`，当前目录与上一版交换，换下的当前版本成为新的上一版，可连续切回；卸载同时删除当前目录和上一版，私有存储默认保留。插件页有行内「确认降级安装 / 取消」和动态「回滚到 vX / 切回 vX」；`PluginPanelHost` 监听版本/路径，更新或回滚后自动重载保活 iframe。
+  - **验证**：`plugins::tests` **22/22**；`npm run build` 通过（main **878.21kB / gzip 290.97kB**，CSS **488.33kB / gzip 75.02kB**）。真实 dev WebView2 用临时 `codex.rollback-test`：v1→启用 `notes:read`/设置 `mode=x`→v2 覆盖（`previousVersion=1.0.0`，状态保留）→插件页回滚 v1（`previousVersion=2.0.0`）→切回 v2→未确认降级被拒且仍是 v2→确认后降级 v1（状态保留）→卸载后当前目录、`.previous-<id>` 和列表项都消失；测试插件已清理。
+  - **边界**：只覆盖 ZIP 安装；`install_examples` 仍直接覆盖。回滚不回滚插件私有存储格式。Windows 旧面板占用文件时替换仍可能失败，但不会破坏当前版本和上一版。未做签名、SHA256、更新检查或市场。
+
+- **ResourcePane 基准回包修复（2026-12-08，P400，未提交）**：资源页运行基准后同时出现红色 `postMessage ... could not be cloned`，但基准样本其实已写入。根因是宿主 `resource.read/plugins` 把 Vue 响应式 `panel.capabilities` 数组直接放进 `pane:rpc-result`，跨 iframe 无法结构化克隆 Proxy。现在能力边界复制为普通字符串数组。`npm run build` 通过（main **876.33kB / gzip 290.40kB**，CSS **488.33kB / gzip 75.02kB**）；`node tools/measure-resources.mjs --bench --recent` 通过，`plugins` 返回 8 个插件且无错误。边界：只修回包克隆，不改变采样口径；仍为 dev/debug。2026-12-08 复检 `/metrics`：6 张卡、9 个进程、刷新/基准/RPC 均正常，唯一 404 是宿主 `favicon.ico`，与插件无关。
 
 - **常用页独立插件（2026-12-08，P396/P398，未提交）**：`/common` 不再挂主仓 `CommonPagesView.vue`，改为 `CommonPagesPaneView` 工作区壳，查找独立仓库 `D:\Develop\commonpages` 的 `commonpages.workbench`（v0.2.0，面板 context `workbench`、`capabilities: []`）。宿主新增 `storage:readwrite` 与 `plugin_storage_get/set`，私有 JSON 存储位于 `%APPDATA%\com.yebian.notes\plugins\.storage\<plugin-id>.json`；单 key 128B、单值 256KiB、总量 1MiB、文件 2MiB，原子写，必须启用且授权。插件用 `bookmarks.v1` 索引 + 每块 ≤180KiB 的 `bookmarks.v2.NNN` 分块，兼容旧单数组。
   - **性能**：独立插件列表增加固定行高虚拟滚动。dev WebView2 + CDP，面板 1531×995、列表可视高 935px：5000 条从全量 **834–875ms / 80,113 DOM / 22–46MB heap**（早期非虚拟化）降到 **275–280ms / 28–45 行 / 575–864 DOM / 8.4–10.0MB heap**，搜索 1 条 **5.1ms**；1000 条 **184–187ms / 28–33 行 / 575–660 DOM / 4.2–4.6MB heap / 搜索 3.0ms**。5000 条存储 5 块、**968,054B**，未触 1MiB 上限。
