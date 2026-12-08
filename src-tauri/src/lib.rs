@@ -219,6 +219,14 @@ async fn plugins_check_updates(
     state.plugins.check_updates().await
 }
 
+#[tauri::command(async)]
+async fn plugins_install_registry_update(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<plugins::PluginInstallResult, String> {
+    state.plugins.install_registry_update(&id).await
+}
+
 #[tauri::command]
 fn plugins_rollback(state: State<'_, AppState>, id: String) -> Result<plugins::PluginInfo, String> {
     state.plugins.rollback(&id)
@@ -2761,6 +2769,7 @@ pub fn run() {
             plugins_install_examples,
             plugins_install_zip,
             plugins_check_updates,
+            plugins_install_registry_update,
             plugins_rollback,
             plugins_uninstall,
             plugins_site_url,

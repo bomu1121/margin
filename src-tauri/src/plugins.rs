@@ -3,9 +3,9 @@
 //! contract, the local plugin directory and the per-device enabled/permission
 //! state. It never exposes Tauri IPC or the vault to plugin code.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -30,6 +30,8 @@ pub const MAX_STORAGE_TOTAL_BYTES: usize = 1024 * 1024;
 const MAX_REGISTRY_BYTES: usize = 64 * 1024;
 const MAX_CHECKSUM_BYTES: u64 = 4 * 1024;
 const REGISTRY_TIMEOUT_SECS: u64 = 8;
+const UPDATE_DOWNLOAD_TIMEOUT_SECS: u64 = 180;
+const MAX_UPDATE_ZIP_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_STORAGE_FILE_BYTES: u64 = 2 * 1024 * 1024;
 pub const ALLOWED_PERMISSIONS: &[&str] = &[
     "notes:read",
@@ -312,6 +314,22 @@ pub struct PluginManager {
     /// Read-only bundled site used when installing the built-in atlas plugin.
     site_source: Option<PathBuf>,
     state: Mutex<StateFile>,
+    /// One in-flight registry update per plugin id. The lease is released on
+    /// every exit path, including download/hash/install failures.
+    updating: Mutex<BTreeSet<String>>,
+}
+
+struct UpdateLease<'a> {
+    updating: &'a Mutex<BTreeSet<String>>,
+    id: String,
+}
+
+impl Drop for UpdateLease<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut updating) = self.updating.lock() {
+            updating.remove(&self.id);
+        }
+    }
 }
 
 impl PluginManager {
@@ -321,7 +339,12 @@ impl PluginManager {
         if remove_legacy_example_plugins(&root, &mut state) {
             let _ = save_state(&root, &state);
         }
-        Self { root, site_source: None, state: Mutex::new(state) }
+        Self {
+            root,
+            site_source: None,
+            state: Mutex::new(state),
+            updating: Mutex::new(BTreeSet::new()),
+        }
     }
 
     pub fn with_site_source(mut self, path: PathBuf) -> Self {
@@ -767,6 +790,90 @@ impl PluginManager {
         if result.is_err() {
             let _ = fs::remove_dir_all(&staging);
         }
+        result
+    }
+
+    /// Downloads the registry ZIP for `id`, verifies its SHA256 while streaming,
+    /// then installs it through `install_zip`. The installed plugin is only
+    /// swapped after the whole archive is downloaded and verified, so network,
+    /// hash, or disk failures leave the current version untouched. Enabled
+    /// state, permissions, settings and `.previous-<id>` follow the same path
+    /// as a manual ZIP update.
+    pub async fn install_registry_update(
+        &self,
+        id: &str,
+    ) -> Result<PluginInstallResult, String> {
+        validate_id(id)?;
+        let _lease = {
+            let mut updating = self.updating.lock().map_err(|_| "插件更新锁损坏")?;
+            if !updating.insert(id.to_string()) {
+                return Err("该插件正在更新，请等待当前任务结束".into());
+            }
+            UpdateLease { updating: &self.updating, id: id.to_string() }
+        };
+        let info = self.find_info(id)?;
+        if !info.error.is_empty() {
+            return Err(info.error);
+        }
+        if info.registry.is_empty() {
+            return Err("这个插件没有声明更新源".into());
+        }
+        if !valid_registry_url(&info.registry) {
+            return Err("registry 必须是 https:// 地址".into());
+        }
+        let client = update_client()?;
+        let entry = fetch_registry_entry(&client, &info).await?;
+        self.install_registry_entry(&info, entry).await
+    }
+
+    async fn install_registry_entry(
+        &self,
+        info: &PluginInfo,
+        entry: PluginRegistryEntry,
+    ) -> Result<PluginInstallResult, String> {
+        if entry.id != info.id {
+            return Err(format!("更新源插件 ID 不匹配：{} != {}", entry.id, info.id));
+        }
+        if version_cmp(&entry.version, &info.version) <= 0 {
+            return Err(format!("当前已是 {}，更新源没有更高版本", info.version));
+        }
+        if !entry.min_app_version.is_empty()
+            && version_cmp(HOST_VERSION, &entry.min_app_version) < 0
+        {
+            return Err(format!(
+                "新版要求文溯 {} 或更高；当前 {}",
+                entry.min_app_version, HOST_VERSION
+            ));
+        }
+        if !valid_sha256(&entry.sha256) {
+            return Err("registry sha256 必须是 64 位十六进制".into());
+        }
+        if !allowed_update_zip_url(&entry.zip) {
+            return Err("插件包地址必须是 https://".into());
+        }
+        let client = update_client()?;
+        let temp = self
+            .root
+            .join(format!(".update-{}.zip", uuid::Uuid::new_v4().simple()));
+        if let Err(error) =
+            download_verified_zip(&client, &entry.zip, &entry.sha256, &temp).await
+        {
+            let _ = fs::remove_file(&temp);
+            return Err(error);
+        }
+        let result = match read_zip_manifest_identity(&temp) {
+            Ok((zip_id, _)) if zip_id != info.id => Err(format!(
+                "插件包 ID 与更新源不匹配：{zip_id} != {}",
+                info.id
+            )),
+            Ok((_, zip_version)) if zip_version != entry.version => Err(format!(
+                "插件包版本与更新源不匹配：{zip_version} != {}",
+                entry.version
+            )),
+            Ok(_) => self.install_zip(&temp, false),
+            Err(error) => Err(error),
+        };
+        let _ = fs::remove_file(&temp);
         result
     }
 
@@ -1455,32 +1562,7 @@ async fn check_plugin_update(client: &reqwest::Client, info: &PluginInfo) -> Plu
         source: info.registry.clone(),
         error: String::new(),
     };
-    let response = match client.get(&info.registry).send().await {
-        Ok(response) => response,
-        Err(error) => {
-            status.error = format!("无法连接更新源：{error}");
-            return status;
-        }
-    };
-    if !response.status().is_success() {
-        status.error = format!("更新源返回 HTTP {}", response.status().as_u16());
-        return status;
-    }
-    let text = match read_registry_body(response).await {
-        Ok(text) => text,
-        Err(error) => {
-            status.error = error;
-            return status;
-        }
-    };
-    let value: Value = match serde_json::from_str(&text) {
-        Ok(value) => value,
-        Err(error) => {
-            status.error = format!("更新源不是有效 JSON：{error}");
-            return status;
-        }
-    };
-    let entry = match select_registry_entry(value, &info.id) {
+    let entry = match fetch_registry_entry(client, info).await {
         Ok(entry) => entry,
         Err(error) => {
             status.error = error;
@@ -1495,6 +1577,182 @@ async fn check_plugin_update(client: &reqwest::Client, info: &PluginInfo) -> Plu
     status.zip = entry.zip;
     status.sha256 = entry.sha256;
     status
+}
+
+async fn fetch_registry_entry(
+    client: &reqwest::Client,
+    info: &PluginInfo,
+) -> Result<PluginRegistryEntry, String> {
+    let response = client
+        .get(&info.registry)
+        .send()
+        .await
+        .map_err(|error| format!("无法连接更新源：{error}"))?;
+    if !response.status().is_success() {
+        return Err(format!("更新源返回 HTTP {}", response.status().as_u16()));
+    }
+    let text = read_registry_body(response).await?;
+    let value: Value =
+        serde_json::from_str(&text).map_err(|error| format!("更新源不是有效 JSON：{error}"))?;
+    select_registry_entry(value, &info.id)
+}
+
+fn update_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(UPDATE_DOWNLOAD_TIMEOUT_SECS))
+        .user_agent(format!("Wensu/{}", HOST_VERSION))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.url().scheme() == "https"
+                || (cfg!(test) && is_loopback_http(attempt.url()))
+            {
+                attempt.follow()
+            } else {
+                attempt.error(std::io::Error::new(
+                    std::io::ErrorKind::Other,
+                    "插件更新不允许重定向到非 HTTPS 地址",
+                ))
+            }
+        }))
+        .build()
+        .map_err(|error| format!("创建下载客户端失败：{error}"))
+}
+
+fn is_loopback_http(url: &reqwest::Url) -> bool {
+    url.scheme() == "http"
+        && matches!(url.host_str(), Some("127.0.0.1") | Some("localhost") | Some("::1"))
+}
+
+fn allowed_update_zip_url(value: &str) -> bool {
+    valid_https_url(value, 2000)
+        || (cfg!(test)
+            && value.starts_with("http://127.0.0.1:")
+            && !value.chars().any(char::is_whitespace))
+}
+
+/// Streams the archive to `destination`, hashing as it writes. A size cap is
+/// enforced both from `Content-Length` (early reject) and from actual bytes
+/// (missing or lying header). The caller removes the partial file on error.
+async fn download_verified_zip(
+    client: &reqwest::Client,
+    url: &str,
+    expected_sha256: &str,
+    destination: &Path,
+) -> Result<(), String> {
+    if !allowed_update_zip_url(url) {
+        return Err("插件包地址必须是 https://".into());
+    }
+    let expected = expected_sha256.to_ascii_lowercase();
+    let response = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|error| format!("下载插件包失败：{error}"))?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "下载插件包返回 HTTP {}",
+            response.status().as_u16()
+        ));
+    }
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_UPDATE_ZIP_BYTES)
+    {
+        return Err(format!(
+            "插件包超过 {} MiB",
+            MAX_UPDATE_ZIP_BYTES / 1024 / 1024
+        ));
+    }
+    let mut file =
+        fs::File::create(destination).map_err(|error| format!("创建临时文件失败：{error}"))?;
+    let mut hasher = Sha256::new();
+    let mut total = 0u64;
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|error| format!("下载插件包中断：{error}"))?;
+        total = total
+            .checked_add(chunk.len() as u64)
+            .ok_or_else(|| "插件包大小溢出".to_string())?;
+        if total > MAX_UPDATE_ZIP_BYTES {
+            return Err(format!(
+                "插件包超过 {} MiB",
+                MAX_UPDATE_ZIP_BYTES / 1024 / 1024
+            ));
+        }
+        hasher.update(&chunk);
+        file.write_all(&chunk)
+            .map_err(|error| format!("写入插件包失败：{error}"))?;
+    }
+    if total == 0 {
+        return Err("插件包是空的".into());
+    }
+    file.flush()
+        .map_err(|error| format!("写入插件包失败：{error}"))?;
+    let actual = hex::encode(hasher.finalize());
+    if actual != expected {
+        return Err(format!(
+            "插件包 SHA256 校验失败：期望 {expected}，实际 {actual}。当前插件未改动。"
+        ));
+    }
+    Ok(())
+}
+
+/// Reads only `plugin.json` to confirm the archive really is the advertised
+/// id/version before handing it to `install_zip`.
+fn read_zip_manifest_identity(path: &Path) -> Result<(String, String), String> {
+    let file = fs::File::open(path).map_err(|error| format!("打开插件包失败：{error}"))?;
+    let mut archive =
+        zip::ZipArchive::new(file).map_err(|error| format!("插件包不是有效 ZIP：{error}"))?;
+    if archive.len() > MAX_ZIP_ENTRIES {
+        return Err(format!("ZIP 最多 {MAX_ZIP_ENTRIES} 个条目"));
+    }
+    let mut files: Vec<(usize, String)> = Vec::new();
+    for index in 0..archive.len() {
+        let entry = archive
+            .by_index(index)
+            .map_err(|error| format!("读取插件包条目失败：{error}"))?;
+        let name = entry.name().to_string();
+        if is_ignored_zip_entry(&name) {
+            continue;
+        }
+        validate_zip_entry(&name, entry.is_dir(), entry.unix_mode())?;
+        if !entry.is_dir() {
+            files.push((index, name));
+        }
+    }
+    let root = zip_root_folder(&files)?;
+    let manifest_name = if root.is_empty() {
+        "plugin.json".to_string()
+    } else {
+        format!("{root}/plugin.json")
+    };
+    let index = files
+        .iter()
+        .find(|(_, name)| name == &manifest_name)
+        .map(|(index, _)| *index)
+        .ok_or_else(|| "插件包里没有 plugin.json".to_string())?;
+    let entry = archive
+        .by_index(index)
+        .map_err(|error| format!("读取插件清单失败：{error}"))?;
+    if entry.size() > MAX_MANIFEST_BYTES {
+        return Err(format!(
+            "plugin.json 超过 {} KiB",
+            MAX_MANIFEST_BYTES / 1024
+        ));
+    }
+    let mut text = String::new();
+    entry
+        .take(MAX_MANIFEST_BYTES + 1)
+        .read_to_string(&mut text)
+        .map_err(|_| "plugin.json 不是 UTF-8 文本".to_string())?;
+    if text.len() as u64 > MAX_MANIFEST_BYTES {
+        return Err(format!(
+            "plugin.json 超过 {} KiB",
+            MAX_MANIFEST_BYTES / 1024
+        ));
+    }
+    let manifest: PluginManifest = serde_json::from_str(&text)
+        .map_err(|error| format!("plugin.json 解析失败：{error}"))?;
+    Ok((manifest.id, manifest.version))
 }
 
 async fn read_registry_body(response: reqwest::Response) -> Result<String, String> {
@@ -1990,6 +2248,23 @@ mod tests {
         );
     }
 
+    fn write_registry_update_zip(path: &Path, id: &str, version: &str, marker: &str) {
+        let manifest = format!(
+            r#"{{"id":"{id}","name":"更新测试","version":"{version}","apiVersion":1,"main":"main.js",
+  "permissions":["notes:read"],
+  "settings":[{{"key":"threshold","label":"阈值","type":"number","default":3}}],
+  "commands":[{{"id":"run","title":"运行"}}]}}"#
+        );
+        let main = format!("margin.commands.run = async () => ({{ message: '{marker}' }})");
+        write_zip(
+            path,
+            &[
+                ("plugin.json", manifest.as_str()),
+                ("main.js", main.as_str()),
+            ],
+        );
+    }
+
     #[test]
     fn panel_capabilities_must_be_known_and_declare_permissions() {
         let root = temp_root();
@@ -2462,6 +2737,258 @@ mod tests {
 
         info.registry.clear();
         assert!(manager.check_updates().await.unwrap().is_empty());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn registry_update_downloads_verifies_and_preserves_user_state() {
+        use axum::{routing::get, Router};
+
+        let root = temp_root();
+        let id = "test.registry-update";
+        let dir = root.join(id);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("plugin.json"),
+            format!(
+                r#"{{"id":"{id}","name":"更新测试","version":"1.0.0","apiVersion":1,"main":"main.js",
+  "permissions":["notes:read"],
+  "settings":[{{"key":"threshold","label":"阈值","type":"number","default":3}}],
+  "commands":[{{"id":"run","title":"运行"}}]}}"#
+            ),
+        )
+        .unwrap();
+        fs::write(
+            dir.join("main.js"),
+            "margin.commands.run = async () => ({ message: 'v1' })",
+        )
+        .unwrap();
+        let manager = PluginManager::open(root.clone());
+        manager
+            .set_enabled(id, true, vec!["notes:read".into()])
+            .unwrap();
+        manager
+            .save_settings(id, json!({"threshold": 7}))
+            .unwrap();
+
+        let zip_path = root.join("v2.zip");
+        write_registry_update_zip(&zip_path, id, "1.1.0", "v2");
+        let sha = file_sha256(&zip_path).unwrap();
+        let bytes = fs::read(&zip_path).unwrap();
+        let app = Router::new().route(
+            "/update.zip",
+            get(move || {
+                let bytes = bytes.clone();
+                async move { bytes }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let info = manager.find_info(id).unwrap();
+        let entry = PluginRegistryEntry {
+            id: id.into(),
+            version: "1.1.0".into(),
+            zip: format!("http://{address}/update.zip"),
+            sha256: sha,
+            min_app_version: String::new(),
+        };
+        let result = manager.install_registry_entry(&info, entry).await.unwrap();
+        assert!(result.replaced);
+        assert_eq!(result.previous_version, "1.0.0");
+        assert_eq!(result.plugin.version, "1.1.0");
+        assert!(result.plugin.enabled);
+        assert_eq!(result.plugin.granted_permissions, vec!["notes:read"]);
+        assert_eq!(result.plugin.settings_values["threshold"], json!(7));
+        assert!(fs::read_to_string(root.join(id).join("main.js"))
+            .unwrap()
+            .contains("v2"));
+        assert_eq!(
+            read_plugin_version(&previous_plugin_dir(&root, id)).unwrap(),
+            "1.0.0"
+        );
+        let leftovers: Vec<String> = fs::read_dir(&root)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .filter(|name| name.starts_with(".update-"))
+            .collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
+
+        let rolled = manager.rollback(id).unwrap();
+        assert_eq!(rolled.version, "1.0.0");
+        assert!(rolled.enabled);
+        assert_eq!(rolled.settings_values["threshold"], json!(7));
+        assert!(fs::read_to_string(root.join(id).join("main.js"))
+            .unwrap()
+            .contains("v1"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn registry_update_failures_leave_current_version_untouched() {
+        use axum::{http::StatusCode, routing::get, Router};
+
+        let root = temp_root();
+        let id = "test.registry-failure";
+        let dir = root.join(id);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("plugin.json"),
+            format!(
+                r#"{{"id":"{id}","name":"更新测试","version":"1.0.0","apiVersion":1,"main":"main.js",
+  "permissions":["notes:read"],
+  "commands":[{{"id":"run","title":"运行"}}]}}"#
+            ),
+        )
+        .unwrap();
+        fs::write(
+            dir.join("main.js"),
+            "margin.commands.run = async () => ({ message: 'v1' })",
+        )
+        .unwrap();
+        let manager = PluginManager::open(root.clone());
+
+        let zip_path = root.join("v2.zip");
+        write_registry_update_zip(&zip_path, id, "1.1.0", "v2");
+        let sha = file_sha256(&zip_path).unwrap();
+        let bytes = fs::read(&zip_path).unwrap();
+        let app = Router::new()
+            .route(
+                "/update.zip",
+                get(move || {
+                    let bytes = bytes.clone();
+                    async move { bytes }
+                }),
+            )
+            .route(
+                "/missing.zip",
+                get(|| async { StatusCode::NOT_FOUND }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let info = manager.find_info(id).unwrap();
+        let make_entry = |version: &str, sha: String, zip: String| PluginRegistryEntry {
+            id: id.into(),
+            version: version.into(),
+            zip,
+            sha256: sha,
+            min_app_version: String::new(),
+        };
+
+        let bad_sha = manager
+            .install_registry_entry(
+                &info,
+                make_entry(
+                    "1.1.0",
+                    "0".repeat(64),
+                    format!("http://{address}/update.zip"),
+                ),
+            )
+            .await
+            .unwrap_err();
+        assert!(bad_sha.contains("SHA256"), "{bad_sha}");
+
+        let not_found = manager
+            .install_registry_entry(
+                &info,
+                make_entry(
+                    "1.1.0",
+                    sha.clone(),
+                    format!("http://{address}/missing.zip"),
+                ),
+            )
+            .await
+            .unwrap_err();
+        assert!(not_found.contains("HTTP 404"), "{not_found}");
+
+        let mismatched = manager
+            .install_registry_entry(
+                &info,
+                make_entry(
+                    "1.2.0",
+                    sha,
+                    format!("http://{address}/update.zip"),
+                ),
+            )
+            .await
+            .unwrap_err();
+        assert!(mismatched.contains("版本与更新源不匹配"), "{mismatched}");
+
+        assert_eq!(manager.find_info(id).unwrap().version, "1.0.0");
+        assert!(fs::read_to_string(root.join(id).join("main.js"))
+            .unwrap()
+            .contains("v1"));
+        assert!(!previous_plugin_dir(&root, id).exists());
+        let leftovers: Vec<String> = fs::read_dir(&root)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .filter(|name| name.starts_with(".update-"))
+            .collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn registry_update_requires_newer_compatible_https_archive() {
+        let root = temp_root();
+        let id = "test.registry-guard";
+        let dir = root.join(id);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("plugin.json"),
+            format!(
+                r#"{{"id":"{id}","name":"更新测试","version":"1.0.0","apiVersion":1,"main":"main.js","permissions":[]}}"#
+            ),
+        )
+        .unwrap();
+        fs::write(dir.join("main.js"), "margin.commands.run = async () => ({})").unwrap();
+        let manager = PluginManager::open(root.clone());
+        let info = manager.find_info(id).unwrap();
+        let make_entry = |version: &str, min_app: &str, zip: &str| PluginRegistryEntry {
+            id: id.into(),
+            version: version.into(),
+            zip: zip.into(),
+            sha256: "a".repeat(64),
+            min_app_version: min_app.into(),
+        };
+
+        let current = manager
+            .install_registry_entry(
+                &info,
+                make_entry("1.0.0", "", "https://example.com/update.zip"),
+            )
+            .await
+            .unwrap_err();
+        assert!(current.contains("更高版本"), "{current}");
+
+        let incompatible = manager
+            .install_registry_entry(
+                &info,
+                make_entry("1.1.0", "99.0.0", "https://example.com/update.zip"),
+            )
+            .await
+            .unwrap_err();
+        assert!(incompatible.contains("要求文溯"), "{incompatible}");
+
+        let insecure = manager
+            .install_registry_entry(
+                &info,
+                make_entry("1.1.0", "", "http://example.com/update.zip"),
+            )
+            .await
+            .unwrap_err();
+        assert!(insecure.contains("https"), "{insecure}");
+
+        assert_eq!(manager.find_info(id).unwrap().version, "1.0.0");
         let _ = fs::remove_dir_all(root);
     }
 }
