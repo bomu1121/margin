@@ -1,0 +1,781 @@
+{
+  "snapshot": {
+    "sampledAt": 1796721270824,
+    "appPid": 33460,
+    "uptimeSecs": 177,
+    "cpuCount": 24,
+    "processCpuPercent": 3.9087946,
+    "machineCpuPercent": 0.16286644,
+    "cpuTimeTotalMs": 32933,
+    "privateBytes": 703696896,
+    "workingSetBytes": 1070727168,
+    "readBytesTotal": 1049349541,
+    "writtenBytesTotal": 200986963,
+    "readBytesPerSec": 242633,
+    "writtenBytesPerSec": 262260,
+    "systemCpuPercent": 31.351967,
+    "systemMemoryTotal": 68112736256,
+    "systemMemoryUsed": 39029116928,
+    "processes": [
+      {
+        "pid": 43956,
+        "name": "msedgewebview2.exe",
+        "role": "webview-gpu",
+        "cpuPercent": 0,
+        "cpuTimeMs": 3109,
+        "privateBytes": 268857344,
+        "workingSetBytes": 311107584,
+        "readBytes": 16002079,
+        "writtenBytes": 660464,
+        "runTimeSecs": 177
+      },
+      {
+        "pid": 64368,
+        "name": "msedgewebview2.exe",
+        "role": "webview-renderer",
+        "cpuPercent": 0,
+        "cpuTimeMs": 8171,
+        "privateBytes": 205570048,
+        "workingSetBytes": 254521344,
+        "readBytes": 7813912,
+        "writtenBytes": 56846873,
+        "runTimeSecs": 177
+      },
+      {
+        "pid": 53680,
+        "name": "msedgewebview2.exe",
+        "role": "webview-browser",
+        "cpuPercent": 1.3029315,
+        "cpuTimeMs": 7046,
+        "privateBytes": 89575424,
+        "workingSetBytes": 196616192,
+        "readBytes": 209329790,
+        "writtenBytes": 36574488,
+        "runTimeSecs": 177
+      },
+      {
+        "pid": 52596,
+        "name": "msedgewebview2.exe",
+        "role": "helper",
+        "cpuPercent": 0,
+        "cpuTimeMs": 437,
+        "privateBytes": 62894080,
+        "workingSetBytes": 113012736,
+        "readBytes": 279872,
+        "writtenBytes": 3089584,
+        "runTimeSecs": 43
+      },
+      {
+        "pid": 33460,
+        "name": "yebian.exe",
+        "role": "app",
+        "cpuPercent": 2.605863,
+        "cpuTimeMs": 13156,
+        "privateBytes": 37318656,
+        "workingSetBytes": 85078016,
+        "readBytes": 768168812,
+        "writtenBytes": 78419936,
+        "runTimeSecs": 177
+      },
+      {
+        "pid": 64012,
+        "name": "msedgewebview2.exe",
+        "role": "webview-utility",
+        "cpuPercent": 0,
+        "cpuTimeMs": 906,
+        "privateBytes": 15224832,
+        "workingSetBytes": 47833088,
+        "readBytes": 47629081,
+        "writtenBytes": 25308296,
+        "runTimeSecs": 177
+      },
+      {
+        "pid": 40160,
+        "name": "msedgewebview2.exe",
+        "role": "webview-utility",
+        "cpuPercent": 0,
+        "cpuTimeMs": 31,
+        "privateBytes": 12976128,
+        "workingSetBytes": 26980352,
+        "readBytes": 31032,
+        "writtenBytes": 24208,
+        "runTimeSecs": 177
+      },
+      {
+        "pid": 23076,
+        "name": "msedgewebview2.exe",
+        "role": "webview-utility",
+        "cpuPercent": 0,
+        "cpuTimeMs": 46,
+        "privateBytes": 8007680,
+        "workingSetBytes": 22376448,
+        "readBytes": 92819,
+        "writtenBytes": 62694,
+        "runTimeSecs": 177
+      },
+      {
+        "pid": 9880,
+        "name": "msedgewebview2.exe",
+        "role": "webview",
+        "cpuPercent": 0,
+        "cpuTimeMs": 31,
+        "privateBytes": 3272704,
+        "workingSetBytes": 13201408,
+        "readBytes": 2144,
+        "writtenBytes": 420,
+        "runTimeSecs": 177
+      }
+    ],
+    "history": [
+      {
+        "timestamp": 1796721120674,
+        "machineCpuPercent": 0.00018860486,
+        "privateBytes": 562262016,
+        "workingSetBytes": 879333376,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721125513,
+        "machineCpuPercent": 1.2387298,
+        "privateBytes": 646479872,
+        "workingSetBytes": 990244864,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721125856,
+        "machineCpuPercent": 4.0076337,
+        "privateBytes": 699965440,
+        "workingSetBytes": 1037934592,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721125910,
+        "machineCpuPercent": 4.0076337,
+        "privateBytes": 649523200,
+        "workingSetBytes": 993587200,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721127907,
+        "machineCpuPercent": 0.5361085,
+        "privateBytes": 634388480,
+        "workingSetBytes": 977866752,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721128833,
+        "machineCpuPercent": 0.7139303,
+        "privateBytes": 664064000,
+        "workingSetBytes": 1008738304,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721152073,
+        "machineCpuPercent": 0.23244421,
+        "privateBytes": 702304256,
+        "workingSetBytes": 1058668544,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721152901,
+        "machineCpuPercent": 4.61812,
+        "privateBytes": 791052288,
+        "workingSetBytes": 1142984704,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721156973,
+        "machineCpuPercent": 0.19196932,
+        "privateBytes": 772374528,
+        "workingSetBytes": 1121492992,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721158905,
+        "machineCpuPercent": 2.608401,
+        "privateBytes": 771534848,
+        "workingSetBytes": 1121796096,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721160973,
+        "machineCpuPercent": 0.28186658,
+        "privateBytes": 768708608,
+        "workingSetBytes": 1119068160,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721162976,
+        "machineCpuPercent": 0.68720645,
+        "privateBytes": 767287296,
+        "workingSetBytes": 1117814784,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721164966,
+        "machineCpuPercent": 0.7816332,
+        "privateBytes": 686395392,
+        "workingSetBytes": 1043558400,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721166947,
+        "machineCpuPercent": 2.1639345,
+        "privateBytes": 656736256,
+        "workingSetBytes": 1004756992,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721168963,
+        "machineCpuPercent": 0.2593298,
+        "privateBytes": 651735040,
+        "workingSetBytes": 1000386560,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721170945,
+        "machineCpuPercent": 0.19669984,
+        "privateBytes": 652800000,
+        "workingSetBytes": 1001418752,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721172977,
+        "machineCpuPercent": 0.19199999,
+        "privateBytes": 641769472,
+        "workingSetBytes": 989487104,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721173690,
+        "machineCpuPercent": 1.0082494,
+        "privateBytes": 699174912,
+        "workingSetBytes": 1047314432,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721176163,
+        "machineCpuPercent": 0.34291744,
+        "privateBytes": 694218752,
+        "workingSetBytes": 1042042880,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721176232,
+        "machineCpuPercent": 0.34291744,
+        "privateBytes": 696578048,
+        "workingSetBytes": 1044570112,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721177012,
+        "machineCpuPercent": 1.2937596,
+        "privateBytes": 700813312,
+        "workingSetBytes": 1050587136,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721177108,
+        "machineCpuPercent": 1.2937595,
+        "privateBytes": 705880064,
+        "workingSetBytes": 1054613504,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721177152,
+        "machineCpuPercent": 1.2937596,
+        "privateBytes": 703803392,
+        "workingSetBytes": 1053425664,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721177228,
+        "machineCpuPercent": 1.2937595,
+        "privateBytes": 706072576,
+        "workingSetBytes": 1054801920,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721177276,
+        "machineCpuPercent": 1.2937595,
+        "privateBytes": 703913984,
+        "workingSetBytes": 1053671424,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721177353,
+        "machineCpuPercent": 1.2937595,
+        "privateBytes": 706920448,
+        "workingSetBytes": 1055547392,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721177402,
+        "machineCpuPercent": 1.2937596,
+        "privateBytes": 704888832,
+        "workingSetBytes": 1054527488,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721178588,
+        "machineCpuPercent": 3.4184515,
+        "privateBytes": 774479872,
+        "workingSetBytes": 1119318016,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721179834,
+        "machineCpuPercent": 1.0482181,
+        "privateBytes": 784740352,
+        "workingSetBytes": 1133596672,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721186585,
+        "machineCpuPercent": 1.4277445,
+        "privateBytes": 855171072,
+        "workingSetBytes": 1203744768,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721189151,
+        "machineCpuPercent": 1.8485694,
+        "privateBytes": 872431616,
+        "workingSetBytes": 1221201920,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721193571,
+        "machineCpuPercent": 0.5015315,
+        "privateBytes": 852111360,
+        "workingSetBytes": 1210470400,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721193654,
+        "machineCpuPercent": 0.5015314,
+        "privateBytes": 888147968,
+        "workingSetBytes": 1241137152,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721197154,
+        "machineCpuPercent": 1.6298443,
+        "privateBytes": 776380416,
+        "workingSetBytes": 1140465664,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721199212,
+        "machineCpuPercent": 0.38107336,
+        "privateBytes": 760246272,
+        "workingSetBytes": 1122250752,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721201187,
+        "machineCpuPercent": 0.1651255,
+        "privateBytes": 705052672,
+        "workingSetBytes": 1066598400,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721203212,
+        "machineCpuPercent": 0.2570694,
+        "privateBytes": 703041536,
+        "workingSetBytes": 1064701952,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721205214,
+        "machineCpuPercent": 0.12995452,
+        "privateBytes": 613236736,
+        "workingSetBytes": 927342592,
+        "processes": 8
+      },
+      {
+        "timestamp": 1796721207216,
+        "machineCpuPercent": 0.29163966,
+        "privateBytes": 613961728,
+        "workingSetBytes": 927805440,
+        "processes": 8
+      },
+      {
+        "timestamp": 1796721209199,
+        "machineCpuPercent": 0.4591669,
+        "privateBytes": 604786688,
+        "workingSetBytes": 917704704,
+        "processes": 8
+      },
+      {
+        "timestamp": 1796721211192,
+        "machineCpuPercent": 0.0984252,
+        "privateBytes": 605925376,
+        "workingSetBytes": 918634496,
+        "processes": 8
+      },
+      {
+        "timestamp": 1796721213194,
+        "machineCpuPercent": 0.16270745,
+        "privateBytes": 591810560,
+        "workingSetBytes": 904458240,
+        "processes": 8
+      },
+      {
+        "timestamp": 1796721215196,
+        "machineCpuPercent": 0.2601626,
+        "privateBytes": 592977920,
+        "workingSetBytes": 906252288,
+        "processes": 8
+      },
+      {
+        "timestamp": 1796721217414,
+        "machineCpuPercent": 2.466236,
+        "privateBytes": 731172864,
+        "workingSetBytes": 1038790656,
+        "processes": 8
+      },
+      {
+        "timestamp": 1796721217657,
+        "machineCpuPercent": 9.114583,
+        "privateBytes": 854339584,
+        "workingSetBytes": 1205116928,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721217772,
+        "machineCpuPercent": 9.114583,
+        "privateBytes": 871632896,
+        "workingSetBytes": 1221865472,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721224492,
+        "machineCpuPercent": 1.2022942,
+        "privateBytes": 780406784,
+        "workingSetBytes": 1137995776,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721227703,
+        "machineCpuPercent": 3.66823,
+        "privateBytes": 803303424,
+        "workingSetBytes": 1153175552,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721234690,
+        "machineCpuPercent": 0.22347836,
+        "privateBytes": 841560064,
+        "workingSetBytes": 1193230336,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721234787,
+        "machineCpuPercent": 0.22347836,
+        "privateBytes": 848752640,
+        "workingSetBytes": 1200181248,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721236785,
+        "machineCpuPercent": 0.52778643,
+        "privateBytes": 770916352,
+        "workingSetBytes": 1126744064,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721238793,
+        "machineCpuPercent": 0.25900447,
+        "privateBytes": 772182016,
+        "workingSetBytes": 1128288256,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721240801,
+        "machineCpuPercent": 0.29226053,
+        "privateBytes": 764735488,
+        "workingSetBytes": 1121300480,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721242833,
+        "machineCpuPercent": 0.19230771,
+        "privateBytes": 664641536,
+        "workingSetBytes": 1021157376,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721244782,
+        "machineCpuPercent": 0.30262277,
+        "privateBytes": 658788352,
+        "workingSetBytes": 1015296000,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721246757,
+        "machineCpuPercent": 0.23055601,
+        "privateBytes": 660013056,
+        "workingSetBytes": 1016487936,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721248753,
+        "machineCpuPercent": 0.32512927,
+        "privateBytes": 660672512,
+        "workingSetBytes": 1016782848,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721250743,
+        "machineCpuPercent": 0.32819164,
+        "privateBytes": 650813440,
+        "workingSetBytes": 1006817280,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721252565,
+        "machineCpuPercent": 2.6699896,
+        "privateBytes": 730570752,
+        "workingSetBytes": 1089134592,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721261567,
+        "machineCpuPercent": 0.43422356,
+        "privateBytes": 821022720,
+        "workingSetBytes": 1187438592,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721261624,
+        "machineCpuPercent": 0.43422356,
+        "privateBytes": 827174912,
+        "workingSetBytes": 1192800256,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721264216,
+        "machineCpuPercent": 0.3682247,
+        "privateBytes": 823562240,
+        "workingSetBytes": 1188179968,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721265637,
+        "machineCpuPercent": 0.5025168,
+        "privateBytes": 814710784,
+        "workingSetBytes": 1181458432,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721267610,
+        "machineCpuPercent": 0.3298153,
+        "privateBytes": 808046592,
+        "workingSetBytes": 1174556672,
+        "processes": 9
+      },
+      {
+        "timestamp": 1796721269632,
+        "machineCpuPercent": 0.16149868,
+        "privateBytes": 705404928,
+        "workingSetBytes": 1072054272,
+        "processes": 9
+      }
+    ]
+  },
+  "runsSummary": [
+    {
+      "pluginId": "jiangshan.atlas",
+      "runs": 3,
+      "okRuns": 3,
+      "failedRuns": 0,
+      "lastStartedAt": 1796721177231,
+      "lastError": "",
+      "wallP50Ms": 36,
+      "wallP95Ms": 43,
+      "wallMaxMs": 43,
+      "bootP50Ms": 8,
+      "runP50Ms": 25,
+      "runP95Ms": 30,
+      "cpuP50Ms": 79,
+      "cpuP95Ms": 95,
+      "rendererCpuP50Ms": 16,
+      "rendererCpuP95Ms": 32,
+      "memoryDeltaP50Bytes": 3006464,
+      "rendererMemoryDeltaP50Bytes": 2199552,
+      "resultP50Bytes": 86,
+      "totalCpuMs": 253,
+      "totalReadBytes": 1635363,
+      "totalWriteBytes": 507197
+    }
+  ],
+  "runsRecent": [
+    {
+      "id": 12,
+      "pluginId": "jiangshan.atlas",
+      "commandId": "open",
+      "noteId": "yn-1293973bf3d8bdfba3246448",
+      "startedAt": 1796721177231,
+      "ok": true,
+      "wallMs": 33,
+      "sourceMs": 4,
+      "workerBootMs": 8,
+      "runMs": 20,
+      "hostMs": 20,
+      "cpuMs": 95,
+      "rendererCpuMs": 32,
+      "readBytes": 490611,
+      "writeBytes": 148384,
+      "memoryDeltaBytes": 3006464,
+      "rendererMemoryDeltaBytes": 2764800,
+      "workerHeapBytes": null,
+      "resultBytes": 86,
+      "error": ""
+    },
+    {
+      "id": 11,
+      "pluginId": "jiangshan.atlas",
+      "commandId": "open",
+      "noteId": "yn-1293973bf3d8bdfba3246448",
+      "startedAt": 1796721177111,
+      "ok": true,
+      "wallMs": 36,
+      "sourceMs": 4,
+      "workerBootMs": 7,
+      "runMs": 25,
+      "hostMs": 25,
+      "cpuMs": 79,
+      "rendererCpuMs": 16,
+      "readBytes": 489939,
+      "writeBytes": 147712,
+      "memoryDeltaBytes": 2269184,
+      "rendererMemoryDeltaBytes": 2199552,
+      "workerHeapBytes": null,
+      "resultBytes": 86,
+      "error": ""
+    },
+    {
+      "id": 10,
+      "pluginId": "jiangshan.atlas",
+      "commandId": "open",
+      "noteId": "yn-1293973bf3d8bdfba3246448",
+      "startedAt": 1796721176969,
+      "ok": true,
+      "wallMs": 43,
+      "sourceMs": 4,
+      "workerBootMs": 8,
+      "runMs": 30,
+      "hostMs": 29,
+      "cpuMs": 79,
+      "rendererCpuMs": 0,
+      "readBytes": 654813,
+      "writeBytes": 211101,
+      "memoryDeltaBytes": 5066752,
+      "rendererMemoryDeltaBytes": 0,
+      "workerHeapBytes": null,
+      "resultBytes": 86,
+      "error": ""
+    }
+  ],
+  "panelSummary": [
+    {
+      "pluginId": "gitpane.workbench",
+      "panelId": "workbench",
+      "sessions": 2,
+      "totalOpenMs": 8244,
+      "totalCpuMs": 876,
+      "totalRendererCpuMs": 219,
+      "cpuPerMinMs": 6375,
+      "rendererCpuPerMinMs": 1593,
+      "loadP50Ms": 71,
+      "durationP50Ms": 7008,
+      "memoryDeltaP50Bytes": 45449216,
+      "rendererMemoryDeltaP50Bytes": 9297920,
+      "lastOpenedAt": 1796721227584,
+      "lastError": ""
+    },
+    {
+      "pluginId": "weekpane.workbench",
+      "panelId": "workbench",
+      "sessions": 2,
+      "totalOpenMs": 11490,
+      "totalCpuMs": 1343,
+      "totalRendererCpuMs": 172,
+      "cpuPerMinMs": 7013,
+      "rendererCpuPerMinMs": 898,
+      "loadP50Ms": 117,
+      "durationP50Ms": 9007,
+      "memoryDeltaP50Bytes": 96604160,
+      "rendererMemoryDeltaP50Bytes": -114688,
+      "lastOpenedAt": 1796721252502,
+      "lastError": ""
+    }
+  ],
+  "panelRecent": [
+    {
+      "id": 10,
+      "pluginId": "weekpane.workbench",
+      "panelId": "workbench",
+      "noteId": "",
+      "openedAt": 1796721252502,
+      "durationMs": 9007,
+      "loadMs": 117,
+      "cpuMs": 1062,
+      "rendererCpuMs": 125,
+      "readBytes": 8320233,
+      "writeBytes": 4320292,
+      "memoryDeltaBytes": 96604160,
+      "rendererMemoryDeltaBytes": -29925376,
+      "error": ""
+    },
+    {
+      "id": 9,
+      "pluginId": "gitpane.workbench",
+      "panelId": "workbench",
+      "noteId": "",
+      "openedAt": 1796721227584,
+      "durationMs": 7008,
+      "loadMs": 71,
+      "cpuMs": 563,
+      "rendererCpuMs": 125,
+      "readBytes": 3400822,
+      "writeBytes": 1350563,
+      "memoryDeltaBytes": 45449216,
+      "rendererMemoryDeltaBytes": -1769472,
+      "error": ""
+    },
+    {
+      "id": 8,
+      "pluginId": "gitpane.workbench",
+      "panelId": "workbench",
+      "noteId": "",
+      "openedAt": 1796721178531,
+      "durationMs": 1236,
+      "loadMs": 0,
+      "cpuMs": 313,
+      "rendererCpuMs": 94,
+      "readBytes": 1304156,
+      "writeBytes": 829355,
+      "memoryDeltaBytes": 10260480,
+      "rendererMemoryDeltaBytes": 9297920,
+      "error": ""
+    },
+    {
+      "id": 7,
+      "pluginId": "weekpane.workbench",
+      "panelId": "workbench",
+      "noteId": "",
+      "openedAt": 1796721173625,
+      "durationMs": 2483,
+      "loadMs": 0,
+      "cpuMs": 281,
+      "rendererCpuMs": 47,
+      "readBytes": 2098590,
+      "writeBytes": 1060636,
+      "memoryDeltaBytes": -2596864,
+      "rendererMemoryDeltaBytes": -114688,
+      "error": ""
+    }
+  ]
+}
