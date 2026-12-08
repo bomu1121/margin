@@ -65,6 +65,15 @@ const EXAMPLE_PLUGINS: &[(&str, &str, &str)] = &[(
     include_str!("../plugins/examples/jiangshan-atlas/main.js"),
 )];
 
+/// Old built-in demos removed from the bundled set. They stay behind in
+/// existing installs, so drop only these exact IDs instead of every
+/// `example.*` directory a user may have created.
+const LEGACY_EXAMPLE_PLUGIN_IDS: &[&str] = &[
+    "example.word-count",
+    "example.heading-audit",
+    "example.link-audit",
+];
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginManifest {
@@ -308,7 +317,10 @@ pub struct PluginManager {
 impl PluginManager {
     pub fn open(root: PathBuf) -> Self {
         let _ = fs::create_dir_all(&root);
-        let state = load_state(&root);
+        let mut state = load_state(&root);
+        if remove_legacy_example_plugins(&root, &mut state) {
+            let _ = save_state(&root, &state);
+        }
         Self { root, site_source: None, state: Mutex::new(state) }
     }
 
@@ -350,7 +362,11 @@ impl PluginManager {
                 continue;
             }
             let dir_id = dir.file_name().and_then(|name| name.to_str()).unwrap_or("").to_string();
-            if dir_id.is_empty() || dir_id == "assets" || dir_id.starts_with('.') {
+            if dir_id.is_empty()
+                || dir_id == "assets"
+                || dir_id.starts_with('.')
+                || is_legacy_example_id(&dir_id)
+            {
                 continue;
             }
             let manifest_path = dir.join("plugin.json");
@@ -1561,6 +1577,28 @@ fn previous_plugin_version(root: &Path, id: &str) -> String {
     read_plugin_version(&previous_plugin_dir(root, id)).unwrap_or_default()
 }
 
+fn is_legacy_example_id(id: &str) -> bool {
+    LEGACY_EXAMPLE_PLUGIN_IDS.contains(&id)
+}
+
+fn remove_legacy_example_plugins(root: &Path, state: &mut StateFile) -> bool {
+    let mut changed = false;
+    for id in LEGACY_EXAMPLE_PLUGIN_IDS {
+        let dir = root.join(id);
+        if dir.exists() && fs::remove_dir_all(&dir).is_ok() {
+            changed = true;
+        }
+        let previous = previous_plugin_dir(root, id);
+        if previous.exists() {
+            let _ = fs::remove_dir_all(&previous);
+        }
+        if state.plugins.remove(*id).is_some() {
+            changed = true;
+        }
+    }
+    changed
+}
+
 fn version_cmp(left: &str, right: &str) -> i32 {
     let parse = |value: &str| -> Vec<u64> {
         value
@@ -1657,6 +1695,35 @@ mod tests {
         let enabled = manager.set_enabled("test.plugin", true, vec!["notes:read".into()]).unwrap();
         assert!(enabled.enabled);
         assert!(manager.source("test.plugin").unwrap().contains("margin.commands"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn legacy_example_plugins_are_removed_without_touching_user_plugins() {
+        let root = temp_root();
+        for id in LEGACY_EXAMPLE_PLUGIN_IDS {
+            plugin(&root, id, "");
+        }
+        plugin(&root, "example.user-kept", "");
+        let mut state = StateFile::default();
+        state.plugins.insert(
+            "example.word-count".into(),
+            PluginState {
+                enabled: true,
+                ..Default::default()
+            },
+        );
+        save_state(&root, &state).unwrap();
+
+        let manager = PluginManager::open(root.clone());
+        for id in LEGACY_EXAMPLE_PLUGIN_IDS {
+            assert!(!root.join(id).exists(), "legacy example {id} still exists");
+        }
+        assert!(root.join("example.user-kept").exists());
+        let list = manager.scan();
+        assert!(list.iter().all(|item| !is_legacy_example_id(&item.id)));
+        assert!(list.iter().any(|item| item.id == "example.user-kept"));
+        assert!(!load_state(&root).plugins.contains_key("example.word-count"));
         let _ = fs::remove_dir_all(root);
     }
 
