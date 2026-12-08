@@ -242,6 +242,38 @@ function postWorkbenchActive(): void {
   postToWorkbench({ type: `${workbenchPrefix.value}:active`, active: props.active !== false })
 }
 
+interface PaneRpcRun {
+  prefix: string
+  runId: string
+  controller: AbortController
+  timer: number
+  capability: PanelCapability
+}
+
+const paneRpcRuns = new Map<string, PaneRpcRun>()
+const PANE_RPC_TIMEOUT_MS = 120_000
+
+function settlePaneRpc(id: string): PaneRpcRun | undefined {
+  const run = paneRpcRuns.get(id)
+  if (!run) return undefined
+  window.clearTimeout(run.timer)
+  paneRpcRuns.delete(id)
+  return run
+}
+
+function cancelPaneRpc(id: string, message = '已取消'): void {
+  const run = settlePaneRpc(id)
+  if (!run) return
+  run.controller.abort()
+  try {
+    void run.capability.cancel?.(run.runId)
+  } catch {
+    // The visible result already says cancelled; a failed backend stop is
+    // reported by the plugin's next call instead of masking the cancellation.
+  }
+  postToWorkbench({ type: `${run.prefix}:rpc-result`, id, ok: false, error: message })
+}
+
 async function runPaneCapability(
   prefix: string,
   id: string,
@@ -276,10 +308,39 @@ async function runPaneCapability(
     data.params && typeof data.params === 'object' && !Array.isArray(data.params)
       ? (data.params as Record<string, unknown>)
       : {}
+  if (paneRpcRuns.has(id)) {
+    postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: false, error: '重复的调用 id' })
+    return
+  }
+  const runId = `${props.plugin.id}:${props.panel.id}:${id}`.slice(0, 160)
+  const controller = new AbortController()
+  const timeoutMs = capability.timeoutMs ?? PANE_RPC_TIMEOUT_MS
+  const timer = window.setTimeout(() => {
+    cancelPaneRpc(id, `操作超过 ${Math.round(timeoutMs / 1000)}s 未完成，已取消`)
+  }, timeoutMs)
+  const context = {
+    runId,
+    signal: controller.signal,
+    progress(stage: string, percent: number, message: string) {
+      if (!paneRpcRuns.has(id)) return
+      postToWorkbench({
+        type: `${prefix}:rpc-progress`,
+        id,
+        stage,
+        percent: Math.max(0, Math.min(100, Math.round(percent))),
+        message,
+      })
+    },
+  }
+  paneRpcRuns.set(id, { prefix, runId, controller, timer, capability })
   try {
-    const result = await capability.invoke(method, params)
+    const result = await capability.invoke(method, params, context)
+    if (!paneRpcRuns.has(id)) return
+    settlePaneRpc(id)
     postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: true, result })
   } catch (cause) {
+    if (!paneRpcRuns.has(id)) return
+    settlePaneRpc(id)
     postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: false, error: api.errorText(cause) })
   }
 }
@@ -370,6 +431,10 @@ async function handleWorkbenchMessage(event: MessageEvent): Promise<void> {
     emit('close')
     return
   }
+  if (data.type === `${prefix}:cancel`) {
+    if (typeof data.id === 'string' && data.id.length <= 128) cancelPaneRpc(data.id)
+    return
+  }
   if (isCommonPagesWorkbench.value) return
   if (data.type !== `${prefix}:rpc` || typeof data.id !== 'string' || data.id.length > 128) return
   const id = data.id
@@ -414,7 +479,14 @@ async function handleWorkbenchMessage(event: MessageEvent): Promise<void> {
   if (isWeekWorkbench.value) {
     const isRead = WEEKPANE_READ_METHODS.has(method)
     const isAi = WEEKPANE_AI_METHODS.has(method)
-    if (!isRead && !isAi) {
+    if (isAi) {
+      const capability = getCapability('week.ai')
+      if (capability) {
+        await runPaneCapability(prefix, id, capability, method, data)
+        return
+      }
+    }
+    if (!isRead) {
       postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: false, error: `不支持的 WeekPane 操作：${method}` })
       return
     }
@@ -422,10 +494,8 @@ async function handleWorkbenchMessage(event: MessageEvent): Promise<void> {
       postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: false, error: '插件未启用' })
       return
     }
-    const needed = isAi ? ['git:read', 'ai:use'] : ['git:read']
-    const missing = needed.find((permission) => !props.plugin.grantedPermissions.includes(permission))
-    if (missing) {
-      postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: false, error: `缺少权限：${missing}` })
+    if (!props.plugin.grantedPermissions.includes('git:read')) {
+      postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: false, error: '缺少权限：git:read' })
       return
     }
     const params =
@@ -950,6 +1020,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  for (const id of [...paneRpcRuns.keys()]) cancelPaneRpc(id, '插件面板已关闭')
   endMetricSession()
   window.clearTimeout(loadTimer)
   window.clearTimeout(paintTimer)

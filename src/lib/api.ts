@@ -495,8 +495,27 @@ export function gitpanePickFolder(): Promise<string | null> {
   return invoke<string | null>('gitpane_pick_folder')
 }
 
-export function weekpaneRpc(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
-  return invoke('weekpane_rpc', { method, params })
+export function weekpaneRpc(
+  method: string,
+  params: Record<string, unknown> = {},
+  requestId?: string,
+): Promise<unknown> {
+  return invoke('weekpane_rpc', { method, params, requestId })
+}
+
+export function weekpaneCancel(requestId: string): Promise<boolean> {
+  return invoke<boolean>('weekpane_cancel', { requestId })
+}
+
+export interface WeekpaneProgress {
+  requestId: string
+  stage: string
+  percent: number
+  message: string
+}
+
+export function onWeekpaneProgress(handler: (progress: WeekpaneProgress) => void): Promise<UnlistenFn> {
+  return listen<WeekpaneProgress>('weekpane-progress', (event) => handler(event.payload))
 }
 
 export function weekpanePickRepo(): Promise<string | null> {

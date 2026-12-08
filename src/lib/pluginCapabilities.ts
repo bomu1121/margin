@@ -14,11 +14,27 @@ import {
  * allowlist and the transport. Adding a panel that reuses these ids needs no
  * change in PluginPanelHost.
  */
+export interface PanelCallContext {
+  /** Stable id shared by the iframe, host and cancellable backend command. */
+  runId: string
+  signal: AbortSignal
+  /** Posts `pane:rpc-progress` to the iframe; percent is 0–100. */
+  progress(stage: string, percent: number, message: string): void
+}
+
 export interface PanelCapability {
   id: string
   permissions: string[]
   methods: string[]
-  invoke(method: string, params: Record<string, unknown>): Promise<unknown>
+  /** Long-running capabilities can raise the host watchdog above the default. */
+  timeoutMs?: number
+  invoke(
+    method: string,
+    params: Record<string, unknown>,
+    context?: PanelCallContext,
+  ): Promise<unknown>
+  /** Stops backend work when the user cancels or the watchdog fires. */
+  cancel?(runId: string): void | Promise<void>
 }
 
 const GIT_READ_METHODS = [
@@ -163,6 +179,24 @@ async function resourceWrite(method: string, params: Record<string, unknown>): P
   }
 }
 
+const weekpaneProgressHandlers = new Map<string, (progress: api.WeekpaneProgress) => void>()
+let weekpaneProgressReady: Promise<void> | null = null
+
+function ensureWeekpaneProgress(): Promise<void> {
+  if (!weekpaneProgressReady) {
+    weekpaneProgressReady = api
+      .onWeekpaneProgress((progress) => {
+        weekpaneProgressHandlers.get(progress.requestId)?.(progress)
+      })
+      .then(() => undefined)
+      .catch(() => {
+        // A missing event bridge only disables progress, not the RPC itself.
+        weekpaneProgressReady = null
+      })
+  }
+  return weekpaneProgressReady
+}
+
 const REGISTRY: Record<string, PanelCapability> = {
   'git.read': {
     id: 'git.read',
@@ -188,7 +222,22 @@ const REGISTRY: Record<string, PanelCapability> = {
     id: 'week.ai',
     permissions: ['git:read', 'ai:use'],
     methods: ['generate'],
-    invoke: (method, params) => api.weekpaneRpc(method, params),
+    timeoutMs: 300_000,
+    invoke: async (method, params, context) => {
+      if (!context) return api.weekpaneRpc(method, params)
+      await ensureWeekpaneProgress()
+      weekpaneProgressHandlers.set(context.runId, (progress) => {
+        context.progress(progress.stage, progress.percent, progress.message)
+      })
+      try {
+        return await api.weekpaneRpc(method, params, context.runId)
+      } finally {
+        weekpaneProgressHandlers.delete(context.runId)
+      }
+    },
+    cancel: (runId) => {
+      void api.weekpaneCancel(runId)
+    },
   },
   'resource.read': {
     id: 'resource.read',
