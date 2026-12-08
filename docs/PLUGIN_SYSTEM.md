@@ -494,6 +494,7 @@ P405 参考 VS Code Marketplace、Obsidian Community、Raycast、Chrome Web Stor
 
 ### 18.5 P406 实现纠偏
 
+- 滚动：插件页以前没有自己的滚动容器，外层 `.shell-main-frame` 是 `overflow: hidden`，超过一屏的权限/维护内容滚轮到不了；已改为 `.plugins-page` 自身 `height:100%; overflow-y:auto`，横向留白用 padding 计算，sticky 左栏在顶部 16px。真实滚轮在 1764/1200/900/700/480 五档均能到页底；列表溢出时先滚列表，到底后链到页面。
 - 四个正式 workbench 从插件页进入 `/gitpane`、`/weekpane`、`/metrics`、`/common`，不再把全屏工作区塞进浮层；浮层只留给没有专用路由的第三方 workbench，并对所有非 embedded 面板显示标题栏和关闭按钮。
 - 命令/面板文案按真实入口改写：主操作在笔记标题下方，其余命令在「更多」菜单；`when: history` 只控制是否出现，不再暗示存在一个不存在的「插件」菜单。
 - 选中项跟随可见集合：筛选或启用状态变化后，如果当前插件离开列表，自动切到下一个可见插件；筛选数量归零时回到「全部」；安装 ZIP 后清空搜索/筛选并选中新插件。

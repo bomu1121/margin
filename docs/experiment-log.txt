@@ -6860,3 +6860,9 @@ pm run build 通过（main **852.96 kB / gzip 281.94 kB**、CSS **456.26 kB / gz
 - **文案与状态**：主操作在笔记标题下方，次要命令在「更多」菜单；江山时序通过标题下方「打开地图」进入；下载更新包后用「从 ZIP 安装」；头部计数拆成「4 个工作区、1 个面板」。
 - **列表一致性**：可见插件集合变化时重新校验选中项；筛选按钮消失自动回「全部」；安装 ZIP 后清空搜索/筛选并选中新插件；顶栏「更多」支持外部点击和 Esc 关闭；插件目录读取失败显示独立错误态。
 - **验证**：`npm run build` 通过（main **896.39kB / gzip 295.76kB**，CSS **489.38kB / gzip 75.19kB**）；真实 dev WebView2 四个工作区路由进入并返回、临时通用 workbench 浮层、江山设置 en→zh 保存回读、已启用筛选下停用后的选中迁移、搜索/旧示例/空态/更新 404、浅暗色 1400/900 均通过。截图 `shots/p406-final-1400.png`、`shots/p406-final-900.png`、`shots/p406-dark-1200.png`。
+
+2026-12-09 — P406 补充：插件页真实滚轮不可用
+
+- **问题**：页面本身没有滚动容器，外层 `.shell-main-frame` 是 `overflow: hidden`；插件页高度 1105px 而可视区 883px，底部权限、维护与安全说明只能用脚本改 `scrollTop` 到达，真实滚轮没有反应。上一轮验收用 `frame.scrollTop=0` 和截图取样，掩盖了这个问题。
+- **修复**：`.plugins-page` 改为 `height: 100%; overflow-y: auto; overscroll-behavior: contain` 的滚动容器；横向居中从 `max-width + margin:auto` 改为 `padding-inline: max(36px, calc((100% - 1360px) / 2))`，滚动条保持在内容区右缘；顶部间距移到 `.plugins-head`，sticky 左栏在页面滚动时固定在顶部 16px。
+- **验证**：用 CDP `Input.dispatchMouseEvent` 真实滚轮，在 1764×929、1200×900、900×800、700×800、480×800 五档都能从顶部滚到最底部（例如 1764 为 281/282），安全与边界说明进入视口；15 个临时插件时列表先滚到 772/773，再链到页面 281/282；左栏滚轮在列表未溢出时直接滚页面。截图 `shots/p406-top-1400.png`、`shots/p406-bottom-1400.png`、`shots/p406-bottom-900.png`。
