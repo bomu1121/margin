@@ -210,6 +210,10 @@ pub struct PluginPanel {
     /// `context: "workbench"`.
     #[serde(default)]
     pub capabilities: Vec<String>,
+    /// Debug-only Vite/dev server origin (`http://127.0.0.1:<port>`). Honored
+    /// only in debug builds; release builds always load the bundled site.
+    #[serde(default)]
+    pub dev_pane_url: String,
 }
 
 fn default_panel_width() -> u32 {
@@ -1132,7 +1136,15 @@ fn info_from_manifest(manifest: &PluginManifest, dir: &Path) -> PluginInfo {
         settings: manifest.settings.clone(),
         settings_values: normalize_settings(&manifest.settings, Value::Null),
         commands: manifest.commands.clone(),
-        panels: manifest.panels.clone(),
+        panels: manifest
+            .panels
+            .iter()
+            .cloned()
+            .map(|mut panel| {
+                panel.dev_pane_url = dev_pane_url_for_runtime(&panel.dev_pane_url);
+                panel
+            })
+            .collect(),
         previous_version: String::new(),
         size_bytes: path_size(dir),
         storage_bytes: 0,
@@ -1163,6 +1175,35 @@ fn path_size(path: &Path) -> u64 {
         .flatten()
         .map(|entry| path_size(&entry.path()))
         .fold(0u64, u64::saturating_add)
+}
+
+/// Debug-only dev entry. Validated in every build so a malformed manifest is
+/// still rejected, but `scan()` clears it outside debug builds.
+fn valid_dev_pane_url(value: &str) -> bool {
+    if value.is_empty() {
+        return true;
+    }
+    if value.len() > 300 {
+        return false;
+    }
+    let Ok(url) = url::Url::parse(value) else {
+        return false;
+    };
+    if url.scheme() != "http" {
+        return false;
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    matches!(url.host_str(), Some("127.0.0.1") | Some("localhost")) && url.port().is_some()
+}
+
+fn dev_pane_url_for_runtime(value: &str) -> String {
+    if cfg!(debug_assertions) {
+        value.to_string()
+    } else {
+        String::new()
+    }
 }
 
 fn validate_manifest(manifest: &PluginManifest) -> String {
@@ -1300,6 +1341,12 @@ fn validate_manifest(manifest: &PluginManifest) -> String {
         }
         if panel.title.trim().is_empty() || panel.title.chars().count() > 60 {
             return format!("panel「{}」的 title 必须是 1–60 个字符", panel.id);
+        }
+        if !valid_dev_pane_url(&panel.dev_pane_url) {
+            return format!(
+                "panel「{}」的 devPaneUrl 必须是 http://127.0.0.1:<port> 或 http://localhost:<port>",
+                panel.id
+            );
         }
         if !valid_panel_url(&panel.url) {
             return format!("panel「{}」的 url 必须是不带未知占位符的 https 地址", panel.id);
@@ -1973,6 +2020,29 @@ fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dev_pane_url_is_loopback_only_and_kept_in_debug_builds() {
+        assert!(valid_dev_pane_url(""));
+        assert!(valid_dev_pane_url("http://127.0.0.1:5173"));
+        assert!(valid_dev_pane_url("http://localhost:5173/index.html?x=1"));
+        assert!(!valid_dev_pane_url("https://127.0.0.1:5173"));
+        assert!(!valid_dev_pane_url("http://127.0.0.1"));
+        assert!(!valid_dev_pane_url("http://example.com:5173"));
+        assert!(!valid_dev_pane_url("http://user:pass@127.0.0.1:5173"));
+        let manifest: PluginManifest = serde_json::from_str(
+            r#"{
+  "id":"test.dev-pane","name":"Dev","version":"1.0.0","apiVersion":2,
+  "description":"","author":"","main":"main.js","permissions":["git:read"],
+  "panels":[{"id":"workbench","title":"Dev","url":"https://example.com/","local":"index.html",
+    "context":"workbench","capabilities":["git.read"],"devPaneUrl":"http://127.0.0.1:5173"}]
+}"#,
+        )
+        .unwrap();
+        assert_eq!(validate_manifest(&manifest), "");
+        let info = info_from_manifest(&manifest, Path::new("D:/Develop/test.dev-pane"));
+        assert_eq!(info.panels[0].dev_pane_url, "http://127.0.0.1:5173");
+    }
 
     fn temp_root() -> PathBuf {
         let root = std::env::temp_dir().join(format!("yebian-plugins-{}", uuid::Uuid::new_v4().simple()));
