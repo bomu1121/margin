@@ -36,6 +36,12 @@ sample-vault/ScribeFlow/
 # Generated run-log exports (local debugging)
 shots/run-*-intermediate.md
 
+# Local probe scripts and scratch screenshots (not acceptance artifacts)
+tools/_*
+shots/_*
+shots/tmp-*
+shots/visual/
+
 # Per-device sync transport credentials (WireGuard configs, private keys).
 # Never commit these; see docs/SYNC_STATE.md.
 .sync/
