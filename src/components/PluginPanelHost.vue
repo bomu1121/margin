@@ -28,14 +28,17 @@ import type { MapContext, PluginInfo, PluginPanel } from '../types'
 // while the boot skeleton covers it until the plugin has painted.
 const WORKBENCH_SRC = new Map<string, string>()
 
-const props = defineProps<{
-  plugin: PluginInfo
-  panel: PluginPanel
-  params: Record<string, string | number | boolean>
-  noteId?: string
-  embedded?: boolean
-  active?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    plugin: PluginInfo
+    panel: PluginPanel
+    params: Record<string, string | number | boolean>
+    noteId?: string
+    embedded?: boolean
+    active?: boolean
+  }>(),
+  { active: true },
+)
 
 const emit = defineEmits<{ close: [] }>()
 
