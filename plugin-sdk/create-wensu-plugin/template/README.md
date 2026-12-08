@@ -34,6 +34,19 @@ It only works in a debug build; release builds clear the field. Re-run `npm run 
 
 Remove `devPaneUrl` before publishing.
 
+## Offline capability mock
+
+The generator also copies `src/lib/wensu-pane-mock.ts` and `src/lib/fixtures/`. Swap the client import when you want fixture data:
+
+```ts
+import { createDevPaneClient } from './lib/wensu-pane-mock'
+
+const pane = createDevPaneClient()
+const repos = await pane.call('git.read', 'listRepos')
+```
+
+It returns the real host client when embedded and mock data when running standalone. Fixtures cover `git.read` / `git.write`, `week.read` / `week.ai`, and `resource.read` / `resource.write`.
+
 ## Package
 
 ```powershell

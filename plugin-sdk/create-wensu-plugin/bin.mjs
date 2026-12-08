@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url'
 const here = path.dirname(fileURLToPath(import.meta.url))
 const templateDir = path.join(here, 'template')
 const sdkPath = [path.join(here, '..', 'wensu-pane.ts'), path.join(here, 'sdk', 'wensu-pane.ts')].find(fs.existsSync)
+const mockPath = [path.join(here, '..', 'wensu-pane-mock.ts'), path.join(here, 'sdk', 'wensu-pane-mock.ts')].find(fs.existsSync)
+const fixturesPath = [path.join(here, '..', 'fixtures'), path.join(here, 'sdk', 'fixtures')].find(fs.existsSync)
 
 function usage() {
   console.log(`Usage: create-wensu-plugin <target-dir> [options]
@@ -81,6 +83,7 @@ for (const [key, value] of Object.entries({ name: displayName, description, auth
   if (/[\r\n<>"]/.test(value)) fail(`${key} must be a single line without <, > or double quotes`)
 }
 if (!sdkPath) fail('wensu-pane.ts was not found; keep this generator inside the margin repo or bundle sdk/wensu-pane.ts')
+if (!mockPath || !fixturesPath) fail('wensu-pane-mock.ts or fixtures/ was not found')
 
 if (fs.existsSync(target)) {
   const entries = fs.readdirSync(target)
@@ -118,6 +121,8 @@ const sdkVersion = sdkText.match(/export const SDK_VERSION = '([^']+)'/)?.[1]
 if (!sdkVersion) fail('wensu-pane.ts has no SDK_VERSION')
 fs.mkdirSync(path.join(target, 'src', 'lib'), { recursive: true })
 fs.writeFileSync(path.join(target, 'src', 'lib', 'wensu-pane.ts'), sdkText, 'utf8')
+fs.copyFileSync(mockPath, path.join(target, 'src', 'lib', 'wensu-pane-mock.ts'))
+fs.cpSync(fixturesPath, path.join(target, 'src', 'lib', 'fixtures'), { recursive: true })
 const sha256 = crypto.createHash('sha256').update(sdkText).digest('hex')
 fs.writeFileSync(path.join(target, 'sdk.lock.json'), JSON.stringify({
   version: sdkVersion,

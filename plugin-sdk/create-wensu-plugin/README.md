@@ -5,6 +5,7 @@ Local scaffold for Wensu panel plugins. It generates a Vite + Preact project wit
 - a valid `plugin/plugin.json` (`apiVersion: 2`, `context: "workbench"`)
 - the zero-dependency `wensu-pane.ts` SDK and `sdk.lock.json`
 - a local fixture so the panel renders without a host capability call
+- `src/lib/wensu-pane-mock.ts` plus Git / week / resource fixtures for offline capability development
 - `npm run verify`, `npm run package` and `npm run install:local`
 
 ## Use it
@@ -50,5 +51,5 @@ Only debug builds honor it; release builds clear the field. Remove it before pac
 
 - This is a repository-local generator, not an npm-published package yet.
 - The template fixes the dev port at `3944`; change `vite.config.ts` if it collides.
-- It does not include capability fixtures yet (M3-05) or a GitHub release workflow.
+- It does not include a GitHub release workflow; add one before publishing registry updates.
 - The generated plugin still needs `npm install` and one local install before the host can discover it.
