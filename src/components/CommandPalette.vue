@@ -2,6 +2,7 @@
 import type { Component } from 'vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import {
+  Bookmark,
   CornerDownLeft,
   Database,
   FilePlus2,
@@ -57,6 +58,7 @@ const COMMANDS: CommandDefinition[] = [
   { id: 'switch-vault', label: '切换笔记库', detail: '选择另一个本地 Markdown 目录', hint: '', keywords: 'vault library switch 笔记库 切换 目录', icon: FolderOpen },
   { id: 'reindex', label: '重建索引', detail: '重新扫描文件并重建全文检索索引', hint: '', keywords: 'index reindex fts 索引 重建 扫描', icon: Database },
   { id: 'open-settings', label: '打开设置', detail: '主题、快捷键、数据与高级设置', hint: 'Ctrl ,', keywords: 'settings preferences 设置 偏好 主题', icon: Settings },
+  { id: 'open-common', label: '打开常用', detail: '收藏网页和常用入口，在内置浏览器中打开', hint: 'Ctrl 8', keywords: 'common bookmarks favorites browser 常用 收藏 书签 浏览器 网页', icon: Bookmark },
   { id: 'open-whiteboard', label: '打开白板', detail: '在新窗口中打开当前白板', hint: 'Ctrl Alt B', keywords: 'whiteboard board 白板 工作区', icon: StickyNote },
   { id: 'toggle-theme', label: '切换深浅色', detail: '在浅色与深色阅读模式之间切换', hint: '', keywords: 'theme dark light appearance 深浅色 主题 外观', icon: MoonStar },
   { id: 'toggle-sidebar', label: '切换文件侧栏', detail: '展开或收起左侧文件树', hint: 'Ctrl B', keywords: 'sidebar panel left 侧栏 文件树 收起', icon: PanelLeftClose },
