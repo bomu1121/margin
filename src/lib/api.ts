@@ -1138,6 +1138,10 @@ export function pluginCheckUpdates(): Promise<PluginUpdateStatus[]> {
   return invoke<PluginUpdateStatus[]>('plugins_check_updates')
 }
 
+export function pluginInstallRegistryUpdate(id: string): Promise<PluginInstallResult> {
+  return invoke<PluginInstallResult>('plugins_install_registry_update', { id })
+}
+
 export function pluginRollback(id: string): Promise<PluginInfo> {
   return invoke<PluginInfo>('plugins_rollback', { id })
 }

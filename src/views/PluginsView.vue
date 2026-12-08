@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleAlert,
+  Download,
   FolderOpen,
   Github,
   Globe,
@@ -37,7 +38,13 @@ import {
   setPluginEnabled,
   uninstallPlugin,
 } from '../stores/plugins'
-import type { PluginInfo, PluginPanel, PluginSetting, PluginUpdateStatus } from '../types'
+import type {
+  PluginInfo,
+  PluginInstallResult,
+  PluginPanel,
+  PluginSetting,
+  PluginUpdateStatus,
+} from '../types'
 
 type FilterKey = 'all' | 'enabled' | 'attention' | 'updates' | 'panels'
 type Tone = 'on' | 'warn' | 'bad' | 'off'
@@ -627,36 +634,7 @@ async function installFromZip(allowDowngrade = false, retryPath = ''): Promise<v
     }
     if (!path) return
     const result = await api.pluginInstallZip(path, allowDowngrade)
-    delete updateStatuses[result.plugin.id]
-    pendingDowngrade.value = null
-    await loadPlugins(true)
-    for (const plugin of plugins.items) resetDraft(plugin)
-    await resolveAssets()
-    filter.value = 'all'
-    query.value = ''
-    selectedId.value = result.plugin.id
-    const permissionChanged =
-      result.replaced &&
-      (result.addedPermissions.length > 0 || result.removedPermissions.length > 0)
-    if (permissionChanged) {
-      pendingPermissionChange.value = {
-        pluginId: result.plugin.id,
-        name: result.plugin.name,
-        from: result.previousVersion,
-        to: result.plugin.version,
-        added: result.addedPermissions,
-        removed: result.removedPermissions,
-        needsGrant: result.plugin.enabled && result.plugin.needsPermission,
-      }
-      flash(`已更新「${result.plugin.name}」${result.previousVersion} → ${result.plugin.version}；权限声明有变化，请确认。`)
-    } else {
-      pendingPermissionChange.value = null
-      flash(
-        result.replaced
-          ? `已更新「${result.plugin.name}」${result.previousVersion} → ${result.plugin.version}；启用状态、权限和设置已保留。`
-          : `已安装「${result.plugin.name}」${result.plugin.version}。启用后授予声明的权限。`,
-      )
-    }
+    await settleInstallResult(result)
   } catch (cause) {
     const message = api.errorText(cause)
     if (!allowDowngrade && path && message.includes('检测到降级')) {
@@ -664,6 +642,55 @@ async function installFromZip(allowDowngrade = false, retryPath = ''): Promise<v
     } else {
       actionError.value = message
     }
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function settleInstallResult(result: PluginInstallResult): Promise<void> {
+  delete updateStatuses[result.plugin.id]
+  pendingDowngrade.value = null
+  await loadPlugins(true)
+  for (const plugin of plugins.items) resetDraft(plugin)
+  await resolveAssets()
+  filter.value = 'all'
+  query.value = ''
+  selectedId.value = result.plugin.id
+  const permissionChanged =
+    result.replaced &&
+    (result.addedPermissions.length > 0 || result.removedPermissions.length > 0)
+  if (permissionChanged) {
+    pendingPermissionChange.value = {
+      pluginId: result.plugin.id,
+      name: result.plugin.name,
+      from: result.previousVersion,
+      to: result.plugin.version,
+      added: result.addedPermissions,
+      removed: result.removedPermissions,
+      needsGrant: result.plugin.enabled && result.plugin.needsPermission,
+    }
+    flash(`已更新「${result.plugin.name}」${result.previousVersion} → ${result.plugin.version}；权限声明有变化，请确认。`)
+  } else {
+    pendingPermissionChange.value = null
+    flash(
+      result.replaced
+        ? `已更新「${result.plugin.name}」${result.previousVersion} → ${result.plugin.version}；启用状态、权限和设置已保留，可回滚。`
+        : `已安装「${result.plugin.name}」${result.plugin.version}。启用后授予声明的权限。`,
+    )
+  }
+}
+
+async function installUpdate(plugin: PluginInfo): Promise<void> {
+  if (busy.value) return
+  const status = updateFor(plugin)
+  if (!status?.updateAvailable || !status.compatible || !status.zip) return
+  busy.value = `update:${plugin.id}`
+  actionError.value = ''
+  try {
+    const result = await api.pluginInstallRegistryUpdate(plugin.id)
+    await settleInstallResult(result)
+  } catch (cause) {
+    actionError.value = api.errorText(cause)
   } finally {
     busy.value = ''
   }
@@ -1116,18 +1143,28 @@ onBeforeUnmount(() => {
             <button
               v-if="selectedUpdate.updateAvailable && selectedUpdate.compatible && selectedUpdate.zip"
               type="button"
-              class="prod-btn is-small"
-              title="在系统浏览器下载 ZIP，下载后回到这里安装"
-              @click="openLink(selectedUpdate.zip)"
+              class="prod-btn is-small is-primary"
+              :disabled="Boolean(busy)"
+              :title="`下载并校验 SHA256 后安装 v${selectedUpdate.latestVersion}`"
+              @click="installUpdate(selected)"
             >
-              <Globe :size="12" /> 下载安装包
+              <LoaderCircle
+                v-if="busy === `update:${selected.id}`"
+                :size="12"
+                class="plugin-spin"
+              />
+              <Download v-else :size="12" />
+              <template v-if="busy === `update:${selected.id}`">正在下载并校验…</template>
+              <template v-else>更新到 v{{ selectedUpdate.latestVersion }}</template>
             </button>
           </div>
           <p v-if="selectedUpdate.error" class="plugin-update-error">{{ selectedUpdate.error }}</p>
           <p v-else-if="!selectedUpdate.compatible">
             新版要求文溯 {{ selectedUpdate.minAppVersion }} 或更高；当前宿主暂不能安装。
           </p>
-          <p v-else>下载后回到插件页，用「从 ZIP 安装」选择文件；同目录有 .sha256 时会先校验。</p>
+          <p v-else>
+            直接下载并校验 SHA256，校验通过后替换；失败时当前版本不变，更新后仍可回滚。手动 ZIP 安装保留在顶部。
+          </p>
         </div>
         <p v-else-if="!selected.error && selectedUpdate" class="plugin-update-current">
           更新源 {{ updateSourceHost(selectedUpdate.source) }} · {{ updateDetailLabel(selected) }}
