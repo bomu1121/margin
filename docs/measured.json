@@ -5726,4 +5726,22 @@
       "dev check only; installer not rebuilt"
     ]
   }
+,
+  "pluginDevPaneUrl20261209": {
+    "date": "2026-12-09",
+    "entry": "debug plugin panel -> panels[].devPaneUrl",
+    "implementation": "PluginPanel.devPaneUrl; validated as http loopback with explicit port; cleared in release builds; PluginPanelHost uses it before bundled site",
+    "verification": {
+      "rust": "plugins::tests 34/34",
+      "build": "host main 896.42 kB / gzip 295.70 kB; CSS 489.38 kB / gzip 75.19 kB",
+      "live": "WeekPane iframe loaded http://127.0.0.1:5173 directly; editing src/App.tsx showed HMR text within 3 s; restoring the manifest returned the iframe to site/index.html",
+      "screenshots": []
+    },
+    "limits": [
+      "debug builds only; release clears the field",
+      "loopback http only, not general remote sites",
+      "solves development iteration only; first install still uses ZIP or bundled install",
+      "dev WebView2 only; installer not rebuilt"
+    ]
+  }
 }

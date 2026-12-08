@@ -540,4 +540,12 @@ P405 参考 VS Code Marketplace、Obsidian Community、Raycast、Chrome Web Stor
 - **实测**：`npm run sdk:sync` 后三个仓库均为 SDK 1.1.0 / `7e593b4388ea`；`npm run sdk:check` 全部 ok。给 gitpane 副本追加一行后，宿主报 `SDK bytes differ (expected 7e593b4388ea, got f40ac5709f22)`，仓库内 `check-sdk` 报 `SDK bytes drifted`；恢复后重新全部 ok。SDK 文件单独跑 `tsc --noEmit` 通过，三个插件 `typecheck`/`build` 通过。
 - **边界**：CommonPages 是手写 `transport.ts`，没有导入共享 SDK，明确不在同步清单里；等它实际使用 SDK 后再加入，不能用空锁文件冒充接入。锁文件只证明副本一致，不证明插件真的调用了新 API；运行时能力仍由宿主白名单和 `apiVersion` 校验。
 
+## 23. debug 开发入口（2026-12-09，P413）
+
+- **字段**：`panels[]` 新增可选 `devPaneUrl`。debug 构建下面板直接加载该地址，跳过 `local` 内置站点和 URL 模板；release 构建在 `scan()` 时统一清空，仍只加载打包站点。
+- **校验**：只接受 `http://127.0.0.1:<port>` / `http://localhost:<port>`，必须显式带端口，最长 300 字符；拒绝 https、其他主机、用户名密码和路径之外的变形。非法值在清单校验阶段直接报错。
+- **前端**：`PluginPanelHost` 优先使用 `devPaneUrl`，把它纳入 workbench 缓存 key；插件详情「维护与详细信息」仅在存在该字段时显示「开发入口」。修改清单后需刷新插件页或重开面板。
+- **验证**：`plugins::tests` **34/34**；`npm run build` 通过。真实 dev WebView2 给临时安装的 WeekPane 清单加 `http://127.0.0.1:5173` 后，iframe 直接指向 Vite；修改 `weekpane/src/App.tsx` 文案 3 秒内热更新；恢复清单后 iframe 回到内置 `site/index.html`。
+- **边界**：只解决“开发期免 ZIP”，不改变首次安装/普通用户的 ZIP 或内置安装路径；不是远程站点能力，正式包不应携带该字段。
+
 后续排期（四插件收口、剩余安装项、脚手架、签名与市场）见 [`PLUGIN_ROADMAP.md`](PLUGIN_ROADMAP.md)。

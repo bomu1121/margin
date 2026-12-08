@@ -6915,3 +6915,10 @@ pm run build 通过（main **852.96 kB / gzip 281.94 kB**、CSS **456.26 kB / gz
 - **插件侧**：三个仓库新增 `tools/check-sdk.mjs`，校验副本字节哈希和 `SDK_VERSION` 与锁文件一致；`npm run verify` 已包含 `sdk:check`，CI 会在构建前失败。
 - **验证**：`npm run sdk:sync` 后三仓库均为 SDK 1.1.0 / `7e593b4388ea`；宿主 `sdk:check` 与三个仓库 `check-sdk` 全部 ok；SDK 独立 `tsc --noEmit` 通过；三个插件 `typecheck`/`build` 通过。负向：给 gitpane 副本追加一行，宿主报 `SDK bytes differ (expected 7e593b4388ea, got f40ac5709f22)`，仓库报 `SDK bytes drifted`；恢复后重新全部 ok。
 - **边界**：CommonPages 是手写 transport，没有导入共享 SDK，明确不在清单内；锁文件只证明副本一致，不证明插件真的调用新 API；未重打安装包。
+2026-12-09 — P413 debug 插件开发入口
+
+- **问题**：开发插件面板时每次改代码都要重打 ZIP、安装、再打开面板，HMR 完全用不上；直接让正式插件加载远程地址又会破坏 release 的安全边界。
+- **后端**：`PluginPanel` 新增 `dev_pane_url`（camelCase `devPaneUrl`）。`valid_dev_pane_url()` 只接受 `http://127.0.0.1:<port>` / `http://localhost:<port>`，必须显式带端口，拒绝 https、其他主机和用户名密码，最长 300。`dev_pane_url_for_runtime()` 只在 `cfg!(debug_assertions)` 保留，release 清空；`info_from_manifest` 对面板统一过滤。
+- **前端**：`PluginPanelHost` 在存在 `devPaneUrl` 时跳过 URL 模板和 `resolveLocalBase()`，直接作为 iframe src；该值纳入 `workbenchKey()`。插件详情仅在存在时显示「开发入口」。
+- **验证**：`cargo test --lib --no-default-features plugins::tests` **34/34**；`npm run build` 通过（main 896.42 kB / gzip 295.70 kB，CSS 489.38 kB / gzip 75.19 kB）。真实 dev WebView2 给已安装 WeekPane 临时加 `http://127.0.0.1:5173`，iframe 指向 Vite；修改 `D:/Develop/weekpane/src/App.tsx` 文案后 3 秒内热更新；恢复安装清单后 `devPaneUrl` 为空，iframe 回到内置 `site/index.html`。
+- **边界**：只开放 loopback dev server，不是任意远程站点；只在 debug 构建生效，正式安装包需重打验证；首次安装/普通用户仍需 ZIP 或内置安装，彻底摆脱 ZIP 要等 M4-01/02/08。

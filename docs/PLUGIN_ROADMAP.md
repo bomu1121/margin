@@ -2,7 +2,7 @@
 
 2026-12-08。这是插件体系后续工作的**唯一待办入口**；新需求先归类到这里，不再零散改协议。
 
-> 当前基线：声明式能力 + `pane:` 协议 + ZIP 安装已落地；GitPane、ResourcePane、WeekPane、CommonPages 均为 0.2.0 并已迁到 `workbench`。ZIP 降级保护、回滚、权限变更提示、更新检查、`.sha256` 安装校验、插件页信息架构重构、P406–P408 交互/残留清理、P409 一键更新、P410 体积/卸载清理、P411 长任务进度/取消和 P412 SDK 版本化/漂移检查已落地（P401–P412）。宿主 `plugins::tests` **33/33**、`weekpane::tests` **6/6**，`npm run build`、`npm run sdk:check` 通过，三个插件仓库 `sdk:check` 与构建通过。
+> 当前基线：声明式能力 + `pane:` 协议 + ZIP 安装已落地；GitPane、ResourcePane、WeekPane、CommonPages 均为 0.2.0 并已迁到 `workbench`。ZIP 降级保护、回滚、权限变更提示、更新检查、`.sha256` 安装校验、插件页信息架构重构、P406–P408 交互/残留清理、P409 一键更新、P410 体积/卸载清理、P411 长任务进度/取消、P412 SDK 版本化/漂移检查和 P413 debug 开发入口已落地（P401–P413）。宿主 `plugins::tests` **34/34**、`weekpane::tests` **6/6**，`npm run build`、`npm run sdk:check` 通过，三个插件仓库 `sdk:check` 与构建通过。
 
 相关：[PLUGIN_SDK.md](PLUGIN_SDK.md) · [PLUGIN_SYSTEM.md](PLUGIN_SYSTEM.md) · [RESOURCE_MONITOR.md](RESOURCE_MONITOR.md)
 
@@ -70,9 +70,9 @@ M2-02 原来是 P1（静默降级会把用户环境降坏）；P401 已修，并
 
 M2-03 已修：权限差集在 Rust 安装阶段计算，前端不再用一句“权限已保留”盖过 manifest 变化；只移除权限不误停插件，新增权限必须重新授权。
 
-M2-07 不改变底层包格式（仍是 ZIP），但已消除“先保存 ZIP、再回插件页选文件”的手工流程：声明了 `registry` 的插件可以在插件页直接更新。**首次安装仍需要 ZIP 或内置安装**；完全的市场化安装要等 M4-01/02/08。开发阶段要免 ZIP，优先做 M3-04 的 debug `devPaneUrl`。
+M2-07 不改变底层包格式（仍是 ZIP），但已消除“先保存 ZIP、再回插件页选文件”的手工流程：声明了 `registry` 的插件可以在插件页直接更新。**首次安装仍需要 ZIP 或内置安装**；完全的市场化安装要等 M4-01/02/08。开发阶段已可用 M3-04 的 debug `devPaneUrl` 免 ZIP；首次安装和普通用户仍需 ZIP 或内置安装。
 
-M2 已闭环（P401–P410），M4-06 长任务协议（P411）和 M3-01/M3-02（P412）已完成。下一项建议 **M3-04 宿主 dev 入口**：debug 构建允许 `devPaneUrl` 指向 `http://127.0.0.1:<port>`，改插件页面 HMR 直接生效；release 永不生效。做完后再补 M3-03 脚手架和 M3-05 能力 mock。
+M2 已闭环（P401–P410），M4-06 长任务协议（P411）、M3-01/M3-02（P412）和 M3-04 宿主 dev 入口（P413）已完成。下一项建议 **M3-03 脚手架**：`create-wensu-plugin` 一条命令生成可构建插件；随后做 **M3-05 能力 mock**，最后进入 M4-01/02/08 的统一 registry、签名与市场。
 
 ### M3 第三方可开发（预计 3–5 天）
 
@@ -83,11 +83,11 @@ M2 已闭环（P401–P410），M4-06 长任务协议（P411）和 M3-01/M3-02�
 | M3-01 | SDK 版本化 | **已完成（P412）**：`wensu-pane.ts` 顶部导出 `SDK_VERSION = "1.1.0"`，文件注释说明宿主 `apiVersion: 2` 接受 SDK 1.x；插件仓库锁文件记录 version + sha256 | 版本或字节不一致时 `sdk:check` 直接失败；独立 `tsc` 通过 |
 | M3-02 | `sdk:sync` + CI 漂移检查 | **已完成（P412）**：宿主 `tools/sync-plugin-sdk.mjs` 提供 `sdk:sync` / `sdk:check`，同步 gitpane、resourcepane、weekpane 并写 `sdk.lock.json`；三个仓库新增 `tools/check-sdk.mjs` 并接入 `npm run verify` | 手改 SDK 字节后宿主和插件仓库都报 `SDK bytes drifted`；恢复后全部 ok。CommonPages 仍为手写 transport，明确不在清单内 |
 | M3-03 | 脚手架 | `create-wensu-plugin`：Vite + Preact 模板，含清单、fixture、verify | 空目录一条命令生成可构建插件 |
-| M3-04 | 宿主 dev 入口 | debug 构建下允许 `devPaneUrl` 指向 `http://127.0.0.1:<port>`；release 永不生效 | 改插件页面 HMR 直接生效，不用每次 install |
+| M3-04 | 宿主 dev 入口 | **已完成（P413）**：`panels[].devPaneUrl` 仅 debug 生效，只接受 loopback + 显式端口；release 清空；插件详情显示开发入口 | 真实 WeekPane 指向 Vite 后 3 秒内 HMR 生效，恢复清单后回到内置站点 |
 | M3-05 | 能力 mock | SDK 附带 fixtures：git/week/resource 各一组 | 断网也能开发全部能力 |
 | M3-06 | 示例仓库 | 一个最小 `example.workbench`（只读 + 主题 + 存储） | 新人按 README 30 分钟跑通 |
 
-M3-04 风险最高：必须只在 `cfg!(debug_assertions)` 或显式 env 下开放，且不改变 release 的“只允许 https / 本地插件站点”约束。
+M3-04 已按 `cfg!(debug_assertions)` 收口：字段在 release 读取时清空，不改变 release 的“只允许 https / 本地插件站点”约束。
 
 ### M4 治理与架构（预计 1–2 周，按需）
 

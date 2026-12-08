@@ -5,7 +5,11 @@
 
 ## 1. 当前状态
 
-- **SDK 版本化与漂移检查（2026-12-09，P412，待提交）**：`plugin-sdk/wensu-pane.ts` 新增 `export const SDK_VERSION = "1.1.0"`；宿主 `apiVersion: 2` 接受 SDK 1.x。宿主新增 `tools/sync-plugin-sdk.mjs`（`npm run sdk:sync` / `sdk:check`），把 SDK 同步到同级 `gitpane`、`resourcepane`、`weekpane` 并写 `sdk.lock.json`（version + sha256 + source）。三个仓库新增 `tools/check-sdk.mjs`，`npm run verify` 在构建前校验字节哈希和版本。
+- **debug 开发入口（2026-12-09，P413）**：`panels[]` 新增可选 `devPaneUrl`，只接受 `http://127.0.0.1:<port>` / `http://localhost:<port>`，必须显式带端口；`PluginPanelHost` 优先加载该地址并跳过内置站点，`devPaneUrl` 进入 workbench 缓存 key；release 构建在 `scan()` 时清空。插件详情「维护与详细信息」仅在存在时显示「开发入口」。
+  - **验证**：`plugins::tests` **34/34**；`npm run build` 通过。真实 dev WebView2 给 WeekPane 加 `http://127.0.0.1:5173` 后 iframe 直接指向 Vite，修改 `src/App.tsx` 文案 3 秒内 HMR 生效；恢复清单后回到内置 `site/index.html`。
+  - **边界**：只解决开发期免 ZIP；首次安装/普通用户仍依赖 ZIP 或内置安装；不是远程站点能力，正式包不应带该字段。
+
+- **SDK 版本化与漂移检查（2026-12-09，P412，已提交 b17532e）**：`plugin-sdk/wensu-pane.ts` 新增 `export const SDK_VERSION = "1.1.0"`；宿主 `apiVersion: 2` 接受 SDK 1.x。宿主新增 `tools/sync-plugin-sdk.mjs`（`npm run sdk:sync` / `sdk:check`），把 SDK 同步到同级 `gitpane`、`resourcepane`、`weekpane` 并写 `sdk.lock.json`（version + sha256 + source）。三个仓库新增 `tools/check-sdk.mjs`，`npm run verify` 在构建前校验字节哈希和版本。
   - **验证**：`sdk:sync` 后三仓库均为 SDK 1.1.0 / `7e593b4388ea`，宿主与三个仓库 `sdk:check` 全部 ok；SDK 独立 `tsc --noEmit` 通过；三个插件 `typecheck`/`build` 通过。负向测试：给 gitpane 副本追加一行，宿主报 `SDK bytes differ`，仓库报 `SDK bytes drifted`；恢复后全部 ok。
   - **边界**：CommonPages 仍是手写 `transport.ts`，明确不在同步清单；锁文件只证明副本一致，不证明运行时真的调用了新 API。未重打安装包。
 

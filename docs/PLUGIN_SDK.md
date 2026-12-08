@@ -49,6 +49,7 @@
 - `minAppVersion` 为空表示不限制；示例 `0.1.0` 表示必须文溯 0.1.0 或更高。
 - `capabilities` 可以为空：纯展示面板仍然能用主题、`active`、`storage`、`browser.open`。
 - 一个面板最多 8 个能力，`context`、`capabilities`、`permissions` 三者一起决定它能做什么。
+- `devPaneUrl` 是 debug 专用的本地开发入口，只接受 `http://127.0.0.1:<port>` / `http://localhost:<port>`；release 构建会忽略。用法见 §7。
 
 ## 3. 能力表
 
@@ -205,6 +206,27 @@ npm run sdk:check
 
 - registry 也接受顶层数组或单对象。宿主最多读 64 KiB、8 秒超时，校验 id、`x.y.z` 版本、HTTPS ZIP、64 位 SHA256 和可选 `minAppVersion`；单个插件失败只写该条 `error`，不影响其他插件。
 - 一键更新由 `plugins_install_registry_update` 执行：重新读取 registry，只接受 HTTPS ZIP（拒绝非 HTTPS 重定向），180s 超时，单包最多 64 MiB；流式下载并同步计算 SHA256。下载完成后要求 ZIP 内 `plugin.json` 的 id 与已安装插件一致、version 与 registry 声明一致，才调用 `install_zip`。任何一步失败都不改变当前版本和上一版。
+
+### debug 开发入口（devPaneUrl）
+
+在 `panels[]` 上设置 `devPaneUrl`，debug 构建会直接加载这个地址，跳过内置站点和 URL 模板，Vite / React 的 HMR 会直接在面板里生效，不用每次重打 ZIP：
+
+```json
+{
+  "id": "workbench",
+  "title": "WeekPane",
+  "url": "https://example.invalid/",
+  "local": "index.html",
+  "context": "workbench",
+  "capabilities": ["week.read"],
+  "devPaneUrl": "http://127.0.0.1:5173"
+}
+```
+
+- 只接受 `http://127.0.0.1:<port>` 或 `http://localhost:<port>`，必须显式带端口，最长 300 字符；不接受 https、用户名密码或其他主机。
+- 只在 `cargo tauri dev` / debug 构建生效；release 构建读取清单时会清空该字段，仍然只加载 ZIP 内的本地站点。
+- 修改清单后刷新插件页或重开面板；`devPaneUrl` 参与面板缓存 key，切换开发入口会重建 iframe。
+- 正式发布包不要带 `devPaneUrl`。它是开发期开关，不是“允许远程 HTTP 站点”的通用能力。
 
 ## 8. 诚实边界
 
