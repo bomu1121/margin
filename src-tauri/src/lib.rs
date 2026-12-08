@@ -371,18 +371,51 @@ async fn gitpane_pick_folder(app: AppHandle) -> Result<Option<String>, String> {
 
 #[tauri::command(async)]
 async fn weekpane_rpc(
+    app: AppHandle,
     state: State<'_, AppState>,
     method: String,
     params: Option<serde_json::Value>,
+    request_id: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let params = params.unwrap_or_else(|| serde_json::json!({}));
     if method == "generate" {
+        // Older WeekPane builds call generate without requestId. Keep them
+        // working; they simply cannot be cancelled from the new UI.
+        let run_id = request_id
+            .filter(|id| !id.trim().is_empty())
+            .unwrap_or_else(|| format!("legacy-{}", uuid::Uuid::new_v4().simple()));
         let input: weekpane::GenerateParams = serde_json::from_value(params)
             .map_err(|error| format!("参数无效：{error}"))?;
-        let result = weekpane::generate(&state.weekpane, &state.production, input).await?;
-        return serde_json::to_value(result).map_err(|error| error.to_string());
+        let token = state.weekpane.begin_run(&run_id)?;
+        let progress_app = app.clone();
+        let progress_run = run_id.clone();
+        let result = weekpane::generate(
+            &state.weekpane,
+            &state.production,
+            input,
+            &token,
+            move |stage, percent, message| {
+                let _ = progress_app.emit(
+                    "weekpane-progress",
+                    serde_json::json!({
+                        "requestId": progress_run,
+                        "stage": stage,
+                        "percent": percent,
+                        "message": message,
+                    }),
+                );
+            },
+        )
+        .await;
+        state.weekpane.end_run(&run_id);
+        return serde_json::to_value(result?).map_err(|error| error.to_string());
     }
     state.weekpane.call(&method, params).await
+}
+
+#[tauri::command]
+fn weekpane_cancel(state: State<'_, AppState>, request_id: String) -> bool {
+    state.weekpane.cancel_run(&request_id)
 }
 
 #[tauri::command(async)]
@@ -2789,6 +2822,7 @@ pub fn run() {
             gitpane_pick_folder,
             weekpane_rpc,
             weekpane_pick_repo,
+            weekpane_cancel,
             mcp_config_read,
             mcp_config_save,
             mcp_config_test,

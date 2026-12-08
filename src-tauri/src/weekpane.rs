@@ -13,6 +13,7 @@ use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::process::Command;
+use tokio_util::sync::CancellationToken;
 
 use crate::production::{self, clients};
 
@@ -327,6 +328,9 @@ pub struct WeekPaneService {
     root: PathBuf,
     state: Mutex<Registry>,
     reports: Mutex<ReportRegistry>,
+    /// Running `generate` calls, keyed by the host-provided run id. The token
+    /// is cancelled by `weekpane_cancel`; the command removes it when done.
+    cancels: Mutex<HashMap<String, CancellationToken>>,
 }
 
 #[derive(Debug)]
@@ -354,7 +358,45 @@ impl WeekPaneService {
             .ok()
             .and_then(|text| serde_json::from_str::<ReportRegistry>(&text).ok())
             .unwrap_or_default();
-        Self { root, state: Mutex::new(state), reports: Mutex::new(reports) }
+        Self {
+            root,
+            state: Mutex::new(state),
+            reports: Mutex::new(reports),
+            cancels: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Registers one cancellable `generate` run. Empty or overlong ids are
+    /// rejected before reaching the map so cancellation cannot be used to grow
+    /// it without bound.
+    pub fn begin_run(&self, run_id: &str) -> Result<CancellationToken, String> {
+        if run_id.is_empty() || run_id.chars().count() > 160 {
+            return Err("生成任务 id 无效".into());
+        }
+        let token = CancellationToken::new();
+        let mut runs = self.cancels.lock().map_err(|_| "生成任务锁损坏")?;
+        if runs.contains_key(run_id) {
+            return Err("同一生成任务正在运行".into());
+        }
+        runs.insert(run_id.to_string(), token.clone());
+        Ok(token)
+    }
+
+    pub fn cancel_run(&self, run_id: &str) -> bool {
+        let Ok(runs) = self.cancels.lock() else {
+            return false;
+        };
+        let Some(token) = runs.get(run_id) else {
+            return false;
+        };
+        token.cancel();
+        true
+    }
+
+    pub fn end_run(&self, run_id: &str) {
+        if let Ok(mut runs) = self.cancels.lock() {
+            runs.remove(run_id);
+        }
     }
 
     pub async fn call(&self, method: &str, params: Value) -> Result<Value, String> {
@@ -898,18 +940,33 @@ fn now_seconds() -> i64 {
 /// Build a report from a fresh scan, not from plugin-supplied text. Excluded
 /// hashes are validated against the real history, so the model never receives
 /// a commit that does not exist in the selected range.
-pub async fn generate(
+pub async fn generate<F>(
     service: &WeekPaneService,
     production: &production::ProductionService,
     input: GenerateParams,
-) -> Result<GenerateResult, String> {
+    token: &CancellationToken,
+    progress: F,
+) -> Result<GenerateResult, String>
+where
+    F: Fn(&str, u8, &str),
+{
     let excluded: BTreeSet<String> = input
         .excluded
         .iter()
         .filter(|hash| is_hex_hash(hash))
         .cloned()
         .collect();
-    let scan = service.scan(input.scan_params()).await?;
+    if token.is_cancelled() {
+        return Err("已取消".into());
+    }
+    progress("scan", 5, "正在读取 Git 提交…");
+    // Dropping the scan future also drops the child git process
+    // (`kill_on_drop`), so cancelling does not wait for a 60s git log.
+    let scan = tokio::select! {
+        _ = token.cancelled() => return Err("已取消".into()),
+        scan = service.scan(input.scan_params()) => scan?,
+    };
+    progress("scan", 30, &format!("已读取 {} 条提交", scan.commits.len()));
     let selected: Vec<&CommitEvidence> = scan
         .commits
         .iter()
@@ -938,10 +995,18 @@ pub async fn generate(
         _ => "标准",
     };
     let system = "你是一名严谨的研发周报编辑。你只能依据用户提供的 Git 证据写周报。禁止编造未提交的功能、上线、验收、百分比、业务指标或用户反馈；不要把手头计划写成已完成事项。每条完成事项和风险都必须带上真实的 evidenceIds；下周计划可以不带 evidenceIds，但必须写成打算做的事，不能写成已经发生。合并同一主题的提交，保留分支、模块和风险差异，不要只复述提交标题。输出必须是 JSON，不要 Markdown 代码围栏。";
+    progress("prompt", 35, "正在整理证据与提示词…");
     let user = build_report_prompt(&scan, &selected, &evidence, &extra, tone, &input.author);
     let ai = report_ai_config(production)?;
-    let token = tokio_util::sync::CancellationToken::new();
-    let chat = clients::chat(&ai, system, &user, &token).await?;
+    if token.is_cancelled() {
+        return Err("已取消".into());
+    }
+    progress("ai", 40, "模型正在生成周报…");
+    let chat = clients::chat(&ai, system, &user, token).await?;
+    if token.is_cancelled() {
+        return Err("已取消".into());
+    }
+    progress("validate", 85, "正在校验证据引用…");
     let (report, engine, warning) = match parse_report(&chat.content, &valid_ids) {
         Ok(report) => (report, "ai".to_string(), String::new()),
         Err(error) => (
@@ -985,6 +1050,7 @@ pub async fn generate(
         history_id: history_id.clone(),
         saved_at,
     };
+    progress("save", 94, "正在保存历史记录…");
     if let Err(error) = service.save_report(&input, &scan, &result) {
         result.history_id.clear();
         result.saved_at = 0;
@@ -993,6 +1059,7 @@ pub async fn generate(
         }
         result.warning.push_str(&format!("周报已生成，但历史记录保存失败：{error}"));
     }
+    progress("done", 100, "周报已生成");
     Ok(result)
 }
 
@@ -1259,6 +1326,22 @@ fn is_hex_hash(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generation_runs_can_be_cancelled_by_id() {
+        let base = std::env::temp_dir().join(format!(
+            "yebian-weekpane-cancel-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let service = WeekPaneService::open(base);
+        let token = service.begin_run("panel:generate").unwrap();
+        assert!(!token.is_cancelled());
+        assert!(service.begin_run("panel:generate").is_err());
+        assert!(service.cancel_run("panel:generate"));
+        assert!(token.is_cancelled());
+        service.end_run("panel:generate");
+        assert!(service.begin_run("panel:generate").is_ok());
+    }
 
     #[test]
     fn parses_commits_and_numstat() {
