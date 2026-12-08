@@ -91,19 +91,30 @@ try {
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const previous = location.hash;
     const out = {};
-    for (const [name, hash] of [['facts', '#/facts'], ['tags', '#/tags'], ['sources', '#/sources']]) {
+    for (const [name, hash] of [['facts', '#/facts'], ['tags', '#/tags'], ['sources', '#/sources'], ['plugins', '#/plugins']]) {
       location.hash = hash;
-      await sleep(900);
-      out[name] = [...document.querySelectorAll('*')]
-        .filter((el) => {
-          const style = getComputedStyle(el);
-          return (style.overflowY === 'auto' || style.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 2;
-        })
-        .slice(0, 6)
-        .map((el) => {
-          const style = getComputedStyle(el);
-          return { cls: String(el.className).slice(0, 60), width: style.scrollbarWidth, color: style.scrollbarColor };
-        });
+      let bars = [];
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        await sleep(200);
+        const frame = document.querySelector('.shell-main-frame');
+        bars = [...document.querySelectorAll('*')]
+          .filter((el) => {
+            const style = getComputedStyle(el);
+            return (style.overflowY === 'auto' || style.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 2;
+          })
+          .slice(0, 6)
+          .map((el) => {
+            const style = getComputedStyle(el);
+            return {
+              cls: String(el.className).slice(0, 60),
+              width: style.scrollbarWidth,
+              color: style.scrollbarColor,
+              rightGap: frame ? frame.getBoundingClientRect().right - el.getBoundingClientRect().right : null,
+            };
+          });
+        if (bars.length) break;
+      }
+      out[name] = bars;
     }
     location.hash = previous;
     await sleep(500);
@@ -116,6 +127,12 @@ try {
       assert(bar.color.startsWith('rgba(13, 13, 13'), `${name} ${bar.cls} thumb is ${bar.color}`)
     }
   }
+  const pluginPage = cross.plugins.find((bar) => bar.cls.includes('plugins-page'))
+  assert(pluginPage, 'plugins page scroll container not found')
+  assert(
+    Math.abs(pluginPage.rightGap) <= 0.5,
+    `plugins scrollbar sits ${pluginPage.rightGap.toFixed(2)}px inside the main frame edge`,
+  )
 
   console.log(JSON.stringify({ ok: true, light: { tree, doc, rail: light.rail, sidebarGap, tabStripWidth: light.tabStripWidth }, dark, cross }, null, 2))
 } finally {
