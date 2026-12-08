@@ -6939,3 +6939,19 @@ pm run build 通过（main **852.96 kB / gzip 281.94 kB**、CSS **456.26 kB / gz
 - **脚手架**：生成器复制 mock 和 fixtures 到 `src/lib/`；模板 README 增加 `createDevPaneClient()` 用法。
 - **验证**：`npx tsc --noEmit --ignoreConfig ... plugin-sdk/wensu-pane-mock.ts` 通过；`node plugin-sdk/test/mock-smoke.mjs` 覆盖三组 fixture、进度、取消、主题/激活回调和未知方法；重新生成 `test.mock` 后 `npm run verify` 通过（18.37 kB / gzip 7.84 kB）。把模板临时切到 mock 后构建 33.40 kB / gzip 13.06 kB，产物包含 `fixture-broken`。测试目录已清理。
 - **边界**：fixtures 是稳定假数据，不代表真实仓库规模、模型质量或协议兼容性；mock 不进入 `sdk.lock.json`，正式插件仍应走真实宿主。
+
+2026-12-09 — P416 SDK 存储与浏览器 helper
+
+- **问题**：宿主已经有 `host:storage-get` / `host:storage-set` / `host:browser-open` 通用消息，但 SDK 只暴露 `call()`，纯展示面板仍要手写 postMessage；示例插件和生成器都无法用类型安全的 API 读写私有存储。
+- **SDK**：`wensu-pane.ts` 升到 **1.2.0**，新增 `pane.storage.get(key)` / `pane.storage.set(key, value)` 与 `pane.browser.open(url)`；宿主回复按 id 配对，8s 超时；非嵌入页面 storage 用 `localStorage`、browser 用 `window.open`。
+- **mock**：`wensu-pane-mock.ts` 同步实现 storage/browser；`mock-smoke.mjs` 覆盖 `missing → set → get` 与 `browser.open`，避免独立页面开发时只能等宿主。
+- **验证**：SDK 哈希 `4e20c9984765`；`npm run sdk:check` 三仓库 ok；`mock-smoke` 与 scaffold test 通过；gitpane（`YEBIAN_ROOT=D:\Develop\margin`）、resourcepane、weekpane 的 `npm run verify` 均通过。三个仓库的 `src/lib/wensu-pane.ts` 和 `sdk.lock.json` 已同步。
+- **边界**：存储按插件 id 隔离，key 1–128 字节，value 必须是字符串；没有跨插件共享、配额 UI 或二进制值。`browser.open` 需要 `browser:open`，打开后宿主会关闭当前面板。SDK 1.2.0 仍是 1.x，宿主 `apiVersion: 2` 兼容。
+
+2026-12-09 — P417 最小示例插件
+
+- **目标**：M3 要求外部开发者不看宿主源码就能跑通一个面板；此前只有四个真实插件和生成器，没有一份“只做最小事情”的可对照示例。
+- **实现**：新增 `plugin-sdk/examples/example.workbench`，v0.1.0，`context: "workbench"`，只声明 `storage:readwrite`。Preact + Vite 演示 `ready` / `applyThemeTokens` / `onActive` / `storage.get/set`；`createDevPaneClient()` 在 iframe 内走真实宿主、独立页面走 fixtures；默认 3 条数据，存储 key `reading.items.v1`，Vite 端口 3945。
+- **验证**：`npm run verify` 通过（JS 36.40 kB / gzip 14.19 kB，CSS 2.57 kB / gzip 0.92 kB）。真实 dev WebView2 先走 `devPaneUrl`：输入 `XYZ`、`requestSubmit()` 后状态变为「已保存到插件私有存储」，关闭重开恢复 4 条；删除 `devPaneUrl` 并 `install:local` 后走 `site/index.html`：恢复 4 条，用真实鼠标点击 + `Input.insertText` 输入「内置包验收条目」，保存后 5 条，关闭重开仍为 5 条，`.storage/example.workbench.json` 与界面一致。
+- **清理**：关闭面板，`plugins_uninstall` 以 `removeStorage: true` 卸载示例，插件列表回到 5 个，3945 Vite 已停止。
+- **边界**：只覆盖私有存储，不包含命令 worker、Git、AI、资源监控或网络；正式发布前必须删除 `devPaneUrl` 并补 `repository` / `registry`。它是开发示例，不是市场分发包。

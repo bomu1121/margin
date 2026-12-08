@@ -122,14 +122,22 @@ const report = await pane.call('week.ai', 'generate', params, {
   },
 })
 // controller.abort()
+
+// 插件私有存储与宿主浏览器；分别需要 storage:readwrite / browser:open。
+await pane.storage.set('reading.items.v1', JSON.stringify(items))
+const raw = await pane.storage.get('reading.items.v1')
+await pane.browser.open('https://example.com')
+
 pane.markPainted()
 ```
 
 - `call()` 默认 20s 超时；宿主默认 120s 看门狗，`week.ai` 为 300s；任一超时都会发 `pane:cancel`，不是只丢弃前端 Promise。
-- SDK 文件顶部导出 `SDK_VERSION`（当前 **1.1.0**）。它跟踪 SDK 文件本身，不等同宿主版本；宿主 `apiVersion: 2` 接受 SDK 1.x。插件不要手改这份文件，同步与校验见下一节。
+- SDK 文件顶部导出 `SDK_VERSION`（当前 **1.2.0**）。它跟踪 SDK 文件本身，不等同宿主版本；宿主 `apiVersion: 2` 接受 SDK 1.x。插件不要手改这份文件，同步与校验见下一节。
 - `pane:rpc-progress` 只对声明了长任务的宿主能力出现；`week.ai.generate` 当前阶段是 `scan / prompt / ai / validate / save / done`。
 - `pane:cancel` 对不支持取消的能力只结束这次调用的等待；`week.ai.generate` 会真正取消 Git 扫描与模型 HTTP 请求。
 - 不在 iframe 里（本地 `vite dev` 夹具模式）时，`ready()` 返回中性主题，`call()` 直接报错，不会卡住。
+- `pane.storage.get(key)` / `pane.storage.set(key, value)` 读写当前插件私有存储；需要 `storage:readwrite`。key 为 1–128 字节，value 必须是字符串；宿主落在 `.storage/<plugin-id>.json`，不同插件互相隔离。
+- `pane.browser.open(url)` 交给宿主在页边浏览器打开；需要 `browser:open`。非嵌入面板退化为 `window.open`。
 - SDK 不绑定框架；Preact、Vue、原生 TS 都能用。
 
 ### 5.1 同步 SDK 与漂移检查
@@ -150,7 +158,7 @@ npm run sdk:check
 `sync` 会同时写插件仓库根目录的 `sdk.lock.json`：
 
 ```json
-{ "version": "1.1.0", "sha256": "<64 位>", "source": "margin/plugin-sdk/wensu-pane.ts" }
+{ "version": "1.2.0", "sha256": "<64 位>", "source": "margin/plugin-sdk/wensu-pane.ts" }
 ```
 
 插件仓库的 `tools/check-sdk.mjs` 校验 `src/lib/wensu-pane.ts` 的字节哈希与 `SDK_VERSION` 是否匹配锁文件；三个仓库的 `npm run verify` 已包含 `sdk:check`，所以 CI 会在构建前失败。改 SDK 的正常流程是：在宿主改文件并升 `SDK_VERSION` → `npm run sdk:sync` → 各插件仓库跑 `npm run verify` → 分别提交。手改插件里的副本会直接报 `SDK bytes drifted`。
@@ -256,7 +264,7 @@ npm run dev
 
 开发时在 `plugin/plugin.json` 的 panel 上临时加 `"devPaneUrl": "http://127.0.0.1:3944"`，`npm run install:local` 一次后直接用 debug 宿主的 HMR；发布前删除该字段。
 
-边界：当前是仓库内生成器，尚未发布 npm 包；模板固定 3944 端口；未包含能力 mock（M3-05）和 GitHub Release 工作流；生成后仍需 `npm install` 和一次本地安装。
+边界：当前是仓库内生成器，尚未发布 npm 包；模板固定 3944 端口；已包含能力 mock（P415，见 §10），但没有 GitHub Release 工作流；生成后仍需 `npm install` 和一次本地安装。
 
 ## 10. 离线能力 mock
 
@@ -278,3 +286,20 @@ const report = await pane.call('week.ai', 'generate', {}, {
 - 脚手架生成器会把 mock 和 fixtures 复制到 `src/lib/`，模板可直接切换到 `createDevPaneClient`。
 
 边界：fixtures 是稳定假数据，不会验证真实协议兼容性；mock 不模拟调用超时，只模拟延迟、进度和取消；mock 是开发工具，不进入 `sdk.lock.json`，也不应被正式插件用于生产路径。
+
+## 11. 最小示例插件（example.workbench）
+
+`plugin-sdk/examples/example.workbench` 是可运行的最小面板，适合作为新插件的对照实现：
+
+```powershell
+cd plugin-sdk/examples/example.workbench
+npm install
+npm run verify
+npm run install:local
+```
+
+它只声明 `storage:readwrite`，演示主题、`onActive()`、`pane.storage.get/set()` 和 `createDevPaneClient()`；默认数据在 `src/fixture.ts`，存储 key 为 `reading.items.v1`。开发时按 §7 临时加 `devPaneUrl: "http://127.0.0.1:3945"`，发布前删除。
+
+验证记录：真实 dev WebView2 分别走开发入口和打包后的 `site/index.html`，添加条目、写入 `.storage/example.workbench.json`、关闭面板再打开后恢复计数和内容都通过；生产构建 JS 36.40 kB / gzip 14.19 kB，CSS 2.57 kB / gzip 0.92 kB。
+
+边界：示例不覆盖命令 worker、Git、AI、资源监控或网络；也不包含 registry/签名，不能当作市场分发包。

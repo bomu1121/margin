@@ -5,6 +5,14 @@
 
 ## 1. 当前状态
 
+- **SDK 存储与浏览器 helper（2026-12-09，P416）**：`plugin-sdk/wensu-pane.ts` 升到 **1.2.0**，新增 `pane.storage.get(key)` / `pane.storage.set(key, value)` 与 `pane.browser.open(url)`，分别走宿主已有的 `host:storage-get` / `host:storage-set` / `host:browser-open`。`wensu-pane-mock.ts` 同步实现：独立页面用 `localStorage` / `window.open`；`mock-smoke.mjs` 已覆盖存储与浏览器调用。
+  - **验证**：SDK 哈希 `4e20c9984765`；`npm run sdk:check` 三仓库 ok；`node plugin-sdk/test/mock-smoke.mjs` 通过；gitpane / resourcepane / weekpane 的 `npm run verify` 均通过（gitpane 需 `YEBIAN_ROOT=D:\Develop\margin`）。三个插件仓库的 SDK 副本和 `sdk.lock.json` 已同步，待提交。
+  - **边界**：`storage` 只读写当前插件 id 的 `.storage/<id>.json`，key 1–128 字节，value 必须是字符串；`browser.open` 需要 `browser:open`，打开后宿主会关闭当前面板。SDK 1.2.0 仍是 1.x，宿主 `apiVersion: 2` 兼容。
+
+- **最小示例插件（2026-12-09，P417）**：新增 `plugin-sdk/examples/example.workbench`，只声明 `storage:readwrite`，演示主题、`active`、`pane.storage` 和 `createDevPaneClient()`。默认 fixture 3 条，Vite 端口 3945；`npm run verify` 通过（JS 36.40 kB / gzip 14.19 kB，CSS 2.57 kB / gzip 0.92 kB）。
+  - **验证**：真实 dev WebView2 分别验证 `devPaneUrl` 开发入口和打包后的 `site/index.html`：从私有存储恢复 4 条 → 添加「内置包验收条目」→ 保存为 5 条 → 关闭面板再打开仍显示 5 条和「已从插件私有存储恢复」；`.storage/example.workbench.json` 内容与界面一致。验收后已卸载示例插件并删除存储，插件列表回到 5 个；3945 Vite 已停止。
+  - **边界**：示例只覆盖本地私有存储，不演示命令 worker、Git、资源监控或网络；正式发布前需删除 `devPaneUrl` 并补 `repository` / `registry`。它证明“新人可跑通”，但不改变普通用户仍要 ZIP/内置安装的现状。
+
 - **离线能力 fixtures（2026-12-09，P415）**：新增 `plugin-sdk/wensu-pane-mock.ts` 与 `fixtures/gitpane.ts`、`weekpane.ts`、`resourcepane.ts`。`createMockPaneClient()` 实现完整的 `PaneClient`，`createDevPaneClient()` 在 iframe 内用真实宿主、独立页面用 mock；`week.ai.generate` 复刻阶段进度并响应 `AbortSignal`。脚手架生成器会复制 mock 与 fixtures 到 `src/lib/`。
   - **验证**：`npx tsc --noEmit ... wensu-pane-mock.ts` 通过；`node plugin-sdk/test/mock-smoke.mjs` 覆盖 git/week/resource 全部方法、进度、取消和未知方法；重新生成 `test.mock` 后 `npm run verify` 通过；模板临时切到 mock 后 Vite 产物 33.40 kB / gzip 13.06 kB，包含 `fixture-broken`。测试目录已清理。
   - **边界**：fixtures 是稳定假数据，不验证真实协议兼容性；mock 不进入 `sdk.lock.json`，正式插件仍走真实宿主。

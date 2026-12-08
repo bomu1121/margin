@@ -553,7 +553,7 @@ P405 参考 VS Code Marketplace、Obsidian Community、Raycast、Chrome Web Stor
 - **生成器**：新增 `plugin-sdk/create-wensu-plugin`，根脚本 `npm run create:plugin`。它复制 Vite + Preact 模板，生成有效清单、`plugin/main.js`、主题 + fixture 页面、SDK 副本与 `sdk.lock.json`，以及 `verify` / `package` / `install-local` 工具。默认 id 为 `<folder>.workbench`，可用 `--id`、`--name`、`--author`、`--description` 覆盖。
 - **宿主修正**：真实预览中发现 `PluginPanelHost` 的 `active?: boolean` 在未显式传入时被 Vue 转成 `false`，导致新面板首屏显示「inactive」。改为 `withDefaults(..., { active: true })`，显式传 `false` 时仍会停止指标会话。
 - **验证**：生成器 `npm test` 通过；在 `D:\Develop\_wensu-scaffold-test` 生成 `test.scaffold`，`npm install` 88 个包后 `npm run verify` 通过（site index 0.46 kB，CSS 1.83 kB / gzip 0.76 kB，JS 18.37 kB / gzip 7.84 kB）。真实 dev WebView2 启用插件后 iframe 指向 `http://127.0.0.1:3944/`，显示 `active · theme neutral`；修改 `src/App.tsx` 文案 3 秒内 HMR 生效，恢复后回到原文案。宿主 `npm run build` 通过（main 896.42 kB / gzip 295.70 kB，CSS 489.38 kB / gzip 75.19 kB）。
-- **边界**：生成器仍是仓库内本地工具，未发布 npm；模板固定 3944 端口；没有能力 mock 和 Release 工作流；生成后仍需 `npm install` 和一次 `install:local`。测试插件、测试目录和 Vite 进程已清理。
+- **边界**：生成器仍是仓库内本地工具，未发布 npm；模板固定 3944 端口；P414 时没有能力 mock 和 Release 工作流（P415 已把 mock 与 fixtures 加进生成器）；生成后仍需 `npm install` 和一次 `install:local`。测试插件、测试目录和 Vite 进程已清理。
 
 ## 25. 离线能力 fixtures（2026-12-09，P415）
 
@@ -562,5 +562,21 @@ P405 参考 VS Code Marketplace、Obsidian Community、Raycast、Chrome Web Stor
 - **脚手架**：生成器会把 mock 与 fixtures 复制到 `src/lib/`；模板 README 给出 `createDevPaneClient()` 的切换方式。
 - **验证**：`npx tsc --noEmit ... plugin-sdk/wensu-pane-mock.ts` 通过；`node plugin-sdk/test/mock-smoke.mjs` 覆盖三组 fixture、进度、取消和未知方法拒绝；重新生成 `test.mock` 后 `npm run verify` 通过。把模板临时切到 mock 后 Vite 构建从 18.37 kB 增至 33.40 kB（gzip 13.06 kB），产物包含 `fixture-broken`，确认 fixtures 真正进入包。
 - **边界**：fixtures 是稳定假数据，不代表真实仓库规模、模型质量或协议兼容性；mock 不进入 `sdk.lock.json`，正式插件仍应走真实宿主。
+
+## 26. SDK 存储与浏览器 helper（2026-12-09，P416）
+
+- **SDK**：`wensu-pane.ts` 升到 **1.2.0**（哈希 `4e20c9984765`）。新增 `pane.storage.get(key)` / `pane.storage.set(key, value)` 与 `pane.browser.open(url)`；前两者走 `host:storage-get` / `host:storage-set`，后者走 `host:browser-open`，宿主分别回复 `host:storage-result` / `host:browser-result`。
+- **权限与落点**：存储需要 `storage:readwrite`，按插件 id 写入 `.storage/<id>.json`；key 为 1–128 字节，value 必须是字符串。浏览器需要 `browser:open`，由宿主页边浏览器打开；非嵌入面板打开后会关闭当前面板。
+- **mock**：`wensu-pane-mock.ts` 同步提供 storage/browser；独立页面用 `localStorage` 和 `window.open`，iframe 内仍走真实宿主。
+- **验证**：`npm run sdk:check` 三仓库均为 1.2.0 / `4e20c9984765`；`mock-smoke` 覆盖 `missing → set → get` 与 `browser.open`；gitpane（需 `YEBIAN_ROOT=D:\Develop\margin`）、resourcepane、weekpane 的 `npm run verify` 均通过。
+- **边界**：没有跨插件共享存储、配额提示或二进制值；存储失败只返回错误，不会自动回滚界面状态；SDK 仍是 1.x，宿主 `apiVersion: 2` 兼容。
+
+## 27. 最小示例插件 example.workbench（2026-12-09，P417）
+
+- **位置**：`plugin-sdk/examples/example.workbench`，清单 id `example.workbench`，v0.1.0，`context: "workbench"`，只声明 `storage:readwrite`。
+- **内容**：Preact + Vite，演示 `pane.ready()` / `applyThemeTokens()` / `onActive()` / `storage.get/set()`；`createDevPaneClient()` 在 iframe 内用真实宿主、独立页面用 fixtures。默认 3 条示例，key 为 `reading.items.v1`。
+- **跑通**：`npm install` → `npm run verify` → `npm run install:local` → 插件页授权并启用 → 打开面板。`README.md` 给出 30 分钟路径和临时 `devPaneUrl`（3945）用法。
+- **验证**：真实 dev WebView2 在开发入口与打包站点两条路径都跑通添加、落盘、关闭重开恢复；生产产物 JS 36.40 kB / gzip 14.19 kB，CSS 2.57 kB / gzip 0.92 kB。验收后卸载插件、删除私有存储并停止 Vite，插件列表回到 5 个。
+- **边界**：只演示私有存储，不包含命令、Git、AI 或网络；正式发布前必须删除 `devPaneUrl`，补 `repository` / `registry` 后才能作为可分发包。
 
 后续排期（四插件收口、剩余安装项、脚手架、签名与市场）见 [`PLUGIN_ROADMAP.md`](PLUGIN_ROADMAP.md)。

@@ -5779,5 +5779,38 @@
       "production plugins should still call the real host",
       "temp scaffold directory was removed after verification"
     ]
+  },
+  "pluginStorageBrowserSdk20261209": {
+    "date": "2026-12-09",
+    "entry": "plugin-sdk/wensu-pane.ts -> pane.storage / pane.browser",
+    "implementation": "SDK 1.2.0 adds storage.get/set via host:storage-get/host:storage-set and browser.open via host:browser-open; mock uses localStorage/window.open; host persists per-plugin .storage/<id>.json",
+    "verification": {
+      "sdk": "4e20c9984765",
+      "sync": "npm run sdk:check ok for gitpane/resourcepane/weekpane",
+      "smoke": "mock smoke covered missing/set/get and browser.open",
+      "pluginBuilds": "gitpane (YEBIAN_ROOT=D:/Develop/margin), resourcepane and weekpane npm run verify passed"
+    },
+    "limits": [
+      "storage keys are 1-128 bytes and values must be strings",
+      "no cross-plugin storage, quota UI or binary values",
+      "browser.open requires browser:open",
+      "plugin repos still need their SDK sync commits"
+    ]
+  },
+  "pluginExampleWorkbench20261209": {
+    "date": "2026-12-09",
+    "entry": "plugin-sdk/examples/example.workbench",
+    "implementation": "minimal Preact + Vite panel declaring storage:readwrite only; theme/active/storage helpers, createDevPaneClient, 3-item fixture, verify/package/install-local, Vite port 3945",
+    "verification": {
+      "verify": "JS 36.40 kB / gzip 14.19 kB; CSS 2.57 kB / gzip 0.92 kB",
+      "liveDev": "devPaneUrl iframe at 127.0.0.1:3945; added item, host storage file updated, panel closed/reopened restored it",
+      "liveBuilt": "site/index.html served by host; restored 4 items, added one via real mouse + Input.insertText and requestSubmit, persisted 5 items; close/reopen restored 5",
+      "cleanup": "example plugin uninstalled with removeStorage=true; plugin list back to 5; Vite stopped"
+    },
+    "limits": [
+      "covers only private storage, not commands/Git/AI/resource/network",
+      "devPaneUrl must be removed before release",
+      "no repository/registry/signature yet; still not a marketplace package"
+    ]
   }
 }

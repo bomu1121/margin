@@ -2,7 +2,7 @@
 
 2026-12-08。这是插件体系后续工作的**唯一待办入口**；新需求先归类到这里，不再零散改协议。
 
-> 当前基线：声明式能力 + `pane:` 协议 + ZIP 安装已落地；GitPane、ResourcePane、WeekPane、CommonPages 均为 0.2.0 并已迁到 `workbench`。ZIP 降级保护、回滚、权限变更提示、更新检查、`.sha256` 安装校验、插件页信息架构重构、P406–P408 交互/残留清理、P409 一键更新、P410 体积/卸载清理、P411 长任务进度/取消、P412 SDK 版本化/漂移检查、P413 debug 开发入口、P414 插件脚手架和 P415 离线能力 fixtures 已落地（P401–P415）。宿主 `plugins::tests` **34/34**、`weekpane::tests` **6/6**，`npm run build`、`npm run sdk:check` 通过，三个插件仓库 `sdk:check` 与构建通过。
+> 当前基线：声明式能力 + `pane:` 协议 + ZIP 安装已落地；GitPane、ResourcePane、WeekPane、CommonPages 均为 0.2.0 并已迁到 `workbench`。ZIP 降级保护、回滚、权限变更提示、更新检查、`.sha256` 安装校验、插件页信息架构重构、P406–P408 交互/残留清理、P409 一键更新、P410 体积/卸载清理、P411 长任务进度/取消、P412 SDK 版本化/漂移检查、P413 debug 开发入口、P414 插件脚手架、P415 离线能力 fixtures、P416 SDK 存储/浏览器 helper 和 P417 最小示例插件已落地（P401–P417）。宿主 `plugins::tests` **34/34**、`weekpane::tests` **6/6**，`npm run build`、`npm run sdk:check` 通过；SDK 当前 **1.2.0 / `4e20c9984765`**，三个插件仓库 `sdk:check` 与构建通过，`example.workbench` 已真机验收。
 
 相关：[PLUGIN_SDK.md](PLUGIN_SDK.md) · [PLUGIN_SYSTEM.md](PLUGIN_SYSTEM.md) · [RESOURCE_MONITOR.md](RESOURCE_MONITOR.md)
 
@@ -72,7 +72,7 @@ M2-03 已修：权限差集在 Rust 安装阶段计算，前端不再用一句�
 
 M2-07 不改变底层包格式（仍是 ZIP），但已消除“先保存 ZIP、再回插件页选文件”的手工流程：声明了 `registry` 的插件可以在插件页直接更新。**首次安装仍需要 ZIP 或内置安装**；完全的市场化安装要等 M4-01/02/08。开发阶段已可用 M3-04 的 debug `devPaneUrl` 免 ZIP；首次安装和普通用户仍需 ZIP 或内置安装。
 
-M2 已闭环（P401–P410），M4-06 长任务协议（P411）、M3-01/M3-02（P412）、M3-04 宿主 dev 入口（P413）、M3-03 脚手架（P414）和 M3-05 离线能力 fixtures（P415）已完成。下一项建议 **M3-06 最小示例仓库**：一个只读 + 主题 + 存储的 `example.workbench`，让新人按 README 30 分钟跑通；之后进入 M4-01/02/08 的统一 registry、签名与市场。
+M2 已闭环（P401–P410），M4-06 长任务协议（P411）、M3-01/M3-02（P412）、M3-04 宿主 dev 入口（P413）、M3-03 脚手架（P414）、M3-05 离线能力 fixtures（P415）、M3-06 最小示例仓库（P417）和 SDK 1.2.0 存储/浏览器 helper（P416）已完成。**M3 已闭环**；下一批进入 **M4-01 统一索引 → M4-02 签名 → M4-08 市场**，先解决普通用户“不下载 ZIP 也能安装/更新”的链路，再做展示与审核。
 
 ### M3 第三方可开发（预计 3–5 天）
 
@@ -85,7 +85,7 @@ M2 已闭环（P401–P410），M4-06 长任务协议（P411）、M3-01/M3-02（
 | M3-03 | 脚手架 | **已完成（P414）**：`plugin-sdk/create-wensu-plugin` + `npm run create:plugin` 生成 Vite + Preact 插件，含清单、fixture、SDK 锁、verify/package/install-local | 空目录生成后 `npm install` + `npm run verify` 通过；真实宿主 3944 HMR 3 秒生效 |
 | M3-04 | 宿主 dev 入口 | **已完成（P413）**：`panels[].devPaneUrl` 仅 debug 生效，只接受 loopback + 显式端口；release 清空；插件详情显示开发入口 | 真实 WeekPane 指向 Vite 后 3 秒内 HMR 生效，恢复清单后回到内置站点 |
 | M3-05 | 能力 mock | **已完成（P415）**：`wensu-pane-mock.ts` + git/week/resource 三组 fixtures；`createDevPaneClient()` 自动切换真实宿主/mock；脚手架会复制 mock 与 fixtures | `mock-smoke` 覆盖全部能力、进度与取消；模板切到 mock 后构建产物包含 fixtures |
-| M3-06 | 示例仓库 | 一个最小 `example.workbench`（只读 + 主题 + 存储） | 新人按 README 30 分钟跑通 |
+| M3-06 | 示例仓库 | **已完成（P417）**：`plugin-sdk/examples/example.workbench`，只声明 `storage:readwrite`，演示主题/active/私有存储；`verify` / `package` / `install-local` 齐全 | `npm run verify` 通过（JS 36.40 kB / gzip 14.19 kB）；真实 dev WebView2 在 `devPaneUrl` 与打包站点两条路径都完成添加、落盘、关闭重开恢复 |
 
 M3-04 已按 `cfg!(debug_assertions)` 收口：字段在 release 读取时清空，不改变 release 的“只允许 https / 本地插件站点”约束。
 
@@ -102,7 +102,7 @@ M3-04 已按 `cfg!(debug_assertions)` 收口：字段在 release 读取时清空
 | M4-07 | 单插件进程归因 | 评估 Extism/WASM 或 sidecar，换掉共享 renderer 口径 |
 | M4-08 | 市场 | 下载量、评分、审核；在 M4-01/02 之前不做 |
 
-M4-06 已提前到 M2 之后完成（P411）：长任务现在有真实进度和取消，不再只靠把超时从 20s 拉到 120s。协议改动后下一步优先做 M3-01/M3-02，避免四个插件的 SDK 副本继续漂移。
+M4-06 已提前到 M2 之后完成（P411）：长任务现在有真实进度和取消，不再只靠把超时从 20s 拉到 120s。M3-01/M3-02/P416 已把 SDK 收口到 1.2.0 并接入漂移检查，M3 全部完成。下一步按 **M4-01 统一索引 → M4-02 签名 → M4-08 市场** 推进；在此之前普通用户仍需要 ZIP 或内置安装。
 
 ## 3. 技术债与风险
 

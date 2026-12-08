@@ -19,6 +19,11 @@ const report = await pane.call('week.ai', 'generate', params, {
   onProgress: ({ stage, percent, message }) => console.log(stage, percent, message),
 })
 // controller.abort() -> pane:cancel -> host stops the backend run
+
+// Private storage and host browser (storage:readwrite / browser:open).
+await pane.storage.set('reading.items.v1', JSON.stringify(items))
+const raw = await pane.storage.get('reading.items.v1')
+await pane.browser.open('https://example.com')
 ```
 
 面板清单要求：
@@ -47,4 +52,6 @@ const report = await pane.call('week.ai', 'generate', {}, {
 - `createDevPaneClient()` returns the real host client when embedded and the mock when standalone.
 - Fixtures cover `git.read` / `git.write`, `week.read` / `week.ai`, and `resource.read` / `resource.write`.
 - `week.ai.generate` emits the same stage progress and honors `AbortSignal`.
+- `pane.storage.get/set` use the host private store when embedded and `localStorage` in a standalone page; keys are 1-128 bytes and values are strings.
+- `pane.browser.open` asks the host to open its side browser when embedded and falls back to `window.open` standalone.
 - The mock is dev-only and is not part of `sdk.lock.json`; production plugins should keep calling the real host.
