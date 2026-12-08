@@ -6899,3 +6899,11 @@ pm run build 通过（main **852.96 kB / gzip 281.94 kB**、CSS **456.26 kB / gz
 - **失败语义**：目录与 state 处理完后若存储删除失败，返回「插件已卸载，但私有存储清理失败：…；可手动删除 <path>」，避免把部分成功说成整个卸载失败。
 - **验证**：`cargo test --lib --no-default-features plugins::tests` **33/33**；`npm run build` 通过（main 896.22 kB / gzip 295.65 kB，CSS 489.38 kB / gzip 75.19 kB）。真实 dev WebView2 建 `test.uninstall-clear` / `test.uninstall-keep`，各写 526 B：详情显示 4 KB / 526 B；勾选卸载后目录与存储文件均不存在；不勾选时目录不存在、存储仍在；最后清理测试数据。截图 `shots/p410-uninstall-volumes.png`、`p410-uninstall-confirm.png`。
 - **边界**：体积是逻辑字节数，不含 `.previous-<id>`、簇对齐和压缩差异；不清理同步/其他设备数据；只验 dev WebView2，未重打安装包。
+2026-12-09 — P411 长任务进度与取消
+
+- **问题**：WeekPane 的 `week.ai.generate` 很容易超过 SDK 默认 20s，0.2.0 只是把超时拉到 120s；用户看不到阶段进度，也无法停止已经发出去的模型请求。
+- **协议**：`pane:` 新增 `pane:cancel { id }` 与 `pane:rpc-progress { id, stage, percent, message }`。宿主默认 120s 看门狗，`week.ai` 300s；取消、超时、面板卸载都会调用能力声明的 `cancel(runId)`。宿主用 run map 防止迟到结果覆盖取消态。
+- **后端**：`weekpane_rpc` 增加 `requestId`；`WeekPaneService` 维护 `run_id → CancellationToken`，新增 `weekpane_cancel`。扫描阶段用 `tokio::select!` 取消，drop future 触发 `kill_on_drop` 结束 git 子进程；模型阶段复用 `clients::chat` 的 token 分支，能中止响应体读取。进度为 `scan 5/30 → prompt 35 → ai 40 → validate 85 → save 94 → done 100`。
+- **前端**：`week.ai` 订阅 `weekpane-progress` 并转成 `pane:rpc-progress`；SDK `call()` 支持 `{ signal, onProgress }`，超时主动发 `pane:cancel`。WeekPane 生成条显示阶段、百分比和「取消」。
+- **验证**：`weekpane::tests` **6/6**、`plugins::tests` **33/33**；宿主 `npm run build` 通过；WeekPane `npm run verify` 通过。真实 dev WebView2：直接命令取消在 1511ms 返回「已取消」；面板进度实测 5% → 40% → 85%；1.5s 取消提示「已取消生成」；完整生成约 145s 产出「margin 周报：制作引擎与桌面外壳集中收敛」并写入最近生成。截图 `shots/p411-weekpane-progress.png`。
+- **边界**：阶段级进度，不是 token 流；只有 `week.ai.generate` 有后端取消实现；四个插件里只更新了 WeekPane 的 SDK 副本，其余仓库仍需 M3-01/M3-02 的版本化与漂移检查。

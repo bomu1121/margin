@@ -5673,5 +5673,33 @@
       "does not clean synced or other-device data",
       "dev WebView2 only; installer not rebuilt"
     ]
+  },
+  "pluginLongTaskProgress20261209": {
+    "date": "2026-12-09",
+    "entry": "/weekpane -> 生成周报 / 取消",
+    "protocol": {
+      "iframeToHost": "pane:rpc | pane:cancel",
+      "hostToIframe": "pane:rpc-progress | pane:rpc-result",
+      "progressStages": "scan 5/30, prompt 35, ai 40, validate 85, save 94, done 100"
+    },
+    "parameters": {
+      "hostWatchdogMs": 120000,
+      "weekAiWatchdogMs": 300000,
+      "runIdMaxChars": 160
+    },
+    "verification": {
+      "rust": "weekpane::tests 6/6; plugins::tests 33/33",
+      "build": "host main 896.22 kB / gzip 295.65 kB; CSS 489.38 kB / gzip 75.19 kB; WeekPane site js 48.26 kB / gzip 17.72 kB",
+      "live": "direct weekpane_rpc generate cancelled after 1500 ms, returned 已取消 in 1511 ms; panel showed 5% -> 40% -> 85%; cancel showed 已取消生成; full generation finished in about 145 s and saved the report",
+      "screenshots": [
+        "shots/p411-weekpane-progress.png"
+      ]
+    },
+    "limits": [
+      "stage progress only, not token streaming",
+      "only week.ai.generate has backend cancellation",
+      "only WeekPane received the updated SDK copy",
+      "dev WebView2 only; installer not rebuilt"
+    ]
   }
 }

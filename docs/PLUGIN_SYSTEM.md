@@ -230,6 +230,7 @@ Worker 生命周期：
 - ZIP 安装/更新：安装器校验清单、路径和大小，保留 `state.json`，上一版放 `.previous-<id>`；低版本默认拒绝，权限变化在插件页显式提示。
 - 一键更新：插件 manifest 声明 `registry` 后，插件页「检查更新」只读版本；点「更新到 vX」时 Rust 重新读取 registry，只接受 HTTPS ZIP，流式下载并同步计算 SHA256，校验通过才复用 `install_zip`。包内 `id/version` 必须与 registry 一致；失败不改变当前版本和上一版。
 - 卸载：删除当前目录、`.previous-<id>` 和 state 条目；只允许 app data 下的插件目录。私有存储 `.storage/<id>.json` 默认保留，用户显式勾选后才删除。
+- 长任务：`week.ai.generate` 通过 `weekpane-progress` 事件向宿主推送阶段；宿主转发成 `pane:rpc-progress`。用户取消、宿主看门狗超时或面板关闭都会发 `pane:cancel`，后端用 `CancellationToken` 终止 Git 子进程和模型 HTTP 请求。
 - 失败：manifest 错误显示在插件页；运行错误显示在结果弹窗；不自动禁用（v1），但可以手动禁用。
 
 ## 7. 内置示例（已于 P254 移除）
@@ -520,5 +521,15 @@ P405 参考 VS Code Marketplace、Obsidian Community、Raycast、Chrome Web Stor
 - **失败语义**：如果插件目录和 state 已处理完，但存储文件删除失败，错误文案明确写「插件已卸载，但私有存储清理失败」，并给出可手动删除的路径，避免把部分成功误报为整个卸载失败。
 - **验证**：`plugins::tests` **33/33**（新增默认保留、勾选清理两条路径）；`npm run build` 通过。真实 dev WebView2 用 `test.uninstall-clear` / `test.uninstall-keep` 两个临时插件各写入 526 B 存储：勾选后目录和 `.storage` 文件都消失；不勾选时目录消失、`.storage` 文件保留；详情体积显示 4 KB / 526 B。截图 `shots/p410-uninstall-volumes.png`、`p410-uninstall-confirm.png`。测试插件已清理，正式 5 个插件与常用页的正常存储未动。
 - **边界**：体积是 `scan()` 时的磁盘字节数，不包含 Windows 簇对齐/压缩差异，也不统计 `.previous-<id>` 备份；卸载不会自动清理同步或其他设备上的数据。真实安装包未重打。
+
+## 21. 长任务进度与取消（2026-12-09，P411）
+
+- **协议**：iframe 新增 `pane:cancel { id }`；宿主新增 `pane:rpc-progress { id, stage, percent, message }`。`id` 仍由插件生成，宿主拼上插件/面板前缀作为后端 run id（最多 160 字符）。
+- **宿主看门狗**：默认 120s，`week.ai` 300s；超时或面板卸载时调用 `cancelPaneRpc`，先给插件回 `rpc-result`，再调用能力声明的 `cancel(runId)`。迟到的结果因为 run 已从 map 删除，不会再覆盖已显示的取消状态。
+- **后端**：`WeekPaneService` 维护 `run_id → CancellationToken`；`weekpane_rpc` 的 `requestId` 进入 `generate`。扫描阶段用 `tokio::select!` 取消，drop future 会触发 `kill_on_drop` 结束 git 子进程；模型阶段复用 `clients::chat` 的 token 分支，取消会中止响应体读取。
+- **进度阶段**：`scan 5/30`、`prompt 35`、`ai 40`、`validate 85`、`save 94`、`done 100`。真实生成实测能看到 `5% → 40% → 85%`；完整生成仍会产出报告并写入最近生成。
+- **WeekPane**：生成条显示当前阶段、百分比进度条和「取消」；取消后提示「已取消生成」，按钮恢复。SDK 的 `call()` 新增 `{ signal, onProgress }` 选项，超时也会主动发 `pane:cancel`。
+- **验证**：`weekpane::tests` **6/6**（新增 run 注册/取消/清理）；`plugins::tests` **33/33**；宿主 `npm run build` 与 WeekPane `npm run verify` 通过。真实 dev WebView2：直接命令取消在 1511ms 返回「已取消」；面板内 1.5s 取消成功；完整生成 145s 左右返回 `margin 周报：制作引擎与桌面外壳集中收敛` 并写入历史。截图 `shots/p411-weekpane-progress.png`。
+- **边界**：进度是阶段级，不是模型 token 流；`generate` 之外的能力没有后端取消实现，`pane:cancel` 只结束这次等待。旧 SDK 不带 `requestId` 时宿主生成 `legacy-<uuid>`，仍能生成但无法取消。Git 扫描在 `run_git` 的 60s 上限内可被 drop 终止，但命令本身没有流式进度。只有 WeekPane 插件更新了 SDK 副本，其余三个仓库仍是旧 SDK；下一步 M3-01/M3-02 处理版本化与漂移检查。
 
 后续排期（四插件收口、剩余安装项、脚手架、签名与市场）见 [`PLUGIN_ROADMAP.md`](PLUGIN_ROADMAP.md)。

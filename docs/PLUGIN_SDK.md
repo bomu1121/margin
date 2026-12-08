@@ -74,6 +74,7 @@ iframe → 宿主：
 | `pane:ready` | 无 | 页面已加载，请求主题和 active 状态 |
 | `pane:painted` | 无 | 首帧已绘制，宿主撤掉骨架屏 |
 | `pane:rpc` | `{ id, capability, method, params }` | 调用能力；`id` 由插件生成，≤128 字符 |
+| `pane:cancel` | `{ id }` | 取消对应调用；宿主会终止后端任务（`week.ai` 可用） |
 | `pane:close` | 无 | 请求关闭面板 |
 
 宿主 → iframe：
@@ -82,6 +83,7 @@ iframe → 宿主：
 | --- | --- | --- |
 | `pane:theme` | `{ theme, mode, tokens }` | 主题名、明暗和宿主 CSS 变量 |
 | `pane:active` | `{ active }` | 面板是否可见 |
+| `pane:rpc-progress` | `{ id, stage, percent, message }` | 长任务阶段进度；`percent` 0–100 |
 | `pane:rpc-result` | `{ id, ok, result }` 或 `{ id, ok: false, error }` | 能力调用结果 |
 
 宿主只接受当前 iframe 的消息，并校验 `event.origin`；能力、方法、权限三层都通过才会执行。错误文本会原样回到插件，便于在界面上显示“缺少权限：git:write”而不是空白。
@@ -108,10 +110,23 @@ pane.onActive((active) => {
 })
 
 const status = await pane.call<{ branch: string }>('git.read', 'status', { repo })
+
+// 长任务：进度 + 取消。abort 会发 pane:cancel，宿主会停掉后端任务。
+const controller = new AbortController()
+const report = await pane.call('week.ai', 'generate', params, {
+  timeoutMs: 120_000,
+  signal: controller.signal,
+  onProgress: (progress) => {
+    console.log(progress.stage, progress.percent, progress.message)
+  },
+})
+// controller.abort()
 pane.markPainted()
 ```
 
-- `call()` 默认 20s 超时；宿主也会终止超时的命令 Worker。
+- `call()` 默认 20s 超时；宿主默认 120s 看门狗，`week.ai` 为 300s；任一超时都会发 `pane:cancel`，不是只丢弃前端 Promise。
+- `pane:rpc-progress` 只对声明了长任务的宿主能力出现；`week.ai.generate` 当前阶段是 `scan / prompt / ai / validate / save / done`。
+- `pane:cancel` 对不支持取消的能力只结束这次调用的等待；`week.ai.generate` 会真正取消 Git 扫描与模型 HTTP 请求。
 - 不在 iframe 里（本地 `vite dev` 夹具模式）时，`ready()` 返回中性主题，`call()` 直接报错，不会卡住。
 - SDK 不绑定框架；Preact、Vue、原生 TS 都能用。
 

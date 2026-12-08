@@ -2,7 +2,7 @@
 
 2026-12-08。这是插件体系后续工作的**唯一待办入口**；新需求先归类到这里，不再零散改协议。
 
-> 当前基线：声明式能力 + `pane:` 协议 + ZIP 安装已落地；GitPane、ResourcePane、WeekPane、CommonPages 均为 0.2.0 并已迁到 `workbench`。ZIP 降级保护、回滚、权限变更提示、更新检查、`.sha256` 安装校验、插件页信息架构重构、P406–P408 交互/残留清理、P409 一键更新和 P410 体积/卸载清理已落地（P401–P410）。宿主 `plugins::tests` **33/33**，`npm run build` 通过。
+> 当前基线：声明式能力 + `pane:` 协议 + ZIP 安装已落地；GitPane、ResourcePane、WeekPane、CommonPages 均为 0.2.0 并已迁到 `workbench`。ZIP 降级保护、回滚、权限变更提示、更新检查、`.sha256` 安装校验、插件页信息架构重构、P406–P408 交互/残留清理、P409 一键更新、P410 体积/卸载清理和 P411 长任务进度/取消已落地（P401–P411）。宿主 `plugins::tests` **33/33**、`weekpane::tests` **6/6**，`npm run build` 通过。
 
 相关：[PLUGIN_SDK.md](PLUGIN_SDK.md) · [PLUGIN_SYSTEM.md](PLUGIN_SYSTEM.md) · [RESOURCE_MONITOR.md](RESOURCE_MONITOR.md)
 
@@ -72,7 +72,7 @@ M2-03 已修：权限差集在 Rust 安装阶段计算，前端不再用一句�
 
 M2-07 不改变底层包格式（仍是 ZIP），但已消除“先保存 ZIP、再回插件页选文件”的手工流程：声明了 `registry` 的插件可以在插件页直接更新。**首次安装仍需要 ZIP 或内置安装**；完全的市场化安装要等 M4-01/02/08。开发阶段要免 ZIP，优先做 M3-04 的 debug `devPaneUrl`。
 
-M2 已闭环（P401–P410）。下一项建议 **M4-06 长任务进度/取消**：先把 WeekPane 这类可能超过默认 RPC 超时的长任务做出进度事件与取消，再进入 M3 的脚手架和开发入口。
+M2 已闭环（P401–P410），M4-06 长任务协议也已提前完成（P411）。下一项建议 **M3-01 SDK 版本化 + M3-02 sdk 同步漂移检查**：协议刚新增 `pane:rpc-progress` / `pane:cancel`，先把四个仓库的 SDK 版本与 CI 漂移检查固定下来，再做脚手架和宿主 dev 入口。
 
 ### M3 第三方可开发（预计 3–5 天）
 
@@ -98,11 +98,11 @@ M3-04 风险最高：必须只在 `cfg!(debug_assertions)` 或显式 env 下开�
 | M4-03 | 权限细化 | `notes:read:current` / `notes:read:all`、`network:<domain>`、一次性授权 |
 | M4-04 | 能力调用审计 | 宿主环形缓冲记录 `plugin/capability/method/耗时/结果`，插件页可查最近 N 条 |
 | M4-05 | 面板崩溃恢复 | iframe `error` / 白屏检测，自动重载一次并提供「重新加载」 |
-| M4-06 | 长任务协议 | `week.ai` 这类可能 >20s 的能力：进度事件 + 取消，替代单纯拉长超时 |
+| M4-06 | 长任务协议 | **已完成（P411）**：`pane:rpc-progress` + `pane:cancel`；宿主默认 120s 看门狗、`week.ai` 300s；`weekpane_cancel` 用 `CancellationToken` 真正终止 Git 扫描（drop 子进程）和模型 HTTP 请求。WeekPane 显示阶段进度和取消按钮 | 真实生成显示 `scan 5% → ai 40% → validate 85%`；1.5s 取消返回「已取消」；完整生成成功并写入历史 |
 | M4-07 | 单插件进程归因 | 评估 Extism/WASM 或 sidecar，换掉共享 renderer 口径 |
 | M4-08 | 市场 | 下载量、评分、审核；在 M4-01/02 之前不做 |
 
-M4-06 建议提前到 M2 之后：WeekPane 的真实生成很容易超过 SDK 默认 20s；0.2.0 已把单次 RPC 超时调到 **120s**，但这只是延长时间，仍缺少进度事件与取消。
+M4-06 已提前到 M2 之后完成（P411）：长任务现在有真实进度和取消，不再只靠把超时从 20s 拉到 120s。协议改动后下一步优先做 M3-01/M3-02，避免四个插件的 SDK 副本继续漂移。
 
 ## 3. 技术债与风险
 

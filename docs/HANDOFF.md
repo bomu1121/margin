@@ -5,7 +5,12 @@
 
 ## 1. 当前状态
 
-- **插件体积与卸载清理（2026-12-09，P410，待提交）**：`PluginInfo` 新增 `sizeBytes` / `storageBytes`，`scan()` 递归统计安装目录（跳过符号链接）和 `.storage/<id>.json`；插件详情「维护与详细信息」显示「安装体积」「私有存储」。`uninstall(id, remove_storage)` 默认保留私有存储，存在存储时详情提供「同时删除私有存储（大小）」复选框，勾选后确认按钮变为「确认卸载并清空数据」；Tauri 命令增加 `removeStorage`。若目录已删除但存储清理失败，错误明确写「插件已卸载，但私有存储清理失败」并给出路径。
+- **长任务进度与取消（2026-12-09，P411，待提交）**：`pane:` 协议新增 `pane:rpc-progress` 与 `pane:cancel`。宿主对能力调用加默认 120s 看门狗（`week.ai` 300s），取消/超时/面板卸载会调用能力的 `cancel(runId)`，迟到的结果不再覆盖取消状态。`weekpane_rpc` 新增 `requestId`，`WeekPaneService` 用 `CancellationToken` 注册 run；`weekpane_cancel` 真正终止 Git 扫描（drop `kill_on_drop` 子进程）和模型 HTTP 请求。进度阶段为 `scan 5/30 → prompt 35 → ai 40 → validate 85 → save 94 → done 100`。
+  - **前端**：`week.ai` 订阅 Tauri `weekpane-progress` 并按 runId 转成 `pane:rpc-progress`；SDK `call()` 支持 `{ signal, onProgress }`，超时主动发 `pane:cancel`。WeekPane 生成条显示阶段、百分比和「取消」，取消后提示「已取消生成」。
+  - **验证**：`weekpane::tests` **6/6**、`plugins::tests` **33/33**；宿主 `npm run build` 与 WeekPane `npm run verify` 通过。真实 dev WebView2：直接命令取消 1511ms 返回「已取消」；面板内进度实测 `5% → 40% → 85%`，1.5s 取消成功；完整生成约 145s 产出报告并写入最近生成。截图 `shots/p411-weekpane-progress.png`。
+  - **边界**：阶段级进度，不是 token 流；只有 `week.ai.generate` 有后端取消实现；只有 WeekPane 更新了 SDK 副本，下一步 M3-01/M3-02 做版本化与漂移检查。
+
+- **插件体积与卸载清理（2026-12-09，P410，已提交 34548af）**：`PluginInfo` 新增 `sizeBytes` / `storageBytes`，`scan()` 递归统计安装目录（跳过符号链接）和 `.storage/<id>.json`；插件详情「维护与详细信息」显示「安装体积」「私有存储」。`uninstall(id, remove_storage)` 默认保留私有存储，存在存储时详情提供「同时删除私有存储（大小）」复选框，勾选后确认按钮变为「确认卸载并清空数据」；Tauri 命令增加 `removeStorage`。若目录已删除但存储清理失败，错误明确写「插件已卸载，但私有存储清理失败」并给出路径。
   - **验证**：`plugins::tests` **33/33**（默认保留、勾选清理两条路径）；`npm run build` 通过。真实 dev WebView2 用两个临时插件各写入 526 B：详情显示 4 KB / 526 B；勾选卸载后目录和 `.storage` 文件均删除；不勾选时目录删除、存储保留；随后清理测试数据。截图 `shots/p410-uninstall-volumes.png`、`p410-uninstall-confirm.png`。
   - **边界**：体积是扫描时的逻辑字节数，不含 `.previous-<id>` 备份和簇对齐差异；不清理其他设备/同步数据；未重打安装包。M2 至此闭环，下一项建议 M4-06 长任务进度/取消。
 
