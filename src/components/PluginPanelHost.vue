@@ -11,11 +11,6 @@ import {
   type PanelMetricSession,
 } from '../lib/panelMetrics'
 import { appearance, resolvedMode } from '../stores/appearance'
-import GitPaneBoot from './GitPaneBoot.vue'
-import CommonPagesBoot from './CommonPagesBoot.vue'
-import PluginPaneBoot from './PluginPaneBoot.vue'
-import ResourcePaneBoot from './ResourcePaneBoot.vue'
-import WeekPaneBoot from './WeekPaneBoot.vue'
 import {
   getCapability,
   missingCapabilityPermissions,
@@ -24,8 +19,9 @@ import {
 import type { MapContext, PluginInfo, PluginPanel } from '../types'
 
 // Re-entering /gitpane remounts this host. Remembering the resolved loopback
-// URL lets the iframe start in the same frame as the route (no blank pause),
-// while the boot skeleton covers it until the plugin has painted.
+// URL lets the iframe start in the same frame as the route. The plugin's own
+// document paints its first screen; the host must not cover it with a generic
+// fake skeleton.
 const WORKBENCH_SRC = new Map<string, string>()
 
 const props = withDefaults(
@@ -78,17 +74,6 @@ const workbenchPrefix = computed(() =>
         ? 'resourcepane'
         : 'gitpane',
 )
-const workbenchBoot = computed(() =>
-  isCapabilityWorkbench.value
-    ? PluginPaneBoot
-    : isCommonPagesWorkbench.value
-    ? CommonPagesBoot
-    : isResourceWorkbench.value
-      ? ResourcePaneBoot
-      : isWeekWorkbench.value
-        ? WeekPaneBoot
-        : GitPaneBoot,
-)
 const workbenchName = computed(() =>
   isCapabilityWorkbench.value
     ? props.panel.title || props.plugin.name
@@ -113,10 +98,6 @@ const error = ref('')
 const emptyReason = ref('')
 const localBase = ref('')
 const frameKey = ref(0)
-const workbenchPainted = ref(!isWorkbench.value)
-let paintTimer = 0
-let revealTimer = 0
-let paintGeneration = 0
 const aiBusy = ref(false)
 const aiError = ref('')
 const aiHint = ref('')
@@ -428,7 +409,7 @@ async function handleWorkbenchMessage(event: MessageEvent): Promise<void> {
     return
   }
   if (data.type === `${prefix}:painted`) {
-    markWorkbenchPainted()
+    markPanelMetricLoaded(metricSession)
     return
   }
   if (data.type === `${prefix}:close`) {
@@ -564,26 +545,6 @@ function frameLoaded(): void {
   markPanelMetricLoaded(metricSession)
   postWorkbenchTheme()
   postWorkbenchActive()
-  // Do not drop the workbench skeleton on `load`: for a cached document that
-  // fires before the plugin has rendered, which leaves one empty frame. The
-  // plugin's gitpane:painted message (or the timeout) is the only signal that
-  // the iframe has real pixels.
-}
-
-function markWorkbenchPainted(): void {
-  if (!isWorkbench.value || workbenchPainted.value) return
-  window.clearTimeout(paintTimer)
-  window.clearTimeout(revealTimer)
-  const generation = paintGeneration
-  // WebView2 composites a recreated iframe a frame or two after the document
-  // reports it has painted, so revealing at the exact message can show one
-  // empty frame. Hold the identical skeleton a little longer; the swap is
-  // invisible because both sides draw the same shapes.
-  revealTimer = window.setTimeout(() => {
-    if (generation !== paintGeneration || !isWorkbench.value) return
-    workbenchPainted.value = true
-    markPanelMetricLoaded(metricSession)
-  }, 120)
 }
 
 function frameError(): void {
@@ -830,14 +791,7 @@ function apply(remember = false): void {
     frameKey.value += 1
     loading.value = true
     startLoadTimer()
-    if (isWorkbench.value) {
-      WORKBENCH_SRC.set(workbenchKey(), src.value)
-      paintGeneration += 1
-      workbenchPainted.value = false
-      window.clearTimeout(paintTimer)
-      window.clearTimeout(revealTimer)
-      paintTimer = window.setTimeout(markWorkbenchPainted, 2_500)
-    }
+    if (isWorkbench.value) WORKBENCH_SRC.set(workbenchKey(), src.value)
     if (remember) saveState()
   } catch (cause) {
     loading.value = false
@@ -853,13 +807,6 @@ function reload(): void {
   loading.value = true
   startLoadTimer()
   frameKey.value += 1
-  if (isWorkbench.value) {
-    paintGeneration += 1
-    workbenchPainted.value = false
-    window.clearTimeout(paintTimer)
-    window.clearTimeout(revealTimer)
-    paintTimer = window.setTimeout(markWorkbenchPainted, 2_500)
-  }
 }
 
 function openExternal(): void {
@@ -1013,10 +960,6 @@ watch(
 
 onMounted(() => {
   if (props.active !== false) beginMetricSession()
-  if (isWorkbench.value) {
-    window.clearTimeout(paintTimer)
-    paintTimer = window.setTimeout(markWorkbenchPainted, 2_500)
-  }
   void (async () => {
     await resolveLocalBase()
     await restoreContext()
@@ -1029,8 +972,6 @@ onBeforeUnmount(() => {
   for (const id of [...paneRpcRuns.keys()]) cancelPaneRpc(id, '插件面板已关闭')
   endMetricSession()
   window.clearTimeout(loadTimer)
-  window.clearTimeout(paintTimer)
-  window.clearTimeout(revealTimer)
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('message', handleWorkbenchMessage)
 })
@@ -1160,7 +1101,6 @@ window.addEventListener('message', handleWorkbenchMessage)
             @load="frameLoaded"
             @error="frameError"
           />
-          <component :is="workbenchBoot" v-if="isWorkbench && !workbenchPainted" overlay />
           <div v-if="loading && !isWorkbench" class="plugin-panel-loading">
             <LoaderCircle :size="18" class="plugin-spin" />
             <span>正在加载地图…首次打开可能需要几秒</span>
