@@ -3797,3 +3797,101 @@ body.is-resizing-panel .shell-body {
     display: none;
   }
 }
+
+/* Plugin manager v2: keep the shell tokens, restore marketplace hierarchy. */
+.plugins-heading h1 {
+  font: 600 26px/1.2 var(--sans);
+  letter-spacing: -0.02em;
+}
+
+.plugins-workbench {
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 16px;
+}
+
+.plugin-rail,
+.plugin-detail {
+  border-radius: 12px;
+}
+
+.plugin-row {
+  border-left-width: 1px;
+  border-radius: 8px;
+}
+
+.plugin-row.is-active {
+  border-color: var(--shell-border-strong);
+}
+
+.plugin-row-title {
+  font: 500 13px/1.4 var(--sans);
+}
+
+.plugin-row.is-active .plugin-row-title,
+.plugin-row.is-active .plugin-row-name {
+  color: var(--shell-ink);
+}
+
+.plugin-detail-title h2 {
+  font: 600 24px/1.25 var(--sans);
+}
+
+.plugin-detail-desc {
+  font: 400 14px/1.7 var(--sans);
+}
+
+@media (max-width: 1180px) {
+  .plugins-workbench {
+    grid-template-columns: 290px minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 960px) {
+  .plugins-head {
+    align-items: flex-start;
+  }
+
+  .plugins-workbench {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .plugin-rail {
+    position: static;
+  }
+
+  .plugin-rail-search,
+  .plugin-rail-filters {
+    display: flex;
+  }
+
+  .plugin-rail-hint {
+    display: block;
+  }
+
+  .plugin-rail-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-height: 300px;
+    overflow: auto;
+  }
+
+  .plugin-detail-title h2 {
+    font-size: 22px;
+  }
+}
+
+@media (max-width: 700px) {
+  .plugins-heading h1 {
+    font-size: 24px;
+  }
+
+  .plugin-rail-list {
+    grid-template-columns: 1fr;
+    max-height: 320px;
+  }
+
+  .plugin-detail-title h2 {
+    font-size: 21px;
+  }
+}

@@ -1,16 +1,17 @@
-// 插件管理器：左栏只负责“找插件”，右栏负责介绍、用法、设置和技术信息。
-// 默认选中江山时序，避免地图插件只有一个技术描述、看不到功能和来源。
+// 插件管理器：列表负责识别与状态，详情负责介绍、入口、权限与维护。
+// 默认选中上次选择或第一个可见插件，不再偏向任何内置插件。
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   Check,
+  ChevronLeft,
+  ChevronRight,
+  CircleAlert,
   FolderOpen,
   Github,
   Globe,
-  Heading1,
-  Link2,
   LoaderCircle,
-  Map as MapIcon,
+  MoreHorizontal,
   PackagePlus,
   PanelTop,
   Puzzle,
@@ -20,11 +21,13 @@ import {
   Search,
   ShieldCheck,
   Trash2,
-  Type,
   Upload,
+  X,
+  Zap,
 } from 'lucide-vue-next'
 
 import * as api from '../lib/api'
+import PluginPanelHost from '../components/PluginPanelHost.vue'
 import {
   installExamplePlugins,
   loadPlugins,
@@ -35,7 +38,7 @@ import {
 } from '../stores/plugins'
 import type { PluginInfo, PluginPanel, PluginSetting, PluginUpdateStatus } from '../types'
 
-type FilterKey = 'all' | 'enabled' | 'panels' | 'examples'
+type FilterKey = 'all' | 'enabled' | 'attention' | 'updates' | 'panels' | 'legacy'
 type Tone = 'on' | 'warn' | 'bad' | 'off'
 type PermissionChange = {
   pluginId: string
@@ -46,19 +49,33 @@ type PermissionChange = {
   removed: string[]
   needsGrant: boolean
 }
+type PanelPreview = { plugin: PluginInfo; panel: PluginPanel }
+
+const SELECTED_KEY = 'wensu.plugins.selected'
+const OPENABLE_PANEL_CONTEXTS = new Set([
+  'workbench',
+  'git-workbench',
+  'weekly-workbench',
+  'resource-workbench',
+  'commonpages-workbench',
+])
 
 const notice = ref('')
 const actionError = ref('')
 const busy = ref('')
 const drafts = reactive<Record<string, Record<string, unknown>>>({})
 const uninstallArmed = ref('')
+const legacyArmed = ref(false)
 const pendingDowngrade = ref<{ path: string; message: string } | null>(null)
 const pendingPermissionChange = ref<PermissionChange | null>(null)
 const query = ref('')
 const filter = ref<FilterKey>('all')
-const selectedId = ref('')
+const selectedId = ref(window.localStorage.getItem(SELECTED_KEY) || '')
 const assets = reactive<Record<string, { icon: string; screenshots: string[] }>>({})
+const shotIndexes = reactive<Record<string, number>>({})
 const updateStatuses = reactive<Record<string, PluginUpdateStatus>>({})
+const panelPreview = ref<PanelPreview | null>(null)
+let noticeTimer = 0
 
 const permissionLabels: Record<string, string> = {
   'notes:read': '读取笔记正文',
@@ -66,37 +83,61 @@ const permissionLabels: Record<string, string> = {
   'git:write': '暂存、提交与同步代码',
   'ai:use': '使用当前 AI 模型（计入用量）',
   'browser:open': '在页边浏览器打开 http/https 链接',
-  'storage:readwrite': '保存插件的本机私有数据（最多 1 MiB，不参与同步）',
+  'storage:readwrite': '保存插件的本机私有数据',
   'resources:read': '读取本机进程树与插件性能样本',
   'resources:write': '运行性能基准并清空性能样本',
+}
+
+const permissionDetails: Record<string, string> = {
+  'notes:read': '可读取整个笔记库的标题与正文；启用即表示你信任这个插件。',
+  'git:read': '读取本机 Git 仓库的分支、提交与差异。',
+  'git:write': '暂存、提交、拉取与推送代码。',
+  'ai:use': '调用当前模型完成插件任务，会消耗你的模型用量。',
+  'browser:open': '请求宿主在页边浏览器打开 http/https 链接。',
+  'storage:readwrite': '读写该插件按插件隔离的本机存储，最多 1 MiB，不参与同步。',
+  'resources:read': '读取本机进程树与插件性能样本。',
+  'resources:write': '运行性能基准并清空已有性能样本。',
 }
 
 function permissionLabel(permission: string): string {
   return permissionLabels[permission] ?? permission
 }
 
-function panelHost(panel: PluginPanel): string {
-  try {
-    return new URL(panel.url.replace(/\{[^}]+\}/g, 'x')).host
-  } catch {
-    return '地址无效'
-  }
+function permissionDetail(permission: string): string {
+  return permissionDetails[permission] ?? '按插件声明使用这项能力；只在授权后生效。'
 }
 
-function panelUsage(panel: PluginPanel): string {
-  if (panel.capabilities?.includes('git.read')) {
-    return '从左侧栏的 GitPane 入口打开，内容显示在右侧工作区。'
+function permissionMissing(plugin: PluginInfo, permission: string): boolean {
+  return plugin.enabled && !plugin.grantedPermissions.includes(permission)
+}
+
+function permissionState(plugin: PluginInfo, permission: string): string {
+  if (plugin.grantedPermissions.includes(permission)) {
+    return plugin.enabled ? '已授权' : '已授权（停用中）'
   }
-  if (panel.context === 'git-workbench') {
-    return '从左侧栏的 GitPane 入口打开，内容显示在右侧工作区。'
-  }
-  if (panel.context === 'weekly-workbench') {
-    return '从左侧栏的 WeekPane 入口打开，内容显示在右侧工作区。'
-  }
+  return plugin.enabled ? '缺少授权' : '启用时授权'
+}
+
+function panelOpenable(panel: PluginPanel): boolean {
+  return OPENABLE_PANEL_CONTEXTS.has(panel.context || '')
+}
+
+function panelEntryText(panel: PluginPanel): string {
   if (panel.context === 'historical-map') {
-    return '在历史笔记标题右侧点「打开地图」；面板顶部可开关正文地名。'
+    return '从历史笔记标题旁的「插件」菜单打开；面板会读取当前笔记的年份和地点。'
+  }
+  if (panelOpenable(panel)) {
+    return panel.fields.length
+      ? '可直接打开，或在笔记的「插件」菜单中带参数打开。'
+      : '可直接打开，也可从笔记的「插件」菜单进入。'
   }
   return '由插件命令打开。'
+}
+
+function commandEntryText(command: PluginInfo['commands'][number]): string {
+  if (command.primary) return '显示在笔记标题栏，可直接运行。'
+  if (command.when === 'history') return '仅在历史笔记中显示，在标题下方的「插件」菜单运行。'
+  return '在笔记标题下方的「插件」菜单运行。'
 }
 
 function settingsDraft(plugin: PluginInfo): Record<string, unknown> {
@@ -114,22 +155,32 @@ function isDirty(plugin: PluginInfo): boolean {
 
 function flash(message: string): void {
   notice.value = message
-  window.setTimeout(() => {
+  window.clearTimeout(noticeTimer)
+  noticeTimer = window.setTimeout(() => {
     if (notice.value === message) notice.value = ''
-  }, 2600)
+  }, 2800)
 }
 
 function pluginStatus(plugin: PluginInfo): { label: string; tone: Tone } {
-  if (plugin.error) return { label: '配置错误', tone: 'bad' }
-  if (plugin.needsPermission) return { label: '缺少权限', tone: 'warn' }
+  if (plugin.error) return { label: '加载失败', tone: 'bad' }
+  if (plugin.needsPermission) return { label: '待授权', tone: 'warn' }
   if (plugin.enabled) return { label: '已启用', tone: 'on' }
-  return { label: '未启用', tone: 'off' }
+  return { label: '已停用', tone: 'off' }
+}
+
+function needsAttention(plugin: PluginInfo): boolean {
+  const update = updateFor(plugin)
+  return (
+    Boolean(plugin.error) ||
+    plugin.needsPermission ||
+    Boolean(update?.updateAvailable && !update.compatible)
+  )
 }
 
 function toggleLabel(plugin: PluginInfo): string {
-  if (plugin.error) return '配置错误'
-  if (plugin.enabled && !plugin.needsPermission) return '禁用'
-  return plugin.needsPermission ? '重新授权' : '启用'
+  if (plugin.error) return '加载失败'
+  if (plugin.enabled && !plugin.needsPermission) return '停用'
+  return plugin.needsPermission ? '授权并启用' : '启用'
 }
 
 function compareVersion(left: string, right: string): number {
@@ -161,34 +212,62 @@ function updateTone(plugin: PluginInfo): string {
   return 'is-current'
 }
 
-function updateLabel(plugin: PluginInfo): string {
+function updateShortLabel(plugin: PluginInfo): string {
+  const status = updateFor(plugin)
+  if (!status) return ''
+  if (status.error) return '更新源不可用'
+  if (status.updateAvailable && !status.compatible) return `需文溯 ${status.minAppVersion}`
+  if (status.updateAvailable) return '可更新'
+  return ''
+}
+
+function updateDetailLabel(plugin: PluginInfo): string {
   const status = updateFor(plugin)
   if (!status) return ''
   if (status.error) return '更新源不可用'
   if (status.updateAvailable && !status.compatible) {
     return `v${status.latestVersion} 需要文溯 ${status.minAppVersion}`
   }
-  if (status.updateAvailable) return `可更新 v${status.currentVersion} → v${status.latestVersion}`
+  if (status.updateAvailable) return `可更新至 v${status.latestVersion}`
   return `已是最新 v${status.currentVersion}`
+}
+
+function updateSourceHost(source: string): string {
+  try {
+    return new URL(source).host
+  } catch {
+    return source
+  }
 }
 
 function pruneUpdateStatuses(): void {
   for (const status of Object.values(updateStatuses)) {
     const plugin = plugins.items.find((item) => item.id === status.id)
-    if (!plugin || plugin.version !== status.currentVersion) delete updateStatuses[status.id]
+    if (!plugin || plugin.version !== status.currentVersion || plugin.registry !== status.source) {
+      delete updateStatuses[status.id]
+    }
   }
 }
 
-function isExample(plugin: PluginInfo): boolean {
+function isLegacyExample(plugin: PluginInfo): boolean {
   return plugin.id.startsWith('example.')
 }
 
-function pluginGlyph(plugin: PluginInfo) {
-  if (plugin.id === 'jiangshan.atlas') return MapIcon
-  if (plugin.id.includes('word-count')) return Type
-  if (plugin.id.includes('heading')) return Heading1
-  if (plugin.id.includes('link')) return Link2
-  return Puzzle
+function avatarTone(plugin: PluginInfo): string {
+  let hash = 0
+  for (const char of plugin.id) hash = (hash * 31 + (char.codePointAt(0) || 0)) >>> 0
+  return `is-tone-${hash % 5}`
+}
+
+function pluginInitial(plugin: PluginInfo): string {
+  return Array.from(plugin.name.trim())[0] || '?'
+}
+
+function pluginKind(plugin: PluginInfo): string {
+  if (plugin.commands.length && plugin.panels.length) return '命令 + 面板'
+  if (plugin.commands.length) return '命令'
+  if (plugin.panels.length) return '面板'
+  return '插件'
 }
 
 async function resolveAsset(plugin: PluginInfo, value: string): Promise<string> {
@@ -208,46 +287,120 @@ async function resolveAssets(): Promise<void> {
       if (url) screenshots.push(url)
     }
     assets[plugin.id] = { icon, screenshots }
+    const current = shotIndexes[plugin.id] || 0
+    shotIndexes[plugin.id] = Math.max(0, Math.min(current, screenshots.length - 1))
   }
 }
 
+function iconFailed(id: string): void {
+  if (assets[id]) assets[id].icon = ''
+}
+
+function shotFailed(id: string, index: number): void {
+  const entry = assets[id]
+  if (!entry || !entry.screenshots[index]) return
+  entry.screenshots.splice(index, 1)
+  shotIndexes[id] = Math.max(0, Math.min(shotIndexes[id] || 0, entry.screenshots.length - 1))
+}
+
 const selected = computed(() => plugins.items.find((plugin) => plugin.id === selectedId.value) || null)
-const selectedShot = computed(() => {
+const selectedShots = computed(() => {
   const plugin = selected.value
-  if (!plugin) return ''
-  return assets[plugin.id]?.screenshots[0] || ''
+  return plugin ? assets[plugin.id]?.screenshots || [] : []
+})
+const activeShotIndex = computed(() => {
+  const plugin = selected.value
+  if (!plugin) return 0
+  const index = shotIndexes[plugin.id] || 0
+  return Math.min(index, Math.max(0, selectedShots.value.length - 1))
 })
 const selectedUpdate = computed(() => (selected.value ? updateFor(selected.value) : undefined))
 
+function stepShot(delta: number): void {
+  const plugin = selected.value
+  if (!plugin || selectedShots.value.length < 2) return
+  shotIndexes[plugin.id] = (activeShotIndex.value + delta + selectedShots.value.length) % selectedShots.value.length
+}
+
+function setShot(index: number): void {
+  const plugin = selected.value
+  if (!plugin) return
+  shotIndexes[plugin.id] = index
+}
+
+const catalogPlugins = computed(() => plugins.items.filter((plugin) => !isLegacyExample(plugin)))
 const activePlugins = computed(() =>
-  plugins.items.filter((plugin) => plugin.enabled && !plugin.error && !plugin.needsPermission),
+  catalogPlugins.value.filter((plugin) => plugin.enabled && !plugin.error && !plugin.needsPermission),
 )
 const enabledCount = computed(() => activePlugins.value.length)
-const commandCount = computed(() => activePlugins.value.reduce((sum, plugin) => sum + plugin.commands.length, 0))
-const panelCount = computed(() => activePlugins.value.reduce((sum, plugin) => sum + plugin.panels.length, 0))
+const commandCount = computed(() =>
+  catalogPlugins.value.reduce((sum, plugin) => sum + plugin.commands.length, 0),
+)
+const panelCount = computed(() =>
+  catalogPlugins.value.reduce((sum, plugin) => sum + plugin.panels.length, 0),
+)
+const legacyExamples = computed(() => plugins.items.filter(isLegacyExample))
+const updateAvailableCount = computed(
+  () =>
+    Object.values(updateStatuses).filter(
+      (status) =>
+        catalogPlugins.value.some((plugin) => plugin.id === status.id) &&
+        status.updateAvailable &&
+        status.compatible,
+    ).length,
+)
+
+function canOpenPanel(plugin: PluginInfo | null): boolean {
+  return Boolean(
+    plugin &&
+      plugin.enabled &&
+      !plugin.error &&
+      !plugin.needsPermission &&
+      plugin.panels.some(panelOpenable),
+  )
+}
+
+function openPanel(plugin: PluginInfo, panel: PluginPanel): void {
+  if (!canOpenPanel(plugin) || !panelOpenable(panel)) return
+  panelPreview.value = { plugin, panel }
+}
+
+function openFirstPanel(plugin: PluginInfo): void {
+  const panel = plugin.panels.find(panelOpenable)
+  if (panel) openPanel(plugin, panel)
+}
 
 const filterOptions = computed<Array<{ key: FilterKey; label: string; count: number }>>(() => {
   const options: Array<{ key: FilterKey; label: string; count: number }> = [
-    { key: 'all', label: '全部', count: plugins.items.length },
+    { key: 'all', label: '全部', count: catalogPlugins.value.length },
+    { key: 'enabled', label: '已启用', count: enabledCount.value },
+    { key: 'attention', label: '需处理', count: catalogPlugins.value.filter(needsAttention).length },
+    { key: 'updates', label: '可更新', count: updateAvailableCount.value },
     {
-      key: 'enabled',
-      label: '已启用',
-      count: plugins.items.filter((plugin) => plugin.enabled && !plugin.error && !plugin.needsPermission).length,
+      key: 'panels',
+      label: '有面板',
+      count: catalogPlugins.value.filter((plugin) => plugin.panels.length > 0).length,
     },
-    { key: 'panels', label: '有面板', count: plugins.items.filter((plugin) => plugin.panels.length > 0).length },
-    { key: 'examples', label: '示例', count: plugins.items.filter((plugin) => isExample(plugin)).length },
+    { key: 'legacy', label: '旧示例', count: legacyExamples.value.length },
   ]
   return options.filter((option) => option.key === 'all' || option.count > 0)
 })
 
 const filteredPlugins = computed(() => {
   const keyword = query.value.trim().toLowerCase()
-  return plugins.items.filter((plugin) => {
+  const source = filter.value === 'legacy' ? legacyExamples.value : catalogPlugins.value
+  return source.filter((plugin) => {
     if (filter.value === 'enabled' && !(plugin.enabled && !plugin.error && !plugin.needsPermission)) return false
+    if (filter.value === 'attention' && !needsAttention(plugin)) return false
+    if (filter.value === 'updates' && !(updateFor(plugin)?.updateAvailable && updateFor(plugin)?.compatible)) return false
     if (filter.value === 'panels' && !plugin.panels.length) return false
-    if (filter.value === 'examples' && !isExample(plugin)) return false
     if (!keyword) return true
-    return [plugin.name, plugin.id, plugin.author, plugin.description, ...plugin.features]
+    const permissionText = plugin.permissions.map(permissionLabel).join(' ')
+    const entryText = [
+      ...plugin.commands.flatMap((command) => [command.title, command.description]),
+      ...plugin.panels.map((panel) => panel.title),
+    ].join(' ')
+    return [plugin.name, plugin.id, plugin.author, plugin.description, ...plugin.features, permissionText, entryText]
       .join(' ')
       .toLowerCase()
       .includes(keyword)
@@ -256,32 +409,64 @@ const filteredPlugins = computed(() => {
 
 function ensureSelection(): void {
   const visible = filteredPlugins.value
-  if (visible.some((plugin) => plugin.id === selectedId.value)) return
-  const atlas = visible.find((plugin) => plugin.id === 'jiangshan.atlas')
-  selectedId.value = (atlas || visible[0])?.id || ''
+  if (!visible.some((plugin) => plugin.id === selectedId.value)) {
+    selectedId.value = visible[0]?.id || ''
+  }
+  void nextTick(revealSelectedRow)
+}
+
+function revealSelectedRow(): void {
+  const list = document.querySelector<HTMLElement>('.plugin-rail-list')
+  const row = list?.querySelector<HTMLElement>('.plugin-row.is-active')
+  if (!list || !row) return
+  const listRect = list.getBoundingClientRect()
+  const rowRect = row.getBoundingClientRect()
+  if (rowRect.top < listRect.top) {
+    list.scrollTop -= listRect.top - rowRect.top + 4
+  } else if (rowRect.bottom > listRect.bottom) {
+    list.scrollTop += rowRect.bottom - listRect.bottom + 4
+  }
 }
 
 function select(id: string): void {
   selectedId.value = id
   uninstallArmed.value = ''
+  legacyArmed.value = false
+}
+
+function clearFilters(): void {
+  query.value = ''
+  filter.value = 'all'
+}
+
+function showLegacyExamples(): void {
+  filter.value = 'legacy'
+  legacyArmed.value = false
 }
 
 watch([query, filter], () => {
   ensureSelection()
 })
 
-// 窄窗时左栏变成横向列表；默认选中的江山时序在第三位，需要滚进可视区。
-watch(selectedId, () => {
-  void nextTick(() => {
-    document
-      .querySelector<HTMLElement>('.plugin-row.is-active')
-      ?.scrollIntoView({ block: 'nearest', inline: 'center' })
-  })
+watch(selectedId, (id) => {
+  panelPreview.value = null
+  uninstallArmed.value = ''
+  if (id) window.localStorage.setItem(SELECTED_KEY, id)
+  void nextTick(revealSelectedRow)
 })
+
+watch(
+  () => plugins.items.map((plugin) => plugin.id).join('|'),
+  () => {
+    pruneUpdateStatuses()
+    ensureSelection()
+  },
+)
 
 async function refresh(): Promise<void> {
   busy.value = 'refresh'
   actionError.value = ''
+  legacyArmed.value = false
   try {
     await loadPlugins(true)
     for (const plugin of plugins.items) resetDraft(plugin)
@@ -432,7 +617,7 @@ async function toggle(plugin: PluginInfo): Promise<void> {
   actionError.value = ''
   try {
     const next = await setPluginEnabled(plugin, !plugin.enabled || plugin.needsPermission)
-    flash(next.enabled ? `已启用「${next.name}」` : `已禁用「${next.name}」`)
+    flash(next.enabled ? `已启用「${next.name}」` : `已停用「${next.name}」`)
   } catch (cause) {
     actionError.value = api.errorText(cause)
   } finally {
@@ -461,8 +646,34 @@ async function remove(plugin: PluginInfo): Promise<void> {
     await uninstallPlugin(plugin.id)
     delete updateStatuses[plugin.id]
     uninstallArmed.value = ''
+    panelPreview.value = null
     flash(`已卸载「${plugin.name}」`)
     ensureSelection()
+  } catch (cause) {
+    actionError.value = api.errorText(cause)
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function removeLegacyExamples(): Promise<void> {
+  if (!legacyArmed.value) {
+    legacyArmed.value = true
+    return
+  }
+  const targets = [...legacyExamples.value]
+  if (!targets.length) return
+  busy.value = 'legacy'
+  actionError.value = ''
+  try {
+    for (const plugin of targets) await uninstallPlugin(plugin.id)
+    await loadPlugins(true)
+    for (const plugin of plugins.items) resetDraft(plugin)
+    await resolveAssets()
+    legacyArmed.value = false
+    if (!legacyExamples.value.length) filter.value = 'all'
+    ensureSelection()
+    flash(`已清理 ${targets.length} 个旧版内置示例。`)
   } catch (cause) {
     actionError.value = api.errorText(cause)
   } finally {
@@ -506,31 +717,41 @@ function setValue(plugin: PluginInfo, setting: PluginSetting, value: unknown): v
   settingsDraft(plugin)[setting.key] = value
 }
 
+function closeMore(event: MouseEvent): void {
+  ;(event.currentTarget as HTMLElement | null)?.closest('details')?.removeAttribute('open')
+}
+
+function onViewportResize(): void {
+  window.requestAnimationFrame(revealSelectedRow)
+}
+
 onMounted(() => {
+  window.addEventListener('resize', onViewportResize)
   void refresh()
 })
-</script>
 
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', onViewportResize)
+  window.clearTimeout(noticeTimer)
+})
+</script>
 <template>
   <div class="plugins-page">
     <header class="plugins-head">
       <div class="plugins-heading">
         <h1>插件</h1>
         <p>
-          {{ plugins.items.length }} 个已安装 · {{ enabledCount }} 个已启用 ·
-          {{ commandCount }} 个命令 · {{ panelCount }} 个面板
+          {{ catalogPlugins.length }} 个插件 · {{ enabledCount }} 个已启用 · {{ commandCount }} 个命令、{{ panelCount }}
+          个面板
+          <template v-if="updateAvailableCount"> · {{ updateAvailableCount }} 个可更新</template>
         </p>
       </div>
       <div class="plugins-actions">
-        <button type="button" class="prod-btn" :disabled="busy === 'install'" @click="installExamples">
-          <LoaderCircle v-if="busy === 'install'" :size="13" class="plugin-spin" />
-          <PackagePlus v-else :size="13" /> 安装内置插件
-        </button>
         <button
           type="button"
-          class="prod-btn"
+          class="prod-btn is-primary"
           :disabled="busy === 'install-zip'"
-          title="选择 ZIP 安装或更新；同目录有 .sha256 时会先校验"
+          title="选择 ZIP 安装或更新；同目录有 .sha256 时先校验"
           @click="installFromZip()"
         >
           <LoaderCircle v-if="busy === 'install-zip'" :size="13" class="plugin-spin" />
@@ -545,20 +766,40 @@ onMounted(() => {
         >
           <LoaderCircle v-if="busy === 'updates'" :size="13" class="plugin-spin" />
           <RefreshCw v-else :size="13" /> 检查更新
+          <span v-if="updateAvailableCount" class="plugins-action-badge">{{ updateAvailableCount }}</span>
         </button>
-        <button type="button" class="prod-btn is-icon" title="打开插件目录" @click="openFolder">
-          <FolderOpen :size="14" />
-        </button>
-        <button type="button" class="prod-btn is-icon" title="重新扫描" :disabled="busy === 'refresh'" @click="refresh">
-          <LoaderCircle v-if="busy === 'refresh'" :size="13" class="plugin-spin" />
+        <button
+          type="button"
+          class="prod-btn is-icon"
+          title="重新扫描插件目录"
+          :disabled="busy === 'refresh'"
+          @click="refresh"
+        >
+          <LoaderCircle v-if="busy === 'refresh'" :size="14" class="plugin-spin" />
           <RefreshCw v-else :size="14" />
         </button>
+        <details class="plugins-more">
+          <summary title="更多操作" aria-label="更多操作"><MoreHorizontal :size="16" /></summary>
+          <div class="plugins-more-menu">
+            <button
+              type="button"
+              :disabled="busy === 'install'"
+              @click="installExamples(); closeMore($event)"
+            >
+              <PackagePlus :size="13" /> 恢复内置插件
+            </button>
+            <button type="button" @click="openFolder(); closeMore($event)">
+              <FolderOpen :size="13" /> 打开插件目录
+            </button>
+          </div>
+        </details>
       </div>
     </header>
 
-    <p v-if="notice" class="plugins-notice">{{ notice }}</p>
-    <p v-if="actionError" class="plugins-error">{{ actionError }}</p>
-    <p v-else-if="plugins.error" class="plugins-error">{{ plugins.error }}</p>
+    <p v-if="notice" class="plugins-notice" role="status">{{ notice }}</p>
+    <p v-if="actionError" class="plugins-error" role="alert">{{ actionError }}</p>
+    <p v-else-if="plugins.error" class="plugins-error" role="alert">{{ plugins.error }}</p>
+
     <div v-if="pendingDowngrade" class="plugins-downgrade">
       <p>{{ pendingDowngrade.message }}</p>
       <div>
@@ -580,6 +821,7 @@ onMounted(() => {
         </button>
       </div>
     </div>
+
     <div v-if="pendingPermissionChange" class="plugins-permission-change">
       <p>
         <b>「{{ pendingPermissionChange.name }}」{{ pendingPermissionChange.from }} → {{ pendingPermissionChange.to }}</b>
@@ -627,30 +869,67 @@ onMounted(() => {
       </div>
     </div>
 
-    <div v-if="plugins.loading && !plugins.items.length" class="plugins-empty">
-      <LoaderCircle :size="16" class="plugin-spin" /> 正在读取插件…
+    <div v-if="legacyExamples.length" class="plugins-legacy">
+      <div>
+        <b>发现 {{ legacyExamples.length }} 个旧版内置示例</b>
+        <p>已从主列表隔离，避免与正式插件混排；保留不影响使用，也可以一次清理。</p>
+      </div>
+      <div class="plugins-legacy-actions">
+        <button type="button" class="prod-btn is-small" :disabled="busy === 'legacy'" @click="showLegacyExamples">
+          查看
+        </button>
+        <button
+          v-if="!legacyArmed"
+          type="button"
+          class="prod-btn is-small"
+          :disabled="busy === 'legacy'"
+          @click="removeLegacyExamples"
+        >
+          清理旧示例
+        </button>
+        <template v-else>
+          <button type="button" class="prod-btn is-small is-danger" :disabled="busy === 'legacy'" @click="removeLegacyExamples">
+            <LoaderCircle v-if="busy === 'legacy'" :size="12" class="plugin-spin" />
+            确认卸载 {{ legacyExamples.length }} 个
+          </button>
+          <button type="button" class="prod-btn is-small" @click="legacyArmed = false">取消</button>
+        </template>
+      </div>
+    </div>
+
+    <div v-if="plugins.loading && !plugins.items.length" class="plugins-loading">
+      <LoaderCircle :size="17" class="plugin-spin" /> 正在读取插件…
     </div>
     <div v-else-if="!plugins.items.length" class="plugins-empty">
-      <Puzzle :size="22" />
+      <Puzzle :size="24" />
       <b>还没有插件</b>
-      <p>安装内置插件、从 ZIP 安装，或把插件目录放进插件文件夹后点右上角的「重新扫描」。</p>
-      <button type="button" class="prod-btn is-primary" :disabled="busy === 'install'" @click="installExamples">
-        <PackagePlus :size="13" /> 安装内置插件
-      </button>
+      <p>从 ZIP 安装第三方插件，或恢复随文溯提供的江山时序。</p>
+      <div class="plugins-empty-actions">
+        <button type="button" class="prod-btn is-primary" :disabled="busy === 'install'" @click="installExamples">
+          <PackagePlus :size="13" /> 恢复内置插件
+        </button>
+        <button type="button" class="prod-btn" :disabled="busy === 'install-zip'" @click="installFromZip()">
+          <Upload :size="13" /> 从 ZIP 安装
+        </button>
+      </div>
     </div>
 
     <div v-else class="plugins-workbench">
-      <aside class="plugin-rail">
+      <aside class="plugin-rail" aria-label="已安装插件">
         <div class="plugin-rail-search">
           <Search :size="13" />
-          <input v-model="query" type="search" placeholder="搜索插件、作者或功能" />
+          <input v-model="query" type="search" placeholder="搜索插件、作者或能力" aria-label="搜索插件" />
+          <button v-if="query" type="button" class="plugin-rail-clear" title="清空搜索" @click="query = ''">
+            <X :size="12" />
+          </button>
         </div>
-        <div class="plugin-rail-filters">
+        <div class="plugin-rail-filters" role="group" aria-label="筛选插件">
           <button
             v-for="option in filterOptions"
             :key="option.key"
             type="button"
             :class="{ 'is-active': filter === option.key }"
+            :aria-pressed="filter === option.key"
             @click="filter = option.key"
           >
             {{ option.label }} <b>{{ option.count }}</b>
@@ -663,66 +942,162 @@ onMounted(() => {
             type="button"
             class="plugin-row"
             :class="{ 'is-active': plugin.id === selectedId }"
+            :aria-current="plugin.id === selectedId ? 'true' : undefined"
             @click="select(plugin.id)"
           >
-            <span class="plugin-avatar is-small">
-              <img v-if="assets[plugin.id]?.icon" :src="assets[plugin.id].icon" alt="" />
-              <component :is="pluginGlyph(plugin)" v-else :size="15" />
+            <span class="plugin-avatar is-small" :class="avatarTone(plugin)">
+              <img
+                v-if="assets[plugin.id]?.icon"
+                :src="assets[plugin.id].icon"
+                alt=""
+                @error="iconFailed(plugin.id)"
+              />
+              <span v-else class="plugin-avatar-letter">{{ pluginInitial(plugin) }}</span>
             </span>
             <span class="plugin-row-body">
-              <span class="plugin-row-title">{{ plugin.name }} <em>v{{ plugin.version || '?' }}</em></span>
-              <span class="plugin-row-desc">{{ plugin.description || '没有描述' }}</span>
-              <span v-if="updateStatuses[plugin.id]" class="plugin-update-tag" :class="updateTone(plugin)">
-                {{ updateLabel(plugin) }}
+              <span class="plugin-row-title">
+                <span class="plugin-row-name">{{ plugin.name }}</span>
+                <em>v{{ plugin.version || '?' }}</em>
               </span>
-              <span v-if="isExample(plugin)" class="plugin-tag">示例</span>
+              <span class="plugin-row-desc">
+                {{ plugin.error ? '插件清单无法读取，点开查看原因。' : plugin.description || '没有写描述' }}
+              </span>
+              <span class="plugin-row-tags">
+                <span class="plugin-status" :class="`is-${pluginStatus(plugin).tone}`">
+                  {{ pluginStatus(plugin).label }}
+                </span>
+                <span v-if="isLegacyExample(plugin)" class="plugin-chip is-muted">旧示例</span>
+                <span v-else-if="!plugin.error" class="plugin-chip is-muted">{{ pluginKind(plugin) }}</span>
+                <span
+                  v-if="updateShortLabel(plugin)"
+                  class="plugin-chip"
+                  :class="updateTone(plugin) === 'is-warn' ? 'is-warn' : 'is-new'"
+                >
+                  {{ updateShortLabel(plugin) }}
+                </span>
+              </span>
             </span>
-            <span class="plugin-status-dot" :class="`is-${pluginStatus(plugin).tone}`" :title="pluginStatus(plugin).label" />
           </button>
-          <p v-if="!filteredPlugins.length" class="plugin-rail-empty">没有匹配的插件。</p>
+          <p v-if="!filteredPlugins.length" class="plugin-rail-empty">
+            没有匹配的插件。
+            <button type="button" @click="clearFilters">清除筛选</button>
+          </p>
         </div>
-        <p class="plugin-rail-hint">运行入口在笔记标题下方的「插件」菜单。</p>
+        <p class="plugin-rail-hint">运行入口在笔记标题下方的「插件」菜单；有面板的插件可以直接打开。</p>
       </aside>
 
       <section v-if="selected" class="plugin-detail">
         <header class="plugin-detail-head">
-          <span class="plugin-avatar is-large">
-            <img v-if="assets[selected.id]?.icon" :src="assets[selected.id].icon" alt="" />
-            <component :is="pluginGlyph(selected)" v-else :size="24" />
+          <span class="plugin-avatar is-large" :class="avatarTone(selected)">
+            <img
+              v-if="assets[selected.id]?.icon"
+              :src="assets[selected.id].icon"
+              alt=""
+              @error="iconFailed(selected.id)"
+            />
+            <span v-else class="plugin-avatar-letter">{{ pluginInitial(selected) }}</span>
           </span>
           <div class="plugin-detail-title">
-            <h2>{{ selected.name }} <em>v{{ selected.version || '?' }}</em></h2>
-            <p>
-              <span>{{ selected.author || selected.id }}</span>
-              <span class="plugin-state" :class="`is-${pluginStatus(selected).tone}`">
+            <div class="plugin-title-line">
+              <h2>{{ selected.name }}</h2>
+              <span class="plugin-version">v{{ selected.version || '?' }}</span>
+            </div>
+            <div class="plugin-meta">
+              <span v-if="selected.author">{{ selected.author }}</span>
+              <span class="plugin-status" :class="`is-${pluginStatus(selected).tone}`">
                 {{ pluginStatus(selected).label }}
               </span>
-              <span v-if="isExample(selected)" class="plugin-tag">示例</span>
-            </p>
+              <span v-if="isLegacyExample(selected)" class="plugin-chip is-muted">旧示例</span>
+            </div>
           </div>
           <div class="plugin-detail-actions">
+            <button
+              v-if="canOpenPanel(selected)"
+              type="button"
+              class="prod-btn is-small is-primary"
+              @click="openFirstPanel(selected)"
+            >
+              <PanelTop :size="13" /> 打开面板
+            </button>
             <button
               v-if="!selected.error"
               type="button"
               class="prod-btn is-small"
-              :class="{ 'is-primary': !selected.enabled || selected.needsPermission }"
+              :class="{ 'is-primary': !canOpenPanel(selected) && (!selected.enabled || selected.needsPermission) }"
               :disabled="busy === selected.id"
               @click="toggle(selected)"
             >
               <LoaderCircle v-if="busy === selected.id" :size="12" class="plugin-spin" />
               {{ toggleLabel(selected) }}
             </button>
+          </div>
+        </header>
+
+        <p v-if="!selected.error" class="plugin-detail-desc">{{ selected.description || '这个插件没有写描述。' }}</p>
+        <p v-if="!selected.error && isLegacyExample(selected)" class="plugin-legacy-note">
+          这是旧版内置示例，仍然可用，但已不再随应用安装；可以在「旧示例」筛选或上方提示条里清理。
+        </p>
+
+        <div
+          v-if="!selected.error && (selected.homepage || selected.repository || selected.license)"
+          class="plugin-links"
+        >
+          <button v-if="selected.homepage" type="button" @click="openLink(selected.homepage)">
+            <Globe :size="13" /> 官网
+          </button>
+          <button v-if="selected.repository" type="button" @click="openLink(selected.repository)">
+            <Github :size="13" /> 开源仓库
+          </button>
+          <span v-if="selected.license" class="plugin-license" :title="'许可证以仓库 LICENSE 为准'">
+            <Scale :size="12" /> {{ selected.license }}
+          </span>
+        </div>
+
+        <div
+          v-if="!selected.error && selectedUpdate && (selectedUpdate.updateAvailable || selectedUpdate.error)"
+          class="plugin-update"
+          :class="updateTone(selected)"
+        >
+          <div class="plugin-update-head">
+            <div>
+              <b>{{ updateDetailLabel(selected) }}</b>
+              <small>{{ updateSourceHost(selectedUpdate.source) }}</small>
+            </div>
             <button
-              v-if="selected.previousVersion"
+              v-if="selectedUpdate.updateAvailable && selectedUpdate.compatible && selectedUpdate.zip"
               type="button"
               class="prod-btn is-small"
-              :disabled="busy === `rollback:${selected.id}`"
-              title="切换回隐藏保存的上一版；启用状态、权限和设置保留"
-              @click="rollback(selected)"
+              title="在系统浏览器下载 ZIP，下载后回到这里安装"
+              @click="openLink(selectedUpdate.zip)"
             >
-              <LoaderCircle v-if="busy === `rollback:${selected.id}`" :size="12" class="plugin-spin" />
-              <RotateCcw v-else :size="12" />
-              {{ rollbackLabel(selected) }}
+              <Globe :size="12" /> 下载安装包
+            </button>
+          </div>
+          <p v-if="selectedUpdate.error" class="plugin-update-error">{{ selectedUpdate.error }}</p>
+          <p v-else-if="!selectedUpdate.compatible">
+            新版要求文溯 {{ selectedUpdate.minAppVersion }} 或更高；当前宿主暂不能安装。
+          </p>
+          <p v-else>下载后在「安装插件」中选择 ZIP；同目录有 .sha256 时会先校验。</p>
+        </div>
+        <p v-else-if="!selected.error && selectedUpdate" class="plugin-update-current">
+          更新源 {{ updateSourceHost(selectedUpdate.source) }} · {{ updateDetailLabel(selected) }}
+        </p>
+
+        <div v-if="selected.error" class="plugin-error-state" role="alert">
+          <CircleAlert :size="18" />
+          <div class="plugin-error-body">
+            <b>插件加载失败</b>
+            <p>{{ selected.error }}</p>
+            <small>文件仍保留在插件目录。修复 plugin.json 或目录结构后重新扫描；也可以直接卸载。</small>
+            <code>{{ selected.path }}</code>
+          </div>
+          <div class="plugin-error-actions">
+            <button type="button" class="prod-btn is-small is-primary" :disabled="busy === 'refresh'" @click="refresh">
+              <LoaderCircle v-if="busy === 'refresh'" :size="12" class="plugin-spin" />
+              <RefreshCw v-else :size="12" /> 重新扫描
+            </button>
+            <button type="button" class="prod-btn is-small" @click="openFolder">
+              <FolderOpen :size="12" /> 打开目录
             </button>
             <template v-if="uninstallArmed === selected.id">
               <button
@@ -731,71 +1106,16 @@ onMounted(() => {
                 :disabled="busy === `remove:${selected.id}`"
                 @click="remove(selected)"
               >
+                <LoaderCircle v-if="busy === `remove:${selected.id}`" :size="12" class="plugin-spin" />
                 确认卸载
               </button>
               <button type="button" class="prod-btn is-small" @click="uninstallArmed = ''">取消</button>
             </template>
-            <button
-              v-else
-              type="button"
-              class="plugin-icon-btn"
-              title="卸载这个插件"
-              @click="uninstallArmed = selected.id"
-            >
-              <Trash2 :size="14" />
+            <button v-else type="button" class="prod-btn is-small" @click="uninstallArmed = selected.id">
+              <Trash2 :size="12" /> 卸载
             </button>
           </div>
-        </header>
-
-        <p class="plugin-detail-desc">{{ selected.description || '这个插件没有写描述。' }}</p>
-        <p v-if="isExample(selected)" class="plugin-example-note">
-          内置示例：用来演示插件 Worker 的只读命令接口，可以关掉，也可以照着写自己的插件。
-        </p>
-
-        <div v-if="selected.homepage || selected.repository || selected.license" class="plugin-links">
-          <button v-if="selected.homepage" type="button" @click="openLink(selected.homepage)">
-            <Globe :size="13" /> 官网
-          </button>
-          <button v-if="selected.repository" type="button" @click="openLink(selected.repository)">
-            <Github :size="13" /> 开源仓库
-          </button>
-          <span v-if="selected.license" class="plugin-license"><Scale :size="12" /> {{ selected.license }}</span>
         </div>
-        <p v-if="selected.license" class="plugin-license-note">
-          许可证以仓库 LICENSE 为准；站点内第三方数据可能另有限制。
-        </p>
-
-        <div v-if="selectedUpdate" class="plugin-update" :class="updateTone(selected)">
-          <div class="plugin-update-head">
-            <div>
-              <b>{{ updateLabel(selected) }}</b>
-              <small>更新源：{{ selectedUpdate.source }}</small>
-            </div>
-            <button
-              v-if="selectedUpdate.updateAvailable && selectedUpdate.zip"
-              type="button"
-              class="prod-btn is-small"
-              title="在系统浏览器下载 ZIP，下载后回到这里安装"
-              @click="openLink(selectedUpdate.zip)"
-            >
-              <Globe :size="12" /> 打开下载包
-            </button>
-          </div>
-          <p v-if="selectedUpdate.error" class="plugin-update-error">{{ selectedUpdate.error }}</p>
-          <p v-else-if="selectedUpdate.updateAvailable && !selectedUpdate.compatible">
-            新版要求文溯 {{ selectedUpdate.minAppVersion }} 或更高；当前宿主暂不能安装。
-          </p>
-          <p v-else-if="selectedUpdate.updateAvailable">
-            这里只检查版本，不会自动下载或安装；下载 ZIP 后从上方「从 ZIP 安装」更新。
-          </p>
-          <p v-else>当前版本与更新源一致。</p>
-        </div>
-
-        <figure v-if="selectedShot" class="plugin-shot">
-          <img :src="selectedShot" :alt="`${selected.name} 截图`" loading="lazy" />
-        </figure>
-
-        <p v-if="selected.error" class="plugin-detail-error">{{ selected.error }}</p>
 
         <template v-else>
           <section v-if="selected.features.length" class="plugin-section">
@@ -808,30 +1128,83 @@ onMounted(() => {
             </ul>
           </section>
 
-          <section class="plugin-section">
+          <figure v-if="selectedShots.length" class="plugin-gallery">
+            <div class="plugin-gallery-stage">
+              <img
+                :src="selectedShots[activeShotIndex]"
+                :alt="`${selected.name} 截图 ${activeShotIndex + 1}`"
+                loading="lazy"
+                @error="shotFailed(selected.id, activeShotIndex)"
+              />
+              <button
+                v-if="selectedShots.length > 1"
+                type="button"
+                class="plugin-gallery-nav is-prev"
+                aria-label="上一张截图"
+                @click="stepShot(-1)"
+              >
+                <ChevronLeft :size="16" />
+              </button>
+              <button
+                v-if="selectedShots.length > 1"
+                type="button"
+                class="plugin-gallery-nav is-next"
+                aria-label="下一张截图"
+                @click="stepShot(1)"
+              >
+                <ChevronRight :size="16" />
+              </button>
+              <span v-if="selectedShots.length > 1" class="plugin-gallery-count">
+                {{ activeShotIndex + 1 }} / {{ selectedShots.length }}
+              </span>
+            </div>
+            <div v-if="selectedShots.length > 1" class="plugin-gallery-thumbs">
+              <button
+                v-for="(shot, index) in selectedShots"
+                :key="shot"
+                type="button"
+                :class="{ 'is-active': index === activeShotIndex }"
+                :aria-label="`查看第 ${index + 1} 张截图`"
+                @click="setShot(index)"
+              >
+                <img :src="shot" alt="" />
+              </button>
+            </div>
+          </figure>
+
+          <section v-if="selected.commands.length || selected.panels.length" class="plugin-section">
             <h3>使用方式</h3>
-            <div class="plugin-usage-list">
-              <div v-for="command in selected.commands" :key="command.id" class="plugin-usage-row">
-                <span class="plugin-usage-icon"><Puzzle :size="14" /></span>
-                <div>
-                  <b>
-                    {{ command.title }}
-                    <em v-if="command.primary" class="plugin-badge">主操作</em>
-                    <em v-if="command.when === 'history'" class="plugin-badge is-muted">仅历史笔记</em>
-                  </b>
-                  <small v-if="command.description">{{ command.description }}</small>
+            <div class="plugin-entry-list">
+              <div v-for="command in selected.commands" :key="command.id" class="plugin-entry">
+                <span class="plugin-entry-icon"><Zap :size="14" /></span>
+                <div class="plugin-entry-body">
+                  <div class="plugin-entry-title">
+                    <b>{{ command.title }}</b>
+                    <em v-if="command.primary" class="plugin-chip is-on">主操作</em>
+                    <em v-if="command.when === 'history'" class="plugin-chip is-muted">仅历史笔记</em>
+                  </div>
+                  <p v-if="command.description">{{ command.description }}</p>
+                  <small class="plugin-entry-note">{{ commandEntryText(command) }}</small>
                 </div>
               </div>
-              <div v-for="panel in selected.panels" :key="panel.id" class="plugin-usage-row">
-                <span class="plugin-usage-icon"><PanelTop :size="14" /></span>
-                <div>
-                  <b>{{ panel.title }} <em class="plugin-badge">面板</em></b>
-                  <small>{{ panel.width }}×{{ panel.height }} · {{ panel.local ? '本地站点' : panelHost(panel) }}</small>
-                  <small v-if="panel.capabilities?.length" class="is-hint">
-                    能力：{{ panel.capabilities.join(' · ') }}
-                  </small>
-                  <small class="is-hint">{{ panelUsage(panel) }}</small>
+              <div v-for="panel in selected.panels" :key="panel.id" class="plugin-entry">
+                <span class="plugin-entry-icon"><PanelTop :size="14" /></span>
+                <div class="plugin-entry-body">
+                  <div class="plugin-entry-title">
+                    <b>{{ panel.title }}</b>
+                    <em class="plugin-chip">面板</em>
+                  </div>
+                  <small class="plugin-entry-note">{{ panelEntryText(panel) }}</small>
                 </div>
+                <button
+                  v-if="panelOpenable(panel)"
+                  type="button"
+                  class="prod-btn is-small"
+                  :disabled="!canOpenPanel(selected)"
+                  @click="openPanel(selected, panel)"
+                >
+                  打开
+                </button>
               </div>
               <p v-if="!selected.commands.length && !selected.panels.length" class="plugin-muted">
                 这个插件没有声明命令或面板。
@@ -846,7 +1219,7 @@ onMounted(() => {
             </h3>
             <div class="plugin-setting-list">
               <label v-for="setting in selected.settings" :key="setting.key" class="plugin-setting">
-                <span>{{ setting.label }}</span>
+                <span class="plugin-setting-label">{{ setting.label }}</span>
                 <input
                   v-if="setting.type === 'boolean'"
                   type="checkbox"
@@ -883,54 +1256,123 @@ onMounted(() => {
             <div class="plugin-setting-foot">
               <button
                 type="button"
-                class="prod-btn is-small"
+                class="prod-btn is-small is-primary"
                 :disabled="!isDirty(selected) || busy === `settings:${selected.id}`"
                 @click="saveSettings(selected)"
               >
                 <LoaderCircle v-if="busy === `settings:${selected.id}`" :size="12" class="plugin-spin" />
                 保存设置
               </button>
+              <button
+                type="button"
+                class="prod-btn is-small"
+                :disabled="!isDirty(selected) || busy === `settings:${selected.id}`"
+                @click="resetDraft(selected)"
+              >
+                还原
+              </button>
             </div>
           </section>
 
           <section class="plugin-section">
             <h3>权限</h3>
-            <div v-for="permission in selected.permissions" :key="permission" class="plugin-permission">
-              <ShieldCheck :size="14" />
-              <div>
-                <b>{{ permissionLabel(permission) }}</b>
-                <small>按该项授权执行；插件不能直接写笔记、联网或访问 Tauri IPC。</small>
+            <div v-if="selected.permissions.length" class="plugin-permission-list">
+              <div
+                v-for="permission in selected.permissions"
+                :key="permission"
+                class="plugin-permission"
+                :class="{ 'is-missing': permissionMissing(selected, permission) }"
+              >
+                <ShieldCheck :size="15" />
+                <div class="plugin-permission-body">
+                  <b>{{ permissionLabel(permission) }}</b>
+                  <small>{{ permissionDetail(permission) }}</small>
+                </div>
+                <span class="plugin-permission-state">{{ permissionState(selected, permission) }}</span>
               </div>
             </div>
-            <p v-if="!selected.permissions.length" class="plugin-muted">不需要权限。</p>
+            <p v-else class="plugin-muted">不需要额外权限。</p>
           </section>
-
-          <details class="plugin-tech">
-            <summary>技术信息</summary>
-            <dl>
-              <div><dt>插件 ID</dt><dd>{{ selected.id }}</dd></div>
-              <div><dt>API 版本</dt><dd>{{ selected.apiVersion }}</dd></div>
-              <div v-if="selected.minAppVersion">
-                <dt>最低宿主</dt><dd>文溯 {{ selected.minAppVersion }}</dd>
-              </div>
-              <div v-if="selected.previousVersion">
-                <dt>上一版</dt><dd>v{{ selected.previousVersion }}</dd>
-              </div>
-              <div><dt>入口文件</dt><dd>{{ selected.main }}</dd></div>
-              <div><dt>安装路径</dt><dd class="is-path">{{ selected.path }}</dd></div>
-            </dl>
-          </details>
         </template>
+
+        <details v-if="!selected.error" class="plugin-advanced">
+          <summary>维护与详细信息</summary>
+          <dl class="plugin-tech-grid">
+            <div><dt>插件 ID</dt><dd>{{ selected.id }}</dd></div>
+            <div><dt>API 版本</dt><dd>{{ selected.apiVersion }}</dd></div>
+            <div v-if="selected.minAppVersion">
+              <dt>最低宿主</dt><dd>文溯 {{ selected.minAppVersion }}</dd>
+            </div>
+            <div v-if="selected.main"><dt>入口文件</dt><dd>{{ selected.main }}</dd></div>
+            <div v-if="selected.registry"><dt>更新源</dt><dd class="is-path">{{ selected.registry }}</dd></div>
+            <div v-if="selected.previousVersion"><dt>上一版</dt><dd>v{{ selected.previousVersion }}</dd></div>
+            <div><dt>安装路径</dt><dd class="is-path">{{ selected.path }}</dd></div>
+          </dl>
+          <div class="plugin-tech-actions">
+            <button
+              v-if="selected.previousVersion"
+              type="button"
+              class="prod-btn is-small"
+              :disabled="busy === `rollback:${selected.id}`"
+              @click="rollback(selected)"
+            >
+              <LoaderCircle v-if="busy === `rollback:${selected.id}`" :size="12" class="plugin-spin" />
+              <RotateCcw v-else :size="12" />
+              {{ rollbackLabel(selected) }}
+            </button>
+            <button type="button" class="prod-btn is-small" @click="openFolder">
+              <FolderOpen :size="12" /> 打开插件目录
+            </button>
+          </div>
+          <div class="plugin-uninstall">
+            <div>
+              <b>卸载插件</b>
+              <small>删除插件文件；已保存的私有数据默认保留。</small>
+            </div>
+            <div class="plugin-uninstall-actions">
+              <template v-if="uninstallArmed === selected.id">
+                <button
+                  type="button"
+                  class="prod-btn is-small is-danger"
+                  :disabled="busy === `remove:${selected.id}`"
+                  @click="remove(selected)"
+                >
+                  <LoaderCircle v-if="busy === `remove:${selected.id}`" :size="12" class="plugin-spin" />
+                  确认卸载
+                </button>
+                <button type="button" class="prod-btn is-small" @click="uninstallArmed = ''">取消</button>
+              </template>
+              <button v-else type="button" class="prod-btn is-small" @click="uninstallArmed = selected.id">
+                <Trash2 :size="12" /> 卸载
+              </button>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <section v-else class="plugin-detail is-empty">
+        <CircleAlert :size="24" />
+        <b>没有匹配的插件</b>
+        <p>调整搜索或筛选条件，或者清除筛选查看全部已安装插件。</p>
+        <button type="button" class="prod-btn is-small" @click="clearFilters">清除筛选</button>
       </section>
     </div>
 
     <details class="plugins-security">
       <summary>安全与边界</summary>
       <p>
-        命令插件不能写笔记、不能直接联网、不能访问 Tauri IPC；browser:open 只能请求宿主打开
-        http/https 链接，URL 参数可能被带到外部站点。面板插件只拿 URL 参数，在跨域 sandbox iframe
-        里加载，不共享登录态。启用即信任它读取整个笔记库；插件状态只存本机，不参与同步。
+        命令插件在独立 Worker 中运行，不能直接写笔记、联网或访问 Tauri IPC；面板插件只拿 URL
+        参数，在跨域 sandbox iframe 中加载，不共享登录态。权限按插件声明逐项授权，启用即表示你信任它读取相应数据。
+        插件状态和私有存储默认只保存在本机，不参与同步。
       </p>
     </details>
+
+    <PluginPanelHost
+      v-if="panelPreview"
+      :plugin="panelPreview.plugin"
+      :panel="panelPreview.panel"
+      :params="{}"
+      @close="panelPreview = null"
+    />
   </div>
 </template>
