@@ -29,6 +29,7 @@ import {
 } from 'lucide-vue-next'
 
 import * as api from '../lib/api'
+import { formatBytes } from '../lib/production'
 import PluginPanelHost from '../components/PluginPanelHost.vue'
 import {
   installExamplePlugins,
@@ -80,6 +81,7 @@ const actionError = ref('')
 const busy = ref('')
 const drafts = reactive<Record<string, Record<string, unknown>>>({})
 const uninstallArmed = ref('')
+const removeStorageOnUninstall = ref(false)
 const pendingDowngrade = ref<{ path: string; message: string } | null>(null)
 const pendingPermissionChange = ref<PermissionChange | null>(null)
 const query = ref('')
@@ -516,6 +518,7 @@ function revealSelectedRow(): void {
 function select(id: string): void {
   selectedId.value = id
   uninstallArmed.value = ''
+  removeStorageOnUninstall.value = false
 }
 
 function clearFilters(): void {
@@ -539,6 +542,7 @@ watch(
 watch(selectedId, (id) => {
   panelPreview.value = null
   uninstallArmed.value = ''
+  removeStorageOnUninstall.value = false
   if (id) window.localStorage.setItem(SELECTED_KEY, id)
   void nextTick(revealSelectedRow)
 })
@@ -752,11 +756,13 @@ async function remove(plugin: PluginInfo): Promise<void> {
   busy.value = `remove:${plugin.id}`
   actionError.value = ''
   try {
-    await uninstallPlugin(plugin.id)
+    const cleared = removeStorageOnUninstall.value
+    await uninstallPlugin(plugin.id, cleared)
     delete updateStatuses[plugin.id]
     uninstallArmed.value = ''
+    removeStorageOnUninstall.value = false
     panelPreview.value = null
-    flash(`已卸载「${plugin.name}」`)
+    flash(`已卸载「${plugin.name}」${cleared ? '，私有存储已删除' : '，私有存储保留'}`)
     ensureSelection()
   } catch (cause) {
     actionError.value = api.errorText(cause)
@@ -1187,6 +1193,10 @@ onBeforeUnmount(() => {
               <FolderOpen :size="12" /> 打开目录
             </button>
             <template v-if="uninstallArmed === selected.id">
+              <label v-if="selected.storageBytes > 0" class="plugin-uninstall-option">
+                <input v-model="removeStorageOnUninstall" type="checkbox" />
+                同时删除私有存储（{{ formatBytes(selected.storageBytes) }}）
+              </label>
               <button
                 type="button"
                 class="prod-btn is-small is-danger"
@@ -1194,7 +1204,7 @@ onBeforeUnmount(() => {
                 @click="remove(selected)"
               >
                 <LoaderCircle v-if="busy === `remove:${selected.id}`" :size="12" class="plugin-spin" />
-                确认卸载
+                {{ removeStorageOnUninstall ? '确认卸载并清空数据' : '确认卸载' }}
               </button>
               <button type="button" class="prod-btn is-small" @click="uninstallArmed = ''">取消</button>
             </template>
@@ -1393,6 +1403,11 @@ onBeforeUnmount(() => {
             <div v-if="selected.main"><dt>入口文件</dt><dd>{{ selected.main }}</dd></div>
             <div v-if="selected.registry"><dt>更新源</dt><dd class="is-path">{{ selected.registry }}</dd></div>
             <div v-if="selected.previousVersion"><dt>上一版</dt><dd>v{{ selected.previousVersion }}</dd></div>
+            <div><dt>安装体积</dt><dd>{{ formatBytes(selected.sizeBytes) }}</dd></div>
+            <div>
+              <dt>私有存储</dt>
+              <dd>{{ selected.storageBytes ? formatBytes(selected.storageBytes) : '无' }}</dd>
+            </div>
             <div><dt>安装路径</dt><dd class="is-path">{{ selected.path }}</dd></div>
           </dl>
           <div class="plugin-tech-actions">
@@ -1416,22 +1431,31 @@ onBeforeUnmount(() => {
               <b>卸载插件</b>
               <small>删除插件文件；已保存的私有数据默认保留。</small>
             </div>
-            <div class="plugin-uninstall-actions">
-              <template v-if="uninstallArmed === selected.id">
-                <button
-                  type="button"
-                  class="prod-btn is-small is-danger"
-                  :disabled="busy === `remove:${selected.id}`"
-                  @click="remove(selected)"
-                >
-                  <LoaderCircle v-if="busy === `remove:${selected.id}`" :size="12" class="plugin-spin" />
-                  确认卸载
+            <div class="plugin-uninstall-side">
+              <label
+                v-if="selected.storageBytes > 0 && uninstallArmed === selected.id"
+                class="plugin-uninstall-option"
+              >
+                <input v-model="removeStorageOnUninstall" type="checkbox" />
+                同时删除私有存储（{{ formatBytes(selected.storageBytes) }}）
+              </label>
+              <div class="plugin-uninstall-actions">
+                <template v-if="uninstallArmed === selected.id">
+                  <button
+                    type="button"
+                    class="prod-btn is-small is-danger"
+                    :disabled="busy === `remove:${selected.id}`"
+                    @click="remove(selected)"
+                  >
+                    <LoaderCircle v-if="busy === `remove:${selected.id}`" :size="12" class="plugin-spin" />
+                    {{ removeStorageOnUninstall ? '确认卸载并清空数据' : '确认卸载' }}
+                  </button>
+                  <button type="button" class="prod-btn is-small" @click="uninstallArmed = ''">取消</button>
+                </template>
+                <button v-else type="button" class="prod-btn is-small" @click="uninstallArmed = selected.id">
+                  <Trash2 :size="12" /> 卸载
                 </button>
-                <button type="button" class="prod-btn is-small" @click="uninstallArmed = ''">取消</button>
-              </template>
-              <button v-else type="button" class="prod-btn is-small" @click="uninstallArmed = selected.id">
-                <Trash2 :size="12" /> 卸载
-              </button>
+              </div>
             </div>
           </div>
         </details>

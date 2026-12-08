@@ -65,8 +65,8 @@ export async function installExamplePlugins(): Promise<void> {
   plugins.loaded = true
 }
 
-export async function uninstallPlugin(id: string): Promise<void> {
-  await api.pluginUninstall(id)
+export async function uninstallPlugin(id: string, removeStorage = false): Promise<void> {
+  await api.pluginUninstall(id, removeStorage)
   plugins.items = plugins.items.filter((item) => item.id !== id)
 }
 

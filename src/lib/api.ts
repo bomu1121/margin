@@ -1155,8 +1155,8 @@ export async function pickPluginZip(): Promise<string | null> {
   return typeof selected === 'string' ? selected : null
 }
 
-export function pluginUninstall(id: string): Promise<void> {
-  return invoke<void>('plugins_uninstall', { id })
+export function pluginUninstall(id: string, removeStorage = false): Promise<void> {
+  return invoke<void>('plugins_uninstall', { id, removeStorage })
 }
 
 export function pluginSiteUrl(id: string, local: string): Promise<string | null> {

@@ -1571,7 +1571,10 @@
 .plugin-uninstall { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--line); }
 .plugin-uninstall b { display: block; color: var(--ink-2); font-family: var(--sans); font-size: 11.5px; font-weight: 500; }
 .plugin-uninstall small { display: block; margin-top: 1px; color: var(--ink-3); font-family: var(--sans); font-size: 10px; line-height: 1.5; }
+.plugin-uninstall-side { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 8px; }
 .plugin-uninstall-actions { display: flex; flex: none; gap: 6px; }
+.plugin-uninstall-option { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-3); font-family: var(--sans); font-size: 10.5px; line-height: 1.4; cursor: pointer; }
+.plugin-uninstall-option input { width: 13px; height: 13px; margin: 0; accent-color: var(--red); cursor: pointer; }
 .plugin-detail-error { margin: 16px 0 0; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--red) 30%, var(--line)); border-radius: 7px; background: color-mix(in srgb, var(--red) 6%, var(--surface)); color: var(--red); font-family: var(--mono); font-size: 11px; line-height: 1.55; white-space: pre-wrap; }
 .plugin-detail-error button { margin-left: 8px; padding: 0; border: 0; background: transparent; color: var(--red); font-family: var(--sans); font-size: 11px; text-decoration: underline; }
 .plugin-error-state {
@@ -1637,6 +1640,7 @@
   .plugin-tech-grid > div { grid-template-columns: 88px minmax(0, 1fr); }
   .plugin-error-actions .prod-btn { flex: 1 1 auto; justify-content: center; }
   .plugin-uninstall { flex-direction: column; align-items: flex-start; }
+  .plugin-uninstall-side { align-items: flex-start; }
   .plugins-empty-actions { width: 100%; }
   .plugins-empty-actions .prod-btn { flex: 1 1 auto; justify-content: center; }
 }

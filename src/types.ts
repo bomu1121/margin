@@ -1390,6 +1390,8 @@ export interface PluginInfo {
   commands: PluginCommand[]
   panels: PluginPanel[]
   previousVersion: string
+  sizeBytes: number
+  storageBytes: number
   error: string
   path: string
 }
