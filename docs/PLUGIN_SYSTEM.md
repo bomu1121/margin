@@ -67,7 +67,7 @@ Worker 的边界：
 
 | 扩展点 | v1 | 说明 |
 | --- | --- | --- |
-| `commands` | ✅ | 在笔记页的「插件」菜单里运行；返回 Markdown 或面板 |
+| `commands` | ✅ | `primary` 命令直接显示在笔记标题下方的主操作区，其余命令收在「更多」菜单；返回 Markdown 或面板 |
 | `settings` | ✅ | boolean / text / select / number；select 支持 `optionLabels`；宿主渲染设置表单 |
 | `permissions` | ✅ | `notes:read / git:read / git:write / ai:use / browser:open / storage:readwrite / resources:read / resources:write`；默认拒绝，启用时授权 |
 | `panels` | ✅ | v2：跨域 sandbox iframe + URL 模板 + 字段；当前“江山时序”使用 |
@@ -279,7 +279,7 @@ Worker 生命周期：
   - `src/lib/pluginRuntime.ts`：每次命令新建 Worker、12s 超时、`notes.read` 宿主代理、结果归一化、Proxy 克隆。
   - `src/stores/plugins.ts`：列表/启用/设置/运行。
   - `src/views/PluginsView.vue` + `/plugins` 路由 + 顶栏「插件」。
-  - `PluginCommandButton.vue`：笔记标题下的「插件」菜单；菜单 Teleport 到 body 并用 fixed 定位，避免被 `.doc-scroll` 裁剪；结果 Markdown 弹窗。
+  - `PluginCommandButton.vue`：笔记标题下方的主操作按钮和「更多」命令菜单；菜单 Teleport 到 body 并用 fixed 定位，避免被 `.doc-scroll` 裁剪；结果 Markdown 弹窗。
   - `src/styles/plugins.css`。
 - CSP：`script-src 'self'; worker-src 'self' blob:;`。
 - 内置插件：`src-tauri/plugins/examples/jiangshan-atlas`，用 `include_str!` 安装到 app data；三个测试示例已于 P254 移除。
@@ -465,7 +465,7 @@ P405 参考 VS Code Marketplace、Obsidian Community、Raycast、Chrome Web Stor
 
 ### 18.1 列表
 
-- 每行保留图标、名称、版本、状态、类型（命令 / 面板）、更新提示；无图标时用名称首字和基于插件 id 的稳定色调，不再按 id 猜图标。
+- 每行保留图标、名称、版本、状态、类型（命令 / 工作区 / 面板）、更新提示；无图标时用名称首字和基于插件 id 的稳定色调，不再按 id 猜图标。
 - 默认选中上次选择（`localStorage: wensu.plugins.selected`），否则第一个可见插件；不偏向任何内置插件。
 - 筛选为“全部 / 已启用 / 需处理 / 可更新 / 有面板 / 旧示例”，只显示数量大于 0 的项；搜索覆盖名称、作者、描述、功能、权限说明以及命令/面板标题。
 - `example.*` 旧示例从“全部”隔离，由顶部提示条和独立筛选承载；未混入正式插件计数，也不会被默认选中。清理需要二次确认。
@@ -473,8 +473,8 @@ P405 参考 VS Code Marketplace、Obsidian Community、Raycast、Chrome Web Stor
 
 ### 18.2 详情
 
-- 首屏：图标、名称、版本、作者、状态、主操作。能直接打开的面板显示“打开面板”；否则显示“启用 / 授权并启用 / 停用”。
-- 内容顺序：描述 → 能做什么 → 多图截图画廊 → 使用方式（命令/面板）→ 设置 → 权限 → 折叠的“维护与详细信息”。
+- 首屏：图标、名称、版本、作者、状态、主操作。GitPane / WeekPane / ResourcePane / 常用页显示“打开 GitPane / WeekPane / 资源监控 / 常用页”并进入正式工作区路由；其他可打开面板显示“打开面板”；没有可打开入口时显示“启用 / 授权并启用 / 停用”。
+- 内容顺序：描述 → 能做什么 → 多图截图画廊 → 使用方式（命令/工作区/面板）→ 设置 → 权限 → 折叠的“维护与详细信息”。
 - 设置只提供 manifest 已声明的字段；脏状态标“未保存”，可保存或还原。权限用用户语言解释，并区分已授权、启用时授权、缺少授权。
 - 更新卡只显示可操作或有异常的状态：可更新、需要更高宿主、更新源不可用；“已是最新”压成一行。下载按钮只打开 ZIP，不自动安装。
 - 技术信息默认折叠：插件 ID、API 版本、最低宿主、入口文件、更新源、上一版、安装路径、回滚、打开目录、卸载。
@@ -483,13 +483,20 @@ P405 参考 VS Code Marketplace、Obsidian Community、Raycast、Chrome Web Stor
 ### 18.3 响应式与验收
 
 - >1180px：320px 列表 + 详情；≤1180px：290px；≤960px：单列，列表双列；≤700px：列表和详情均单列。960px 的标题左对齐由 `shell.css` 末尾覆盖，抵消后加载样式把列布局重新居中。
-- 真实 dev WebView2 验收：浅/暗色 1764/1100/600/480；旧示例筛选与二次确认/取消；搜索空态；设置脏状态/还原；缺少权限态；兼容、不兼容、已最新、源不可用四种更新态；临时坏清单错误态；GitPane / ResourcePane / WeekPane / 常用页四个面板直接打开。测试插件和临时目录已清理。
-- `npm run build` 通过：main **893.66kB / gzip 295.06kB**，CSS **489.38kB / gzip 75.19kB**。
+- 真实 dev WebView2 验收：浅/暗色 1764/1100/600/480；旧示例筛选与二次确认/取消；搜索空态；设置保存/还原并刷新回读；缺少权限态；兼容、不兼容、已最新、源不可用四种更新态；临时坏清单错误态；GitPane / ResourcePane / WeekPane / 常用页进入正式工作区并返回；临时未知 workbench 浮层标题栏与关闭。测试插件和临时目录已清理。
+- `npm run build` 通过：main **896.39kB / gzip 295.76kB**，CSS **489.38kB / gzip 75.19kB**。
 
 ### 18.4 边界
 
 - 没有远程市场、评分、下载量、审核、README 长文渲染或自动安装；真实四个 registry 仍因 Release 尚未上传新资产而返回 404。
 - 多图截图画廊已支持左右切换和缩略图，但本机只有江山时序提供一张截图；其余插件暂不展示伪造预览。
 - 只验 dev WebView2，未重打安装包；未做手机软键盘和触屏拖拽验收。
+
+### 18.5 P406 实现纠偏
+
+- 四个正式 workbench 从插件页进入 `/gitpane`、`/weekpane`、`/metrics`、`/common`，不再把全屏工作区塞进浮层；浮层只留给没有专用路由的第三方 workbench，并对所有非 embedded 面板显示标题栏和关闭按钮。
+- 命令/面板文案按真实入口改写：主操作在笔记标题下方，其余命令在「更多」菜单；`when: history` 只控制是否出现，不再暗示存在一个不存在的「插件」菜单。
+- 选中项跟随可见集合：筛选或启用状态变化后，如果当前插件离开列表，自动切到下一个可见插件；筛选数量归零时回到「全部」；安装 ZIP 后清空搜索/筛选并选中新插件。
+- 顶栏「更多」菜单支持点击外部与 Esc 关闭；插件目录读取失败显示独立错误态，避免把加载失败误报成“还没有插件”。
 
 后续排期（四插件收口、更新/回滚、脚手架、签名与市场）见 [`PLUGIN_ROADMAP.md`](PLUGIN_ROADMAP.md)。

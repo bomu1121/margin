@@ -2,7 +2,7 @@
 
 2026-12-08。这是插件体系后续工作的**唯一待办入口**；新需求先归类到这里，不再零散改协议。
 
-> 当前基线：声明式能力 + `pane:` 协议 + ZIP 安装已落地；GitPane、ResourcePane、WeekPane、CommonPages 均为 0.2.0 并已迁到 `workbench`。ZIP 降级保护、回滚、权限变更提示、更新检查、`.sha256` 安装校验和插件页信息架构重构已落地（P401–P405）。宿主 `plugins::tests` 28/28，`npm run build` 通过。
+> 当前基线：声明式能力 + `pane:` 协议 + ZIP 安装已落地；GitPane、ResourcePane、WeekPane、CommonPages 均为 0.2.0 并已迁到 `workbench`。ZIP 降级保护、回滚、权限变更提示、更新检查、`.sha256` 安装校验、插件页信息架构重构和 P406 交互纠偏已落地（P401–P406）。宿主 `plugins::tests` 28/28，`npm run build` 通过。
 
 相关：[PLUGIN_SDK.md](PLUGIN_SDK.md) · [PLUGIN_SYSTEM.md](PLUGIN_SYSTEM.md) · [RESOURCE_MONITOR.md](RESOURCE_MONITOR.md)
 

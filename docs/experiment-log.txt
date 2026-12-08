@@ -6851,3 +6851,12 @@ pm run build 通过（main **852.96 kB / gzip 281.94 kB**、CSS **456.26 kB / gz
 - **交互与响应式**：移除 id 猜图标和硬编码文案；选中项变化、筛选变化、刷新和窗口缩放只滚动列表容器；>1180px 320px 双栏，≤1180px 290px，≤960px 单列列表，≤700px 单列详情；960px 标题左对齐用 `shell.css` 末尾覆盖，抵消后加载居中。
 - **验证**：`npm run build` 通过（main **893.66kB / gzip 295.06kB**，CSS **489.38kB / gzip 75.19kB**）。真实 dev WebView2 浅/暗色 1764/1100/600/480；默认选中持久化、旧示例筛选与二次确认/取消、搜索空态、设置脏状态/还原、缺少权限态、兼容/不兼容/已最新/源不可用四种更新态、临时坏清单错误态、GitPane/ResourcePane/WeekPane/常用页四个面板直接打开均通过；测试插件和临时目录已清理。截图 `shots/p405/final-light-*`、`final-dark-*`、`error-dark-1100.png`、`update-incompatible-1100.png`、`panel-gitpane.png`。
 - **边界**：仍是本地 ZIP 安装；没有远程市场、评分、下载量、README 长文渲染或自动安装。真实四个 registry 因 Release 尚未上传新资产仍返回 404；多图画廊已支持但本机只有江山时序一张截图；只验 dev WebView2，未重打安装包，也未做手机软键盘/触屏拖拽验收。
+
+2026-12-09 — P406 插件页实现纠偏
+
+- **问题**：P405 的页面结构成立，但真实点击暴露实现错误：四个 workbench 在插件页打开后，ResourcePane/常用页没有全屏样式，所有 workbench 又因为标题栏条件写成 `!isWorkbench` 而没有关闭按钮；用户只能靠 Esc 或点被内容填满的遮罩退出。详情还把命令说成在「插件」菜单、把 workbench 说成可带参数从笔记菜单打开，和 `PluginCommandButton` 的「更多」菜单及正式工作区路由不一致。
+- **入口**：GitPane / WeekPane / ResourcePane / 常用页改为 `router.push` 到 `/gitpane`、`/weekpane`、`/metrics`、`/common`；详情主按钮显示「打开 GitPane / WeekPane / 资源监控 / 常用页」，使用方式行标为“工作区”。从工作区返回插件页仍恢复上次选中。
+- **浮层兜底**：没有专用路由的第三方 workbench 仍走 `PluginPanelHost`，但所有非 embedded 面板都显示标题栏、重新加载、外部打开和关闭按钮；临时 `codex.generic-test` 实测标题栏与关闭正常，卸载后目录清空。
+- **文案与状态**：主操作在笔记标题下方，次要命令在「更多」菜单；江山时序通过标题下方「打开地图」进入；下载更新包后用「从 ZIP 安装」；头部计数拆成「4 个工作区、1 个面板」。
+- **列表一致性**：可见插件集合变化时重新校验选中项；筛选按钮消失自动回「全部」；安装 ZIP 后清空搜索/筛选并选中新插件；顶栏「更多」支持外部点击和 Esc 关闭；插件目录读取失败显示独立错误态。
+- **验证**：`npm run build` 通过（main **896.39kB / gzip 295.76kB**，CSS **489.38kB / gzip 75.19kB**）；真实 dev WebView2 四个工作区路由进入并返回、临时通用 workbench 浮层、江山设置 en→zh 保存回读、已启用筛选下停用后的选中迁移、搜索/旧示例/空态/更新 404、浅暗色 1400/900 均通过。截图 `shots/p406-final-1400.png`、`shots/p406-final-900.png`、`shots/p406-dark-1200.png`。
