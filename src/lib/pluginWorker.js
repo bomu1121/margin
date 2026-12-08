@@ -4,11 +4,23 @@
 
 const pending = new Map()
 let nextId = 0
+let activeRun = null
+
+function heapBytes() {
+  try {
+    const memory = performance.memory
+    return memory && Number.isFinite(memory.usedJSHeapSize)
+      ? Math.round(memory.usedJSHeapSize)
+      : null
+  } catch {
+    return null
+  }
+}
 
 function callHost(method, params) {
   return new Promise((resolve, reject) => {
     const id = ++nextId
-    pending.set(id, { resolve, reject })
+    pending.set(id, { resolve, reject, startedAt: performance.now() })
     self.postMessage({ type: 'rpc', id, method, params })
   })
 }
@@ -19,6 +31,19 @@ const margin = {
   notes: {
     read(noteId) {
       return callHost('notes.read', { noteId })
+    },
+  },
+  browser: {
+    open(url) {
+      return callHost('browser.open', { url })
+    },
+  },
+  storage: {
+    get(key) {
+      return callHost('storage.get', { key })
+    },
+    set(key, value) {
+      return callHost('storage.set', { key, value })
     },
   },
 }
@@ -75,24 +100,66 @@ self.addEventListener('message', async (event) => {
     const entry = pending.get(message.id)
     if (!entry) return
     pending.delete(message.id)
+    if (activeRun) {
+      activeRun.rpcCalls += 1
+      activeRun.rpcMs += performance.now() - entry.startedAt
+    }
     if (message.ok) entry.resolve(message.data)
     else entry.reject(new Error(message.error || '宿主拒绝请求'))
     return
   }
 
   if (message.type === 'run') {
+    const startedAt = performance.now()
+    const heapBefore = heapBytes()
+    activeRun = { rpcCalls: 0, rpcMs: 0 }
     margin.settings = message.settings && typeof message.settings === 'object' ? message.settings : {}
     const command = margin.commands && margin.commands[message.commandId]
     if (typeof command !== 'function') {
-      self.postMessage({ type: 'result', ok: false, error: '插件没有注册命令：' + message.commandId })
+      self.postMessage({
+        type: 'result',
+        ok: false,
+        error: '插件没有注册命令：' + message.commandId,
+        metrics: {
+          runMs: performance.now() - startedAt,
+          rpcCalls: activeRun.rpcCalls,
+          rpcMs: activeRun.rpcMs,
+          heapBefore,
+          heapAfter: heapBytes(),
+        },
+      })
+      activeRun = null
       return
     }
     try {
       const data = await command(message.context || {})
-      self.postMessage({ type: 'result', ok: true, data })
+      self.postMessage({
+        type: 'result',
+        ok: true,
+        data,
+        metrics: {
+          runMs: performance.now() - startedAt,
+          rpcCalls: activeRun ? activeRun.rpcCalls : 0,
+          rpcMs: activeRun ? activeRun.rpcMs : 0,
+          heapBefore,
+          heapAfter: heapBytes(),
+        },
+      })
     } catch (error) {
       const detail = error && error.stack ? String(error.stack) : String(error)
-      self.postMessage({ type: 'result', ok: false, error: detail })
+      self.postMessage({
+        type: 'result',
+        ok: false,
+        error: detail,
+        metrics: {
+          runMs: performance.now() - startedAt,
+          rpcCalls: activeRun ? activeRun.rpcCalls : 0,
+          rpcMs: activeRun ? activeRun.rpcMs : 0,
+          heapBefore,
+          heapAfter: heapBytes(),
+        },
+      })
     }
+    activeRun = null
   }
 })

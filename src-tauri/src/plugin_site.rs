@@ -85,8 +85,16 @@ impl SiteServer {
 
 fn write_response(stream: &mut TcpStream, status: u16, mime: &str, body: &[u8]) -> Result<(), String> {
     let reason = if status == 200 { "OK" } else { "Not Found" };
+    // Vite emits content-hashed assets, but index.html keeps its URL. Reusing a
+    // cached index long enough to outlive a plugin rebuild leaves the iframe on
+    // deleted asset hashes, so only HTML must revalidate on every open.
+    let cache = if mime.starts_with("text/html") {
+        "no-cache, must-revalidate"
+    } else {
+        "public, max-age=300"
+    };
     let header = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nCache-Control: max-age=300\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nCache-Control: {cache}\r\nConnection: close\r\n\r\n",
         body.len()
     );
     stream

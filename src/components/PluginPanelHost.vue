@@ -1,15 +1,40 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ExternalLink, LoaderCircle, RefreshCw, Save, Sparkles, X } from 'lucide-vue-next'
 
 import * as api from '../lib/api'
+import { requestPluginBrowserOpen } from '../lib/browserOpen'
+import {
+  finishPanelMetric,
+  markPanelMetricLoaded,
+  startPanelMetric,
+  type PanelMetricSession,
+} from '../lib/panelMetrics'
+import { appearance, resolvedMode } from '../stores/appearance'
+import GitPaneBoot from './GitPaneBoot.vue'
+import CommonPagesBoot from './CommonPagesBoot.vue'
+import PluginPaneBoot from './PluginPaneBoot.vue'
+import ResourcePaneBoot from './ResourcePaneBoot.vue'
+import WeekPaneBoot from './WeekPaneBoot.vue'
+import {
+  getCapability,
+  missingCapabilityPermissions,
+  type PanelCapability,
+} from '../lib/pluginCapabilities'
 import type { MapContext, PluginInfo, PluginPanel } from '../types'
+
+// Re-entering /gitpane remounts this host. Remembering the resolved loopback
+// URL lets the iframe start in the same frame as the route (no blank pause),
+// while the boot skeleton covers it until the plugin has painted.
+const WORKBENCH_SRC = new Map<string, string>()
 
 const props = defineProps<{
   plugin: PluginInfo
   panel: PluginPanel
   params: Record<string, string | number | boolean>
   noteId?: string
+  embedded?: boolean
+  active?: boolean
 }>()
 
 const emit = defineEmits<{ close: [] }>()
@@ -24,12 +49,70 @@ for (const [key, value] of Object.entries(props.params)) values[key] = value
 for (const field of props.panel.fields) {
   if (!(field.key in values)) values[field.key] = ''
 }
-const src = ref('')
+const isWeekWorkbench = computed(() => props.panel.context === 'weekly-workbench')
+const isResourceWorkbench = computed(() => props.panel.context === 'resource-workbench')
+const isCommonPagesWorkbench = computed(() => props.panel.context === 'commonpages-workbench')
+// Generic panels declare capabilities instead of a bespoke context. They use
+// the `pane:` protocol and reuse the host capability registry. A UI-only panel
+// may declare none and still use theme/active/painted plus storage/browser.
+const isCapabilityWorkbench = computed(() => props.panel.context === 'workbench')
+const isWorkbench = computed(
+  () =>
+    props.panel.context === 'git-workbench' ||
+    isWeekWorkbench.value ||
+    isResourceWorkbench.value ||
+    isCommonPagesWorkbench.value ||
+    isCapabilityWorkbench.value,
+)
+const workbenchPrefix = computed(() =>
+  isCapabilityWorkbench.value
+    ? 'pane'
+    : isCommonPagesWorkbench.value
+    ? 'commonpages'
+    : isWeekWorkbench.value
+      ? 'weekpane'
+      : isResourceWorkbench.value
+        ? 'resourcepane'
+        : 'gitpane',
+)
+const workbenchBoot = computed(() =>
+  isCapabilityWorkbench.value
+    ? PluginPaneBoot
+    : isCommonPagesWorkbench.value
+    ? CommonPagesBoot
+    : isResourceWorkbench.value
+      ? ResourcePaneBoot
+      : isWeekWorkbench.value
+        ? WeekPaneBoot
+        : GitPaneBoot,
+)
+const workbenchName = computed(() =>
+  isCapabilityWorkbench.value
+    ? props.panel.title || props.plugin.name
+    : isCommonPagesWorkbench.value
+    ? '常用页'
+    : isWeekWorkbench.value
+      ? 'WeekPane'
+      : isResourceWorkbench.value
+        ? 'ResourcePane'
+        : 'GitPane',
+)
+function workbenchKey(): string {
+  return `${props.plugin.id}|${props.panel.id}|${props.panel.local}|${appearance.theme}|${resolvedMode.value}`
+}
+function cachedWorkbenchSrc(): string {
+  return isWorkbench.value ? WORKBENCH_SRC.get(workbenchKey()) || '' : ''
+}
+const src = ref(cachedWorkbenchSrc())
 const loading = ref(true)
 const error = ref('')
 const emptyReason = ref('')
 const localBase = ref('')
 const frameKey = ref(0)
+const workbenchPainted = ref(!isWorkbench.value)
+let paintTimer = 0
+let revealTimer = 0
+let paintGeneration = 0
 const aiBusy = ref(false)
 const aiError = ref('')
 const aiHint = ref('')
@@ -38,20 +121,395 @@ const saveBusy = ref(false)
 const saveError = ref('')
 const lastAi = ref<MapContext | null>(null)
 const personMode = ref(false)
+const frame = ref<HTMLIFrameElement | null>(null)
 let loadTimer = 0
+let metricSession: PanelMetricSession | null = null
+
+function beginMetricSession(): void {
+  if (metricSession) return
+  metricSession = startPanelMetric(props.plugin.id, props.panel.id, props.noteId || '')
+}
+
+function endMetricSession(): void {
+  finishPanelMetric(metricSession, error.value)
+  metricSession = null
+}
+
+const GITPANE_READ_METHODS = new Set([
+  'listRepos',
+  'summary',
+  'addRepo',
+  'removeRepo',
+  'status',
+  'log',
+  'branches',
+  'diff',
+  'commitFiles',
+  'commitDiff',
+  'gitOutput',
+  'pickRepoFolder',
+])
+const GITPANE_WRITE_METHODS = new Set([
+  'stage',
+  'unstage',
+  'stageAll',
+  'unstageAll',
+  'commit',
+  'fetch',
+  'pull',
+  'gitAction',
+])
+const WEEKPANE_READ_METHODS = new Set([
+  'listRecent',
+  'inspect',
+  'scan',
+  'pickRepo',
+  'listReports',
+  'loadReport',
+  'saveReportDraft',
+  'deleteReport',
+])
+const WEEKPANE_AI_METHODS = new Set(['generate'])
+function workbenchOrigin(): string {
+  try {
+    return new URL(src.value).origin
+  } catch {
+    return ''
+  }
+}
+
+function postToWorkbench(message: Record<string, unknown>): void {
+  const target = frame.value?.contentWindow
+  if (!target) return
+  target.postMessage(message, workbenchOrigin() || '*')
+}
+
+const WORKBENCH_THEME_VARS = [
+  '--blue',
+  '--gold',
+  '--gold-soft',
+  '--gold-line',
+  '--warning-ink',
+  '--green',
+  '--red',
+  '--serif',
+  '--mono',
+  '--scrollbar-thumb',
+  '--scrollbar-thumb-hover',
+  '--shell-canvas',
+  '--shell-sidebar-bg',
+  '--shell-rail-bg',
+  '--shell-surface',
+  '--shell-ink',
+  '--shell-ink-2',
+  '--shell-ink-3',
+  '--shell-border',
+  '--shell-border-light',
+  '--shell-border-strong',
+  '--shell-hover',
+  '--shell-pressed',
+  '--shell-selected',
+]
+
+function workbenchTokens(): Record<string, string> {
+  const rootStyle = getComputedStyle(document.documentElement)
+  const shell = document.querySelector('.shell-app')
+  const shellStyle = shell ? getComputedStyle(shell) : rootStyle
+  const tokens: Record<string, string> = {}
+  for (const name of WORKBENCH_THEME_VARS) {
+    const value = rootStyle.getPropertyValue(name).trim()
+    if (value) tokens[name] = value
+  }
+  for (const name of ['--sans', '--shell-font']) {
+    const value = shellStyle.getPropertyValue(name).trim()
+    if (value) tokens[name] = value
+  }
+  return tokens
+}
+
+function postWorkbenchTheme(): void {
+  if (!isWorkbench.value) return
+  postToWorkbench({
+    type: `${workbenchPrefix.value}:theme`,
+    theme: appearance.theme,
+    mode: resolvedMode.value,
+    tokens: workbenchTokens(),
+  })
+}
+
+function postWorkbenchActive(): void {
+  if (!isWorkbench.value) return
+  postToWorkbench({ type: `${workbenchPrefix.value}:active`, active: props.active !== false })
+}
+
+async function runPaneCapability(
+  prefix: string,
+  id: string,
+  capability: PanelCapability,
+  method: string,
+  data: { params?: unknown },
+): Promise<void> {
+  if (!props.plugin.enabled) {
+    postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: false, error: '插件未启用' })
+    return
+  }
+  const missing = missingCapabilityPermissions(capability, props.plugin.grantedPermissions)
+  if (missing.length) {
+    postToWorkbench({
+      type: `${prefix}:rpc-result`,
+      id,
+      ok: false,
+      error: `缺少权限：${missing.join('、')}`,
+    })
+    return
+  }
+  if (!capability.methods.includes(method)) {
+    postToWorkbench({
+      type: `${prefix}:rpc-result`,
+      id,
+      ok: false,
+      error: `能力 ${capability.id} 不支持方法：${method}`,
+    })
+    return
+  }
+  const params =
+    data.params && typeof data.params === 'object' && !Array.isArray(data.params)
+      ? (data.params as Record<string, unknown>)
+      : {}
+  try {
+    const result = await capability.invoke(method, params)
+    postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: true, result })
+  } catch (cause) {
+    postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: false, error: api.errorText(cause) })
+  }
+}
+
+async function handleWorkbenchMessage(event: MessageEvent): Promise<void> {
+  if (!frame.value || event.source !== frame.value.contentWindow) return
+  const origin = workbenchOrigin()
+  if (origin && event.origin !== origin) return
+  const data = event.data as
+    | {
+        type?: string
+        id?: string
+        method?: string
+        capability?: string
+        params?: unknown
+        url?: string
+        key?: string
+        value?: string
+      }
+    | undefined
+  if (!data || typeof data.type !== 'string') return
+  if (data.type === 'host:storage-get' || data.type === 'host:storage-set') {
+    const id = typeof data.id === 'string' && data.id.length <= 128 ? data.id : ''
+    const reply = (ok: boolean, error = '', value: string | null = null) => {
+      if (id) postToWorkbench({ type: 'host:storage-result', id, ok, error, value })
+    }
+    if (!props.plugin.enabled) {
+      reply(false, '插件未启用')
+      return
+    }
+    if (!props.plugin.grantedPermissions.includes('storage:readwrite')) {
+      reply(false, '缺少权限：storage:readwrite')
+      return
+    }
+    const key = typeof data.key === 'string' ? data.key : ''
+    if (!key || key.length > 128) {
+      reply(false, '存储 key 必须是 1–128 字节')
+      return
+    }
+    try {
+      if (data.type === 'host:storage-get') {
+        const value = await api.pluginStorageGet(props.plugin.id, key)
+        reply(true, '', value)
+      } else {
+        if (typeof data.value !== 'string') throw new Error('存储值必须是字符串')
+        await api.pluginStorageSet(props.plugin.id, key, data.value)
+        reply(true)
+      }
+    } catch (cause) {
+      reply(false, api.errorText(cause))
+    }
+    return
+  }
+  if (data.type === 'host:browser-open') {
+    const id = typeof data.id === 'string' && data.id.length <= 128 ? data.id : ''
+    const reply = (ok: boolean, error = '') => {
+      if (id) postToWorkbench({ type: 'host:browser-result', id, ok, error })
+    }
+    if (!props.plugin.enabled) {
+      reply(false, '插件未启用')
+      return
+    }
+    if (!props.plugin.grantedPermissions.includes('browser:open')) {
+      reply(false, '缺少权限：browser:open')
+      return
+    }
+    try {
+      requestPluginBrowserOpen(data.url)
+      reply(true)
+      if (!props.embedded) emit('close')
+    } catch (cause) {
+      reply(false, api.errorText(cause))
+    }
+    return
+  }
+  if (!isWorkbench.value) return
+  const prefix = workbenchPrefix.value
+  if (data.type === `${prefix}:ready`) {
+    postWorkbenchTheme()
+    postWorkbenchActive()
+    return
+  }
+  if (data.type === `${prefix}:painted`) {
+    markWorkbenchPainted()
+    return
+  }
+  if (data.type === `${prefix}:close`) {
+    emit('close')
+    return
+  }
+  if (isCommonPagesWorkbench.value) return
+  if (data.type !== `${prefix}:rpc` || typeof data.id !== 'string' || data.id.length > 128) return
+  const id = data.id
+  const method = typeof data.method === 'string' ? data.method : ''
+  if (!method || method.length > 64) return
+  if (isCapabilityWorkbench.value) {
+    const declared = props.panel.capabilities || []
+    const capability = getCapability(data.capability)
+    if (!capability || !declared.includes(capability.id)) {
+      postToWorkbench({
+        type: `${prefix}:rpc-result`,
+        id,
+        ok: false,
+        error: `不支持的能力：${String(data.capability ?? "") || "未声明"}`,
+      })
+      return
+    }
+    await runPaneCapability(prefix, id, capability, method, data)
+    return
+  }
+  // Legacy ResourcePane 0.1.x sent `resourcepane:rpc` without a capability.
+  if (isResourceWorkbench.value) {
+    const read = getCapability("resource.read")
+    const write = getCapability("resource.write")
+    const capability = read?.methods.includes(method)
+      ? read
+      : write?.methods.includes(method)
+        ? write
+        : undefined
+    if (!capability) {
+      postToWorkbench({
+        type: `${prefix}:rpc-result`,
+        id,
+        ok: false,
+        error: `不支持的 ResourcePane 操作：${method}`,
+      })
+      return
+    }
+    await runPaneCapability(prefix, id, capability, method, data)
+    return
+  }
+  if (isWeekWorkbench.value) {
+    const isRead = WEEKPANE_READ_METHODS.has(method)
+    const isAi = WEEKPANE_AI_METHODS.has(method)
+    if (!isRead && !isAi) {
+      postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: false, error: `不支持的 WeekPane 操作：${method}` })
+      return
+    }
+    if (!props.plugin.enabled) {
+      postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: false, error: '插件未启用' })
+      return
+    }
+    const needed = isAi ? ['git:read', 'ai:use'] : ['git:read']
+    const missing = needed.find((permission) => !props.plugin.grantedPermissions.includes(permission))
+    if (missing) {
+      postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: false, error: `缺少权限：${missing}` })
+      return
+    }
+    const params =
+      data.params && typeof data.params === 'object' && !Array.isArray(data.params)
+        ? (data.params as Record<string, unknown>)
+        : {}
+    try {
+      const result = method === 'pickRepo'
+        ? await api.weekpanePickRepo()
+        : await api.weekpaneRpc(method, params)
+      postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: true, result })
+    } catch (cause) {
+      postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: false, error: api.errorText(cause) })
+    }
+    return
+  }
+  const isRead = GITPANE_READ_METHODS.has(method)
+  const isWrite = GITPANE_WRITE_METHODS.has(method)
+  if (!isRead && !isWrite) {
+    postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: false, error: `不支持的 GitPane 操作：${method}` })
+    return
+  }
+  if (!props.plugin.enabled) {
+    postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: false, error: '插件未启用' })
+    return
+  }
+  const needed = isWrite ? 'git:write' : 'git:read'
+  if (!props.plugin.grantedPermissions.includes(needed)) {
+    postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: false, error: `缺少权限：${needed}` })
+    return
+  }
+  const params =
+    data.params && typeof data.params === 'object' && !Array.isArray(data.params)
+      ? (data.params as Record<string, unknown>)
+      : {}
+  try {
+    const result = method === 'pickRepoFolder'
+      ? await api.gitpanePickFolder()
+      : await api.gitpaneRpc(method, params)
+    postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: true, result })
+  } catch (cause) {
+    postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: false, error: api.errorText(cause) })
+  }
+}
 
 function startLoadTimer(): void {
   window.clearTimeout(loadTimer)
   loadTimer = window.setTimeout(() => {
     if (!loading.value) return
     loading.value = false
-    error.value = '地图加载超时。可以点右上角「在浏览器打开」，或检查网络后重试。'
+    error.value = isResourceWorkbench.value
+      ? 'ResourcePane 页面加载超时。请重新加载插件面板。'
+      : isWorkbench.value
+        ? `${workbenchName.value} 页面加载超时。请重新加载插件面板。`
+        : '地图加载超时。可以点右上角「在浏览器打开」，或检查网络后重试。'
   }, 25_000)
 }
 
 function frameLoaded(): void {
   window.clearTimeout(loadTimer)
   loading.value = false
+  markPanelMetricLoaded(metricSession)
+  postWorkbenchTheme()
+  postWorkbenchActive()
+  // Do not drop the workbench skeleton on `load`: for a cached document that
+  // fires before the plugin has rendered, which leaves one empty frame. The
+  // plugin's gitpane:painted message (or the timeout) is the only signal that
+  // the iframe has real pixels.
+}
+
+function markWorkbenchPainted(): void {
+  if (!isWorkbench.value || workbenchPainted.value) return
+  window.clearTimeout(paintTimer)
+  window.clearTimeout(revealTimer)
+  const generation = paintGeneration
+  // WebView2 composites a recreated iframe a frame or two after the document
+  // reports it has painted, so revealing at the exact message can show one
+  // empty frame. Hold the identical skeleton a little longer; the swap is
+  // invisible because both sides draw the same shapes.
+  revealTimer = window.setTimeout(() => {
+    if (generation !== paintGeneration || !isWorkbench.value) return
+    workbenchPainted.value = true
+    markPanelMetricLoaded(metricSession)
+  }, 120)
 }
 
 function frameError(): void {
@@ -62,7 +520,9 @@ function frameError(): void {
     return
   }
   loading.value = false
-  error.value = '地图页面加载失败，请检查网络或在浏览器打开。'
+    error.value = isWorkbench.value
+      ? `${workbenchName.value} 页面加载失败，请检查插件资源是否完整。`
+    : '地图页面加载失败，请检查网络或在浏览器打开。'
 }
 
 const domain = computed(() => {
@@ -220,6 +680,12 @@ function buildUrl(): string {
   if (!/^https:\/\//i.test(filled) && !localAsset) {
     throw new Error('插件面板只允许 https 或本地插件资源')
   }
+  if (isWorkbench.value) {
+    const themed = new URL(filled)
+    themed.searchParams.set('theme', appearance.theme)
+    themed.searchParams.set('mode', resolvedMode.value)
+    return themed.toString()
+  }
   return filled
 }
 
@@ -288,6 +754,14 @@ function apply(remember = false): void {
     frameKey.value += 1
     loading.value = true
     startLoadTimer()
+    if (isWorkbench.value) {
+      WORKBENCH_SRC.set(workbenchKey(), src.value)
+      paintGeneration += 1
+      workbenchPainted.value = false
+      window.clearTimeout(paintTimer)
+      window.clearTimeout(revealTimer)
+      paintTimer = window.setTimeout(markWorkbenchPainted, 2_500)
+    }
     if (remember) saveState()
   } catch (cause) {
     loading.value = false
@@ -303,6 +777,13 @@ function reload(): void {
   loading.value = true
   startLoadTimer()
   frameKey.value += 1
+  if (isWorkbench.value) {
+    paintGeneration += 1
+    workbenchPainted.value = false
+    window.clearTimeout(paintTimer)
+    window.clearTimeout(revealTimer)
+    paintTimer = window.setTimeout(markWorkbenchPainted, 2_500)
+  }
 }
 
 function openExternal(): void {
@@ -431,10 +912,26 @@ async function restoreContext(): Promise<void> {
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') emit('close')
+  if (!props.embedded && event.key === 'Escape') emit('close')
 }
 
+watch([() => appearance.theme, () => resolvedMode.value], () => {
+  if (!isWorkbench.value || !src.value || loading.value) return
+  postWorkbenchTheme()
+})
+
+watch(() => props.active, () => {
+  postWorkbenchActive()
+  if (props.active === false) endMetricSession()
+  else beginMetricSession()
+})
+
 onMounted(() => {
+  if (props.active !== false) beginMetricSession()
+  if (isWorkbench.value) {
+    window.clearTimeout(paintTimer)
+    paintTimer = window.setTimeout(markWorkbenchPainted, 2_500)
+  }
   void (async () => {
     await resolveLocalBase()
     await restoreContext()
@@ -444,22 +941,48 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  endMetricSession()
   window.clearTimeout(loadTimer)
+  window.clearTimeout(paintTimer)
+  window.clearTimeout(revealTimer)
   window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('message', handleWorkbenchMessage)
 })
+
+// The iframe is created in the same tick as this component, and a cached
+// document can post `gitpane:ready` before `onMounted` has run. Listen from
+// setup so the first handshake can never be missed.
+window.addEventListener('message', handleWorkbenchMessage)
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="plugin-panel-overlay" @pointerdown.self="emit('close')">
+  <Teleport to="body" :disabled="embedded">
+    <div
+      class="plugin-panel-overlay"
+      :class="{
+        'is-git-workbench': isWorkbench && !embedded,
+        'is-week-workbench': isWeekWorkbench && !embedded,
+        'is-resource-workbench': isResourceWorkbench && !embedded,
+        'is-commonpages-workbench': isCommonPagesWorkbench && !embedded,
+        'is-embedded': embedded,
+      }"
+      @pointerdown.self="!embedded && emit('close')"
+    >
       <section
         class="plugin-panel"
-        role="dialog"
-        aria-modal="true"
+        :class="{
+          'is-git-workbench': isWorkbench && !embedded,
+          'is-week-workbench': isWeekWorkbench && !embedded,
+          'is-resource-workbench': isResourceWorkbench && !embedded,
+          'is-commonpages-workbench': isCommonPagesWorkbench && !embedded,
+          'is-embedded': embedded,
+        }"
+        :role="embedded ? undefined : 'dialog'"
+        :aria-modal="embedded ? undefined : 'true'"
         :aria-label="panel.title"
-        :style="frameStyle"
+        :style="embedded ? undefined : frameStyle"
       >
-        <header class="plugin-panel-head">
+        <header v-if="!isWorkbench" class="plugin-panel-head">
           <div class="plugin-panel-title">
             <span class="plugin-panel-kicker">{{ plugin.name }}</span>
             <div class="plugin-panel-heading">
@@ -481,7 +1004,7 @@ onBeforeUnmount(() => {
           </div>
         </header>
 
-        <div v-if="panel.fields.length" class="plugin-panel-fields">
+        <div v-if="!isWorkbench && panel.fields.length" class="plugin-panel-fields">
           <label v-for="field in panel.fields" :key="field.key" class="plugin-panel-field">
             <span>{{ field.label }}</span>
             <input
@@ -543,6 +1066,7 @@ onBeforeUnmount(() => {
           <iframe
             v-if="src"
             :key="frameKey"
+            ref="frame"
             :src="src"
             class="plugin-panel-iframe"
             sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
@@ -550,7 +1074,8 @@ onBeforeUnmount(() => {
             @load="frameLoaded"
             @error="frameError"
           />
-          <div v-if="loading" class="plugin-panel-loading">
+          <component :is="workbenchBoot" v-if="isWorkbench && !workbenchPainted" overlay />
+          <div v-if="loading && !isWorkbench" class="plugin-panel-loading">
             <LoaderCircle :size="18" class="plugin-spin" />
             <span>正在加载地图…首次打开可能需要几秒</span>
           </div>

@@ -1,0 +1,212 @@
+import * as api from './api'
+import { measureWorkerBaseline } from './pluginRuntime'
+import { library, loadLibrary } from '../stores/library'
+import {
+  enabledPluginCommands,
+  loadPlugins,
+  plugins as pluginStore,
+  runPlugin,
+} from '../stores/plugins'
+
+/**
+ * A capability is one host-side API surface a panel may call. The manifest
+ * declares capability ids; the host owns the permission set, the method
+ * allowlist and the transport. Adding a panel that reuses these ids needs no
+ * change in PluginPanelHost.
+ */
+export interface PanelCapability {
+  id: string
+  permissions: string[]
+  methods: string[]
+  invoke(method: string, params: Record<string, unknown>): Promise<unknown>
+}
+
+const GIT_READ_METHODS = [
+  'listRepos',
+  'summary',
+  'addRepo',
+  'removeRepo',
+  'status',
+  'log',
+  'branches',
+  'diff',
+  'commitFiles',
+  'commitDiff',
+  'gitOutput',
+  'pickRepoFolder',
+]
+
+const GIT_WRITE_METHODS = [
+  'stage',
+  'unstage',
+  'stageAll',
+  'unstageAll',
+  'commit',
+  'fetch',
+  'pull',
+  'gitAction',
+]
+
+const WEEK_READ_METHODS = [
+  'listRecent',
+  'inspect',
+  'scan',
+  'pickRepo',
+  'listReports',
+  'loadReport',
+  'saveReportDraft',
+  'deleteReport',
+]
+
+const RESOURCE_READ_METHODS = [
+  'snapshot',
+  'metricsSummary',
+  'metricsRecent',
+  'panelSummary',
+  'panelRecent',
+  'plugins',
+]
+
+const RESOURCE_WRITE_METHODS = ['clear', 'baseline', 'benchmark']
+
+function rpcInt(value: unknown, fallback: number, min: number, max: number): number {
+  const parsed = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(parsed)) return fallback
+  return Math.min(max, Math.max(min, Math.trunc(parsed)))
+}
+
+function rpcOptionalInt(value: unknown, min: number, max: number): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined
+  const parsed = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(parsed)) return undefined
+  return Math.min(max, Math.max(min, Math.trunc(parsed)))
+}
+
+async function resourceRead(method: string, params: Record<string, unknown>): Promise<unknown> {
+  switch (method) {
+    case 'snapshot':
+      return api.resourceSnapshot(params.force === true)
+    case 'metricsSummary':
+      return api.pluginMetricsSummary(
+        rpcOptionalInt(params.since, 0, Number.MAX_SAFE_INTEGER),
+        rpcOptionalInt(params.limit, 1, 20_000),
+      )
+    case 'metricsRecent':
+      return api.pluginMetricsRecent(rpcInt(params.limit, 200, 1, 500))
+    case 'panelSummary':
+      return api.pluginPanelMetricsSummary(
+        rpcOptionalInt(params.since, 0, Number.MAX_SAFE_INTEGER),
+        rpcOptionalInt(params.limit, 1, 20_000),
+      )
+    case 'panelRecent':
+      return api.pluginPanelMetricsRecent(rpcInt(params.limit, 100, 1, 500))
+    case 'plugins': {
+      await loadPlugins()
+      return pluginStore.items.map((item) => ({
+        id: item.id,
+        name: item.name,
+        version: item.version,
+        enabled: item.enabled,
+        error: item.error,
+        needsPermission: item.needsPermission,
+        minAppVersion: item.minAppVersion,
+        panels: item.panels.map((panel) => ({
+          id: panel.id,
+          context: panel.context,
+          capabilities: panel.capabilities,
+        })),
+      }))
+    }
+    default:
+      throw new Error(`不支持的 resource.read 方法：${method}`)
+  }
+}
+
+async function resourceWrite(method: string, params: Record<string, unknown>): Promise<unknown> {
+  switch (method) {
+    case 'clear':
+      await api.pluginMetricsClear()
+      return { ok: true }
+    case 'baseline':
+      return measureWorkerBaseline(rpcInt(params.runs, 5, 1, 20))
+    case 'benchmark': {
+      const rounds = rpcInt(params.rounds, 3, 1, 10)
+      await loadPlugins()
+      const targets = enabledPluginCommands()
+      if (!targets.length) throw new Error('没有已启用的插件命令')
+      if (!library.notes.length) await loadLibrary()
+      const noteId = typeof params.noteId === 'string' ? params.noteId : ''
+      const note = library.notes.find((item) => item.id === noteId) ?? library.notes[0]
+      if (!note) throw new Error('没有可用笔记，无法运行插件基准')
+      const baseline = await measureWorkerBaseline()
+      let done = 0
+      for (const target of targets) {
+        for (let round = 0; round < rounds; round += 1) {
+          try {
+            await runPlugin(target.plugin, target.command, {
+              noteId: note.id,
+              noteTitle: note.title,
+            })
+          } catch {
+            // The failure is already recorded with its error text.
+          }
+          done += 1
+        }
+      }
+      return { commands: targets.length, rounds, done, noteId: note.id, baseline }
+    }
+    default:
+      throw new Error(`不支持的 resource.write 方法：${method}`)
+  }
+}
+
+const REGISTRY: Record<string, PanelCapability> = {
+  'git.read': {
+    id: 'git.read',
+    permissions: ['git:read'],
+    methods: GIT_READ_METHODS,
+    invoke: (method, params) =>
+      method === 'pickRepoFolder' ? api.gitpanePickFolder() : api.gitpaneRpc(method, params),
+  },
+  'git.write': {
+    id: 'git.write',
+    permissions: ['git:write'],
+    methods: GIT_WRITE_METHODS,
+    invoke: (method, params) => api.gitpaneRpc(method, params),
+  },
+  'week.read': {
+    id: 'week.read',
+    permissions: ['git:read'],
+    methods: WEEK_READ_METHODS,
+    invoke: (method, params) =>
+      method === 'pickRepo' ? api.weekpanePickRepo() : api.weekpaneRpc(method, params),
+  },
+  'week.ai': {
+    id: 'week.ai',
+    permissions: ['git:read', 'ai:use'],
+    methods: ['generate'],
+    invoke: (method, params) => api.weekpaneRpc(method, params),
+  },
+  'resource.read': {
+    id: 'resource.read',
+    permissions: ['resources:read'],
+    methods: RESOURCE_READ_METHODS,
+    invoke: resourceRead,
+  },
+  'resource.write': {
+    id: 'resource.write',
+    permissions: ['resources:write'],
+    methods: RESOURCE_WRITE_METHODS,
+    invoke: resourceWrite,
+  },
+}
+
+export const CAPABILITY_IDS = Object.keys(REGISTRY)
+
+export function getCapability(id: unknown): PanelCapability | undefined {
+  return typeof id === 'string' ? REGISTRY[id] : undefined
+}
+
+export function missingCapabilityPermissions(capability: PanelCapability, granted: string[]): string[] {
+  return capability.permissions.filter((permission) => !granted.includes(permission))
+}

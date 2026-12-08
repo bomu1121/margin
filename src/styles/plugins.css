@@ -569,8 +569,825 @@
 .map-panel-layers-note { max-width: 150px; margin: 2px 0 0; color: var(--ink-3); font-size: 10px; line-height: 1.4; }
 .map-panel-frame { position: relative; flex: 1; min-width: 0; min-height: 0; background: #fffdf8; }
 
-.plugin-panel-frame { position: relative; flex: 1; min-height: 0; background: #fffdf8; }
-.plugin-panel-iframe { display: block; width: 100%; height: 100%; border: 0; background: #fffdf8; }
+.plugin-panel-frame { position: relative; flex: 1; min-height: 0; background: var(--surface); }
+.plugin-panel-iframe { display: block; width: 100%; height: 100%; border: 0; background: var(--surface); }
+
+.plugin-panel-overlay.is-git-workbench,
+.plugin-panel-overlay.is-week-workbench {
+  padding: 0;
+  background: var(--shell-surface);
+  backdrop-filter: none;
+}
+.plugin-panel.is-git-workbench,
+.plugin-panel.is-week-workbench {
+  width: 100vw !important;
+  height: 100dvh !important;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  background: var(--shell-surface);
+  box-shadow: none;
+}
+.plugin-panel.is-git-workbench .plugin-panel-frame,
+.plugin-panel.is-git-workbench .plugin-panel-iframe,
+.plugin-panel.is-week-workbench .plugin-panel-frame,
+.plugin-panel.is-week-workbench .plugin-panel-iframe { background: var(--shell-surface); }
+
+/* The GitPane workspace is a shell route, not a modal. */
+.plugin-workbench-view {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: var(--shell-surface);
+}
+
+.commonpages-browser-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  background: var(--shell-surface);
+}
+
+.commonpages-browser-layer > .browser-panel {
+  height: 100%;
+}
+.shell-gitpane-layer,
+.shell-weekpane-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+.plugin-panel-overlay.is-embedded {
+  position: relative;
+  z-index: auto;
+  inset: auto;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  background: var(--shell-surface);
+  backdrop-filter: none;
+}
+.plugin-panel.is-embedded {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  background: var(--shell-surface);
+  box-shadow: none;
+}
+.plugin-panel.is-embedded .plugin-panel-frame,
+.plugin-panel.is-embedded .plugin-panel-iframe { background: var(--shell-surface); }
+
+/* The workbench paints its own skeleton inside the iframe. A host spinner on
+ * top of it would be a second full-screen swap, and it is tinted with the note
+ * paper color rather than the shell, which reads as a flash on dark themes. */
+.plugin-panel.is-embedded .plugin-panel-loading,
+.plugin-panel.is-git-workbench .plugin-panel-loading,
+.plugin-panel.is-week-workbench .plugin-panel-loading { display: none; }
+
+/* GitPane boot skeleton: mirrors the plugin geometry (46px title bar, 38px
+ * rail head, 68px repo head, 34px tabs, 32px rows) so the host placeholder and
+ * the iframe's own first frame are the same picture. The overlay variant sits
+ * on top of the iframe until the plugin reports its first paint. */
+.gitpane-boot {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--shell-surface);
+}
+.gitpane-boot.is-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.gitpane-boot-head {
+  display: flex;
+  height: 46px;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid var(--shell-border);
+  background: var(--shell-surface);
+}
+.gitpane-boot-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gitpane-boot-mark {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 1px solid var(--shell-border);
+  border-radius: 6px;
+  background: var(--shell-canvas);
+  color: var(--shell-ink-2);
+}
+.gitpane-boot-name {
+  color: var(--shell-ink);
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+}
+.gitpane-boot-context {
+  flex: 1;
+  overflow: hidden;
+  color: var(--shell-ink-3);
+  font-family: var(--sans);
+  font-size: 12px;
+  text-align: center;
+  white-space: nowrap;
+}
+.gitpane-boot-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+}
+.gitpane-boot-iconbtn {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 7px;
+  color: var(--shell-ink-3);
+}
+.gitpane-boot-pill {
+  display: block;
+  border-radius: 7px;
+  background: var(--shell-hover);
+}
+.gitpane-boot-body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+}
+.gitpane-boot-rail {
+  display: flex;
+  width: 274px;
+  min-width: 232px;
+  flex: none;
+  flex-direction: column;
+  border-right: 1px solid var(--shell-border);
+  background: var(--shell-sidebar-bg);
+}
+.gitpane-boot-rail-head {
+  display: flex;
+  height: 38px;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  padding: 0 8px 0 14px;
+}
+.gitpane-boot-bar {
+  display: block;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--shell-hover);
+}
+.gitpane-boot-bar.is-count {
+  width: 32px;
+  height: 8px;
+}
+.gitpane-boot-pill.is-add {
+  width: 24px;
+  height: 24px;
+  margin-left: auto;
+}
+.gitpane-boot-repo {
+  display: flex;
+  min-height: 54px;
+  align-items: center;
+  gap: 9px;
+  padding: 0 9px;
+}
+.gitpane-boot-avatar {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 8px;
+  background: var(--shell-hover);
+}
+.gitpane-boot-stack {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+}
+.gitpane-boot-bar.is-name {
+  width: 68%;
+  max-width: 120px;
+}
+.gitpane-boot-bar.is-branch {
+  width: 46%;
+  max-width: 86px;
+  height: 7px;
+}
+.gitpane-boot-main {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  background: var(--shell-surface);
+}
+.gitpane-boot-repohead {
+  display: flex;
+  min-height: 68px;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 10px 16px 8px 20px;
+}
+.gitpane-boot-heading {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+.gitpane-boot-bar.is-repo-title {
+  width: 168px;
+  height: 15px;
+  border-radius: 5px;
+}
+.gitpane-boot-bar.is-repo-path {
+  width: 236px;
+  height: 8px;
+}
+.gitpane-boot-head-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+.gitpane-boot-pill.is-action {
+  width: 74px;
+  height: 30px;
+}
+.gitpane-boot-tabs {
+  display: flex;
+  height: 34px;
+  flex: none;
+  align-items: center;
+  gap: 18px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--shell-border);
+  background: var(--shell-surface);
+}
+.gitpane-boot-bar.is-tab {
+  width: 52px;
+}
+.gitpane-boot-bar.is-tab.is-second {
+  width: 62px;
+}
+.gitpane-boot-rows {
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  padding: 5px 0 16px;
+}
+.gitpane-boot-bar.is-group {
+  width: 88px;
+  height: 9px;
+  margin: 15px 14px 9px;
+}
+.gitpane-boot-row {
+  display: flex;
+  height: 32px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px 0 22px;
+}
+.gitpane-boot-file {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border: 1px solid var(--shell-border-strong);
+  border-radius: 3px;
+  opacity: 0.7;
+}
+.gitpane-boot-bar.is-file {
+  width: min(40%, 280px);
+}
+.gitpane-boot-letter {
+  width: 9px;
+  height: 9px;
+  margin-left: auto;
+  border-radius: 2px;
+  background: var(--shell-hover);
+}
+.gitpane-boot-status {
+  display: flex;
+  height: 28px;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 0 11px;
+  border-top: 1px solid var(--shell-border);
+  background: var(--shell-sidebar-bg);
+}
+.gitpane-boot-bar.is-status {
+  width: 58px;
+  height: 7px;
+}
+.gitpane-boot-bar.is-status.is-mid {
+  width: 84px;
+}
+.gitpane-boot-bar.is-status.is-short {
+  width: 62px;
+}
+.gitpane-boot-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  color: var(--shell-ink-3);
+  font-family: var(--sans);
+  font-size: 10.5px;
+}
+.gitpane-boot-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 12%, transparent);
+}
+.gitpane-boot-compose {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--shell-border);
+  background: var(--shell-canvas);
+}
+.gitpane-boot-pill.is-textarea {
+  height: 64px;
+  border: 1px solid var(--shell-border);
+  border-radius: 8px;
+  background: var(--shell-surface);
+}
+.gitpane-boot-pill.is-submit {
+  width: 86px;
+  height: 30px;
+  align-self: flex-end;
+}
+
+/* WeekPane boot skeleton: mirrors the plugin's 52px topbar, 276px setup
+ * column, paper canvas and 342px evidence column while the iframe boots. */
+.weekpane-boot {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--shell-canvas);
+}
+.weekpane-boot.is-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.weekpane-boot-top {
+  display: flex;
+  height: 52px;
+  flex: none;
+  align-items: center;
+  gap: 18px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--shell-border-light);
+  background: var(--shell-surface);
+}
+.weekpane-boot-brand {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
+}
+.weekpane-boot-mark {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--shell-ink);
+  color: var(--shell-surface);
+}
+.weekpane-boot-name {
+  color: var(--shell-ink);
+  font-family: var(--sans);
+  font-size: 13.5px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+.weekpane-boot-sub {
+  color: var(--shell-ink-3);
+  font-family: var(--sans);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+}
+.weekpane-boot-context {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
+  padding-left: 18px;
+  border-left: 1px solid var(--shell-border-light);
+}
+.weekpane-boot-dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--shell-ink-3);
+  opacity: 0.5;
+}
+.weekpane-boot-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+}
+.weekpane-boot-pill {
+  display: block;
+  height: 30px;
+  border: 1px solid var(--shell-border);
+  border-radius: 7px;
+  background: var(--shell-surface);
+}
+.weekpane-boot-pill.is-action { width: 64px; }
+.weekpane-boot-pill.is-primary {
+  width: 92px;
+  border-color: var(--shell-ink);
+  background: var(--shell-ink);
+  opacity: 0.82;
+}
+.weekpane-boot-body {
+  display: grid;
+  grid-template-columns: 276px minmax(0, 1fr) 342px;
+  min-height: 0;
+  flex: 1;
+}
+.weekpane-boot-setup {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  border-right: 1px solid var(--shell-border);
+  background: var(--shell-sidebar-bg);
+}
+.weekpane-boot-section {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 0 14px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--shell-border-light);
+}
+.weekpane-boot-repo-card {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px;
+  border: 1px solid var(--shell-border);
+  border-radius: 9px;
+  background: var(--shell-surface);
+}
+.weekpane-boot-repo-icon {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--shell-hover);
+  color: var(--shell-ink-3);
+}
+.weekpane-boot-stack {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+}
+.weekpane-boot-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.weekpane-boot-chip {
+  display: block;
+  width: 54px;
+  height: 17px;
+  border: 1px solid var(--shell-border-light);
+  border-radius: 999px;
+  background: var(--shell-surface);
+}
+.weekpane-boot-segmented {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--shell-border);
+  border-radius: 8px;
+  background: var(--shell-surface);
+}
+.weekpane-boot-segment {
+  display: block;
+  height: 22px;
+  border-radius: 5px;
+  background: var(--shell-hover);
+}
+.weekpane-boot-segment.is-active { background: var(--shell-selected); }
+.weekpane-boot-bar {
+  display: block;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--shell-hover);
+}
+.weekpane-boot-bar.is-label { width: 48px; height: 7px; }
+.weekpane-boot-bar.is-repo { width: 86px; height: 8px; }
+.weekpane-boot-bar.is-range { width: 112px; height: 8px; }
+.weekpane-boot-bar.is-name { width: 68%; height: 9px; }
+.weekpane-boot-bar.is-path { width: 88%; height: 7px; }
+.weekpane-boot-bar.is-field {
+  width: 100%;
+  height: 29px;
+  border: 1px solid var(--shell-border);
+  border-radius: 7px;
+  background: var(--shell-surface);
+}
+.weekpane-boot-bar.is-field.is-tall { height: 58px; margin-top: 2px; }
+.weekpane-boot-bar.is-copy { width: 74%; height: 7px; }
+.weekpane-boot-bar.is-copy.is-short { width: 48%; }
+.weekpane-boot-report {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--shell-canvas);
+}
+.weekpane-boot-toolbar {
+  display: flex;
+  height: 46px;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px 0 18px;
+  border-bottom: 1px solid var(--shell-border-light);
+  background: var(--shell-surface);
+}
+.weekpane-boot-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--gold);
+}
+.weekpane-boot-bar.is-status { width: 106px; height: 7px; }
+.weekpane-boot-toolbar .weekpane-boot-pill { height: 27px; margin-left: auto; }
+.weekpane-boot-toolbar .weekpane-boot-pill.is-tool { width: 27px; }
+.weekpane-boot-toolbar .weekpane-boot-pill.is-tool.is-wide { width: 82px; margin-left: 0; }
+.weekpane-boot-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  padding: 28px 30px;
+}
+.weekpane-boot-paper {
+  width: min(720px, 100%);
+  height: min(640px, 100%);
+  margin: 0 auto;
+  padding: 34px 44px 28px;
+  border: 1px solid var(--shell-border-light);
+  border-radius: 3px;
+  background: var(--shell-surface);
+  box-shadow: 0 1px 2px rgba(35, 30, 20, 0.035), 0 8px 24px rgba(35, 30, 20, 0.025);
+}
+.weekpane-boot-paper::before {
+  content: '';
+  display: block;
+  height: 1px;
+  margin: -34px -44px 32px;
+  background: var(--gold);
+  opacity: 0.55;
+}
+.weekpane-boot-paper-head {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+  padding-bottom: 17px;
+  border-bottom: 1px solid var(--shell-border);
+}
+.weekpane-boot-stamp {
+  display: flex;
+  width: 47px;
+  flex: none;
+  flex-direction: column;
+  gap: 5px;
+  padding-right: 13px;
+  border-right: 1px solid var(--shell-border);
+}
+.weekpane-boot-bar.is-stamp-label { width: 26px; height: 6px; }
+.weekpane-boot-bar.is-stamp-number { width: 30px; height: 28px; border-radius: 5px; }
+.weekpane-boot-heading {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+}
+.weekpane-boot-bar.is-kicker { width: 140px; height: 6px; }
+.weekpane-boot-bar.is-title { width: 72%; height: 24px; border-radius: 5px; }
+.weekpane-boot-bar.is-meta { width: 54%; height: 7px; }
+.weekpane-boot-stats {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  padding: 13px 0 12px;
+  border-bottom: 1px solid var(--shell-border-light);
+}
+.weekpane-boot-stat {
+  display: flex;
+  min-width: 48px;
+  flex-direction: column;
+  gap: 5px;
+  padding-right: 14px;
+  border-right: 1px solid var(--shell-border-light);
+}
+.weekpane-boot-bar.is-stat-number { width: 34px; height: 12px; }
+.weekpane-boot-bar.is-stat-label { width: 26px; height: 6px; }
+.weekpane-boot-heat {
+  display: flex;
+  height: 34px;
+  flex: 1;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.weekpane-boot-heat-bar {
+  display: block;
+  width: 6px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--green) 40%, var(--shell-hover));
+}
+.weekpane-boot-body-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 20px;
+}
+.weekpane-boot-bar.is-lede { width: 100%; height: 8px; }
+.weekpane-boot-bar.is-lede.is-mid { width: 82%; }
+.weekpane-boot-bar.is-section-title { width: 96px; height: 11px; margin-top: 9px; }
+.weekpane-boot-bar.is-section-title.is-second { margin-top: 19px; }
+.weekpane-boot-line {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.weekpane-boot-bullet {
+  width: 4px;
+  height: 4px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--shell-ink-3);
+  opacity: 0.55;
+}
+.weekpane-boot-bar.is-line { width: 72%; height: 7px; }
+.weekpane-boot-bar.is-line.is-line-mid { width: 58%; }
+.weekpane-boot-bar.is-line.is-line-short { width: 44%; }
+.weekpane-boot-echip {
+  width: 18px;
+  height: 14px;
+  margin-left: auto;
+  border: 1px solid var(--shell-border);
+  border-radius: 999px;
+  background: var(--shell-hover);
+}
+.weekpane-boot-evidence {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  border-left: 1px solid var(--shell-border);
+  background: var(--shell-sidebar-bg);
+}
+.weekpane-boot-evidence-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 15px 14px 9px;
+  color: var(--shell-ink-3);
+}
+.weekpane-boot-bar.is-evidence-count { width: 62px; height: 12px; border-radius: 4px; }
+.weekpane-boot-evidence-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 12px 10px;
+  border-bottom: 1px solid var(--shell-border);
+}
+.weekpane-boot-search {
+  display: block;
+  height: 29px;
+  border: 1px solid var(--shell-border);
+  border-radius: 7px;
+  background: var(--shell-surface);
+}
+.weekpane-boot-bar.is-tabs { width: 102px; height: 7px; }
+.weekpane-boot-commits {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  overflow: hidden;
+  padding: 8px;
+}
+.weekpane-boot-commit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 7px;
+  border-radius: 6px;
+}
+.weekpane-boot-commit:nth-child(3n) { background: var(--shell-hover); }
+.weekpane-boot-commit-check {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border: 1px solid var(--shell-border-strong);
+  border-radius: 3px;
+  opacity: 0.65;
+}
+.weekpane-boot-bar.is-commit { width: 76%; height: 8px; }
+.weekpane-boot-bar.is-commit-meta { width: 48%; height: 6px; }
+.weekpane-boot-bar.is-evidence-id {
+  width: 18px;
+  height: 14px;
+  border: 1px solid var(--shell-border);
+  border-radius: 999px;
+}
+@media (max-width: 1180px) {
+  .weekpane-boot-body { grid-template-columns: 252px minmax(0, 1fr); }
+  .weekpane-boot-evidence { display: none; }
+  .weekpane-boot-scroll { padding: 24px; }
+  .weekpane-boot-paper { padding: 32px 38px 28px; }
+  .weekpane-boot-paper::before { margin: -32px -38px 30px; }
+}
+@media (max-width: 760px) {
+  .weekpane-boot-body { grid-template-columns: 226px minmax(0, 1fr); }
+  .weekpane-boot-sub, .weekpane-boot-context { display: none; }
+  .weekpane-boot-scroll { padding: 16px 12px; }
+  .weekpane-boot-paper { padding: 24px 22px; }
+  .weekpane-boot-paper::before { margin: -24px -22px 22px; }
+}
+.plugin-workbench-state {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 32px;
+  background: var(--shell-surface);
+  color: var(--ink);
+  font-family: var(--sans);
+  text-align: center;
+}
+.plugin-workbench-state b { font-size: 15px; font-weight: 500; }
+.plugin-workbench-state span {
+  max-width: 440px;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  line-height: 1.65;
+}
+.plugin-workbench-state button {
+  height: 30px;
+  margin-top: 5px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font: 500 11.5px/1 var(--sans);
+}
+.plugin-workbench-state button:hover { background: var(--paper); color: var(--ink); }
 .plugin-panel-loading,
 .plugin-panel-error {
   position: absolute;

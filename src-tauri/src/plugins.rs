@@ -20,7 +20,38 @@ pub const MAX_PANELS: usize = 5;
 pub const MAX_PANEL_FIELDS: usize = 6;
 pub const MAX_FEATURES: usize = 8;
 pub const MAX_SCREENSHOTS: usize = 3;
-pub const ALLOWED_PERMISSIONS: &[&str] = &["notes:read"];
+pub const MAX_STORAGE_KEY_BYTES: usize = 128;
+pub const MAX_STORAGE_VALUE_BYTES: usize = 256 * 1024;
+pub const MAX_STORAGE_TOTAL_BYTES: usize = 1024 * 1024;
+const MAX_STORAGE_FILE_BYTES: u64 = 2 * 1024 * 1024;
+pub const ALLOWED_PERMISSIONS: &[&str] = &[
+    "notes:read",
+    "git:read",
+    "git:write",
+    "ai:use",
+    "browser:open",
+    "storage:readwrite",
+    "resources:read",
+    "resources:write",
+];
+pub const MAX_ZIP_ENTRIES: usize = 2_000;
+pub const MAX_ZIP_TOTAL_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_ZIP_FILE_BYTES: u64 = 16 * 1024 * 1024;
+pub const MAX_CAPABILITIES: usize = 8;
+/// Host version used by `minAppVersion`. Kept in sync with tauri.conf.json.
+pub const HOST_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Panel capabilities the host can serve. A panel declares only these names;
+/// each one maps to the permissions the user must grant and to the host-side
+/// method allowlist. Adding a panel that reuses these needs no host change.
+pub const CAPABILITIES: &[(&str, &[&str])] = &[
+    ("git.read", &["git:read"]),
+    ("git.write", &["git:write"]),
+    ("week.read", &["git:read"]),
+    ("week.ai", &["git:read", "ai:use"]),
+    ("resource.read", &["resources:read"]),
+    ("resource.write", &["resources:write"]),
+];
 const EXAMPLE_PLUGINS: &[(&str, &str, &str)] = &[(
     "jiangshan.atlas",
     include_str!("../plugins/examples/jiangshan-atlas/plugin.json"),
@@ -47,6 +78,9 @@ pub struct PluginManifest {
     pub repository: String,
     #[serde(default)]
     pub license: String,
+    /// Minimum Wensu version, `x.y.z`. Empty means no requirement.
+    #[serde(default)]
+    pub min_app_version: String,
     #[serde(default)]
     pub features: Vec<String>,
     #[serde(default)]
@@ -151,6 +185,10 @@ pub struct PluginPanel {
     /// action in the panel header; empty panels get no host-specific behavior.
     #[serde(default)]
     pub context: String,
+    /// Host capabilities this panel may call over `pane:rpc`. Only valid with
+    /// `context: "workbench"`.
+    #[serde(default)]
+    pub capabilities: Vec<String>,
 }
 
 fn default_panel_width() -> u32 {
@@ -173,6 +211,7 @@ pub struct PluginInfo {
     pub homepage: String,
     pub repository: String,
     pub license: String,
+    pub min_app_version: String,
     pub features: Vec<String>,
     pub icon: String,
     pub screenshots: Vec<String>,
@@ -188,6 +227,14 @@ pub struct PluginInfo {
     pub panels: Vec<PluginPanel>,
     pub error: String,
     pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginInstallResult {
+    pub plugin: PluginInfo,
+    pub replaced: bool,
+    pub previous_version: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -258,7 +305,7 @@ impl PluginManager {
                 continue;
             }
             let dir_id = dir.file_name().and_then(|name| name.to_str()).unwrap_or("").to_string();
-            if dir_id.is_empty() || dir_id == "assets" {
+            if dir_id.is_empty() || dir_id == "assets" || dir_id.starts_with('.') {
                 continue;
             }
             let manifest_path = dir.join("plugin.json");
@@ -272,6 +319,7 @@ impl PluginManager {
                 homepage: String::new(),
                 repository: String::new(),
                 license: String::new(),
+                min_app_version: String::new(),
                 features: Vec::new(),
                 icon: String::new(),
                 screenshots: Vec::new(),
@@ -395,6 +443,32 @@ impl PluginManager {
         fs::read_to_string(&path).map_err(|error| format!("读取插件入口失败：{error}"))
     }
 
+    pub fn storage_get(&self, id: &str, key: &str) -> Result<Option<String>, String> {
+        self.ensure_storage_access(id)?;
+        validate_storage_key(key)?;
+        Ok(self.read_storage(id)?.get(key).cloned())
+    }
+
+    pub fn storage_set(&self, id: &str, key: &str, value: &str) -> Result<(), String> {
+        self.ensure_storage_access(id)?;
+        validate_storage_key(key)?;
+        if value.len() > MAX_STORAGE_VALUE_BYTES {
+            return Err(format!(
+                "单个存储值不能超过 {} KiB",
+                MAX_STORAGE_VALUE_BYTES / 1024
+            ));
+        }
+        let mut stored = self.read_storage(id)?;
+        stored.insert(key.to_string(), value.to_string());
+        if storage_bytes(&stored) > MAX_STORAGE_TOTAL_BYTES {
+            return Err(format!(
+                "插件存储总量不能超过 {} KiB",
+                MAX_STORAGE_TOTAL_BYTES / 1024
+            ));
+        }
+        self.write_storage(id, &stored)
+    }
+
     /// Installs bundled plugins once, and upgrades them when the bundled
     /// manifest version is newer. User state (enabled/permissions/settings) is
     /// kept because only the plugin files are replaced.
@@ -438,6 +512,137 @@ impl PluginManager {
         let mut state = self.state.lock().map_err(|_| "插件状态锁损坏")?;
         state.plugins.remove(id);
         save_state(&self.root, &state)
+    }
+
+    /// Installs or replaces a plugin from a ZIP. The archive may keep
+    /// `plugin.json` at its root or wrap everything in one top-level folder
+    /// (normally the plugin id). Only the plugin directory is replaced, so
+    /// `state.json` keeps enabled/permissions/settings.
+    pub fn install_zip(&self, path: &Path) -> Result<PluginInstallResult, String> {
+        if path.extension().and_then(|value| value.to_str()).map(|value| value.eq_ignore_ascii_case("zip")) != Some(true) {
+            return Err("请选择 .zip 插件包".into());
+        }
+        let file = fs::File::open(path).map_err(|error| format!("打开 ZIP 失败：{error}"))?;
+        let mut archive =
+            zip::ZipArchive::new(file).map_err(|error| format!("不是有效的 ZIP：{error}"))?;
+        if archive.len() > MAX_ZIP_ENTRIES {
+            return Err(format!("ZIP 最多 {MAX_ZIP_ENTRIES} 个条目"));
+        }
+        let mut files: Vec<(usize, String)> = Vec::new();
+        let mut total = 0u64;
+        for index in 0..archive.len() {
+            let entry = archive
+                .by_index(index)
+                .map_err(|error| format!("读取 ZIP 条目失败：{error}"))?;
+            let name = entry.name().to_string();
+            if is_ignored_zip_entry(&name) {
+                continue;
+            }
+            validate_zip_entry(&name, entry.is_dir(), entry.unix_mode())?;
+            if entry.is_dir() {
+                continue;
+            }
+            let size = entry.size();
+            if size > MAX_ZIP_FILE_BYTES {
+                return Err(format!(
+                    "ZIP 内单个文件超过 {} MiB：{name}",
+                    MAX_ZIP_FILE_BYTES / 1024 / 1024
+                ));
+            }
+            total = total
+                .checked_add(size)
+                .ok_or_else(|| "ZIP 解压后大小溢出".to_string())?;
+            if total > MAX_ZIP_TOTAL_BYTES {
+                return Err(format!(
+                    "ZIP 解压后超过 {} MiB",
+                    MAX_ZIP_TOTAL_BYTES / 1024 / 1024
+                ));
+            }
+            files.push((index, name));
+        }
+        if files.is_empty() {
+            return Err("ZIP 是空的".into());
+        }
+        let root = zip_root_folder(&files)?;
+        if !root.is_empty() && !files.iter().any(|(_, name)| name == &format!("{root}/plugin.json")) {
+            return Err("ZIP 的顶层目录里没有 plugin.json".into());
+        }
+
+        let staging = self
+            .root
+            .join(format!(".install-{}", uuid::Uuid::new_v4().simple()));
+        let result = (|| -> Result<PluginInstallResult, String> {
+            fs::create_dir_all(&staging).map_err(|error| format!("创建临时目录失败：{error}"))?;
+            let prefix = format!("{root}/");
+            for (index, name) in &files {
+                let relative = if root.is_empty() {
+                    name.as_str()
+                } else {
+                    name.strip_prefix(&prefix)
+                        .ok_or_else(|| format!("ZIP 条目不在顶层目录内：{name}"))?
+                };
+                if relative.is_empty() {
+                    continue;
+                }
+                let target = staging.join(relative);
+                if let Some(parent) = target.parent() {
+                    fs::create_dir_all(parent)
+                        .map_err(|error| format!("创建目录失败：{error}"))?;
+                }
+                let mut entry = archive
+                    .by_index(*index)
+                    .map_err(|error| format!("读取 ZIP 条目失败：{error}"))?;
+                let mut output =
+                    fs::File::create(&target).map_err(|error| format!("写入文件失败：{error}"))?;
+                std::io::copy(&mut entry, &mut output)
+                    .map_err(|error| format!("解压文件失败：{error}"))?;
+            }
+
+            let manifest_text = fs::read_to_string(staging.join("plugin.json"))
+                .map_err(|_| "ZIP 缺少 plugin.json".to_string())?;
+            if manifest_text.len() as u64 > MAX_MANIFEST_BYTES {
+                return Err(format!("plugin.json 超过 {} KiB", MAX_MANIFEST_BYTES / 1024));
+            }
+            let manifest: PluginManifest = serde_json::from_str(&manifest_text)
+                .map_err(|error| format!("plugin.json 解析失败：{error}"))?;
+            validate_id(&manifest.id)?;
+            let info = info_from_manifest(&manifest, &staging);
+            if !info.error.is_empty() {
+                return Err(info.error);
+            }
+
+            let target = self.root.join(&manifest.id);
+            let previous_version = fs::read_to_string(target.join("plugin.json"))
+                .ok()
+                .and_then(|text| serde_json::from_str::<PluginManifest>(&text).ok())
+                .map(|value| value.version)
+                .unwrap_or_default();
+            let replaced = target.exists();
+            if replaced {
+                let backup = self
+                    .root
+                    .join(format!(".backup-{}", uuid::Uuid::new_v4().simple()));
+                fs::rename(&target, &backup)
+                    .map_err(|error| format!("备份旧插件失败：{error}"))?;
+                if let Err(error) = fs::rename(&staging, &target) {
+                    let _ = fs::rename(&backup, &target);
+                    return Err(format!("替换插件目录失败：{error}"));
+                }
+                let _ = fs::remove_dir_all(&backup);
+            } else {
+                fs::rename(&staging, &target)
+                    .map_err(|error| format!("安装插件目录失败：{error}"))?;
+            }
+            Ok(PluginInstallResult {
+                plugin: self.find_info(&manifest.id)?,
+                replaced,
+                previous_version,
+            })
+        })();
+        if result.is_err() {
+            let _ = fs::remove_dir_all(&staging);
+        }
+        result
     }
 
     pub fn open_dir(&self) -> Result<String, String> {
@@ -484,6 +689,85 @@ impl PluginManager {
         }
         Ok(manifest)
     }
+
+    fn ensure_storage_access(&self, id: &str) -> Result<(), String> {
+        self.load_manifest(id)?;
+        let info = self.find_info(id)?;
+        if !info.error.is_empty() {
+            return Err(info.error);
+        }
+        if !info.enabled {
+            return Err("插件未启用".into());
+        }
+        if !info
+            .granted_permissions
+            .iter()
+            .any(|permission| permission == "storage:readwrite")
+        {
+            return Err("插件没有获得 storage:readwrite 权限".into());
+        }
+        Ok(())
+    }
+
+    fn storage_path(&self, id: &str) -> Result<PathBuf, String> {
+        validate_id(id)?;
+        Ok(self.root.join(".storage").join(format!("{id}.json")))
+    }
+
+    fn read_storage(&self, id: &str) -> Result<BTreeMap<String, String>, String> {
+        let path = self.storage_path(id)?;
+        if !path.exists() {
+            return Ok(BTreeMap::new());
+        }
+        let meta = fs::metadata(&path).map_err(|error| format!("读取插件存储失败：{error}"))?;
+        if meta.len() > MAX_STORAGE_FILE_BYTES {
+            return Err("插件存储文件过大".into());
+        }
+        let text = fs::read_to_string(&path).map_err(|error| format!("读取插件存储失败：{error}"))?;
+        let stored: BTreeMap<String, String> =
+            serde_json::from_str(&text).map_err(|_| "插件存储文件损坏".to_string())?;
+        for (key, value) in &stored {
+            validate_storage_key(key)?;
+            if value.len() > MAX_STORAGE_VALUE_BYTES {
+                return Err("插件存储中存在超过上限的值".into());
+            }
+        }
+        if storage_bytes(&stored) > MAX_STORAGE_TOTAL_BYTES {
+            return Err("插件存储总量超过上限".into());
+        }
+        Ok(stored)
+    }
+
+    fn write_storage(&self, id: &str, stored: &BTreeMap<String, String>) -> Result<(), String> {
+        let path = self.storage_path(id)?;
+        let parent = path.parent().ok_or_else(|| "插件存储路径无效".to_string())?;
+        fs::create_dir_all(parent).map_err(|error| format!("创建插件存储目录失败：{error}"))?;
+        let bytes = serde_json::to_vec(stored).map_err(|error| format!("序列化插件存储失败：{error}"))?;
+        if bytes.len() as u64 > MAX_STORAGE_FILE_BYTES {
+            return Err("插件存储文件过大".into());
+        }
+        let temp = parent.join(format!(".{}.{}.tmp", id, uuid::Uuid::new_v4().simple()));
+        fs::write(&temp, bytes).map_err(|error| format!("写入插件存储失败：{error}"))?;
+        if let Err(error) = fs::rename(&temp, &path) {
+            let _ = fs::remove_file(&temp);
+            return Err(format!("保存插件存储失败：{error}"));
+        }
+        Ok(())
+    }
+}
+
+fn storage_bytes(stored: &BTreeMap<String, String>) -> usize {
+    stored.iter().map(|(key, value)| key.len() + value.len()).sum()
+}
+
+fn validate_storage_key(key: &str) -> Result<(), String> {
+    if key.is_empty() || key.len() > MAX_STORAGE_KEY_BYTES {
+        return Err(format!(
+            "存储 key 必须是 1–{} 字节",
+            MAX_STORAGE_KEY_BYTES
+        ));
+    }
+    Ok(())
 }
 
 fn info_from_manifest(manifest: &PluginManifest, dir: &Path) -> PluginInfo {
@@ -506,6 +790,7 @@ fn info_from_manifest(manifest: &PluginManifest, dir: &Path) -> PluginInfo {
         homepage: manifest.homepage.clone(),
         repository: manifest.repository.clone(),
         license: manifest.license.clone(),
+        min_app_version: manifest.min_app_version.clone(),
         features: manifest.features.clone(),
         icon: manifest.icon.clone(),
         screenshots: manifest.screenshots.clone(),
@@ -558,6 +843,17 @@ fn validate_manifest(manifest: &PluginManifest) -> String {
     }
     if manifest.license.chars().count() > 40 || manifest.license.contains('\n') {
         return "license 最多 40 个字符且不能换行".into();
+    }
+    if !manifest.min_app_version.is_empty() {
+        if !valid_version(&manifest.min_app_version) {
+            return "minAppVersion 必须是 x.y.z".into();
+        }
+        if version_cmp(HOST_VERSION, &manifest.min_app_version) < 0 {
+            return format!(
+                "需要文溯 {} 或更高版本，当前是 {}",
+                manifest.min_app_version, HOST_VERSION
+            );
+        }
     }
     if manifest.features.len() > MAX_FEATURES {
         return format!("features 最多 {MAX_FEATURES} 条");
@@ -658,8 +954,42 @@ fn validate_manifest(manifest: &PluginManifest) -> String {
         if !(480..=1800).contains(&panel.width) || !(320..=1200).contains(&panel.height) {
             return format!("panel「{}」的尺寸超出范围", panel.id);
         }
-        if !matches!(panel.context.as_str(), "" | "historical-map") {
+        if !matches!(
+            panel.context.as_str(),
+            "" | "workbench"
+                | "historical-map"
+                | "git-workbench"
+                | "weekly-workbench"
+                | "resource-workbench"
+                | "commonpages-workbench"
+        ) {
             return format!("panel「{}」的 context 不支持：{}", panel.id, panel.context);
+        }
+        if panel.capabilities.len() > MAX_CAPABILITIES {
+            return format!("panel「{}」最多声明 {MAX_CAPABILITIES} 个能力", panel.id);
+        }
+        if panel.context != "workbench" && !panel.capabilities.is_empty() {
+            return format!(
+                "panel「{}」声明 capabilities 时 context 必须是 workbench",
+                panel.id
+            );
+        }
+        let mut capabilities = std::collections::HashSet::new();
+        for capability in &panel.capabilities {
+            let Some((_, required)) = CAPABILITIES.iter().find(|(id, _)| id == capability) else {
+                return format!("panel「{}」声明了未知能力：{}", panel.id, capability);
+            };
+            if !capabilities.insert(capability.clone()) {
+                return format!("panel「{}」的能力重复：{}", panel.id, capability);
+            }
+            for permission in *required {
+                if !manifest.permissions.iter().any(|item| item == permission) {
+                    return format!(
+                        "panel「{}」的能力 {} 需要声明权限 {}",
+                        panel.id, capability, permission
+                    );
+                }
+            }
         }
         if panel.fields.len() > MAX_PANEL_FIELDS {
             return format!("panel「{}」最多 {MAX_PANEL_FIELDS} 个字段", panel.id);
@@ -800,6 +1130,64 @@ fn valid_asset_path(value: &str) -> bool {
         && value
             .split('/')
             .all(|part| !part.is_empty() && part != "." && part != "..")
+}
+
+/// Finder/Explorer metadata is common in zips and never part of a plugin.
+fn is_ignored_zip_entry(name: &str) -> bool {
+    name.starts_with("__MACOSX/") || name.ends_with(".DS_Store")
+}
+
+fn validate_zip_entry(name: &str, is_dir: bool, mode: Option<u32>) -> Result<(), String> {
+    if name.is_empty() || name.len() > 512 {
+        return Err("ZIP 条目名长度不合法".into());
+    }
+    if let Some(mode) = mode {
+        if mode & 0o170000 == 0o120000 {
+            return Err(format!("ZIP 不允许符号链接：{name}"));
+        }
+    }
+    if name.contains('\\') {
+        return Err(format!("ZIP 条目不能使用反斜杠：{name}"));
+    }
+    let trimmed = if is_dir { name.trim_end_matches('/') } else { name };
+    if trimmed.is_empty() {
+        return Err("ZIP 条目名为空".into());
+    }
+    if trimmed.starts_with('/') {
+        return Err(format!("ZIP 不允许绝对路径：{name}"));
+    }
+    let parts: Vec<&str> = trimmed.split('/').collect();
+    if parts
+        .iter()
+        .any(|part| part.is_empty() || *part == "." || *part == "..")
+    {
+        return Err(format!("ZIP 条目路径不合法：{name}"));
+    }
+    if parts.first().is_some_and(|first| first.contains(':')) {
+        return Err(format!("ZIP 不允许盘符或数据流：{name}"));
+    }
+    Ok(())
+}
+
+/// Accepts a manifest at the zip root or a single top-level wrapper folder.
+fn zip_root_folder(files: &[(usize, String)]) -> Result<String, String> {
+    if files.iter().any(|(_, name)| name == "plugin.json") {
+        return Ok(String::new());
+    }
+    let mut roots = std::collections::HashSet::new();
+    for (_, name) in files {
+        let Some((first, rest)) = name.split_once('/') else {
+            return Err("ZIP 必须在根目录或单一顶层目录中包含 plugin.json".into());
+        };
+        if first.is_empty() || rest.is_empty() {
+            return Err("ZIP 必须在根目录或单一顶层目录中包含 plugin.json".into());
+        }
+        roots.insert(first.to_string());
+    }
+    if roots.len() != 1 {
+        return Err("ZIP 必须只有一个顶层插件目录".into());
+    }
+    Ok(roots.into_iter().next().unwrap_or_default())
 }
 
 fn version_cmp(left: &str, right: &str) -> i32 {
@@ -980,6 +1368,51 @@ mod tests {
     }
 
     #[test]
+    fn browser_open_permission_is_granted_explicitly() {
+        let root = temp_root();
+        plugin(&root, "test.browser", "\"browser:open\"");
+        let manager = PluginManager::open(root.clone());
+        let list = manager.scan();
+        assert!(list[0].error.is_empty(), "{}", list[0].error);
+        let enabled = manager
+            .set_enabled("test.browser", true, vec!["browser:open".into()])
+            .unwrap();
+        assert!(enabled
+            .granted_permissions
+            .contains(&"browser:open".to_string()));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn plugin_storage_is_opt_in_and_persists_across_manager_reopen() {
+        let root = temp_root();
+        plugin(&root, "test.storage", "\"storage:readwrite\"");
+        let manager = PluginManager::open(root.clone());
+        assert!(manager.storage_get("test.storage", "bookmarks.v1").is_err());
+        manager
+            .set_enabled("test.storage", true, vec!["storage:readwrite".into()])
+            .unwrap();
+        assert_eq!(manager.storage_get("test.storage", "bookmarks.v1").unwrap(), None);
+        manager
+            .storage_set("test.storage", "bookmarks.v1", r#"[{"url":"https://example.com"}]"#)
+            .unwrap();
+        assert!(manager.storage_set("test.storage", "", "x").is_err());
+        assert!(manager
+            .storage_set("test.storage", "too-large", &"x".repeat(MAX_STORAGE_VALUE_BYTES + 1))
+            .is_err());
+        let storage_file = root.join(".storage").join("test.storage.json");
+        assert!(storage_file.is_file());
+        assert!(!manager.scan().iter().any(|item| item.id.starts_with('.')));
+
+        let reopened = PluginManager::open(root.clone());
+        assert_eq!(
+            reopened.storage_get("test.storage", "bookmarks.v1").unwrap().as_deref(),
+            Some(r#"[{"url":"https://example.com"}]"#)
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn settings_are_normalized_and_validated() {
         let root = temp_root();
         let dir = root.join("test.settings");
@@ -1087,6 +1520,150 @@ mod tests {
         assert_ne!(atlas.version, "0.9.0");
         assert!(atlas.enabled);
         assert!(fs::read_to_string(root.join("jiangshan.atlas/main.js")).unwrap().contains("margin.commands"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    fn write_zip(path: &Path, entries: &[(&str, &str)]) {
+        use std::io::Write;
+        let file = fs::File::create(path).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        for (name, content) in entries {
+            writer.start_file(*name, options).unwrap();
+            writer.write_all(content.as_bytes()).unwrap();
+        }
+        writer.finish().unwrap();
+    }
+
+    #[test]
+    fn panel_capabilities_must_be_known_and_declare_permissions() {
+        let root = temp_root();
+        let cases = [
+            ("test.missing", r#"["git.read","git.write"]"#, r#"["git:read"]"#, "git.write"),
+            ("test.unknown", r#"["git.read","nope.read"]"#, r#"["git:read"]"#, "未知能力"),
+        ];
+        for (id, capabilities, permissions, expected) in cases {
+            let dir = root.join(id);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(
+                dir.join("plugin.json"),
+                format!(
+                    r#"{{"id":"{id}","name":"能力","version":"1.0.0","apiVersion":2,"main":"main.js",
+  "permissions":{permissions},
+  "panels":[{{"id":"p","title":"P","url":"https://example.com/","context":"workbench","capabilities":{capabilities}}}]}}"#
+                ),
+            )
+            .unwrap();
+            fs::write(dir.join("main.js"), "").unwrap();
+        }
+        let manager = PluginManager::open(root.clone());
+        let list = manager.scan();
+        for (id, _, _, expected) in cases {
+            let info = list.iter().find(|item| item.id == id).unwrap();
+            assert!(info.error.contains(expected), "{id}: {}", info.error);
+        }
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn min_app_version_rejects_a_newer_requirement() {
+        let root = temp_root();
+        let dir = root.join("test.future");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("plugin.json"),
+            r#"{"id":"test.future","name":"未来","version":"1.0.0","apiVersion":1,"main":"main.js","minAppVersion":"99.0.0"}"#,
+        )
+        .unwrap();
+        fs::write(dir.join("main.js"), "").unwrap();
+        let manager = PluginManager::open(root.clone());
+        let info = manager.scan().pop().unwrap();
+        assert!(info.error.contains("99.0.0"), "{}", info.error);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn installs_zip_from_a_top_level_folder_and_keeps_state() {
+        let root = temp_root();
+        plugin(&root, "test.zip", "\"notes:read\"");
+        let manager = PluginManager::open(root.clone());
+        manager
+            .set_enabled("test.zip", true, vec!["notes:read".into()])
+            .unwrap();
+        let manifest = r#"{"id":"test.zip","name":"ZIP 插件","version":"2.0.0","apiVersion":1,"main":"main.js","permissions":["notes:read"]}"#;
+        let zip_path = root.join("package.zip");
+        write_zip(
+            &zip_path,
+            &[
+                ("test.zip/plugin.json", manifest),
+                ("test.zip/main.js", "margin.commands.run = () => ({ message: 'v2' })"),
+                ("test.zip/site/index.html", "<html></html>"),
+            ],
+        );
+
+        let result = manager.install_zip(&zip_path).unwrap();
+        assert_eq!(result.plugin.version, "2.0.0");
+        assert_eq!(result.previous_version, "1.0.0");
+        assert!(result.replaced);
+        assert!(result.plugin.enabled);
+        assert!(result.plugin.granted_permissions.contains(&"notes:read".to_string()));
+        assert!(manager.source("test.zip").unwrap().contains("v2"));
+        assert!(root.join("test.zip/site/index.html").is_file());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn installs_zip_with_manifest_at_the_root() {
+        let root = temp_root();
+        let manager = PluginManager::open(root.clone());
+        let zip_path = root.join("root.zip");
+        write_zip(
+            &zip_path,
+            &[
+                (
+                    "plugin.json",
+                    r#"{"id":"test.flat","name":"扁平","version":"1.0.0","apiVersion":1,"main":"main.js"}"#,
+                ),
+                ("main.js", ""),
+            ],
+        );
+        let result = manager.install_zip(&zip_path).unwrap();
+        assert_eq!(result.plugin.id, "test.flat");
+        assert!(!result.replaced);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn zip_install_rejects_traversal_and_multiple_roots() {
+        let root = temp_root();
+        let manager = PluginManager::open(root.clone());
+        let traversal = root.join("traversal.zip");
+        write_zip(
+            &traversal,
+            &[
+                (
+                    "plugin.json",
+                    r#"{"id":"test.evil","name":"坏","version":"1.0.0","apiVersion":1,"main":"main.js"}"#,
+                ),
+                ("../escaped.txt", "x"),
+            ],
+        );
+        assert!(manager.install_zip(&traversal).is_err());
+
+        let two_roots = root.join("two-roots.zip");
+        write_zip(
+            &two_roots,
+            &[
+                (
+                    "one/plugin.json",
+                    r#"{"id":"test.right","name":"错位","version":"1.0.0","apiVersion":1,"main":"main.js"}"#,
+                ),
+                ("two/main.js", ""),
+            ],
+        );
+        assert!(manager.install_zip(&two_roots).is_err());
+        assert!(!root.join("test.right").exists());
         let _ = fs::remove_dir_all(root);
     }
 }

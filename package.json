@@ -14,6 +14,7 @@
     "verify:anchor": "node tools/verify-anchor.mjs",
     "audit:wizard": "node tools/audit-wizard.mjs",
     "probe:codex-shell": "node tools/probe-codex-shell.mjs",
+    "measure:resources": "node tools/measure-resources.mjs",
     "sync:force-push": "node --experimental-sqlite --no-warnings tools/force-push.cjs",
     "sync:push-baseline": "node --experimental-sqlite --no-warnings tools/push-baseline.cjs",
     "eval:chat": "node --no-warnings tools/eval-chat-retrieval.mjs"

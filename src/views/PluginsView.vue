@@ -20,6 +20,7 @@ import {
   ShieldCheck,
   Trash2,
   Type,
+  Upload,
 } from 'lucide-vue-next'
 
 import * as api from '../lib/api'
@@ -48,6 +49,13 @@ const assets = reactive<Record<string, { icon: string; screenshots: string[] }>>
 
 const permissionLabels: Record<string, string> = {
   'notes:read': '读取笔记正文',
+  'git:read': '读取本机 Git 仓库',
+  'git:write': '暂存、提交与同步代码',
+  'ai:use': '使用当前 AI 模型（计入用量）',
+  'browser:open': '在页边浏览器打开 http/https 链接',
+  'storage:readwrite': '保存插件的本机私有数据（最多 1 MiB，不参与同步）',
+  'resources:read': '读取本机进程树与插件性能样本',
+  'resources:write': '运行性能基准并清空性能样本',
 }
 
 function permissionLabel(permission: string): string {
@@ -63,6 +71,15 @@ function panelHost(panel: PluginPanel): string {
 }
 
 function panelUsage(panel: PluginPanel): string {
+  if (panel.capabilities?.includes('git.read')) {
+    return '从左侧栏的 GitPane 入口打开，内容显示在右侧工作区。'
+  }
+  if (panel.context === 'git-workbench') {
+    return '从左侧栏的 GitPane 入口打开，内容显示在右侧工作区。'
+  }
+  if (panel.context === 'weekly-workbench') {
+    return '从左侧栏的 WeekPane 入口打开，内容显示在右侧工作区。'
+  }
   if (panel.context === 'historical-map') {
     return '在历史笔记标题右侧点「打开地图」；面板顶部可开关正文地名。'
   }
@@ -241,6 +258,29 @@ async function installExamples(): Promise<void> {
   }
 }
 
+async function installFromZip(): Promise<void> {
+  busy.value = 'install-zip'
+  actionError.value = ''
+  try {
+    const path = await api.pickPluginZip()
+    if (!path) return
+    const result = await api.pluginInstallZip(path)
+    await loadPlugins(true)
+    for (const plugin of plugins.items) resetDraft(plugin)
+    await resolveAssets()
+    selectedId.value = result.plugin.id
+    flash(
+      result.replaced
+        ? `已更新「${result.plugin.name}」${result.previousVersion} → ${result.plugin.version}；启用状态、权限和设置已保留。`
+        : `已安装「${result.plugin.name}」${result.plugin.version}。启用后授予声明的权限。`,
+    )
+  } catch (cause) {
+    actionError.value = api.errorText(cause)
+  } finally {
+    busy.value = ''
+  }
+}
+
 async function toggle(plugin: PluginInfo): Promise<void> {
   busy.value = plugin.id
   actionError.value = ''
@@ -316,6 +356,16 @@ onMounted(() => {
           <LoaderCircle v-if="busy === 'install'" :size="13" class="plugin-spin" />
           <PackagePlus v-else :size="13" /> 安装内置插件
         </button>
+        <button
+          type="button"
+          class="prod-btn"
+          :disabled="busy === 'install-zip'"
+          title="从 GitHub Release 下载的 .zip 安装或更新插件"
+          @click="installFromZip"
+        >
+          <LoaderCircle v-if="busy === 'install-zip'" :size="13" class="plugin-spin" />
+          <Upload v-else :size="13" /> 从 ZIP 安装
+        </button>
         <button type="button" class="prod-btn is-icon" title="打开插件目录" @click="openFolder">
           <FolderOpen :size="14" />
         </button>
@@ -336,7 +386,7 @@ onMounted(() => {
     <div v-else-if="!plugins.items.length" class="plugins-empty">
       <Puzzle :size="22" />
       <b>还没有插件</b>
-      <p>安装内置插件，或把插件目录放进插件文件夹后点右上角的「重新扫描」。</p>
+      <p>安装内置插件、从 ZIP 安装，或把插件目录放进插件文件夹后点右上角的「重新扫描」。</p>
       <button type="button" class="prod-btn is-primary" :disabled="busy === 'install'" @click="installExamples">
         <PackagePlus :size="13" /> 安装内置插件
       </button>
@@ -489,6 +539,9 @@ onMounted(() => {
                 <div>
                   <b>{{ panel.title }} <em class="plugin-badge">面板</em></b>
                   <small>{{ panel.width }}×{{ panel.height }} · {{ panel.local ? '本地站点' : panelHost(panel) }}</small>
+                  <small v-if="panel.capabilities?.length" class="is-hint">
+                    能力：{{ panel.capabilities.join(' · ') }}
+                  </small>
                   <small class="is-hint">{{ panelUsage(panel) }}</small>
                 </div>
               </div>
@@ -558,7 +611,7 @@ onMounted(() => {
               <ShieldCheck :size="14" />
               <div>
                 <b>{{ permissionLabel(permission) }}</b>
-                <small>读取整个笔记库；插件不能写笔记、联网或访问 Tauri IPC。</small>
+                <small>按该项授权执行；插件不能直接写笔记、联网或访问 Tauri IPC。</small>
               </div>
             </div>
             <p v-if="!selected.permissions.length" class="plugin-muted">不需要权限。</p>
@@ -569,6 +622,9 @@ onMounted(() => {
             <dl>
               <div><dt>插件 ID</dt><dd>{{ selected.id }}</dd></div>
               <div><dt>API 版本</dt><dd>{{ selected.apiVersion }}</dd></div>
+              <div v-if="selected.minAppVersion">
+                <dt>最低宿主</dt><dd>文溯 {{ selected.minAppVersion }}</dd>
+              </div>
               <div><dt>入口文件</dt><dd>{{ selected.main }}</dd></div>
               <div><dt>安装路径</dt><dd class="is-path">{{ selected.path }}</dd></div>
             </dl>
@@ -580,7 +636,8 @@ onMounted(() => {
     <details class="plugins-security">
       <summary>安全与边界</summary>
       <p>
-        命令插件不能写笔记、不能联网、不能访问 Tauri IPC；面板插件只拿 URL 参数，在跨域 sandbox iframe
+        命令插件不能写笔记、不能直接联网、不能访问 Tauri IPC；browser:open 只能请求宿主打开
+        http/https 链接，URL 参数可能被带到外部站点。面板插件只拿 URL 参数，在跨域 sandbox iframe
         里加载，不共享登录态。启用即信任它读取整个笔记库；插件状态只存本机，不参与同步。
       </p>
     </details>

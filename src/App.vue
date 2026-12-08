@@ -4,6 +4,9 @@ import type { UnlistenFn } from '@tauri-apps/api/event'
 import { LogicalPosition } from '@tauri-apps/api/dpi'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
+  Activity,
+  Bookmark,
+  CalendarRange,
   ChevronRight,
   Clapperboard,
   Cloud,
@@ -11,6 +14,7 @@ import {
   Command as CommandIcon,
   Database,
   FolderOpen,
+  GitBranch,
   Landmark,
   Minus,
   Minimize2,
@@ -37,6 +41,8 @@ import BrandMark from './components/BrandMark.vue'
 import LibrarySidebar from './components/LibrarySidebar.vue'
 import ProductionSidebar from './components/production/ProductionSidebar.vue'
 import SyncStatusPopover from './components/SyncStatusPopover.vue'
+import GitPaneView from './views/GitPaneView.vue'
+import WeekPaneView from './views/WeekPaneView.vue'
 import * as api from './lib/api'
 import {
   chooseVault,
@@ -67,6 +73,8 @@ const NAV_ITEMS = [
   { id: 'sources', label: '史料', to: '/sources', icon: Landmark, key: 'Ctrl 4' },
   { id: 'studio', label: '制作', to: '/studio', icon: Clapperboard, key: 'Ctrl 5' },
   { id: 'plugins', label: '插件', to: '/plugins', icon: Puzzle, key: 'Ctrl 6' },
+  { id: 'metrics', label: '资源', to: '/metrics', icon: Activity, key: 'Ctrl 7' },
+  { id: 'common', label: '常用', to: '/common', icon: Bookmark, key: 'Ctrl 8' },
 ] as const
 
 // LibrarySidebar owns `yebian.sidebar.collapsed` for folder collapse state.
@@ -132,25 +140,51 @@ const currentId = computed(() =>
 const currentNote = computed(() => noteById(currentId.value))
 const isNote = computed(() => route.name === 'note')
 const isGraph = computed(() => route.name === 'graph')
+const isCommon = computed(() => route.name === 'common')
 const isStudio = computed(() => route.name === 'studio')
 const isRun = computed(() => route.name === 'studio-run')
 const isSettings = computed(() => route.name === 'settings')
 const isPlugins = computed(() => route.name === 'plugins')
+const isGitPane = computed(() => route.name === 'gitpane')
+const isWeekPane = computed(() => route.name === 'weekpane')
+// Re-creating the GitPane iframe is the only thing that still produced a
+// visible flash on re-entry. Mount it on first visit, then only hide it: the
+// plugin does no background polling and stops its clock while hidden.
+const gitpaneMounted = ref(isGitPane.value)
+watch(isGitPane, (on) => {
+  if (on) gitpaneMounted.value = true
+})
+const weekpaneMounted = ref(isWeekPane.value)
+watch(isWeekPane, (on) => {
+  if (on) weekpaneMounted.value = true
+})
 const hasSidebar = computed(() => isNote.value || isStudio.value)
 const activeNav = computed(() => {
   if (isNote.value) return 'note'
+  if (isCommon.value) return 'common'
   if (isGraph.value) return 'graph'
   if (route.name === 'tags') return 'tags'
   if (route.name === 'sources' || route.name === 'source' || route.name === 'source-queue') return 'sources'
   if (isStudio.value || isRun.value) return 'studio'
+  if (isGitPane.value) return 'gitpane'
+  if (isWeekPane.value) return 'weekpane'
   if (isPlugins.value) return 'plugins'
+  if (route.name === 'metrics') return 'metrics'
   return ''
 })
 const crumb = computed(() =>
-  route.name === 'settings'
+  isGitPane.value
+    ? 'GitPane'
+    : isWeekPane.value
+      ? 'WeekPane'
+    : isCommon.value
+      ? '常用'
+    : route.name === 'settings'
     ? '设置'
     : isPlugins.value
       ? '插件'
+      : route.name === 'metrics'
+        ? '资源与插件影响'
       : isStudio.value
         ? '制作台'
         : isRun.value
@@ -446,6 +480,8 @@ async function runShellCommand(id: string): Promise<void> {
     await doReindex()
   } else if (id === 'open-settings') {
     await go('/settings')
+  } else if (id === 'open-common') {
+    await go('/common')
   } else if (id === 'open-whiteboard') {
     await openWhiteboard()
   } else if (id === 'toggle-theme') {
@@ -957,6 +993,28 @@ onBeforeUnmount(() => {
             <component :is="item.icon" :size="20" :stroke-width="1.7" />
             <span class="shell-rail-tip">{{ item.label }}<kbd>{{ item.key }}</kbd></span>
           </button>
+          <button
+            type="button"
+            class="shell-rail-item"
+            :class="{ 'is-active': activeNav === 'gitpane' }"
+            aria-label="GitPane"
+            :aria-current="activeNav === 'gitpane' ? 'page' : undefined"
+            @click="go('/gitpane')"
+          >
+            <GitBranch :size="20" :stroke-width="1.7" />
+            <span class="shell-rail-tip">GitPane</span>
+          </button>
+          <button
+            type="button"
+            class="shell-rail-item"
+            :class="{ 'is-active': activeNav === 'weekpane' }"
+            aria-label="WeekPane"
+            :aria-current="activeNav === 'weekpane' ? 'page' : undefined"
+            @click="go('/weekpane')"
+          >
+            <CalendarRange :size="20" :stroke-width="1.7" />
+            <span class="shell-rail-tip">WeekPane</span>
+          </button>
         </div>
 
         <div class="shell-rail-fill" />
@@ -1081,10 +1139,22 @@ onBeforeUnmount(() => {
         <div class="shell-main-frame">
           <div v-if="library.error" class="shell-view-error">{{ library.error }}</div>
           <div class="shell-view">
-            <router-view />
+            <router-view v-if="!isGitPane && !isWeekPane" />
           </div>
+          <GitPaneView
+            v-if="gitpaneMounted"
+            v-show="isGitPane"
+            class="shell-gitpane-layer"
+            :active="isGitPane"
+          />
+          <WeekPaneView
+            v-if="weekpaneMounted"
+            v-show="isWeekPane"
+            class="shell-weekpane-layer"
+            :active="isWeekPane"
+          />
           <div
-            v-if="!library.loading && !library.vault && !isSettings && !isPlugins"
+            v-if="!library.loading && !library.vault && !isSettings && !isPlugins && !isGitPane && !isWeekPane && !isCommon"
             class="shell-welcome"
           >
             <div class="shell-welcome-card">

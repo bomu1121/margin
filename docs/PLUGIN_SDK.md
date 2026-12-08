@@ -1,0 +1,150 @@
+# 插件开发套件（P396）
+
+2026-12-08。目标：把“每个面板插件都要改宿主”变成“声明能力即可接入”，并给同时在开发的多个插件一条统一的对接路径。
+
+> 后续里程碑、四个插件的迁移顺序和技术债见 [`PLUGIN_ROADMAP.md`](PLUGIN_ROADMAP.md)。
+
+## 1. 两种面板协议
+
+| 协议 | 判定 | 消息前缀 | 状态 |
+| --- | --- | --- | --- |
+| 旧协议 | `context` 是 `git-workbench` / `weekly-workbench` / `resource-workbench` / `commonpages-workbench` | `gitpane:` / `weekpane:` / `resourcepane:` / `commonpages:` | 冻结，只修 bug；不再新增分支 |
+| 新协议 | `context: "workbench"` | `pane:` | 推荐；所有新插件都用这个 |
+
+新协议的面板在清单里声明 `capabilities`，宿主按能力校验权限和方法。新增一个只用现有能力的插件，不需要改 `PluginPanelHost.vue`。
+
+## 2. 清单
+
+```json
+{
+  "id": "example.workbench",
+  "name": "Example",
+  "version": "0.1.0",
+  "apiVersion": 2,
+  "minAppVersion": "0.1.0",
+  "main": "main.js",
+  "permissions": ["git:read"],
+  "panels": [
+    {
+      "id": "workbench",
+      "title": "Example",
+      "url": "https://example.invalid/",
+      "local": "index.html",
+      "width": 1280,
+      "height": 800,
+      "context": "workbench",
+      "capabilities": ["git.read"],
+      "fields": []
+    }
+  ]
+}
+```
+
+规则：
+
+- `context` 必须是 `workbench` 才能声明 `capabilities`；反过来，旧 context 声明能力会被拒绝。
+- 每个能力要求的权限必须同时写进 `permissions`，否则清单报错，插件页直接显示原因。
+- 未知能力直接报错，不再静默失败。
+- `minAppVersion` 为空表示不限制；示例 `0.1.0` 表示必须文溯 0.1.0 或更高。
+- `capabilities` 可以为空：纯展示面板仍然能用主题、`active`、`storage`、`browser.open`。
+- 一个面板最多 8 个能力，`context`、`capabilities`、`permissions` 三者一起决定它能做什么。
+
+## 3. 能力表
+
+宿主目前只开放以下能力。能力名和权限都由宿主定义，插件不能自定义。
+
+| 能力 | 需要权限 | 允许的方法 |
+| --- | --- | --- |
+| `git.read` | `git:read` | `listRepos` `summary` `addRepo` `removeRepo` `status` `log` `branches` `diff` `commitFiles` `commitDiff` `gitOutput` `pickRepoFolder` |
+| `git.write` | `git:write` | `stage` `unstage` `stageAll` `unstageAll` `commit` `fetch` `pull` `gitAction` |
+| `week.read` | `git:read` | `listRecent` `inspect` `scan` `pickRepo` `listReports` `loadReport` `saveReportDraft` `deleteReport` |
+| `week.ai` | `git:read` + `ai:use` | `generate` |
+| `resource.read` | `resources:read` | `snapshot` `metricsSummary` `metricsRecent` `panelSummary` `panelRecent` `plugins` |
+| `resource.write` | `resources:write` | `clear` `baseline` `benchmark` |
+
+新增能力的最小改动：在 `src/lib/pluginCapabilities.ts` 注册一条，并在 `src-tauri/src/plugins.rs` 的 `CAPABILITIES` 加同名条目（权限集合）。两处不一致会被 Rust 清单校验挡住。
+
+## 4. 消息协议
+
+iframe → 宿主：
+
+| 消息 | 字段 | 说明 |
+| --- | --- | --- |
+| `pane:ready` | 无 | 页面已加载，请求主题和 active 状态 |
+| `pane:painted` | 无 | 首帧已绘制，宿主撤掉骨架屏 |
+| `pane:rpc` | `{ id, capability, method, params }` | 调用能力；`id` 由插件生成，≤128 字符 |
+| `pane:close` | 无 | 请求关闭面板 |
+
+宿主 → iframe：
+
+| 消息 | 字段 | 说明 |
+| --- | --- | --- |
+| `pane:theme` | `{ theme, mode, tokens }` | 主题名、明暗和宿主 CSS 变量 |
+| `pane:active` | `{ active }` | 面板是否可见 |
+| `pane:rpc-result` | `{ id, ok, result }` 或 `{ id, ok: false, error }` | 能力调用结果 |
+
+宿主只接受当前 iframe 的消息，并校验 `event.origin`；能力、方法、权限三层都通过才会执行。错误文本会原样回到插件，便于在界面上显示“缺少权限：git:write”而不是空白。
+
+存储和浏览器是独立于能力的通用消息，所有面板都能用：
+
+- `host:storage-get` / `host:storage-set` → `host:storage-result`，需要 `storage:readwrite`
+- `host:browser-open` → `host:browser-result`，需要 `browser:open`
+
+## 5. SDK
+
+`plugin-sdk/wensu-pane.ts` 是零依赖客户端，直接复制进插件即可。
+
+```ts
+import { applyThemeTokens, createPaneClient } from './wensu-pane'
+
+const pane = createPaneClient()
+
+const theme = await pane.ready()
+applyThemeTokens(theme)
+
+pane.onActive((active) => {
+  if (active) void refresh()
+})
+
+const status = await pane.call<{ branch: string }>('git.read', 'status', { repo })
+pane.markPainted()
+```
+
+- `call()` 默认 20s 超时；宿主也会终止超时的命令 Worker。
+- 不在 iframe 里（本地 `vite dev` 夹具模式）时，`ready()` 返回中性主题，`call()` 直接报错，不会卡住。
+- SDK 不绑定框架；Preact、Vue、原生 TS 都能用。
+
+## 6. 现有插件怎么接
+
+| 插件 | 目标 context | 能力 | 要改的地方 |
+| --- | --- | --- | --- |
+| GitPane | `workbench` | `git.read` + `git.write` | 消息前缀 `gitpane:` → `pane:`；RPC 增加 `capability` 字段 |
+| WeekPane | `workbench` | `week.read` + `week.ai` | 同上；`generate` 要同时有 `git:read` 和 `ai:use`；0.2.0 已迁移（P398） |
+| ResourcePane | `workbench` | `resource.read` + `resource.write` | 同上；0.2.0 已迁移，可作参考实现 |
+| 常用页 / CommonPages | `workbench` | 留空 | 只用 `pane:` 主题/active/painted；存储走通用消息 |
+
+迁移顺序（单个插件约 30 分钟）：
+
+1. 清单：`context` 改成 `workbench`，加 `capabilities` 和 `minAppVersion`；权限保持不变。
+2. 页面：前缀换成 `pane`，`ready` / `painted` / `theme` / `active` 的消息名跟着换。
+3. RPC：`{ type: 'pane:rpc', id, capability, method, params }`；把原来的方法名搬到 `method`。
+4. 用 `npm run install:local` 或插件页「从 ZIP 安装」覆盖安装；`state.json` 里的启用状态和权限不会丢。
+5. 打开面板确认：主题生效、`pane:painted` 后骨架消失、每个能力调用都有结果或明确错误。
+
+旧协议不会立刻删除：已安装的 GitPane / CommonPages 和 WeekPane / ResourcePane 0.1.x 仍能用旧前缀运行，宿主保留兼容分支。等四个插件都迁移完，再删旧分支。
+
+## 7. 安装与打包
+
+- 本地开发：`npm run install:local`，或直接替换 `%APPDATA%\com.yebian.notes\plugins\<id>\`。
+- 交付：GitHub Release 上传 `resourcepane.workbench-<version>.zip` 这种目录包；插件页「从 ZIP 安装」会校验路径、大小、清单和 id。
+- ZIP 可以根目录放 `plugin.json`，也可以套一层目录；套层时只允许一个顶层目录。
+- 覆盖安装只替换插件目录，保留 `state.json`。
+
+## 8. 诚实边界
+
+- 能力是宿主定义的白名单，不是任意 RPC。插件不能自己发明能力名。
+- 能力校验在宿主前端完成；Rust 侧仍然只暴露固定的 Tauri 命令，插件拿不到 `invoke`。
+- `git.write` / `week.ai` 这类能力会真实改动仓库或消耗模型额度，授权文案必须让用户看懂。
+- 目前没有签名、市场、自动更新和下载量统计；ZIP 安装是本地信任模型。
+- 面板仍是 iframe + postMessage，不是 sidecar；单插件独立进程 CPU/IO 归因还做不到。
+- `minAppVersion` 只比较 `x.y.z` 数字段，不支持预发布标记和范围表达式。

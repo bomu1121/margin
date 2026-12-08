@@ -22,6 +22,8 @@ import type {
   AnnotationSegment,
   AnnotationRelocation,
   AppStats,
+  CommonPage,
+  CommonPageInput,
   CopyReport,
   CreatedNote,
   DeletedEntry,
@@ -89,6 +91,7 @@ import type {
   MapContext,
   MapContextInput,
   PluginInfo,
+  PluginInstallResult,
   McpConfigView,
   McpTestResult,
 } from '../types'
@@ -107,6 +110,22 @@ export function reindex(): Promise<IndexStats> {
 
 export function listNotes(): Promise<NoteMeta[]> {
   return invoke<NoteMeta[]>('list_notes')
+}
+
+export function listCommonPages(): Promise<CommonPage[]> {
+  return invoke<CommonPage[]>('common_pages_list')
+}
+
+export function saveCommonPage(input: CommonPageInput): Promise<CommonPage> {
+  return invoke<CommonPage>('common_page_save', { input })
+}
+
+export function deleteCommonPage(id: string): Promise<void> {
+  return invoke<void>('common_page_delete', { id })
+}
+
+export function touchCommonPage(id: string): Promise<CommonPage | null> {
+  return invoke<CommonPage | null>('common_page_touch', { id })
 }
 
 export function getNote(id: string): Promise<NoteDetail | null> {
@@ -465,6 +484,22 @@ export function productionCiteNote(input: {
   maxCitations?: number
 }): Promise<CiteNoteReport> {
   return invoke<CiteNoteReport>('production_cite_note', { input })
+}
+
+export function gitpaneRpc(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+  return invoke('gitpane_rpc', { method, params })
+}
+
+export function gitpanePickFolder(): Promise<string | null> {
+  return invoke<string | null>('gitpane_pick_folder')
+}
+
+export function weekpaneRpc(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+  return invoke('weekpane_rpc', { method, params })
+}
+
+export function weekpanePickRepo(): Promise<string | null> {
+  return invoke<string | null>('weekpane_pick_repo')
 }
 
 export function productionNoteCitationDelete(id: string): Promise<void> {
@@ -1075,6 +1110,14 @@ export function pluginSource(id: string): Promise<string> {
   return invoke<string>('plugins_source', { id })
 }
 
+export function pluginStorageGet(id: string, key: string): Promise<string | null> {
+  return invoke<string | null>('plugin_storage_get', { id, key })
+}
+
+export function pluginStorageSet(id: string, key: string, value: string): Promise<void> {
+  return invoke<void>('plugin_storage_set', { id, key, value })
+}
+
 export function pluginOpenDir(): Promise<string> {
   return invoke<string>('plugins_open_dir')
 }
@@ -1083,12 +1126,69 @@ export function pluginInstallExamples(): Promise<PluginInfo[]> {
   return invoke<PluginInfo[]>('plugins_install_examples')
 }
 
+export function pluginInstallZip(path: string): Promise<PluginInstallResult> {
+  return invoke<PluginInstallResult>('plugins_install_zip', { path })
+}
+
+export async function pickPluginZip(): Promise<string | null> {
+  const selected = await open({
+    multiple: false,
+    title: '选择插件 ZIP',
+    filters: [{ name: '插件包', extensions: ['zip'] }],
+  })
+  return typeof selected === 'string' ? selected : null
+}
+
 export function pluginUninstall(id: string): Promise<void> {
   return invoke<void>('plugins_uninstall', { id })
 }
 
 export function pluginSiteUrl(id: string, local: string): Promise<string | null> {
   return invoke<string | null>('plugins_site_url', { id, local })
+}
+
+export function resourceSnapshot(force = false): Promise<import('../types').ResourceSnapshot> {
+  return invoke('resource_snapshot', { force })
+}
+
+export function pluginMetricsRecord(
+  input: import('../types').PluginMetricInput,
+): Promise<void> {
+  return invoke('plugin_metrics_record', { input })
+}
+
+export function pluginMetricsSummary(
+  since?: number,
+  limit?: number,
+): Promise<import('../types').PluginMetricSummary[]> {
+  return invoke('plugin_metrics_summary', { since, limit })
+}
+
+export function pluginMetricsRecent(limit = 80): Promise<import('../types').PluginMetricRecord[]> {
+  return invoke('plugin_metrics_recent', { limit })
+}
+
+export function pluginMetricsClear(): Promise<void> {
+  return invoke('plugin_metrics_clear')
+}
+
+export function pluginPanelMetricsRecord(
+  input: import('../types').PluginPanelMetricInput,
+): Promise<void> {
+  return invoke('plugin_panel_metrics_record', { input })
+}
+
+export function pluginPanelMetricsSummary(
+  since?: number,
+  limit?: number,
+): Promise<import('../types').PluginPanelMetricSummary[]> {
+  return invoke('plugin_panel_metrics_summary', { since, limit })
+}
+
+export function pluginPanelMetricsRecent(
+  limit = 40,
+): Promise<import('../types').PluginPanelMetricRecord[]> {
+  return invoke('plugin_panel_metrics_recent', { limit })
 }
 
 export function mcpConfigRead(): Promise<McpConfigView> {

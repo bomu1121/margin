@@ -2,11 +2,13 @@ mod artifact;
 mod audio;
 mod browser;
 mod db;
+mod gitpane;
 mod image_lookup;
 mod indexer;
 mod links;
 mod map_context;
 mod mcp;
+mod metrics;
 mod outbox;
 mod plugin_site;
 mod rag_api;
@@ -16,6 +18,7 @@ mod production;
 mod ops;
 mod sync;
 mod vault;
+mod weekpane;
 mod whiteboard;
 mod window;
 
@@ -23,7 +26,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use db::{Annotation, AnnotationSegment, AppStats, IndexStats, NoteDetail, NoteMeta, Store};
+use db::{
+    Annotation, AnnotationSegment, AppStats, CommonPage, CommonPageInput, IndexStats, NoteDetail,
+    NoteMeta, Store,
+};
 use indexer::{IndexJob, IndexService, IndexStatus};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use std::sync::mpsc::Sender;
@@ -37,11 +43,14 @@ static BOOT: OnceLock<Instant> = OnceLock::new();
 
 struct AppState {
     store: Arc<Store>,
+    metrics: Arc<metrics::ResourceMonitor>,
     production: Arc<production::ProductionService>,
     index: Arc<IndexService>,
     sync: Arc<sync::SyncEngine>,
     whiteboard: Arc<whiteboard::WhiteboardStore>,
     plugins: Arc<plugins::PluginManager>,
+    gitpane: Arc<gitpane::GitPaneService>,
+    weekpane: Arc<weekpane::WeekPaneService>,
     sites: Option<Arc<plugin_site::SiteServer>>,
     chat: Arc<research_chat::ResearchChatService>,
     vault: Mutex<Option<String>>,
@@ -164,6 +173,25 @@ fn plugins_source(state: State<'_, AppState>, id: String) -> Result<String, Stri
 }
 
 #[tauri::command]
+fn plugin_storage_get(
+    state: State<'_, AppState>,
+    id: String,
+    key: String,
+) -> Result<Option<String>, String> {
+    state.plugins.storage_get(&id, &key)
+}
+
+#[tauri::command]
+fn plugin_storage_set(
+    state: State<'_, AppState>,
+    id: String,
+    key: String,
+    value: String,
+) -> Result<(), String> {
+    state.plugins.storage_set(&id, &key, &value)
+}
+
+#[tauri::command]
 fn plugins_open_dir(state: State<'_, AppState>) -> Result<String, String> {
     state.plugins.open_dir()
 }
@@ -171,6 +199,14 @@ fn plugins_open_dir(state: State<'_, AppState>) -> Result<String, String> {
 #[tauri::command]
 fn plugins_install_examples(state: State<'_, AppState>) -> Result<Vec<plugins::PluginInfo>, String> {
     state.plugins.install_examples()
+}
+
+#[tauri::command]
+fn plugins_install_zip(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<plugins::PluginInstallResult, String> {
+    state.plugins.install_zip(std::path::Path::new(&path))
 }
 
 #[tauri::command]
@@ -188,6 +224,155 @@ fn plugins_site_url(
         .sites
         .as_ref()
         .and_then(|sites| sites.url_for(&id, &local))
+}
+
+#[tauri::command(async)]
+async fn resource_snapshot(
+    state: State<'_, AppState>,
+    force: Option<bool>,
+) -> Result<metrics::ResourceSnapshot, String> {
+    let monitor = state.metrics.clone();
+    tauri::async_runtime::spawn_blocking(move || monitor.snapshot(force.unwrap_or(false)))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command(async)]
+async fn plugin_metrics_record(
+    state: State<'_, AppState>,
+    input: db::PluginMetricInput,
+) -> Result<(), String> {
+    let store = state.store.clone();
+    tauri::async_runtime::spawn_blocking(move || store.record_plugin_metric(&input))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command(async)]
+async fn plugin_metrics_summary(
+    state: State<'_, AppState>,
+    since: Option<i64>,
+    limit: Option<usize>,
+) -> Result<Vec<db::PluginMetricSummary>, String> {
+    let store = state.store.clone();
+    tauri::async_runtime::spawn_blocking(move || store.plugin_metrics_summary(since, limit))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command(async)]
+async fn plugin_metrics_recent(
+    state: State<'_, AppState>,
+    limit: Option<usize>,
+) -> Result<Vec<db::PluginMetricRecord>, String> {
+    let store = state.store.clone();
+    tauri::async_runtime::spawn_blocking(move || store.plugin_metrics_recent(limit))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command(async)]
+async fn plugin_metrics_clear(state: State<'_, AppState>) -> Result<(), String> {
+    let store = state.store.clone();
+    tauri::async_runtime::spawn_blocking(move || store.clear_plugin_metrics())
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command(async)]
+async fn plugin_panel_metrics_record(
+    state: State<'_, AppState>,
+    input: db::PluginPanelMetricInput,
+) -> Result<(), String> {
+    let store = state.store.clone();
+    tauri::async_runtime::spawn_blocking(move || store.record_plugin_panel_metric(&input))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command(async)]
+async fn plugin_panel_metrics_summary(
+    state: State<'_, AppState>,
+    since: Option<i64>,
+    limit: Option<usize>,
+) -> Result<Vec<db::PluginPanelMetricSummary>, String> {
+    let store = state.store.clone();
+    tauri::async_runtime::spawn_blocking(move || store.plugin_panel_metrics_summary(since, limit))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command(async)]
+async fn plugin_panel_metrics_recent(
+    state: State<'_, AppState>,
+    limit: Option<usize>,
+) -> Result<Vec<db::PluginPanelMetricRecord>, String> {
+    let store = state.store.clone();
+    tauri::async_runtime::spawn_blocking(move || store.plugin_panel_metrics_recent(limit))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command(async)]
+async fn gitpane_rpc(
+    state: State<'_, AppState>,
+    method: String,
+    params: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    let service = state.gitpane.clone();
+    service
+        .call(&method, params.unwrap_or_else(|| serde_json::json!({})))
+        .await
+}
+
+#[tauri::command(async)]
+async fn gitpane_pick_folder(app: AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("选择 Git 仓库目录")
+        .blocking_pick_folder();
+    match picked {
+        Some(path) => {
+            let path = path.into_path().map_err(|error| error.to_string())?;
+            Ok(Some(path.to_string_lossy().to_string()))
+        }
+        None => Ok(None),
+    }
+}
+
+#[tauri::command(async)]
+async fn weekpane_rpc(
+    state: State<'_, AppState>,
+    method: String,
+    params: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    let params = params.unwrap_or_else(|| serde_json::json!({}));
+    if method == "generate" {
+        let input: weekpane::GenerateParams = serde_json::from_value(params)
+            .map_err(|error| format!("参数无效：{error}"))?;
+        let result = weekpane::generate(&state.weekpane, &state.production, input).await?;
+        return serde_json::to_value(result).map_err(|error| error.to_string());
+    }
+    state.weekpane.call(&method, params).await
+}
+
+#[tauri::command(async)]
+async fn weekpane_pick_repo(app: AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("选择本地 Git 项目")
+        .blocking_pick_folder();
+    match picked {
+        Some(path) => {
+            let path = path.into_path().map_err(|error| error.to_string())?;
+            Ok(Some(path.to_string_lossy().to_string()))
+        }
+        None => Ok(None),
+    }
 }
 
 #[tauri::command]
@@ -260,6 +445,32 @@ fn app_ready() {
 #[tauri::command(async)]
 fn list_notes(state: State<'_, AppState>) -> Result<Vec<NoteMeta>, String> {
     state.store.list_notes()
+}
+
+#[tauri::command(async)]
+fn common_pages_list(state: State<'_, AppState>) -> Result<Vec<CommonPage>, String> {
+    state.store.list_common_pages()
+}
+
+#[tauri::command(async)]
+fn common_page_save(
+    state: State<'_, AppState>,
+    input: CommonPageInput,
+) -> Result<CommonPage, String> {
+    state.store.save_common_page(&input)
+}
+
+#[tauri::command(async)]
+fn common_page_delete(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.store.delete_common_page(&id)
+}
+
+#[tauri::command(async)]
+fn common_page_touch(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Option<CommonPage>, String> {
+    state.store.touch_common_page(&id)
 }
 
 #[tauri::command(async)]
@@ -2432,6 +2643,8 @@ pub fn run() {
                 plugins::PluginManager::open(data_dir.join("plugins"))
                     .with_site_source(site_source),
             );
+            let gitpane = Arc::new(gitpane::GitPaneService::open(data_dir.join("gitpane")));
+            let weekpane = Arc::new(weekpane::WeekPaneService::open(data_dir.join("weekpane")));
             let sites = plugin_site::SiteServer::start(data_dir.join("plugins")).ok();
             let chat = Arc::new(
                 research_chat::ResearchChatService::open(
@@ -2445,13 +2658,17 @@ pub fn run() {
             let sync_engine = Arc::new(
                 sync::SyncEngine::open(&db_path).map_err(std::io::Error::other)?,
             );
+            let metrics = Arc::new(metrics::ResourceMonitor::new());
             app.manage(AppState {
                 store: store.clone(),
+                metrics,
                 production,
                 index: index.clone(),
                 sync: sync_engine.clone(),
                 whiteboard,
                 plugins,
+                gitpane,
+                weekpane,
                 sites,
                 chat,
                 vault: Mutex::new(vault_path.clone()),
@@ -2523,10 +2740,25 @@ pub fn run() {
             plugins_set_enabled,
             plugins_save_settings,
             plugins_source,
+            plugin_storage_get,
+            plugin_storage_set,
             plugins_open_dir,
             plugins_install_examples,
+            plugins_install_zip,
             plugins_uninstall,
             plugins_site_url,
+            resource_snapshot,
+            plugin_metrics_record,
+            plugin_metrics_summary,
+            plugin_metrics_recent,
+            plugin_metrics_clear,
+            plugin_panel_metrics_record,
+            plugin_panel_metrics_summary,
+            plugin_panel_metrics_recent,
+            gitpane_rpc,
+            gitpane_pick_folder,
+            weekpane_rpc,
+            weekpane_pick_repo,
             mcp_config_read,
             mcp_config_save,
             mcp_config_test,
@@ -2535,6 +2767,10 @@ pub fn run() {
             set_vault,
             reindex,
             list_notes,
+            common_pages_list,
+            common_page_save,
+            common_page_delete,
+            common_page_touch,
             get_note,
             list_artifacts,
             drain_outbox,

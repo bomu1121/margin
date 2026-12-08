@@ -5367,4 +5367,159 @@
       "dev WebView2 only; installer not rebuilt"
     ]
   }
+,
+  "commonPagesPlugin20261208": {
+    "date": "2026-12-08",
+    "entry": "/common -> commonpages-workbench plugin",
+    "repo": "D:\\Develop\\commonpages",
+    "plugin": {
+      "id": "commonpages.workbench",
+      "version": "0.2.0",
+      "permissions": ["browser:open", "storage:readwrite"],
+      "panelContext": "workbench",
+      "capabilities": [],
+      "minAppVersion": "0.1.0",
+      "install": "%APPDATA%\\com.yebian.notes\\plugins\\commonpages.workbench\\"
+    },
+    "host": {
+      "storage": "%APPDATA%\\com.yebian.notes\\plugins\\.storage\\<plugin-id>.json",
+      "keyBytes": 128,
+      "valueBytes": 262144,
+      "totalBytes": 1048576,
+      "fileBytes": 2097152,
+      "atomicWrite": true,
+      "permission": "storage:readwrite; plugin must exist, have a valid manifest, be enabled and grant the permission"
+    },
+    "pluginStorage": {
+      "indexKey": "bookmarks.v1",
+      "chunkPrefix": "bookmarks.v2.",
+      "chunkTargetBytes": 184320,
+      "legacySingleArray": true,
+      "test1000": { "chunks": 1, "fileBytes": 192322 },
+      "test5000": { "chunks": 5, "fileBytes": 968054 }
+    },
+    "build": {
+      "host": "main 876.23 kB / gzip 290.39 kB; CSS 488.33 kB / gzip 75.02 kB",
+      "plugin": "index.html 0.45 kB; JS 31.08 kB / gzip 12.06 kB; CSS 11.22 kB / gzip 2.69 kB; ZIP 16.6 KiB"
+    },
+    "measurements": {
+      "method": "dev WebView2 + CDP 9222; panel 1531x995, list client height 935px; 480px overscan; 4 groups; search to one title",
+      "1000": {
+        "loadOrReenterMs": [183.7, 186.5],
+        "mountedRows": [28, 33],
+        "domNodes": [575, 660],
+        "iframeJsHeapMB": [4.24, 4.64],
+        "searchOneMs": 3
+      },
+      "5000Virtualized": {
+        "loadOrReenterMs": [275.2, 280.2],
+        "mountedRows": [28, 45],
+        "domNodes": [575, 864],
+        "iframeJsHeapMB": [8.35, 10.02],
+        "searchOneMs": 5.1,
+        "virtualHeightPx": 215182,
+        "groupsVisibleAtOnce": 1
+      },
+      "5000Unvirtualized": {
+        "method": "early non-virtualized build; panel viewport height 1126px",
+        "loadOrReenterMs": [833.8, 874.6],
+        "mountedRows": 5000,
+        "domNodes": 80113,
+        "iframeJsHeapMB": [22.28, 45.87],
+        "searchOneMs": 34.8
+      }
+    },
+    "verification": {
+      "pluginBuild": "npm run verify passed; npm run package produced commonpages.workbench-0.2.0.zip and matching SHA256",
+      "hostBuild": "npm run build passed",
+      "rustTests": "plugins:: 11 passed",
+      "cdp": "empty state, add, search, edit, in-page browser open/close, delete, dark/light theme tokens and ZIP overwrite verified on the independent plugin; top/mid/bottom geometry and edit-open rechecked",
+      "cleanup": "bench bookmarks removed; storage file removed; remount showed the 0-bookmark empty state",
+      "install": "ZIP install returned replaced=true with previousVersion 0.2.0; state.json kept enabled=true and both permissions"
+    },
+    "limits": [
+      "single native browser view; no tabs, downloads, session isolation or crash recovery",
+      "bookmarks are machine-global, not scoped per vault, and are not synced",
+      "no automatic title/favicon/body fetch",
+      "plugin private storage is capped at 1 MiB and is not a general database",
+      "fixed row height; keyboard Tab focus can be lost when the virtual window recycles",
+      "dev WebView2 only; release steady state and installer were not rebuilt"
+    ]
+  },
+  "resourcePanePlugin20261208": {
+    "date": "2026-12-08",
+    "entry": "/metrics -> resource-workbench plugin",
+    "plugin": {
+      "id": "resourcepane.workbench",
+      "repo": "D:\\Develop\\resourcepane",
+      "version": "0.1.0",
+      "permissions": [
+        "resources:read",
+        "resources:write"
+      ],
+      "install": "npm run install:local -> %APPDATA%\\com.yebian.notes\\plugins\\resourcepane.workbench\\"
+    },
+    "rpc": [
+      "snapshot",
+      "metricsSummary",
+      "metricsRecent",
+      "panelSummary",
+      "panelRecent",
+      "plugins",
+      "baseline",
+      "benchmark",
+      "clear"
+    ],
+    "build": {
+      "host": "main 875.19 kB / gzip 289.98 kB; CSS 488.33 kB / gzip 75.02 kB",
+      "plugin": "index.html 0.54 kB; JS 35.20 kB / gzip 12.97 kB; CSS 8.74 kB / gzip 2.13 kB"
+    },
+    "verification": {
+      "pluginVerify": "cards=6, commands=2, panels=2; benchmark and two-step clear passed",
+      "rust": "plugins::tests 11/11; metrics::tests 2/2",
+      "live": "real dev: 9 processes, app PID 35764, private 720.9 MiB, working set 1.00 GiB",
+      "benchmark": "jiangshan.atlas.open 6 runs; run p50/p95 19/28 ms; tree CPU 63/95 ms; renderer 16/47 ms; private +3.4 MiB; result 86 B",
+      "clear": "two-step clear emptied samples; re-benchmark restored 1 command x 3 runs"
+    },
+    "limits": [
+      "ResourcePane also measures its own iframe session; polling is monitoring overhead",
+      "Worker and UI share the WebView2 renderer; CPU is not exclusive to a plugin",
+      "panel load excludes manifest fetch and Boot skeleton before PluginPanelHost mounts",
+      "dev/debug numbers only; release steady state not measured",
+      "installer not rebuilt; plugin install/enable/grant is local"
+    ]
+  },
+  "panelCapabilities20261208": {
+    "date": "2026-12-08",
+    "scope": "declarative panel capabilities + ZIP install",
+    "protocol": "context=workbench, prefix=pane, pane:rpc carries capability",
+    "capabilities": [
+      "git.read",
+      "git.write",
+      "week.read",
+      "week.ai",
+      "resource.read",
+      "resource.write"
+    ],
+    "manifest": [
+      "panel.capabilities",
+      "minAppVersion"
+    ],
+    "install": "PluginManager::install_zip + plugins_install_zip; limits 2000 entries / 16MiB file / 64MiB total",
+    "build": {
+      "plugin": "JS 34.98 kB / gzip 12.91 kB; transport 2.44 kB",
+      "host": "main 876.11 kB / gzip 290.31 kB; CSS 488.33 kB / gzip 75.02 kB"
+    },
+    "verification": {
+      "live": "pane:rpc snapshot: 9 processes, private 570.6 MiB, working set 893.5 MiB, 2.0% machine CPU",
+      "zip": "install 0.2.0 ZIP replaced=true, enabled+permissions preserved",
+      "rust": "plugins::tests 16/16"
+    },
+    "limits": [
+      "capabilities are host-defined; plugins cannot invent names",
+      "no signing, marketplace, or auto-update",
+      "minAppVersion compares numeric x.y.z only",
+      "panels stay iframe + postMessage, not sidecar"
+    ]
+  }
 }

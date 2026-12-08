@@ -1,0 +1,177 @@
+# 插件体系后续开发计划（P397+）
+
+2026-12-08。这是插件体系后续工作的**唯一待办入口**；新需求先归类到这里，不再零散改协议。
+
+> 当前基线：声明式能力 + `pane:` 协议 + ZIP 安装已落地；ResourcePane 0.2.0、WeekPane 0.2.0、CommonPages 0.2.0 已迁移。GitPane 仍在旧协议。宿主 `plugins::tests` 16/16，`npm run build` 通过。
+
+相关：[PLUGIN_SDK.md](PLUGIN_SDK.md) · [PLUGIN_SYSTEM.md](PLUGIN_SYSTEM.md) · [RESOURCE_MONITOR.md](RESOURCE_MONITOR.md)
+
+## 0. 已经稳定、不要再改的部分
+
+| 能力 | 状态 |
+| --- | --- |
+| `context: "workbench"` + `capabilities` 清单 | 已落地，Rust 校验 |
+| `pane:` 消息协议（ready/painted/theme/active/rpc/rpc-result/close） | 已落地 |
+| 能力注册表 `src/lib/pluginCapabilities.ts` ↔ Rust `CAPABILITIES` | 已落地，双向同名 |
+| `minAppVersion` | 已落地，只比 `x.y.z` |
+| ZIP 安装（路径/大小/符号链接/清单校验、覆盖保留 state） | 已落地 |
+| 零依赖 SDK `plugin-sdk/wensu-pane.ts` | 已落地 |
+| 资源/命令/面板性能量化 | 已落地，见 `RESOURCE_MONITOR.md` |
+
+协议改动必须同时更新：`docs/PLUGIN_SDK.md`、`plugin-sdk/wensu-pane.ts`、`pluginCapabilities.ts`、Rust `CAPABILITIES`、四个插件。缺一不可。
+
+## 1. 优先级规则
+
+| 级别 | 含义 | 处理方式 |
+| --- | --- | --- |
+| **P0** | 数据安全、错报成功、丢配置、权限绕过 | 立即修，补测试 |
+| **P1** | 插件装不上/更新失败/协议不兼容，用户能看到 | 当批优先，一改一验 |
+| **P2** | 开发体验、文案、错误提示、性能 | 成批处理 |
+| **P3** | 市场、签名、WASM、sidecar 等架构升级 | 先定方案再排期 |
+
+每条验收必须写清：入口、操作前后可见状态、数据落点、复测命令、失败时用户看到什么。
+
+## 2. 里程碑
+
+### M1 四个插件收口（预计 1–2 个工作日）
+
+目标：四个面板全部走 `pane:`，旧分支进入只读兼容期。
+
+| 编号 | 事项 | 现状 | 验收 |
+| --- | --- | --- | --- |
+| M1-01 | GitPane 迁到 `workbench` + `git.read/git.write` | 0.1.10，`gitpane:` 8 处 | 版本 0.2.0；面板打开、仓库列表、状态、diff、暂存、提交各一次成功 |
+| M1-02 | WeekPane 迁到 `workbench` + `week.read/week.ai` | **0.2.0 已完成（P398）**；verify/package/install 与宿主测试通过，真实生成与 `/weekpane` 重开待验 | 扫描、生成、历史报告读回成功 |
+| M1-03 | CommonPages 迁到 `workbench`，能力留空 | **已完成** 0.2.0；`context: workbench`、`capabilities: []`、`pane:` 主题/active/painted | 0.2.0；收藏读写、页内打开、主题跟随 |
+| M1-04 | 三个仓库补 `install:local` / `package` / CI | GitPane 缺；CommonPages 0.2.0 已补 | 每个仓库都能产 ZIP，CI 跑 verify |
+| M1-05 | 旧分支下线 | 兼容中 | 四个插件都 ≥0.2.0 并真机一轮后，删除旧 context/prefix 分支 |
+
+具体文件：
+
+- GitPane：`src/lib/transport.ts`（4 处）、`src/main.tsx`（3 处）、`src/App.tsx`（1 处）；`tools/` 已有，拷 `install-local.mjs` / `package.mjs` 改 id。
+- WeekPane：已完成（P398）。`transport.ts` 改用 `wensu-pane.ts`；`verify/package` 已断言 `workbench` + 两项能力 + 无旧 `weekpane:` 残留。
+- CommonPages：已完成 `workbench` 迁移，补齐 `tools/install-local.mjs`、`tools/package.mjs`、`.github/workflows/ci.yml`、`release.yml`；产物 `commonpages.workbench-0.2.0.zip`。
+
+验收补充：宿主加一个 debug 计数器，记录旧分支命中次数；四插件迁移后真机跑一轮，计数器为 0 才允许删分支。
+
+### M2 安装 / 更新 / 回滚闭环（预计 2–3 天）
+
+| 编号 | 事项 | 说明 | 验收 |
+| --- | --- | --- | --- |
+| M2-01 | 更新检查 | 插件仓库发 `registry.json`（id/version/zip/sha256/minAppVersion）；插件页「检查更新」 | 有新版显示版本差；无网络/404 只提示，不报错弹窗 |
+| M2-02 | 降级保护与回滚 | `install_zip` 保留上一版到 `.previous-<id>`；降级时二次确认；插件页「回滚」 | v1→v2→回滚 v1，`state.json` 的启用/权限/设置都保留 |
+| M2-03 | 权限变更提示 | 安装结果返回新增/移除权限；插件页列出「本次新增：ai:use」 | 新版加权限时不静默变成“已启用” |
+| M2-04 | SHA256 校验 | ZIP 旁有 `.sha256` 时强制校验，不一致拒绝安装 | 改一个字节后安装失败并说明原因 |
+| M2-05 | 卸载清理选项 | 卸载时可选「同时删除插件私有存储」 | 默认保留；勾选后 `.storage/<id>.json` 删除 |
+| M2-06 | 安装体积/存储展示 | 插件页显示目录体积、storage 占用 | 数字与磁盘一致（±1 KiB） |
+
+M2-02 是 P1：现在 `install_zip` 允许静默降级，插件作者回退测试时容易把用户环境降坏。
+
+### M3 第三方可开发（预计 3–5 天）
+
+目标：外部开发者不看宿主源码，半天内跑出一个面板。
+
+| 编号 | 事项 | 说明 | 验收 |
+| --- | --- | --- | --- |
+| M3-01 | SDK 版本化 | `wensu-pane.ts` 顶部加 `SDK_VERSION`；宿主 apiVersion 2 对应 SDK 1.x | 版本不匹配时文档和 CI 能发现 |
+| M3-02 | `sdk:sync` + CI 漂移检查 | 每个插件仓库用脚本从宿主拷 SDK，CI 校验哈希 | 手改 SDK 导致漂移时 CI 失败 |
+| M3-03 | 脚手架 | `create-wensu-plugin`：Vite + Preact 模板，含清单、fixture、verify | 空目录一条命令生成可构建插件 |
+| M3-04 | 宿主 dev 入口 | debug 构建下允许 `devPaneUrl` 指向 `http://127.0.0.1:<port>`；release 永不生效 | 改插件页面 HMR 直接生效，不用每次 install |
+| M3-05 | 能力 mock | SDK 附带 fixtures：git/week/resource 各一组 | 断网也能开发全部能力 |
+| M3-06 | 示例仓库 | 一个最小 `example.workbench`（只读 + 主题 + 存储） | 新人按 README 30 分钟跑通 |
+
+M3-04 风险最高：必须只在 `cfg!(debug_assertions)` 或显式 env 下开放，且不改变 release 的“只允许 https / 本地插件站点”约束。
+
+### M4 治理与架构（预计 1–2 周，按需）
+
+| 编号 | 事项 | 说明 |
+| --- | --- | --- |
+| M4-01 | 统一索引 | 一个 `registry.json` 汇总四个插件；或每仓库一份 + 聚合脚本 |
+| M4-02 | 签名 | Ed25519/minisign，公钥内置宿主；签名覆盖 ZIP，失败拒绝安装 |
+| M4-03 | 权限细化 | `notes:read:current` / `notes:read:all`、`network:<domain>`、一次性授权 |
+| M4-04 | 能力调用审计 | 宿主环形缓冲记录 `plugin/capability/method/耗时/结果`，插件页可查最近 N 条 |
+| M4-05 | 面板崩溃恢复 | iframe `error` / 白屏检测，自动重载一次并提供「重新加载」 |
+| M4-06 | 长任务协议 | `week.ai` 这类可能 >20s 的能力：进度事件 + 取消，替代单纯拉长超时 |
+| M4-07 | 单插件进程归因 | 评估 Extism/WASM 或 sidecar，换掉共享 renderer 口径 |
+| M4-08 | 市场 | 下载量、评分、审核；在 M4-01/02 之前不做 |
+
+M4-06 建议提前到 M2 之后：WeekPane 的真实生成很容易超过 SDK 默认 20s；0.2.0 已把单次 RPC 超时调到 **120s**，但这只是延长时间，仍缺少进度事件与取消。
+
+## 3. 技术债与风险
+
+| 编号 | 风险 | 处理 |
+| --- | --- | --- |
+| R-01 | 宿主仓库有暂存的 GitPane 改动（`lib.rs` / `api.ts` 为 `MM`） | 提交前按层拆；资源监控和插件协议不要混进 GitPane commit |
+| R-02 | 能力白名单前端校验，Rust 只暴露固定命令 | 新增能力必须同时改两处；CI 加一致性测试 |
+| R-03 | 面板 RPC 没有宿主侧超时 | M2 加默认 30s 上限，避免 pending 无限增长 |
+| R-04 | `install_zip` 覆盖时如果进程正读文件，Windows 可能占用失败 | 失败回滚已做；M2-02 再补“关闭面板后重试”提示 |
+| R-05 | 旧前缀长期保留导致双协议维护 | M1-05 设明确删除条件，不做无限兼容 |
+| R-06 | 四个插件各自复制 SDK 会漂移 | M3-02 用哈希校验，不引入 npm 私服 |
+
+## 4. 回家继续开发
+
+家里工作区按 `SESSION_START.md` 是 `%USERPROFILE%\margin`，不是 `D:\Develop\yebian`。
+
+```powershell
+# 1) 主仓库
+cd $env:USERPROFILE
+git clone <yebian-remote> margin
+cd margin
+npm ci
+
+# 2) 四个插件仓库（与主仓库平级，不要塞进 margin）
+cd $env:USERPROFILE
+git clone https://github.com/bomu1121/resourcepane.git
+# gitpane / weekpane / commonpages 用各自远端
+
+# 3) 首次 Rust 构建（较慢）
+cd margin\src-tauri
+cargo build
+
+# 4) 起 dev（先关掉已安装版，避免 single-instance 顶掉）
+cd ..
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9222'
+npm run dev:app
+```
+
+插件侧：
+
+```powershell
+cd $env:USERPROFILE\resourcepane
+npm ci
+npm run verify
+npm run install:local   # 写入 %APPDATA%\com.yebian.notes\plugins\resourcepane.workbench\
+```
+
+注意：
+
+- `npm run dev:app` 前必须关掉已安装的文溯，否则单实例插件会把 dev 实例顶掉。
+- Vite HMR 会抬高系统 CPU/磁盘，性能数字不能和 release 稳态混用。
+- CDP 9222 只用于测量和真机验收，不写进产品逻辑。
+- 家里的路径含 `%USERPROFILE%`，不要照抄 `D:\Develop\...`。
+
+## 5. 提交与发布节奏
+
+宿主按层拆：
+
+1. `feat(plugins): declarative panel capabilities` — `plugins.rs`、`pluginCapabilities.ts`、`PluginPanelHost.vue`、`PluginPaneBoot.vue`、`types.ts`、`ResourceWorkbenchView.vue`
+2. `feat(plugins): install plugin from ZIP` — `install_zip`、`api.ts`、`PluginsView.vue`
+3. `docs(plugins): add panel SDK and capability spec` — `PLUGIN_SDK.md`、`plugin-sdk/`、`PLUGIN_SYSTEM.md`、README、HANDOFF、SESSION_START、experiment-log、measured.json
+
+插件仓库独立发布：`package.json` 与 `plugin.json` 同版本，打 `v<version>` 触发 Release。
+
+## 6. 完成定义（DoD）
+
+一个里程碑算完成，必须同时满足：
+
+- 清单/协议/SDK/文档四处一致，没有“代码能用但文档没写”。
+- 新增或修改的能力有 Rust 单测；前端有 `npm run build` 通过。
+- 至少一个真实插件在 dev WebView2 里跑通，截图或数字落到 `docs/measured.json`。
+- 失败路径有可见错误，不出现“操作成功但数据没变”。
+- 边界写进 `docs/PLUGIN_SDK.md` 第 8 节，不藏在提交信息里。
+
+## 7. 明确不做
+
+- 不在插件里跑 Node、不把 Tauri `invoke` 交给插件。
+- 不做远程可执行代码加载；插件包必须本地安装。
+- 不做带支付的插件市场。
+- 不为单个插件改宿主协议私货；需要新能力就进能力表。

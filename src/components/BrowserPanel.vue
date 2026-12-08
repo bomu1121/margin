@@ -5,10 +5,14 @@ import { ArrowLeft, ArrowRight, ExternalLink, Globe, LoaderCircle, RotateCw, X }
 
 import * as api from '../lib/api'
 
-const props = defineProps<{
-  url: string
-  active: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    url: string
+    active: boolean
+    clipToRail?: boolean
+  }>(),
+  { clipToRail: true },
+)
 
 const emit = defineEmits<{
   close: []
@@ -50,6 +54,9 @@ function currentBounds(): api.BrowserBounds | null {
   if (!el) return null
   const rect = el.getBoundingClientRect()
   if (rect.width < 160 || rect.height < 120) return null
+  if (!props.clipToRail) {
+    return { x: rect.left, y: rect.top, width: rect.width, height: rect.height }
+  }
   const rail = el.closest('.rail') as HTMLElement | null
   const frame = rail?.getBoundingClientRect()
   if (!frame || frame.width < 2 || frame.height < 2) return null

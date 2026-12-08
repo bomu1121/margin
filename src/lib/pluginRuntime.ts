@@ -1,6 +1,8 @@
 import workerSource from './pluginWorker.js?raw'
 
 import * as api from './api'
+import { requestPluginBrowserOpen } from './browserOpen'
+import { selectRendererDelta } from './resourceDelta'
 import type { PluginCommand, PluginInfo, PluginRunResult } from '../types'
 
 const RUN_TIMEOUT_MS = 12_000
@@ -25,6 +27,20 @@ export async function runPluginCommand(
   command: PluginCommand,
   context: PluginContext,
 ): Promise<PluginRunResult> {
+  const startedAt = Date.now()
+  let sourceMs = 0
+  let workerBootMs = 0
+  let runMs = 0
+  let hostMs = 0
+  let workerRpcMs = 0
+  let workerHeapBytes: number | null = null
+  let resultBytes = 0
+  let ok = false
+  let failure = ''
+  let runSentAt = 0
+  const resourceBefore = await api.resourceSnapshot(true).catch(() => null)
+  const startedClock = performance.now()
+
   // The caller passes a Vue reactive object. Clone once so no Proxy leaks into
   // checks or messages (structured clone of a Proxy is not reliable).
   const info = JSON.parse(JSON.stringify(plugin)) as PluginInfo
@@ -34,17 +50,22 @@ export async function runPluginCommand(
   if (info.needsPermission) throw new Error('插件缺少已授权的权限，请先在插件页重新授权')
   if (!cmd) throw new Error('插件没有声明这个命令')
   const canRead = info.grantedPermissions.includes('notes:read')
+  const canOpenBrowser = info.grantedPermissions.includes('browser:open')
+  const canStorage = info.grantedPermissions.includes('storage:readwrite')
+  const sourceStarted = performance.now()
   const source = await api.pluginSource(info.id)
+  sourceMs = Math.round(performance.now() - sourceStarted)
   if (!source.trim()) throw new Error('插件入口为空')
   const settings = { ...(info.settingsValues || {}) }
 
   const workerCode = `${workerSource}\n//# sourceURL=plugin-${info.id}.js\n${source}\nself.postMessage({ type: 'ready' })\n`
   const blob = new Blob([workerCode], { type: 'text/javascript' })
   const url = URL.createObjectURL(blob)
+  const workerStarted = performance.now()
   const worker = new Worker(url)
 
   try {
-    return await new Promise<PluginRunResult>((resolve, reject) => {
+    const result = await new Promise<PluginRunResult>((resolve, reject) => {
       let settled = false
       const finish = (error: Error | null, result?: PluginRunResult) => {
         if (settled) return
@@ -61,10 +82,24 @@ export async function runPluginCommand(
       worker.addEventListener('message', (event: MessageEvent) => {
         const message = event.data as
           | { type: 'ready' }
-          | { type: 'result'; ok: boolean; data?: unknown; error?: string }
+          | {
+              type: 'result'
+              ok: boolean
+              data?: unknown
+              error?: string
+              metrics?: {
+                runMs?: number
+                rpcCalls?: number
+                rpcMs?: number
+                heapBefore?: number | null
+                heapAfter?: number | null
+              }
+            }
           | WorkerRpc
         if (!message || typeof message !== 'object') return
         if (message.type === 'ready') {
+          workerBootMs = Math.round(performance.now() - workerStarted)
+          runSentAt = performance.now()
           worker.postMessage({
             type: 'run',
             commandId: cmd.id,
@@ -74,8 +109,10 @@ export async function runPluginCommand(
           return
         }
         if (message.type === 'rpc') {
-          void handleRpc(message, canRead)
-            .then((data) => worker.postMessage({ type: 'rpc-result', id: message.id, ok: true, data }))
+          void handleRpc(message, { canRead, canOpenBrowser, canStorage }, info.id)
+            .then((data) => {
+              worker.postMessage({ type: 'rpc-result', id: message.id, ok: true, data })
+            })
             .catch((error: unknown) => {
               worker.postMessage({
                 type: 'rpc-result',
@@ -87,27 +124,161 @@ export async function runPluginCommand(
           return
         }
         if (message.type === 'result') {
+          const metrics = message.metrics
+          runMs = Math.round(metrics?.runMs ?? (runSentAt ? performance.now() - runSentAt : 0))
+          workerRpcMs = Math.round(metrics?.rpcMs ?? 0)
+          workerHeapBytes = metrics?.heapAfter ?? metrics?.heapBefore ?? null
+          resultBytes = jsonBytes(message.data ?? message.error ?? '')
+          ok = message.ok
           if (!message.ok) {
-            finish(new Error(message.error || '插件运行失败'))
+            const error = message.error || '插件运行失败'
+            failure = error
+            finish(new Error(error))
             return
           }
-          finish(null, normalizeResult(message.data))
+          const normalizeStarted = performance.now()
+          const normalized = normalizeResult(message.data)
+          hostMs += performance.now() - normalizeStarted
+          finish(null, normalized)
         }
       })
       worker.addEventListener('error', (event) => {
-        finish(new Error(event.message || '插件 Worker 出错'))
+        failure = event.message || '插件 Worker 出错'
+        finish(new Error(failure))
       })
-      worker.addEventListener('messageerror', () => finish(new Error('插件返回了无法读取的数据')))
+      worker.addEventListener('messageerror', () => {
+        failure = '插件返回了无法读取的数据'
+        finish(new Error(failure))
+      })
     })
+    ok = true
+    return result
+  } catch (error) {
+    failure = error instanceof Error ? error.message : String(error)
+    throw error
   } finally {
+    const wallMs = Math.round(performance.now() - startedClock)
+    const resourceAfter = await api.resourceSnapshot(true).catch(() => null)
+    const renderer = selectRendererDelta(resourceBefore, resourceAfter)
     worker.terminate()
     URL.revokeObjectURL(url)
+    void api
+      .pluginMetricsRecord({
+        pluginId: info.id,
+        commandId: cmd.id,
+        noteId: context.noteId,
+        startedAt,
+        ok,
+        wallMs,
+        sourceMs,
+        workerBootMs,
+        runMs,
+        hostMs: Math.round(hostMs + workerRpcMs),
+        cpuMs: Math.max(
+          0,
+          resourceBefore && resourceAfter
+            ? resourceAfter.cpuTimeTotalMs - resourceBefore.cpuTimeTotalMs
+            : 0,
+        ),
+        rendererCpuMs: renderer.cpuMs,
+        readBytes: Math.max(
+          0,
+          resourceBefore && resourceAfter
+            ? resourceAfter.readBytesTotal - resourceBefore.readBytesTotal
+            : 0,
+        ),
+        writeBytes: Math.max(
+          0,
+          resourceBefore && resourceAfter
+            ? resourceAfter.writtenBytesTotal - resourceBefore.writtenBytesTotal
+            : 0,
+        ),
+        memoryDeltaBytes:
+          resourceBefore && resourceAfter
+            ? resourceAfter.privateBytes - resourceBefore.privateBytes
+            : 0,
+        rendererMemoryDeltaBytes: renderer.memoryDeltaBytes,
+        workerHeapBytes,
+        resultBytes,
+        error: failure,
+      })
+      .catch(() => {})
   }
 }
 
-async function handleRpc(message: WorkerRpc, canRead: boolean): Promise<unknown> {
+function jsonBytes(value: unknown): number {
+  if (value === undefined || value === null) return 0
+  try {
+    return new Blob([JSON.stringify(value)]).size
+  } catch {
+    return 0
+  }
+}
+
+/** Cold Worker cost with no plugin code. Useful for separating framework
+ * startup from a plugin's own run time. */
+export async function measureWorkerBaseline(
+  runs = 5,
+): Promise<{ bootMs: number; runMs: number; totalMs: number }> {
+  const boot: number[] = []
+  const run: number[] = []
+  const total: number[] = []
+  for (let index = 0; index < runs; index += 1) {
+    const started = performance.now()
+    const code = `${workerSource}\nself.margin.commands['__baseline__'] = async () => 'ok'\nself.postMessage({ type: 'ready' })\n`
+    const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))
+    const worker = new Worker(url)
+    let workerStarted = 0
+    let runStarted = 0
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const timer = window.setTimeout(() => reject(new Error('空 Worker 基线超时')), 5000)
+        worker.addEventListener('message', (event: MessageEvent) => {
+          const message = event.data as { type?: string }
+          if (message?.type === 'ready') {
+            workerStarted = performance.now()
+            boot.push(workerStarted - started)
+            runStarted = performance.now()
+            worker.postMessage({ type: 'run', commandId: '__baseline__', context: {}, settings: {} })
+            return
+          }
+          if (message?.type === 'result') {
+            run.push(performance.now() - runStarted)
+            total.push(performance.now() - started)
+            window.clearTimeout(timer)
+            resolve()
+          }
+        })
+        worker.addEventListener('error', (event) => {
+          window.clearTimeout(timer)
+          reject(new Error(event.message || '空 Worker 基线失败'))
+        })
+      })
+    } finally {
+      worker.terminate()
+      URL.revokeObjectURL(url)
+    }
+  }
+  return {
+    bootMs: Math.round(median(boot)),
+    runMs: median(run),
+    totalMs: Math.round(median(total)),
+  }
+}
+
+function median(values: number[]): number {
+  if (!values.length) return 0
+  const sorted = [...values].sort((left, right) => left - right)
+  return sorted[Math.floor(sorted.length / 2)]
+}
+
+async function handleRpc(
+  message: WorkerRpc,
+  permissions: { canRead: boolean; canOpenBrowser: boolean; canStorage: boolean },
+  pluginId: string,
+): Promise<unknown> {
   if (message.method === 'notes.read') {
-    if (!canRead) throw new Error('插件没有获得 notes:read 权限')
+    if (!permissions.canRead) throw new Error('插件没有获得 notes:read 权限')
     const noteId = String(message.params?.noteId ?? '')
     if (!noteId) throw new Error('notes.read 需要 noteId')
     const note = await api.getNote(noteId)
@@ -121,6 +292,25 @@ async function handleRpc(message: WorkerRpc, canRead: boolean): Promise<unknown>
       periods: note.meta.periods,
       tags: note.meta.tags,
     }
+  }
+  if (message.method === 'browser.open') {
+    if (!permissions.canOpenBrowser) throw new Error('插件没有获得 browser:open 权限')
+    requestPluginBrowserOpen(message.params?.url)
+    return { opened: true }
+  }
+  if (message.method === 'storage.get') {
+    if (!permissions.canStorage) throw new Error('插件没有获得 storage:readwrite 权限')
+    const key = typeof message.params?.key === 'string' ? message.params.key : ''
+    if (!key) throw new Error('storage.get 需要 key')
+    return api.pluginStorageGet(pluginId, key)
+  }
+  if (message.method === 'storage.set') {
+    if (!permissions.canStorage) throw new Error('插件没有获得 storage:readwrite 权限')
+    const key = typeof message.params?.key === 'string' ? message.params.key : ''
+    if (!key) throw new Error('storage.set 需要 key')
+    if (typeof message.params?.value !== 'string') throw new Error('storage.set 需要 string value')
+    await api.pluginStorageSet(pluginId, key, message.params.value)
+    return { saved: true }
   }
   throw new Error(`不支持的插件 API：${message.method}`)
 }
