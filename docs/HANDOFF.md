@@ -5,9 +5,13 @@
 
 ## 1. 当前状态
 
+- **离线能力 fixtures（2026-12-09，P415）**：新增 `plugin-sdk/wensu-pane-mock.ts` 与 `fixtures/gitpane.ts`、`weekpane.ts`、`resourcepane.ts`。`createMockPaneClient()` 实现完整的 `PaneClient`，`createDevPaneClient()` 在 iframe 内用真实宿主、独立页面用 mock；`week.ai.generate` 复刻阶段进度并响应 `AbortSignal`。脚手架生成器会复制 mock 与 fixtures 到 `src/lib/`。
+  - **验证**：`npx tsc --noEmit ... wensu-pane-mock.ts` 通过；`node plugin-sdk/test/mock-smoke.mjs` 覆盖 git/week/resource 全部方法、进度、取消和未知方法；重新生成 `test.mock` 后 `npm run verify` 通过；模板临时切到 mock 后 Vite 产物 33.40 kB / gzip 13.06 kB，包含 `fixture-broken`。测试目录已清理。
+  - **边界**：fixtures 是稳定假数据，不验证真实协议兼容性；mock 不进入 `sdk.lock.json`，正式插件仍走真实宿主。
+
 - **插件脚手架（2026-12-09，P414）**：新增 `plugin-sdk/create-wensu-plugin` 与根脚本 `npm run create:plugin`，从空目录生成 Vite + Preact 面板插件（清单、fixture、SDK 锁、verify/package/install-local）。同时修掉 `PluginPanelHost` 的 `active` 默认值：未显式传入时 Vue 会把布尔 prop 转成 `false`，导致新面板首屏显示 inactive；现在用 `withDefaults(..., { active: true })`。
   - **验证**：生成器 `npm test` 通过；真实生成 `test.scaffold` 后 `npm install` + `npm run verify` 通过（JS 18.37 kB / gzip 7.84 kB，CSS 1.83 kB / gzip 0.76 kB）；dev WebView2 中 iframe 指向 `http://127.0.0.1:3944/`，显示 `active · theme neutral`，改文案 3 秒内 HMR 生效；宿主 `npm run build` 通过。临时插件、目录和 Vite 进程已清理。
-  - **边界**：生成器尚未发布 npm；模板固定 3944 端口；没有能力 mock（M3-05）和 Release 工作流；生成后仍需一次 `install:local`。
+  - **边界**：生成器尚未发布 npm；模板固定 3944 端口；没有 Release 工作流；生成后仍需一次 `install:local`。
 
 - **debug 开发入口（2026-12-09，P413）**：`panels[]` 新增可选 `devPaneUrl`，只接受 `http://127.0.0.1:<port>` / `http://localhost:<port>`，必须显式带端口；`PluginPanelHost` 优先加载该地址并跳过内置站点，`devPaneUrl` 进入 workbench 缓存 key；release 构建在 `scan()` 时清空。插件详情「维护与详细信息」仅在存在时显示「开发入口」。
   - **验证**：`plugins::tests` **34/34**；`npm run build` 通过。真实 dev WebView2 给 WeekPane 加 `http://127.0.0.1:5173` 后 iframe 直接指向 Vite，修改 `src/App.tsx` 文案 3 秒内 HMR 生效；恢复清单后回到内置 `site/index.html`。

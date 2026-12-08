@@ -257,3 +257,24 @@ npm run dev
 开发时在 `plugin/plugin.json` 的 panel 上临时加 `"devPaneUrl": "http://127.0.0.1:3944"`，`npm run install:local` 一次后直接用 debug 宿主的 HMR；发布前删除该字段。
 
 边界：当前是仓库内生成器，尚未发布 npm 包；模板固定 3944 端口；未包含能力 mock（M3-05）和 GitHub Release 工作流；生成后仍需 `npm install` 和一次本地安装。
+
+## 10. 离线能力 mock
+
+`plugin-sdk/wensu-pane-mock.ts` 与 `plugin-sdk/fixtures/` 提供面板开发用的稳定数据，不需要宿主、网络或真实仓库：
+
+```ts
+import { createDevPaneClient } from './lib/wensu-pane-mock'
+
+const pane = createDevPaneClient()
+const repos = await pane.call('git.read', 'listRepos')
+const report = await pane.call('week.ai', 'generate', {}, {
+  onProgress: ({ stage, percent }) => console.log(stage, percent),
+})
+```
+
+- `createDevPaneClient()` 在 iframe 内返回真实宿主客户端，在独立页面返回 mock。
+- fixtures 分三组：`fixtures/gitpane.ts`、`fixtures/weekpane.ts`、`fixtures/resourcepane.ts`，覆盖 `git.read` / `git.write`、`week.read` / `week.ai`、`resource.read` / `resource.write` 的全部方法。
+- `createMockPaneClient({ latencyMs, theme })` 可调延迟和主题；`week.ai.generate` 会发阶段进度并响应 `AbortSignal`。
+- 脚手架生成器会把 mock 和 fixtures 复制到 `src/lib/`，模板可直接切换到 `createDevPaneClient`。
+
+边界：fixtures 是稳定假数据，不会验证真实协议兼容性；mock 不模拟调用超时，只模拟延迟、进度和取消；mock 是开发工具，不进入 `sdk.lock.json`，也不应被正式插件用于生产路径。

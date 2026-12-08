@@ -555,4 +555,12 @@ P405 参考 VS Code Marketplace、Obsidian Community、Raycast、Chrome Web Stor
 - **验证**：生成器 `npm test` 通过；在 `D:\Develop\_wensu-scaffold-test` 生成 `test.scaffold`，`npm install` 88 个包后 `npm run verify` 通过（site index 0.46 kB，CSS 1.83 kB / gzip 0.76 kB，JS 18.37 kB / gzip 7.84 kB）。真实 dev WebView2 启用插件后 iframe 指向 `http://127.0.0.1:3944/`，显示 `active · theme neutral`；修改 `src/App.tsx` 文案 3 秒内 HMR 生效，恢复后回到原文案。宿主 `npm run build` 通过（main 896.42 kB / gzip 295.70 kB，CSS 489.38 kB / gzip 75.19 kB）。
 - **边界**：生成器仍是仓库内本地工具，未发布 npm；模板固定 3944 端口；没有能力 mock 和 Release 工作流；生成后仍需 `npm install` 和一次 `install:local`。测试插件、测试目录和 Vite 进程已清理。
 
+## 25. 离线能力 fixtures（2026-12-09，P415）
+
+- **SDK**：新增 `plugin-sdk/wensu-pane-mock.ts` 与三组 `fixtures/`（gitpane / weekpane / resourcepane）。`createMockPaneClient()` 实现与真实 `PaneClient` 相同的 `ready / call / onTheme / onActive / markPainted / close`；`createDevPaneClient()` 在 iframe 内用真实宿主，在独立页面用 mock。
+- **覆盖**：git 的仓库、状态、提交、分支、diff、提交文件与写操作；week 的最近仓库、扫描、报告列表/详情/草稿/删除；`week.ai.generate` 的阶段进度与 `AbortSignal` 取消；resource 的快照、指标汇总/最近记录、面板指标、插件列表与 clear/baseline/benchmark。
+- **脚手架**：生成器会把 mock 与 fixtures 复制到 `src/lib/`；模板 README 给出 `createDevPaneClient()` 的切换方式。
+- **验证**：`npx tsc --noEmit ... plugin-sdk/wensu-pane-mock.ts` 通过；`node plugin-sdk/test/mock-smoke.mjs` 覆盖三组 fixture、进度、取消和未知方法拒绝；重新生成 `test.mock` 后 `npm run verify` 通过。把模板临时切到 mock 后 Vite 构建从 18.37 kB 增至 33.40 kB（gzip 13.06 kB），产物包含 `fixture-broken`，确认 fixtures 真正进入包。
+- **边界**：fixtures 是稳定假数据，不代表真实仓库规模、模型质量或协议兼容性；mock 不进入 `sdk.lock.json`，正式插件仍应走真实宿主。
+
 后续排期（四插件收口、剩余安装项、脚手架、签名与市场）见 [`PLUGIN_ROADMAP.md`](PLUGIN_ROADMAP.md)。

@@ -5763,4 +5763,21 @@
       "temp plugin, test directory and Vite process were removed after verification"
     ]
   }
+,
+  "pluginMockFixtures20261209": {
+    "date": "2026-12-09",
+    "entry": "plugin-sdk/wensu-pane-mock.ts + fixtures/",
+    "implementation": "createMockPaneClient implements PaneClient for git.read/write, week.read/ai, resource.read/write; createDevPaneClient switches between real host and mock; scaffold copies both",
+    "verification": {
+      "typecheck": "npx tsc --noEmit --ignoreConfig on wensu-pane-mock.ts passed",
+      "smoke": "node plugin-sdk/test/mock-smoke.mjs covered all fixture groups, week.ai progress, AbortSignal cancellation, theme/active callbacks and unknown-method rejection",
+      "scaffold": "regenerated test.mock; npm run verify passed with JS 18.37 kB / gzip 7.84 kB; temporary mock import built 33.40 kB / gzip 13.06 kB and contained fixture-broken"
+    },
+    "limits": [
+      "fixtures are stable fake data, not a protocol compatibility test",
+      "mock is dev-only and excluded from sdk.lock.json",
+      "production plugins should still call the real host",
+      "temp scaffold directory was removed after verification"
+    ]
+  }
 }
