@@ -5744,4 +5744,23 @@
       "dev WebView2 only; installer not rebuilt"
     ]
   }
+,
+  "pluginScaffold20261209": {
+    "date": "2026-12-09",
+    "entry": "margin -> npm run create:plugin",
+    "implementation": "plugin-sdk/create-wensu-plugin generates Vite + Preact plugin with manifest, fixture, SDK lock, verify/package/install-local; PluginPanelHost active now defaults to true",
+    "verification": {
+      "generator": "npm test passes",
+      "e2e": "generated test.scaffold; npm install added 88 packages; npm run verify passed with site index 0.46 kB, CSS 1.83 kB / gzip 0.76 kB, JS 18.37 kB / gzip 7.84 kB",
+      "live": "dev WebView2 panel iframe loaded http://127.0.0.1:3944/ and showed active with theme neutral; editing src/App.tsx changed the eyebrow within 3 s and restoring returned it",
+      "build": "host main 896.42 kB / gzip 295.70 kB; CSS 489.38 kB / gzip 75.19 kB"
+    },
+    "limits": [
+      "repository-local generator, not published to npm",
+      "template fixes the dev port at 3944",
+      "no capability mock (M3-05) or release workflow yet",
+      "generated plugin still needs npm install and one install:local",
+      "temp plugin, test directory and Vite process were removed after verification"
+    ]
+  }
 }

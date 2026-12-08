@@ -239,3 +239,21 @@ npm run sdk:check
 - 失败保护保证当前版本和上一版不被半写入破坏，但 Windows 上如果旧面板仍占用文件，替换阶段仍可能报错；此时需要关闭对应面板后重试。
 - 面板仍是 iframe + postMessage，不是 sidecar；单插件独立进程 CPU/IO 归因还做不到。
 - `minAppVersion` 只比较 `x.y.z` 数字段，不支持预发布标记和范围表达式。
+
+## 9. 脚手架（create-wensu-plugin）
+
+本地生成器在 `plugin-sdk/create-wensu-plugin`，生成 Vite + Preact 面板插件：
+
+```powershell
+npm run create:plugin -- D:\Develop\my-plugin --id=my.plugin --name="My Plugin" --author="Me"
+cd D:\Develop\my-plugin
+npm install
+npm run verify
+npm run dev
+```
+
+生成内容：`plugin/plugin.json`（`apiVersion: 2`、`context: "workbench"`）、`plugin/main.js`、`src/`（主题 + fixture + 本地交互）、`src/lib/wensu-pane.ts` 与 `sdk.lock.json`，以及 `tools/check-sdk.mjs`、`verify.mjs`、`package.mjs`、`install-local.mjs`。`npm run verify` 会串行跑 typecheck、SDK 字节校验、生产构建和站点/清单断言。
+
+开发时在 `plugin/plugin.json` 的 panel 上临时加 `"devPaneUrl": "http://127.0.0.1:3944"`，`npm run install:local` 一次后直接用 debug 宿主的 HMR；发布前删除该字段。
+
+边界：当前是仓库内生成器，尚未发布 npm 包；模板固定 3944 端口；未包含能力 mock（M3-05）和 GitHub Release 工作流；生成后仍需 `npm install` 和一次本地安装。

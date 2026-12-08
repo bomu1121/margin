@@ -6922,3 +6922,12 @@ pm run build 通过（main **852.96 kB / gzip 281.94 kB**、CSS **456.26 kB / gz
 - **前端**：`PluginPanelHost` 在存在 `devPaneUrl` 时跳过 URL 模板和 `resolveLocalBase()`，直接作为 iframe src；该值纳入 `workbenchKey()`。插件详情仅在存在时显示「开发入口」。
 - **验证**：`cargo test --lib --no-default-features plugins::tests` **34/34**；`npm run build` 通过（main 896.42 kB / gzip 295.70 kB，CSS 489.38 kB / gzip 75.19 kB）。真实 dev WebView2 给已安装 WeekPane 临时加 `http://127.0.0.1:5173`，iframe 指向 Vite；修改 `D:/Develop/weekpane/src/App.tsx` 文案后 3 秒内热更新；恢复安装清单后 `devPaneUrl` 为空，iframe 回到内置 `site/index.html`。
 - **边界**：只开放 loopback dev server，不是任意远程站点；只在 debug 构建生效，正式安装包需重打验证；首次安装/普通用户仍需 ZIP 或内置安装，彻底摆脱 ZIP 要等 M4-01/02/08。
+
+2026-12-09 — P414 插件脚手架
+
+- **问题**：M3 目标是外部开发者半天内跑出一个面板，但此前只能手抄四个插件之一的目录结构；每次还要自己拼清单、SDK 副本、构建与安装脚本。
+- **生成器**：新增 `plugin-sdk/create-wensu-plugin`，根脚本 `npm run create:plugin`。复制 Vite + Preact 模板，生成有效 `plugin.json`、`main.js`、fixture 页面、`src/lib/wensu-pane.ts` + `sdk.lock.json`，以及 `verify` / `package` / `install-local` 工具；支持 `--id`、`--name`、`--author`、`--description`、`--force`、`--install`。
+- **宿主修正**：真实预览发现 `PluginPanelHost` 未传 `active` 时，Vue 的布尔 prop 默认成 `false`，新面板首屏显示 inactive。改为 `withDefaults(defineProps<...>(), { active: true })`，显式 `false` 仍保留停用语义。
+- **验证**：生成器 `npm test` 通过；在 `D:/Develop/_wensu-scaffold-test` 生成 `test.scaffold`，`npm install` 88 个包后 `npm run verify` 通过（site index 0.46 kB，CSS 1.83 kB / gzip 0.76 kB，JS 18.37 kB / gzip 7.84 kB）。真实 dev WebView2：iframe `http://127.0.0.1:3944/`，显示 `active · theme neutral`；改 `src/App.tsx` 文案 3 秒内 HMR 生效，恢复后回原文案。宿主 `npm run build` 通过（main 896.42 kB / gzip 295.70 kB，CSS 489.38 kB / gzip 75.19 kB）。
+- **清理**：卸载测试插件，插件列表回到 5 个；停止 Vite；删除测试目录。
+- **边界**：生成器是仓库内本地工具，尚未发布 npm；模板固定 3944 端口；没有能力 mock（M3-05）和 Release 工作流；生成后仍需 `npm install` 与一次 `install:local`。

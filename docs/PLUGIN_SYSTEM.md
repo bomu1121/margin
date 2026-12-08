@@ -548,4 +548,11 @@ P405 参考 VS Code Marketplace、Obsidian Community、Raycast、Chrome Web Stor
 - **验证**：`plugins::tests` **34/34**；`npm run build` 通过。真实 dev WebView2 给临时安装的 WeekPane 清单加 `http://127.0.0.1:5173` 后，iframe 直接指向 Vite；修改 `weekpane/src/App.tsx` 文案 3 秒内热更新；恢复清单后 iframe 回到内置 `site/index.html`。
 - **边界**：只解决“开发期免 ZIP”，不改变首次安装/普通用户的 ZIP 或内置安装路径；不是远程站点能力，正式包不应携带该字段。
 
+## 24. 插件脚手架（2026-12-09，P414）
+
+- **生成器**：新增 `plugin-sdk/create-wensu-plugin`，根脚本 `npm run create:plugin`。它复制 Vite + Preact 模板，生成有效清单、`plugin/main.js`、主题 + fixture 页面、SDK 副本与 `sdk.lock.json`，以及 `verify` / `package` / `install-local` 工具。默认 id 为 `<folder>.workbench`，可用 `--id`、`--name`、`--author`、`--description` 覆盖。
+- **宿主修正**：真实预览中发现 `PluginPanelHost` 的 `active?: boolean` 在未显式传入时被 Vue 转成 `false`，导致新面板首屏显示「inactive」。改为 `withDefaults(..., { active: true })`，显式传 `false` 时仍会停止指标会话。
+- **验证**：生成器 `npm test` 通过；在 `D:\Develop\_wensu-scaffold-test` 生成 `test.scaffold`，`npm install` 88 个包后 `npm run verify` 通过（site index 0.46 kB，CSS 1.83 kB / gzip 0.76 kB，JS 18.37 kB / gzip 7.84 kB）。真实 dev WebView2 启用插件后 iframe 指向 `http://127.0.0.1:3944/`，显示 `active · theme neutral`；修改 `src/App.tsx` 文案 3 秒内 HMR 生效，恢复后回到原文案。宿主 `npm run build` 通过（main 896.42 kB / gzip 295.70 kB，CSS 489.38 kB / gzip 75.19 kB）。
+- **边界**：生成器仍是仓库内本地工具，未发布 npm；模板固定 3944 端口；没有能力 mock 和 Release 工作流；生成后仍需 `npm install` 和一次 `install:local`。测试插件、测试目录和 Vite 进程已清理。
+
 后续排期（四插件收口、剩余安装项、脚手架、签名与市场）见 [`PLUGIN_ROADMAP.md`](PLUGIN_ROADMAP.md)。
