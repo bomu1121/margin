@@ -24,9 +24,11 @@ export async function connectCdp(port = 9222) {
     pending.delete(message.id)
     entry(message)
   })
-  function send(method, params = {}) {
+  function send(method, params = {}, sessionId) {
     const id = ++nextId
-    ws.send(JSON.stringify({ id, method, params }))
+    const payload = { id, method, params }
+    if (sessionId) payload.sessionId = sessionId
+    ws.send(JSON.stringify(payload))
     return new Promise((resolve, reject) => {
       pending.set(id, (message) => {
         if (message.error) reject(new Error(JSON.stringify(message.error)))
@@ -34,12 +36,12 @@ export async function connectCdp(port = 9222) {
       })
     })
   }
-  async function evaluate(expression) {
+  async function evaluate(expression, sessionId) {
     const result = await send('Runtime.evaluate', {
       expression,
       awaitPromise: true,
       returnByValue: true,
-    })
+    }, sessionId)
     if (result.exceptionDetails) throw new Error(`page error: ${JSON.stringify(result.exceptionDetails)}`)
     return result.result?.value
   }

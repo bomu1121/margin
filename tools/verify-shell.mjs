@@ -89,8 +89,9 @@ try {
   )
   check('new-note-chrome-removed', duplicateNewButtons === 0,
     `${duplicateNewButtons} legacy new-note buttons`)
+  const coreNavLabels = structure.navLabels.filter((label) => !['GitPane', 'WeekPane'].includes(label))
   check('nav-moved-into-rail',
-    JSON.stringify(structure.navLabels) === JSON.stringify(['笔记', '图谱', '标签', '史料', '制作', '插件']),
+    JSON.stringify(coreNavLabels) === JSON.stringify(['笔记', '图谱', '标签', '史料', '制作', '插件', '资源', '常用']),
     structure.navLabels.join(' / '))
   check('old-topbar-gone', structure.hasTitlebar && !structure.hasOldTopbar)
   check('settings-fixed-bottom-left',
@@ -141,6 +142,11 @@ try {
     `${graphTheme.viewBg} / ${graphTheme.surfaceBg}`)
   check('graph-toolbar-height', Math.abs(graphTheme.hudHeight - 52) <= 1,
     `${graphTheme.hudHeight}px`)
+
+  await press('8', { ctrlKey: true })
+  await waitFor(`location.hash.startsWith('#/common')`, 'Ctrl+8 common')
+  const commonViewReady = await cdp.evaluate(`!!document.querySelector('.common-view')`)
+  check('ctrl-8-common-navigation', commonViewReady, await cdp.evaluate(`location.hash`))
 
   await press('1', { ctrlKey: true })
   await waitFor(`/^#\\/note\\/[^/]+$/.test(location.hash)`, 'Ctrl+1 note with id')
