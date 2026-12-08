@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ChevronDown, LoaderCircle, Map as MapIcon, Puzzle, X } from 'lucide-vue-next'
+import { useRouter } from 'vue-router'
 
 import AtlasPanel from './AtlasPanel.vue'
 import PluginPanelHost from './PluginPanelHost.vue'
@@ -17,6 +18,7 @@ import type {
 } from '../types'
 
 const props = defineProps<{ noteId: string; noteTitle: string; noteMeta?: NoteMeta | null }>()
+const router = useRouter()
 
 const open = ref(false)
 const menuUp = ref(false)
@@ -115,6 +117,11 @@ async function run(plugin: PluginInfo, command: PluginCommand): Promise<void> {
     if (data.panel) {
       const target = plugin.panels.find((entry) => entry.id === data.panel?.id)
       if (!target) throw new Error(`插件没有声明面板：${data.panel.id}`)
+      if (target.context === 'git-workbench') {
+        open.value = false
+        await router.push('/gitpane')
+        return
+      }
       panelState.value = { plugin, panel: target, params: data.panel.params, noteId: props.noteId }
       open.value = false
       return

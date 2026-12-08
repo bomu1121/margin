@@ -15,6 +15,7 @@ import PluginCommandButton from '../components/PluginCommandButton.vue'
 import ProductionConflictDialog from '../components/production/ProductionConflictDialog.vue'
 import RelationGraph from '../components/RelationGraph.vue'
 import * as api from '../lib/api'
+import { normalizePluginBrowserUrl, PLUGIN_BROWSER_OPEN_EVENT } from '../lib/browserOpen'
 import { toSimplified } from '../lib/t2s'
 import { parseNote, stripFrontMatter, type Block, type ParsedNote } from '../lib/markdown'
 import { buildHtmlNoteDoc, isHtmlNote, postHtmlNoteTheme } from '../lib/htmlNote'
@@ -989,6 +990,17 @@ function openInBrowser(url: string): void {
   }
   browserUrl.value = target
   selectRailTab('browser')
+}
+
+function onPluginBrowserOpen(event: Event): void {
+  const detail = (event as CustomEvent<{ url?: string }>).detail
+  try {
+    const url = normalizePluginBrowserUrl(detail?.url)
+    event.preventDefault()
+    openInBrowser(url)
+  } catch {
+    // Invalid or non-http URLs stay unhandled so the plugin receives an error.
+  }
 }
 
 function onBrowserClose(): void {
@@ -2910,6 +2922,7 @@ onMounted(() => {
   window.addEventListener('keydown', onFloatingKeydown)
   window.addEventListener('yb-toggle-rail', toggleRail)
   window.addEventListener('yb-request-rail-state', broadcastRailState)
+  window.addEventListener(PLUGIN_BROWSER_OPEN_EVENT, onPluginBrowserOpen)
   void nextTick(broadcastRailState)
 })
 
@@ -2933,6 +2946,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('pointercancel', onRailUp)
   window.removeEventListener('yb-toggle-rail', toggleRail)
   window.removeEventListener('yb-request-rail-state', broadcastRailState)
+  window.removeEventListener(PLUGIN_BROWSER_OPEN_EVENT, onPluginBrowserOpen)
   document.body.classList.remove('is-resizing-panel')
 })
 </script>
