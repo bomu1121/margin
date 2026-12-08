@@ -2,7 +2,7 @@
 
 2026-12-08。这是插件体系后续工作的**唯一待办入口**；新需求先归类到这里，不再零散改协议。
 
-> 当前基线：声明式能力 + `pane:` 协议 + ZIP 安装已落地；GitPane、ResourcePane、WeekPane、CommonPages 均为 0.2.0 并已迁到 `workbench`。ZIP 降级保护、回滚、权限变更提示、更新检查和 `.sha256` 安装校验已落地（P401–P404）。宿主 `plugins::tests` 28/28，`npm run build` 通过。
+> 当前基线：声明式能力 + `pane:` 协议 + ZIP 安装已落地；GitPane、ResourcePane、WeekPane、CommonPages 均为 0.2.0 并已迁到 `workbench`。ZIP 降级保护、回滚、权限变更提示、更新检查、`.sha256` 安装校验和插件页信息架构重构已落地（P401–P405）。宿主 `plugins::tests` 28/28，`npm run build` 通过。
 
 相关：[PLUGIN_SDK.md](PLUGIN_SDK.md) · [PLUGIN_SYSTEM.md](PLUGIN_SYSTEM.md) · [RESOURCE_MONITOR.md](RESOURCE_MONITOR.md)
 
@@ -64,10 +64,13 @@
 | M2-04 | SHA256 校验 | **已完成（P404）**：`install_zip` 发现 ZIP 同目录有 `<name>.zip.sha256` 时，流式计算并强制比对；文件最多 4 KiB，取第一个 64 位十六进制值，不匹配在改动当前版本前拒绝 | 匹配 sidecar 安装成功；篡改 ZIP 后安装失败并保留当前版本；`plugins::tests` 28/28 |
 | M2-05 | 卸载清理选项 | 卸载时可选「同时删除插件私有存储」 | 默认保留；勾选后 `.storage/<id>.json` 删除 |
 | M2-06 | 安装体积/存储展示 | 插件页显示目录体积、storage 占用 | 数字与磁盘一致（±1 KiB） |
+| M2-07 | 一键更新（不手选 ZIP） | **待做**：从 registry 下载 ZIP 与 SHA256，校验后调用 `install_zip`；失败保留当前版本。手动 ZIP 保留为离线安装 | 用户只点「更新」即可完成下载/校验/安装；断网或校验失败不改变版本 |
 
 M2-02 原来是 P1（静默降级会把用户环境降坏）；P401 已修，并补了失败保护、上一版目录和双向切换。
 
 M2-03 已修：权限差集在 Rust 安装阶段计算，前端不再用一句“权限已保留”盖过 manifest 变化；只移除权限不误停插件，新增权限必须重新授权。
+
+M2-07 不改变底层包格式（仍是 ZIP），但会消除“先保存 ZIP、再回插件页选文件”的手工流程；完全的市场化安装要等 M4-01/02/08。开发阶段要免 ZIP，优先做 M3-04 的 debug `devPaneUrl`。
 
 ### M3 第三方可开发（预计 3–5 天）
 
