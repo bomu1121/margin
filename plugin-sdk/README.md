@@ -10,6 +10,15 @@ applyThemeTokens(await pane.ready())
 pane.markPainted()
 
 const snapshot = await pane.call('resource.read', 'snapshot', { force: true })
+
+// Long task: progress + real cancellation.
+const controller = new AbortController()
+const report = await pane.call('week.ai', 'generate', params, {
+  timeoutMs: 120_000,
+  signal: controller.signal,
+  onProgress: ({ stage, percent, message }) => console.log(stage, percent, message),
+})
+// controller.abort() -> pane:cancel -> host stops the backend run
 ```
 
 面板清单要求：
