@@ -6907,3 +6907,11 @@ pm run build 通过（main **852.96 kB / gzip 281.94 kB**、CSS **456.26 kB / gz
 - **前端**：`week.ai` 订阅 `weekpane-progress` 并转成 `pane:rpc-progress`；SDK `call()` 支持 `{ signal, onProgress }`，超时主动发 `pane:cancel`。WeekPane 生成条显示阶段、百分比和「取消」。
 - **验证**：`weekpane::tests` **6/6**、`plugins::tests` **33/33**；宿主 `npm run build` 通过；WeekPane `npm run verify` 通过。真实 dev WebView2：直接命令取消在 1511ms 返回「已取消」；面板进度实测 5% → 40% → 85%；1.5s 取消提示「已取消生成」；完整生成约 145s 产出「margin 周报：制作引擎与桌面外壳集中收敛」并写入最近生成。截图 `shots/p411-weekpane-progress.png`。
 - **边界**：阶段级进度，不是 token 流；只有 `week.ai.generate` 有后端取消实现；四个插件里只更新了 WeekPane 的 SDK 副本，其余仓库仍需 M3-01/M3-02 的版本化与漂移检查。
+2026-12-09 — P412 SDK 版本化与漂移检查
+
+- **问题**：四个插件各自复制 `wensu-pane.ts`，协议加到 1.1.0 后没有任何机制阻止某个仓库停在旧副本或被手改；宿主升级只能靠人记得同步。
+- **SDK**：`plugin-sdk/wensu-pane.ts` 顶部新增 `export const SDK_VERSION = '1.1.0'`，并注明 SDK 版本跟文件走、宿主 `apiVersion: 2` 接受 SDK 1.x。
+- **同步工具**：宿主新增 `tools/sync-plugin-sdk.mjs`。默认同步同级 `gitpane` / `resourcepane` / `weekpane`，写 `src/lib/wensu-pane.ts` 和仓库根 `sdk.lock.json`（version / sha256 / source）；`--only=` 限定仓库，`--check` 只校验。`package.json` 增加 `sdk:sync` / `sdk:check`。
+- **插件侧**：三个仓库新增 `tools/check-sdk.mjs`，校验副本字节哈希和 `SDK_VERSION` 与锁文件一致；`npm run verify` 已包含 `sdk:check`，CI 会在构建前失败。
+- **验证**：`npm run sdk:sync` 后三仓库均为 SDK 1.1.0 / `7e593b4388ea`；宿主 `sdk:check` 与三个仓库 `check-sdk` 全部 ok；SDK 独立 `tsc --noEmit` 通过；三个插件 `typecheck`/`build` 通过。负向：给 gitpane 副本追加一行，宿主报 `SDK bytes differ (expected 7e593b4388ea, got f40ac5709f22)`，仓库报 `SDK bytes drifted`；恢复后重新全部 ok。
+- **边界**：CommonPages 是手写 transport，没有导入共享 SDK，明确不在清单内；锁文件只证明副本一致，不证明插件真的调用新 API；未重打安装包。

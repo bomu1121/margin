@@ -5,7 +5,11 @@
 
 ## 1. 当前状态
 
-- **长任务进度与取消（2026-12-09，P411，待提交）**：`pane:` 协议新增 `pane:rpc-progress` 与 `pane:cancel`。宿主对能力调用加默认 120s 看门狗（`week.ai` 300s），取消/超时/面板卸载会调用能力的 `cancel(runId)`，迟到的结果不再覆盖取消状态。`weekpane_rpc` 新增 `requestId`，`WeekPaneService` 用 `CancellationToken` 注册 run；`weekpane_cancel` 真正终止 Git 扫描（drop `kill_on_drop` 子进程）和模型 HTTP 请求。进度阶段为 `scan 5/30 → prompt 35 → ai 40 → validate 85 → save 94 → done 100`。
+- **SDK 版本化与漂移检查（2026-12-09，P412，待提交）**：`plugin-sdk/wensu-pane.ts` 新增 `export const SDK_VERSION = "1.1.0"`；宿主 `apiVersion: 2` 接受 SDK 1.x。宿主新增 `tools/sync-plugin-sdk.mjs`（`npm run sdk:sync` / `sdk:check`），把 SDK 同步到同级 `gitpane`、`resourcepane`、`weekpane` 并写 `sdk.lock.json`（version + sha256 + source）。三个仓库新增 `tools/check-sdk.mjs`，`npm run verify` 在构建前校验字节哈希和版本。
+  - **验证**：`sdk:sync` 后三仓库均为 SDK 1.1.0 / `7e593b4388ea`，宿主与三个仓库 `sdk:check` 全部 ok；SDK 独立 `tsc --noEmit` 通过；三个插件 `typecheck`/`build` 通过。负向测试：给 gitpane 副本追加一行，宿主报 `SDK bytes differ`，仓库报 `SDK bytes drifted`；恢复后全部 ok。
+  - **边界**：CommonPages 仍是手写 `transport.ts`，明确不在同步清单；锁文件只证明副本一致，不证明运行时真的调用了新 API。未重打安装包。
+
+- **长任务进度与取消（2026-12-09，P411，已提交 7bbcf4e）**：`pane:` 协议新增 `pane:rpc-progress` 与 `pane:cancel`。宿主对能力调用加默认 120s 看门狗（`week.ai` 300s），取消/超时/面板卸载会调用能力的 `cancel(runId)`，迟到的结果不再覆盖取消状态。`weekpane_rpc` 新增 `requestId`，`WeekPaneService` 用 `CancellationToken` 注册 run；`weekpane_cancel` 真正终止 Git 扫描（drop `kill_on_drop` 子进程）和模型 HTTP 请求。进度阶段为 `scan 5/30 → prompt 35 → ai 40 → validate 85 → save 94 → done 100`。
   - **前端**：`week.ai` 订阅 Tauri `weekpane-progress` 并按 runId 转成 `pane:rpc-progress`；SDK `call()` 支持 `{ signal, onProgress }`，超时主动发 `pane:cancel`。WeekPane 生成条显示阶段、百分比和「取消」，取消后提示「已取消生成」。
   - **验证**：`weekpane::tests` **6/6**、`plugins::tests` **33/33**；宿主 `npm run build` 与 WeekPane `npm run verify` 通过。真实 dev WebView2：直接命令取消 1511ms 返回「已取消」；面板内进度实测 `5% → 40% → 85%`，1.5s 取消成功；完整生成约 145s 产出报告并写入最近生成。截图 `shots/p411-weekpane-progress.png`。
   - **边界**：阶段级进度，不是 token 流；只有 `week.ai.generate` 有后端取消实现；只有 WeekPane 更新了 SDK 副本，下一步 M3-01/M3-02 做版本化与漂移检查。

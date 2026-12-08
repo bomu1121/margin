@@ -532,4 +532,12 @@ P405 参考 VS Code Marketplace、Obsidian Community、Raycast、Chrome Web Stor
 - **验证**：`weekpane::tests` **6/6**（新增 run 注册/取消/清理）；`plugins::tests` **33/33**；宿主 `npm run build` 与 WeekPane `npm run verify` 通过。真实 dev WebView2：直接命令取消在 1511ms 返回「已取消」；面板内 1.5s 取消成功；完整生成 145s 左右返回 `margin 周报：制作引擎与桌面外壳集中收敛` 并写入历史。截图 `shots/p411-weekpane-progress.png`。
 - **边界**：进度是阶段级，不是模型 token 流；`generate` 之外的能力没有后端取消实现，`pane:cancel` 只结束这次等待。旧 SDK 不带 `requestId` 时宿主生成 `legacy-<uuid>`，仍能生成但无法取消。Git 扫描在 `run_git` 的 60s 上限内可被 drop 终止，但命令本身没有流式进度。只有 WeekPane 插件更新了 SDK 副本，其余三个仓库仍是旧 SDK；下一步 M3-01/M3-02 处理版本化与漂移检查。
 
+## 22. SDK 版本化与漂移检查（2026-12-09，P412）
+
+- **版本边界**：`plugin-sdk/wensu-pane.ts` 新增 `export const SDK_VERSION = "1.1.0"`。SDK 版本跟文件本身走，不跟宿主 app 版本；宿主 `apiVersion: 2` 接受 SDK 1.x。`pane:rpc-progress` / `pane:cancel` 是 1.1.0 新增，1.0.x 插件不带这两个消息仍能运行，只是没有进度和取消。
+- **单一源文件**：宿主仓库是唯一源。`tools/sync-plugin-sdk.mjs` 默认同步同级目录的 `gitpane`、`resourcepane`、`weekpane`；`--only=` 可只同步一个，`--check` 只校验不改文件。同步时写入插件仓库根目录 `sdk.lock.json`（version + sha256 + source）。
+- **插件侧校验**：三个仓库新增 `tools/check-sdk.mjs`，比较 `src/lib/wensu-pane.ts` 的字节哈希和 `SDK_VERSION` 是否匹配 `sdk.lock.json`；`npm run verify` 已包含 `sdk:check`，CI 在构建前就会失败。
+- **实测**：`npm run sdk:sync` 后三个仓库均为 SDK 1.1.0 / `7e593b4388ea`；`npm run sdk:check` 全部 ok。给 gitpane 副本追加一行后，宿主报 `SDK bytes differ (expected 7e593b4388ea, got f40ac5709f22)`，仓库内 `check-sdk` 报 `SDK bytes drifted`；恢复后重新全部 ok。SDK 文件单独跑 `tsc --noEmit` 通过，三个插件 `typecheck`/`build` 通过。
+- **边界**：CommonPages 是手写 `transport.ts`，没有导入共享 SDK，明确不在同步清单里；等它实际使用 SDK 后再加入，不能用空锁文件冒充接入。锁文件只证明副本一致，不证明插件真的调用了新 API；运行时能力仍由宿主白名单和 `apiVersion` 校验。
+
 后续排期（四插件收口、剩余安装项、脚手架、签名与市场）见 [`PLUGIN_ROADMAP.md`](PLUGIN_ROADMAP.md)。

@@ -5701,5 +5701,29 @@
       "only WeekPane received the updated SDK copy",
       "dev WebView2 only; installer not rebuilt"
     ]
+  },
+  "pluginSdkDrift20261209": {
+    "date": "2026-12-09",
+    "entry": "margin -> npm run sdk:sync / sdk:check",
+    "sdk": {
+      "version": "1.1.0",
+      "sha256Prefix": "7e593b4388ea",
+      "hostApiVersion": 2,
+      "source": "plugin-sdk/wensu-pane.ts"
+    },
+    "repositories": [
+      "gitpane",
+      "resourcepane",
+      "weekpane"
+    ],
+    "verification": {
+      "positive": "host sdk:check and all three repo check-sdk report ok; standalone tsc --noEmit passes; all three repos typecheck/build pass",
+      "negative": "appending one line to gitpane copy made host report SDK bytes differ (expected 7e593b4388ea, got f40ac5709f22) and repo report SDK bytes drifted; restoring the file returned all checks to ok"
+    },
+    "limits": [
+      "CommonPages uses a hand-written transport and is intentionally excluded",
+      "the lock proves byte identity, not that the plugin calls the new APIs",
+      "dev check only; installer not rebuilt"
+    ]
   }
 }

@@ -125,10 +125,36 @@ pane.markPainted()
 ```
 
 - `call()` 默认 20s 超时；宿主默认 120s 看门狗，`week.ai` 为 300s；任一超时都会发 `pane:cancel`，不是只丢弃前端 Promise。
+- SDK 文件顶部导出 `SDK_VERSION`（当前 **1.1.0**）。它跟踪 SDK 文件本身，不等同宿主版本；宿主 `apiVersion: 2` 接受 SDK 1.x。插件不要手改这份文件，同步与校验见下一节。
 - `pane:rpc-progress` 只对声明了长任务的宿主能力出现；`week.ai.generate` 当前阶段是 `scan / prompt / ai / validate / save / done`。
 - `pane:cancel` 对不支持取消的能力只结束这次调用的等待；`week.ai.generate` 会真正取消 Git 扫描与模型 HTTP 请求。
 - 不在 iframe 里（本地 `vite dev` 夹具模式）时，`ready()` 返回中性主题，`call()` 直接报错，不会卡住。
 - SDK 不绑定框架；Preact、Vue、原生 TS 都能用。
+
+### 5.1 同步 SDK 与漂移检查
+
+宿主仓库是唯一源文件：`plugin-sdk/wensu-pane.ts`。插件仓库不要手工复制或修改，统一用宿主工具：
+
+```bash
+# 在 margin 仓库：把 SDK 拷到同级的 gitpane / resourcepane / weekpane
+npm run sdk:sync
+
+# 只同步一个
+node tools/sync-plugin-sdk.mjs --only=weekpane
+
+# CI / 发布前：只校验，不改文件
+npm run sdk:check
+```
+
+`sync` 会同时写插件仓库根目录的 `sdk.lock.json`：
+
+```json
+{ "version": "1.1.0", "sha256": "<64 位>", "source": "margin/plugin-sdk/wensu-pane.ts" }
+```
+
+插件仓库的 `tools/check-sdk.mjs` 校验 `src/lib/wensu-pane.ts` 的字节哈希与 `SDK_VERSION` 是否匹配锁文件；三个仓库的 `npm run verify` 已包含 `sdk:check`，所以 CI 会在构建前失败。改 SDK 的正常流程是：在宿主改文件并升 `SDK_VERSION` → `npm run sdk:sync` → 各插件仓库跑 `npm run verify` → 分别提交。手改插件里的副本会直接报 `SDK bytes drifted`。
+
+诚实边界：CommonPages 目前是手写 `transport.ts`（只有主题/存储/浏览器，没有能力 RPC），没有引入 `wensu-pane.ts`，因此**不在**同步清单里；等它实际使用共享 SDK 后再加入，不用空锁文件冒充已接入。
 
 ## 6. 现有插件怎么接
 
