@@ -1363,6 +1363,8 @@ export interface PluginPanel {
   fields: PluginPanelField[]
   context: string
   capabilities: string[]
+  /** Debug-only loopback dev server; always empty in release builds. */
+  devPaneUrl?: string
 }
 
 export interface PluginInfo {

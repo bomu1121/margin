@@ -1403,6 +1403,10 @@ onBeforeUnmount(() => {
             <div v-if="selected.main"><dt>入口文件</dt><dd>{{ selected.main }}</dd></div>
             <div v-if="selected.registry"><dt>更新源</dt><dd class="is-path">{{ selected.registry }}</dd></div>
             <div v-if="selected.previousVersion"><dt>上一版</dt><dd>v{{ selected.previousVersion }}</dd></div>
+            <div v-if="selected.panels.some((panel) => panel.devPaneUrl)">
+              <dt>开发入口</dt>
+              <dd class="is-path">{{ selected.panels.find((panel) => panel.devPaneUrl)?.devPaneUrl }}</dd>
+            </div>
             <div><dt>安装体积</dt><dd>{{ formatBytes(selected.sizeBytes) }}</dd></div>
             <div>
               <dt>私有存储</dt>

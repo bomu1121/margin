@@ -97,8 +97,9 @@ const workbenchName = computed(() =>
         ? 'ResourcePane'
         : 'GitPane',
 )
+const devPaneUrl = computed(() => (props.panel.devPaneUrl || '').trim())
 function workbenchKey(): string {
-  return `${props.plugin.id}|${props.panel.id}|${props.panel.local}|${appearance.theme}|${resolvedMode.value}`
+  return `${props.plugin.id}|${props.panel.id}|${props.panel.local}|${devPaneUrl.value}|${appearance.theme}|${resolvedMode.value}`
 }
 function cachedWorkbenchSrc(): string {
   return isWorkbench.value ? WORKBENCH_SRC.get(workbenchKey()) || '' : ''
@@ -726,6 +727,8 @@ function urlValue(value: string | number | boolean | undefined): string {
 }
 
 function buildUrl(): string {
+  // Debug-only dev server: skip the bundled site and its template entirely.
+  if (devPaneUrl.value) return devPaneUrl.value
   const remote = props.panel.url
   const template = localBase.value
     ? `${localBase.value}?${remote.split('?')[1] || ''}`
@@ -760,7 +763,7 @@ function buildUrl(): string {
 }
 
 async function resolveLocalBase(): Promise<void> {
-  if (!props.panel.local) return
+  if (devPaneUrl.value || !props.panel.local) return
   try {
     const url = await api.pluginSiteUrl(props.plugin.id, props.panel.local)
     if (url) localBase.value = url
