@@ -1468,8 +1468,17 @@
 
 /* ---------- plugins manager v2 ---------- */
 /* 列表只负责识别与状态；详情按「是什么 → 能做什么 → 怎么用 → 权限 → 维护」排序。 */
-.plugins-page { max-width: 1360px; margin: 0 auto; padding: 28px 36px 56px; }
-.plugins-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 18px; }
+/* The shell frame clips overflow, so the page owns its scroll container.
+   Centering is done with padding instead of max-width + margin so the
+   scrollbar still sits on the frame edge at wide window sizes. */
+.plugins-page {
+  height: 100%;
+  min-height: 0;
+  padding: 0 max(36px, calc((100% - 1360px) / 2)) 56px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.plugins-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 18px; padding-top: 28px; }
 .plugins-heading h1 { margin: 0; font-family: var(--serif); font-size: 32px; font-weight: 400; line-height: 1.15; letter-spacing: -0.01em; }
 .plugins-heading p { margin: 6px 0 0; color: var(--ink-3); font-family: var(--sans); font-size: 12.5px; line-height: 1.6; }
 .plugins-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
@@ -1782,11 +1791,13 @@
 .plugins-security p { max-width: 980px; margin: 6px 0 0; }
 
 @media (max-width: 1180px) {
-  .plugins-page { padding: 24px 26px 48px; }
+  .plugins-page { padding: 0 26px 48px; }
+  .plugins-head { padding-top: 24px; }
   .plugins-workbench { grid-template-columns: 290px minmax(0, 1fr); }
 }
 @media (max-width: 960px) {
-  .plugins-page { padding: 20px 18px 44px; }
+  .plugins-page { padding: 0 18px 44px; }
+  .plugins-head { padding-top: 20px; }
   .plugins-head { align-items: flex-start; flex-direction: column; }
   .plugins-workbench { grid-template-columns: 1fr; gap: 12px; }
   .plugin-rail { position: static; }
