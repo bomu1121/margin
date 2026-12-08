@@ -6873,3 +6873,12 @@ pm run build 通过（main **852.96 kB / gzip 281.94 kB**、CSS **456.26 kB / gz
 - **修复**：在 v2 规则中显式重置 `width: 100%; max-width: none; margin: 0`，继续用 `padding-inline: max(36px, calc((100% - 1360px) / 2))` 控制最大可读宽度。现在宽屏内容恢复到约 1360px，滚动条贴在主框架右缘；全局 10px 细滚动条、透明轨道和 12% thumb 不变。
 - **验证**：`node tools/verify-scrollbars.mjs` 新增 `/plugins` 抽样与右缘断言，实测页面右缘与主框架差 **-0.00004px**；CDP 真实滚轮在 2048×1063、1764×929、1400×900、1200×800、900×800、700×800、480×800 七档都能滚到底，横向溢出均为 **0**；硬刷新后 1764 视口为 **201.3/202**。暗色 thumb 为白色 12%；与已验证的史料库滚动条 token 一致。`npm run build` 通过（main **896.39kB / gzip 295.76kB**，CSS **489.38kB / gzip 75.19kB**）。截图 `shots/p407-scrollbar-2048.png`、`p407-scrollbar-900.png`、`p407-scrollbar-480.png`、`p407-scrollbar-dark-1400.png`。
 - **边界**：只改插件页容器宽度与滚动条落点，不隐藏 WebView2 原生滚动条按钮；明暗两态和史料库/制作页保持同一套全局滚动条。
+
+2026-12-09 — P408 插件页旧示例与旧版样式清理
+
+- **问题**：重构后插件页仍保留旧示例提示条、`旧示例` 筛选、旧示例 chip/详情提示，以及三个早已不再随应用安装的 `example.*` 插件。后端 `scan` 继续读取它们，前端再单独过滤，UI 还要解释“这些是旧示例”；这是把历史包袱带进了新页面。`plugins.css` 同时保留旧版管理器规则与 v2 规则，旧规则已完全被覆盖但仍占产物体积。
+- **后端清理**：`PluginManager::open` 按精确 ID 删除 `example.word-count`、`example.heading-audit`、`example.link-audit` 的目录、`.previous-*` 和 `state.json` 条目；`scan` 也跳过这三个 ID。只匹配精确 ID，用户自建的 `example.user-kept` 不受影响（测试覆盖）。
+- **前端清理**：删除 `legacy` 筛选键、旧示例提示条、清理按钮、旧示例 chip、详情提示和 `removeLegacyExamples` 状态机；`isLegacyExample` 收紧为三个精确 ID 的兜底过滤，不再用 `startsWith('example.')` 误伤用户插件。空态判断改用可见插件集合。
+- **样式清理**：删除 `plugins.css` 中 144–314 行旧版插件管理器规则（约 190 行），共享 CSS 产物 **97.17kB → 87.83kB**，只保留 v2 一套选择器。
+- **验证**：`cargo test --lib --no-default-features plugins::tests` **29/29**；`npm run build` 通过（main **894.48kB / gzip 295.29kB**，CSS **489.38kB / gzip 75.19kB**）。真实 dev WebView2 启动后插件目录只剩 GitPane、ResourcePane、WeekPane、常用页、江山时序 5 个；页面无“旧示例”文本，筛选为「全部 5 / 已启用 5 / 有面板 5」；1400/960/700/480 四档无横向溢出，滚动条右缘误差 <0.001px。截图 `shots/p408-clean-plugins-top.png`、`p408-clean-960.png`、`p408-clean-480.png`。
+- **边界**：只清理这三个历史内置示例；不新增示例市场、远程下载或评分；用户自建/第三方 `example.*` 插件仍按普通插件显示。
