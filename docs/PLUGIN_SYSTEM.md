@@ -69,7 +69,7 @@ Worker 的边界：
 | --- | --- | --- |
 | `commands` | ✅ | 在笔记页的「插件」菜单里运行；返回 Markdown 或面板 |
 | `settings` | ✅ | boolean / text / select / number；select 支持 `optionLabels`；宿主渲染设置表单 |
-| `permissions` | ✅ | `notes:read`；默认拒绝，启用时授权 |
+| `permissions` | ✅ | `notes:read / git:read / git:write / ai:use / browser:open / storage:readwrite / resources:read / resources:write`；默认拒绝，启用时授权 |
 | `panels` | ✅ | v2：跨域 sandbox iframe + URL 模板 + 字段；当前“江山时序”使用 |
 | `notes:write` | ❌ | 应用不是编辑器；写入需要 patch/备份/同步设计，另开 |
 | `net.fetch` | ❌ | 默认离线；后续走 Rust 侧域名 allowlist |
@@ -113,7 +113,7 @@ Worker 的边界：
 - `id`：`^[a-z0-9][a-z0-9._-]{1,63}$`；目录名必须等于 id。
 - `version`：semver；`apiVersion` 接受 `1`（命令插件）和 `2`（命令 + 面板）。
 - `main`：只允许单层文件名（不允许 `../`、绝对路径）。
-- `permissions`：白名单；目前只有 `notes:read`。
+- `permissions`：白名单；`notes:read / git:read / git:write / ai:use / browser:open / storage:readwrite / resources:read / resources:write`。
 - `homepage` / `repository`：可选，只接受 `https://`，≤500 字符；插件页渲染成外链按钮。
 - `license`：可选，≤40 字符，例如 `GPL-3.0`；只展示文本，不自动推断。
 - `features`：可选，最多 8 条，每条 1–120 字符，用于插件详情「能做什么」。
@@ -180,8 +180,17 @@ margin.commands.count = async (ctx) => {
 | API | 说明 | 权限 |
 | --- | --- | --- |
 | `margin.notes.read(noteId)` | 返回 `{ id, title, body }`；只能读当前笔记库 | `notes:read` |
+| `margin.browser.open(url)` | 请求宿主把现有单视图页边浏览器导航到 `http/https` 地址；不创建新 WebView | `browser:open` |
 | `margin.settings` | 当前插件设置对象；运行前注入 | — |
 | `margin.commands` | 插件注册命令的对象；key 必须匹配 manifest | — |
+
+面板 iframe 可以向宿主发送：
+
+```js
+parent.postMessage({ type: 'host:browser-open', id: 'req-1', url: 'https://example.com/' }, '*')
+```
+
+宿主会校验 `event.source`、iframe origin、插件启用状态和 `browser:open` 授权，再打开页边浏览器；成功时关闭非嵌入式面板。若带 `id`，回执为 `{ type: 'host:browser-result', id, ok, error }`。桥只接受 http/https，拒绝带用户名/密码的 URL，最多 2048 字符。
 
 命令返回：
 - `{ markdown: string }`：宿主在结果弹窗里按 Markdown 渲染（支持 ```html 视觉块）。
@@ -196,7 +205,7 @@ Worker 生命周期：
 ## 5. 宿主与权限
 
 - 启用插件时，UI 列出 manifest 请求的权限；用户勾选/确认后才写入 `state.json`。
-- `notes:read` 的 RPC 在**前端宿主**检查：插件已启用 + 已授权 + 当前命令存在；Rust 侧只提供 `get_note` 等已有命令。
+- `notes:read` / `browser.open` / `resources:*` 的 RPC 在**前端宿主**检查：插件已启用 + 已授权 + 当前命令/面板存在；Rust 侧只提供 `get_note`、现有 `note-browser`、资源快照和插件指标等已有命令。
 - 插件拿不到 Tauri IPC。Worker 启动时覆盖 `fetch` / `XMLHttpRequest` / `WebSocket` / `EventSource` / `importScripts` / 子 Worker；实测 `fetch("https://example.com")` 返回「插件 v1 不允许联网」。CSP 的 `connect-src` 仍是第二层防线。
 - 禁用/卸载会终止该插件当前 Worker；状态文件原子写入。
 - 插件配置存 `<app_data>/plugins/state.json`，**不进同步**；换机器需要重新启用/配置。
@@ -228,17 +237,19 @@ Worker 生命周期：
 **已做**
 - 插件逻辑在 Worker，无 DOM/Tauri/Node。
 - 权限默认拒绝；启用时显式授权。
+- `browser:open` 只接受 http/https，复用现有单视图页边浏览器；插件不能自行创建 WebView、改 bounds 或读页面内容。
 - 超时 10s + terminate；Worker 崩溃只影响本次运行。
 - 入口/清单大小限制；路径只允许单层文件名。
 - 插件状态本地保存，不进同步。
+- `storage:readwrite` 给面板/命令插件一份按插件隔离的本机 JSON 存储（单值 256KiB、总量 1MiB），仍要求插件有效、启用且显式授权；不是通用数据库，不参与同步。
 
 **没做 / 后续**
 - 没有签名/审核/市场；本地插件等同“用户信任的代码”。
-- 插件不能写笔记、不能联网、不能注册面板/agent 工具。
+- 插件不能写笔记、不能直接联网、不能注册 agent 工具；`browser:open` 只是宿主代开链接，属于网络出口能力，URL 参数可能携带笔记内容。
 - Worker 仍是同源脚本，能消耗 CPU/内存；超时只管时间，不管内存。
 - 没有 per-note scope；`notes:read` 可读整个笔记库。
 - 没有持久化运行日志/审计表；v1 只在 UI 显示本次结果/错误。
-- 没有 iframe 插件 UI；结果只是 Markdown。
+- 面板 UI 已有 sandbox iframe，但只有 manifest 白名单 context、字段传递、`host:browser-open` 和 `host:storage-get/set` 窄桥；不是通用页面路由，也不提供任意 Tauri IPC。
 
 ## 9. 参考
 
@@ -394,3 +405,29 @@ Worker 生命周期：
 - 许可纠正：地图站点 `LICENSE` 与 GitHub 均为 **GPL-3.0**，旧文档和 `author` 里的 MIT 是错的；插件 1.0.14 改作者 `DeanChensj`、`license: GPL-3.0`，并在 JIANGSHAN 文档保留 CHGIS/Hartwell 数据限制。
 - 实测：默认详情 6 条功能、官网/仓库两个按钮、`GPL-3.0`、截图 `naturalWidth=1000`；搜索「地图」1 行，示例过滤 3 个；禁用字数统计后统计 `3 个已启用 · 3 个命令`，恢复后回 4；设置改动出现「未保存」、保存后消失。`cargo test --lib` **292 passed / 8 ignored**；截图 `p244-plugins-final.png`、`p244-plugins-1024.png`、`p244-plugins-900.png`、`p244-plugins-520f.png`。
 - **边界**：没有远程市场、评分、下载量、更新检查和签名；图标/截图只支持插件 `site/` 下的相对路径；详情不渲染 README/Changelog；地图面板仍需在历史笔记里打开；已安装机器需手动点「安装内置插件」才会重拷 1.0.14 站点。P244 后 NSIS **18,551,103 B / 17.69 MiB**，主程序 25,004,544 B；main 675.64 kB / gzip 226.42 kB、whiteboard 66.26 kB。
+
+## 13. 常用页独立插件与私有存储（2026-12-08，P396）
+
+- **定位**：常用页（收藏夹 + 分组搜索 + 页边浏览器入口）不再属于文溯内建路由页面，而在独立仓库 `D:\Develop\commonpages` 维护；文溯只保留通用插件宿主、`/common` 工作区壳和 `browser:open` / `storage:readwrite` 两条窄桥。
+- **manifest**：id `commonpages.workbench`，版本 **0.2.0**，面板 context `workbench`、`capabilities: []`、`minAppVersion: 0.1.0`，站点 `site/index.html`；`plugin/main.js` 不注册命令、定时器或后台监听，因此未打开 `/common` 时不常驻 Worker/iframe。
+- **存储 API**：Rust `PluginManager` 新增 `storage_get/set`，Tauri 命令 `plugin_storage_get/set`，前端 `pluginStorageGet/Set`；面板 iframe 发 `{type:'host:storage-get'|'host:storage-set', id, key, value}`，宿主校验 `event.source`、iframe origin、manifest、启用状态和权限后回 `{type:'host:storage-result', id, ok, value, error}`。Worker 命令侧同名 API 是 `margin.storage.get/set`。
+- **限额与落盘**：key 1–128B，单值 ≤256KiB，单插件总量 ≤1MiB，文件 ≤2MiB；JSON 为 `BTreeMap<String,String>`，临时文件 + rename 原子写；路径是 `<app_data>/plugins/.storage/<plugin-id>.json`。`scan()` 跳过 `assets` 和所有 `.` 开头目录，`.storage` 不会被当插件。
+- **分块**：插件用 `bookmarks.v1` 存索引 `{version:2,chunks,count}`，`bookmarks.v2.NNN` 每块目标 ≤180KiB；保留旧单数组迁移。5000 条实测 5 块、**968,054B**，在 1MiB 总量内；1000 条 1 块、**192,322B**。
+- **性能**：固定行高虚拟滚动只挂视口上下约 480px；面板 1531×995、列表可视高 935px 时，5000 条由全量渲染 **834–875ms / 80,113 DOM / 22–46MB heap**（早期非虚拟化）降到 **275–280ms / 28–45 行 / 575–864 DOM / 8.4–10.0MB heap**，搜索 1 条 **5.1ms**；1000 条 **184–187ms / 28–33 行 / 575–660 DOM / 4.2–4.6MB heap / 搜索 3.0ms**。滚动总高约 **215,182px**，中部/底部命中正确组和最后一行。
+- **验证**：插件 `npm run verify` 通过（JS 31.08kB / gzip 12.06kB，CSS 11.22kB / gzip 2.69kB）；`npm run package` 产出 `commonpages.workbench-0.2.0.zip`（16.6KiB，SHA256 校验一致）；宿主 `npm run build` 通过；`plugins::` **11 passed**；真实 `/common` 空态、添加、搜索、编辑、页内浏览器打开/关闭、删除、深色主题跟随和 ZIP 覆盖安装均跑过，`state.json` 启用状态和权限保留。测试收藏已清理，存储文件已删除。
+- **边界**：`storage:readwrite` 是插件私有 key-value，不是 SQL/同步；没有自动抓正文/favicon；单视图浏览器无多标签/下载/登录态隔离/崩溃恢复；dev/WebView2 数字不代表 release 稳态；未重打安装包。
+
+## 14. 声明式面板能力与 ZIP 安装（2026-12-08，P397）
+
+- **问题**：四个面板插件（GitPane / WeekPane / ResourcePane / CommonPages）各占一个 `context`，宿主 `PluginPanelHost.vue` 里是四组前缀、四组方法白名单、三个 `if` 分支。新做面板必须改宿主，插件侧只能靠记忆抄协议。
+- **新协议**：面板用 `context: "workbench"` + `capabilities: [...]`，消息前缀统一 `pane:`；`pane:rpc` 必须带 `capability` 字段。宿主新增 `src/lib/pluginCapabilities.ts` 注册表，能力名 → 权限集合 + 方法白名单 + 传输函数。新增只用现有能力的面板，不改 `PluginPanelHost`。
+- **能力表**：`git.read` / `git.write` / `week.read` / `week.ai` / `resource.read` / `resource.write`；`week.ai` 需要 `git:read` + `ai:use` 两项权限。Rust `CAPABILITIES` 与 TS 注册表同名，清单里未知能力或缺少对应权限会直接报错（错误显示在插件页，不再静默失败）。
+- **面板形态**：`capabilities` 可以为空，纯展示面板仍可用 `pane:theme/active/painted` 和通用 `host:storage-*` / `host:browser-open`；`context` 不是 `workbench` 时不允许声明能力。
+- **minAppVersion**：清单新增 `minAppVersion`（`x.y.z`，空为不限制），Rust 用 `CARGO_PKG_VERSION` 与 `tauri.conf.json` 的 `0.1.0` 对齐；高于当前宿主时插件页显示“需要文溯 x 或更高版本”。
+- **ZIP 安装**：Rust `PluginManager::install_zip` + Tauri `plugins_install_zip`；插件页新增「从 ZIP 安装」。支持根目录 `plugin.json` 或单一顶层目录；拒绝 `..`、绝对路径、反斜杠、盘符、符号链接、超过 2000 条目 / 16MiB 单文件 / 64MiB 总解压量；解压到 `.install-<uuid>` 后再换入，失败回滚备份，`state.json` 的启用状态、权限和设置保留。
+- **SDK**：`plugin-sdk/wensu-pane.ts` 零依赖，提供 `ready / call / markPainted / onTheme / onActive / close`；`docs/PLUGIN_SDK.md` 给出清单、能力表、消息契约、四个插件的迁移步骤。ResourcePane 0.2.0 与 WeekPane 0.2.0 已迁移，可作为参考实现。
+- **兼容**：旧 `git-workbench` / `weekly-workbench` / `resource-workbench` / `commonpages-workbench` 与旧前缀保留；`resourcepane:` 0.1.x 仍能用，宿主按方法名映射到 `resource.read/write` 能力。WeekPane 0.2.0 已迁到 `workbench` + `week.read/week.ai`，`/weekpane` 优先按能力名查找面板并兼容旧 `weekly-workbench`；独立仓库见 `bomu1121/weekpane`，发布 ZIP 可在插件页直接安装。四个插件迁完后再删旧分支。
+- **验证**：`cargo test --lib --no-default-features plugins::tests` **16/16**（新增能力权限、未知能力、minAppVersion、ZIP 安装/覆盖/根目录/遍历/多顶层目录）；`npm run build` 通过（main **876.11kB / gzip 290.31kB**，CSS **488.33kB / gzip 75.02kB**）；ResourcePane `npm run verify` 通过（JS **34.98kB / gzip 12.91kB**，transport **2.44kB**）；真实 dev WebView2：`/metrics` 加载 `workbench` 面板，`pane:rpc` 返回真实进程树（9 进程、私有 570.6MiB、工作集 893.5MiB、整机 2.0%）；对 0.2.0 ZIP 调 `plugins_install_zip` 返回 `replaced=true`，启用状态和两项权限保留。
+- **边界**：能力仍是宿主白名单，插件不能自定义；校验在前端，Rust 只暴露固定命令；ZIP 安装是本地信任模型，没有签名、市场、自动更新和下载量；`minAppVersion` 只比较 `x.y.z` 数字段；面板仍是 iframe + postMessage，不是 sidecar。
+
+后续排期（四插件收口、更新/回滚、脚手架、签名与市场）见 [`PLUGIN_ROADMAP.md`](PLUGIN_ROADMAP.md)。

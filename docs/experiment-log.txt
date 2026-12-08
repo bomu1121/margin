@@ -6593,3 +6593,211 @@ pm run build 通过（main **852.96 kB / gzip 281.94 kB**、CSS **456.26 kB / gz
 - **改动**：`LibrarySidebar.vue` 新增 `treeRowHeight` / `measureTreeRowHeight()`，在挂载、`ResizeObserver` 与 `nextTick` 读取 `--sb-row`、回退真实 DOM 行高；虚拟树通过 `overflow-anchor: none` 关闭原生锚定，改用单一显式行锚点（首个可读笔记行），多帧 watcher 突发复用同一锚点，500ms 后或用户真实滚动即释放；新增 `upAnchor` 按 key 锚定 UP 视图重排；`toggleAll()` 先抑制锚点、更新折叠集合后一次性 `scrollTop = 0`。点击、搜索、多选、拖拽、删除撤销等交互未改。
 - **验证**：`tools/verify-sidebar-jitter.mjs` 从 131 项扩到 **177/177**，覆盖折叠/展开全部、UP 排序反转、收藏区开合、外部多帧突发增删、重命名开合、批量删除、删除当前笔记、侧栏宽度调整（517→397→517）、底部复制/多选条和索引底栏；`verify-shell` **58/58**；`verify-sidebar` **47/48**，唯一失败是既有 `side-title-total-aligned` 0.67px 基线差；`cargo test --lib --no-default-features indexer::` **8/8**；`cargo check --no-default-features` 通过（既有 warning）；`npx vue-tsc -b`、`npm run build` 通过（main **866.94 kB / gzip 287.13 kB**，CSS **476.12 kB / gzip 73.22 kB**）。
 - **边界**：列表已在最大 `scrollTop` 时，上方插入无法在不产生空白的前提下保持原位；底部操作条缩短视口、搜索模式隐藏视图栏导致树顶 `163→130` 是设计变化，不是抖动；文件夹折叠/展开 FLIP 动画保留；只验 dev WebView2，未重打安装包。
+
+2026-12-08 — P377 GitPane 拉取语义标准化
+
+- **现象**：顶部主按钮被写成「拉取稳定分支」，把用户个人工作流当成了产品主操作；标准 Git 客户端里的「获取 / 拉取」与「拉取自…」反而不可见。
+- **改动**：恢复「获取 / 拉取」主按钮；「拉取」执行标准 `git pull`，拉当前分支 upstream。右侧箭头菜单提供「拉取」和「拉取自…」；后者打开中性分支选择器，默认选中当前 upstream，不再强制 `origin/main`，也不再显示「稳定」徽标。宿主 `pull` RPC 的 `remote` / `branch` 改为可选：无参数 = `git pull`（`GIT_MERGE_AUTOEDIT=no`，遵循 `pull.rebase` / `pull.ff`），有参数 = fetch 后 `merge --no-edit` 指定远端分支。
+- **验证**：GitPane `npm run verify` 通过（typecheck + build + **27** 个截图场景）；`neutral-light-pull-menu` 截菜单、`neutral-light-pull` 从菜单进入「拉取自…」弹窗；所有场景断言头部动作只有「获取 / 拉取」、不含「稳定」。Rust `gitpane::tests` **6/6**，新增真实临时仓库快进测试。构建 `index-CkPOcyZa.js` 61.89 kB / gzip 20.47 kB，`index-BkDpW6Bx.css` 37.82 kB / gzip 7.28 kB。插件已同步到 `%APPDATA%\com.yebian.notes\plugins\gitpane.workbench`，版本 **0.1.2**。
+- **边界**：仍不做 push / rebase / cherry-pick / 冲突编辑；标准 pull 遇到本地与远端分叉时，是否 merge 或 rebase 交给仓库的 Git 配置；保活 iframe 需要完全重启应用才会加载新产物。
+
+2026-12-08 — P378 GitPane SCM 菜单按 VS Code 源码重建
+
+- **现象**：标题栏只有「获取 / 拉取」，与 Cursor 的 `…` 菜单（拉取、推送、克隆、签出到...、抓取 + 提交、更改、拉取，推送、分支、远程、存储、标记、工作树 + 显示 GIT 输出）不一致；此前一直在按截图逐项猜。
+- **来源**：VS Code 内置 Git 扩展 `extensions/git/package.json` 的 `contributes.menus["scm/title"]` 给出 `1_header@1..5`、`2_main@1..8`、`3_footer` 的原始分组与顺序；文案取自 `vscode-loc` 的 `vscode-language-pack-zh-hans/translations/extensions/vscode.git.i18n.json`（例如 `command.checkout = 签出到...`、`submenu.pullpush = 拉取，推送`）。
+- **改动**：新增 `src/lib/gitMenu.ts`（数据化菜单，命令 id 保持上游 `git.*`）、`src/components/ContextMenu.tsx`（分组分隔线、延迟展开子菜单、左右翻转、方向键与 Escape）、通用 `PromptDialog` / `PickerDialog` / `OutputDialog` / `ActionConfirmDialog`。宿主新增 `gitAction` 白名单（push、sync、checkout、merge、rebase、branch、tag、stash、remote、worktree、clone、discardAll、undoCommit、rebaseAbort、stashShow、tagList、worktreeList），`commit` 支持 all/amend/noVerify/signoff，`fetch` 支持 prune/all，`pull` 支持 rebase，`run_git` 保留最近 200 条命令。菜单按仓库状态禁用：无 upstream 不能拉取、无暂存不能提交已暂存、非 rebase 不能中止变基、「在新窗口中打开工作树」在文溯里不可用。
+- **验证**：`npm run verify` 通过（typecheck + build + **29** 个截图场景）；`neutral-light-more-menu` 逐项断言 14 个主菜单标签，`neutral-light-more-pullpush` 断言 12 个子菜单标签与顺序；截图 `shots/headless/neutral-light-more-menu.png`、`shots/headless/neutral-light-more-pullpush.png`。Rust `gitpane::tests` **7/7**，新增 stash push/pop、分支创建、`--orphan` 注入拒绝的真实仓库测试。构建 `index-CNSlVriw.js` 86.14 kB / gzip 26.66 kB，`index-LY-VEdRA.css` 39.45 kB / gzip 7.59 kB，版本 **0.1.3**。产物已同步到安装目录并完整重启文溯；安装版 `index.html` 引用同一 JS/CSS，JS SHA256 `1DEED2DE...32631`；`verify-gitpane-reopen` **85** 帧 / 可见 **83** / boot 骨架 **0** / iframe id 不变。
+- **边界**：不做 cherry-pick、冲突编辑器、子模块递归和交互式 rebase；克隆、工作树、储藏、标记等命令直接执行真实 git，失败回显 Git 输出；只验无头 Edge 与安装目录产物，WebView2 内未做像素级复测。
+
+2026-12-08 — P379 GitPane SCM 几何与键盘交互对齐
+
+- **现象**：P378 只对齐了菜单文案与分组，行高、菜单尺寸和键盘行为仍是自定义值；用户要求“样式也抄一下”，并问有哪些原生交互值得借鉴。
+- **源码取证**：从 VS Code 内置 Git 扩展与工作台样式取基准——SCM 文件/历史行 `22px`、菜单字号 `13px`、菜单项 `24px`、菜单上下 padding `4px 0`、菜单项左右 margin `4px`、分隔线 `1px` + 上下 `5px`、提交输入默认 `26 + 10px`，资源操作只在 hover / focused 时出现。几何取同一套比例，但颜色继续映射文溯 `--shell-*`，不复制工作台配色。
+- **改动**：`ContextMenu.tsx` 补 `Home / End / PageUp / PageDown`、`← / →` 子菜单回退与进入、首字母 typeahead、窗口失焦 / 缩放 / 外部滚动关闭；`ChangesView` / `HistoryView` 行高统一 **24px** 并补 `Space` 选择；`GitDialogs` 分支选择器补首项默认选中、`↑ / ↓` 循环、`Enter` 确认、`Escape` 关闭、选中项自动滚入视野和 listbox / option 语义；`styles.css` 的菜单、文件组、提交行、提交框同步 SCM 几何。另修掉 `.gp-branch-option` → `.gp-branch-row` 的类名回归：此前分支弹窗的行高、hover、选中态全部丢失。
+- **验证**：`npm run verify` 通过（typecheck + build + **31** 个截图场景）。新增 `interaction-contract`：断言文件行 / 分组头 / 提交行 / 菜单项 / 分支行均 **24px**，菜单项 **13px**、菜单 `padding: 4px 0`、列表 `0 4px`、分隔线 `1px + 5px`；依次验证 `End → 显示 GIT 输出`、`Home → 拉取`、`↓ → 推送`、首字母 `分 → 分支`、`→` 打开并聚焦子菜单、`←` 返回父菜单、`Esc` 关闭；分支选择器 `↓` 从首项移到第二项、`Enter` 确认关闭。新增 `neutral-light-branch-picker` 截图。构建 `index-CauBPFSf.js` 88.73 kB / gzip 27.53 kB，`index-BzfgkEHi.css` 39.65 kB / gzip 7.65 kB。产物已同步到安装目录并完整重启文溯；`verify-gitpane-reopen` **86** 帧 / 可见 **84** / boot 骨架 **0** / iframe id 不变。
+- **边界**：只借几何与键盘契约，不复制 VS Code 工作台 CSS；子菜单 hover 仍为 120ms 打开 / 220ms 关闭；未实现 quick pick 的多选、分组与 fuzzy 高亮。
+
+2026-12-08 — P380 GitPane 文件类型图标接入 VS Code Seti
+
+- **现象**：GitPane 的文件列表和提交详情只有文字，CJK 与扩展名混排时难以快速扫读；用户对照 Cursor 的 SCM 列表，认为缺少 VS Code 同款文件类型图标。
+- **源码取证**：图标与映射直接取 VS Code 内置 `extensions/theme-seti` 的 `vs-seti-icon-theme.json` 和 `seti.woff`，没有手绘近似图标；保留 Seti 官方 light / dark 两套色值，行高与字号沿用 P379 的 24px SCM 几何。
+- **改动**：新增 `tools/build-seti-icons.mjs`，生成 **172** 个 glyph、**285** 条扩展名映射、**101** 条文件名映射；`FileTypeIcon` 用字体伪元素渲染，改动列表、提交详情「更改的文件」、diff 标题三处接入；`main.tsx` 首帧前最多等 **400ms** 的 16px 字体加载。
+- **验证**：`npm run verify` 通过（typecheck + build + **32** 个场景）。`neutral-light-file-icons` 断言 7 行全部为 `seti` / 16px，`.vue` / `.ts` / `.rs` / `.css` / `.md` / `.png` glyph 正确，Vue light 色 `rgb(127, 174, 66)`；`graphite-dark-commit` 断言 5 个提交文件图标 15px；diff 标题文本仍为纯文件名。构建 `index-CCbrEBgz.js` 106.54 kB / gzip 31.95 kB，`index-DRvNrvJ7.css` 40.62 kB / gzip 7.83 kB，字体 37.28 kB。同步安装目录并重启文溯后，`verify-gitpane-reopen` **87** 帧 / 可见 **85** / boot 骨架 **0** / iframe id 不变。
+- **边界**：只借图标字体与映射，不复制 Cursor 整套工作台 CSS；400ms 是硬上限，超时仍继续渲染；暂不支持图标主题切换、自定义映射和多字符 glyph 配置。
+
+2026-12-08 — P381 GitPane 双栏差异真正落到安装产物
+
+- **现象**：用户仍看到单栏 patch 文本，并反复强调右侧不是 Cursor 的左右对照形式。源代码的 `DiffPane` 已经是双栏，但安装目录 `site` 还是 P380 的旧 bundle；`index-CCbrEBgz.js` 里没有 `.gp-diff-row` / `.gp-diff-cell`，宿主加载的正是这份旧 JS。重启宿主不会替换已安装的 bundle，必须重新 build 并同步。
+- **改动**：新增 `src/lib/highlight.ts` 轻量词法器与 `src/lib/diffView.ts`：解析 patch hunk，用宿主全文拼出左右行；删除 / 新增按块对齐，空侧生成斜纹占位；连续未改动区折叠并保留 2 行上下文；Vue `<style>` / `<script>` 切换着色语言；生成 CSS 选择器 / 函数 / Vue 标签作用域面包屑。`DiffPane` 改双栏、双列行号、首帧定位第一个改动块；折叠状态按 diff identity 隔离。宿主 `GitDiff` 增加 `oldText / newText / fullText`，unstaged 读 index ↔ 工作区，staged 读 HEAD ↔ index，commit 读 parent ↔ hash；上限 600KB / 4000 行，超限回退 patch。
+- **验证**：`npm run verify` 通过（typecheck + build + **34** 个场景）。`neutral-light-split-diff` 断言左右两列各 303px、2 个行号槽、折叠条、语法 token 与面包屑；`neutral-light-expanded-fold` 断言展开折叠。构建 `index-Dh96YOzZ.js` 118.55 kB / gzip 36.16 kB，`index-DVcP9m-d.css` 42.82 kB / gzip 8.19 kB，版本 **0.1.5**。Rust `gitpane::tests::diff_exposes_both_sides_for_side_by_side_view` 通过：unstaged 与 staged 的 `old_text` / `new_text` 都包含 `gap: 8px` 与 `gap: 6px`。
+- **真实宿主**：CDP 在后台打开 `iconMap.js`，`.gp-diff-row` **5**、`.gp-diff-cell` **10**、折叠条 **2**；空态和 diff 态 `.gp-detail` 宽度都是 **693px**，切仓库不跳宽；`verify-gitpane-reopen` **93** 帧 / 可见 **91** / boot 骨架 **0** / iframe id 不变。截图 `D:\Develop\yebian\shots\gitpane-live-fixed.png`。
+- **边界**：轻量词法器不是完整语法树；600KB / 4000 行以上、二进制或截断文件退回 patch 单栏；只验 dev WebView2，未重打安装包。
+
+2026-12-08 — P382 GitPane 改动列表改为可调窄栏
+
+- **现象**：宽窗口下改动列表默认占掉一半以上，文件行只用到左边 300px 左右，右侧双栏 diff 被挤压；用户要求左栏默认短一些，并且长度可以自由调整。
+- **改动**：列表与详情之间加 7px 拖拽分隔线；默认 380px，范围 300–760px，右侧至少保留 440px。拖动时同步改变两栏，宽度存 `localStorage.gitpane.listWidth`；双击恢复 380px，`←/→` 微调 16px、`Shift` 48px，`Home` / `End` 跳默认 / 最大。用 `ResizeObserver` 在容器缩小时压回宽度，拖拽期间锁光标与文本选择；视口 < 1281px 自动回到原 48% / 浮层布局，不显示分隔线。
+- **验证**：`npm run verify` 通过（typecheck + build + **35** 个场景）。新增 `neutral-light-resizable-split`：默认列表 380px，拖动 120px 后为 500px，详情 699px，`aria-valuenow=500` 与渲染宽度一致。构建 `index-BiqkLqRw.js` 121.02 kB / gzip 37.10 kB，`index-BHBLAz18.css` 43.64 kB / gzip 8.39 kB，版本 **0.1.6**。真实 WebView2 中默认 380/946，拖后 500/826，`Home` 恢复 380；`verify-gitpane-reopen` **86** 帧 / 可见 **84** / boot 骨架 **0** / iframe id 不变。截图 `shots/gitpane-live-split-380.png`。
+- **边界**：分栏只在 ≥1281px 启用；宽度按像素而不是比例保存；窗口缩小时会临时压回，但不覆盖已保存的大屏宽度。插件 `features` 最多 8 条，新增说明已并入双栏 diff 条目，避免宿主判配置错误。
+
+2026-12-08 — P383 GitPane 右侧差异配色收敛
+
+- **现象**：右侧双栏 diff 仍像一整块浅绿 / 浅红，字符串 token 全部是绿色，和新增底色叠在一起；用户要求至少先把配色层面调到可接受。
+- **改动**：差异画布从 `--gp-bg` 改为宿主 `--gp-surface`；新增 / 删除底色降到 **5.5% / 4.5%**，左缘强调条降到 **42%**，空侧斜纹降到 **5%**；正文从 `--gp-fg-2` 改为完整 `--gp-fg`。新增 `--gp-code-string / number / keyword / function / tag / attribute`，分别用宿主 `--gold / green / blue / purple / red` 派生，字符串由绿色改为暖棕，关键字由紫色改为蓝色，避免同色系糊在一起。
+- **验证**：`npm run verify` 通过（typecheck + build + **36** 个截图场景，版本 **0.1.7**）。新增 `neutral-dark-split-diff`；明暗两个 diff 场景都断言字符串 token 存在，并计算正文 / 字符串与新增底色的 WCAG 对比度：`15.87` / `6.03`，阈值 `4.5`。构建 `index-Ym1mCcuQ.js` 121.02 kB / gzip 37.10 kB，`index-Ce5LY0O3.css` 44.24 kB / gzip 8.52 kB。截图 `shots/headless/neutral-light-split-diff.png`、`shots/headless/neutral-dark-split-diff.png`。
+- **安装产物**：已用 `/MIR` 同步到 `%APPDATA%\com.yebian.notes\plugins\gitpane.workbench\site`，`index.html` 引用 `index-Ym1mCcuQ.js` / `index-Ce5LY0O3.css`；`plugin.json` 版本 **0.1.7**，`features=8`，旧 hash 资源已清掉。真实 WebView2 只重载 GitPane iframe 即加载新 bundle；打开 `refunds.js` 后 DOM 为 **199** 行 diff / **170** 个字符串 token，新增底色 `color(srgb 0.950608 0.972392 0.956863)`、字符串 `color(srgb 0.49349 0.339216 0.0267451)`、代码画布 `rgb(255,255,255)`；截图 `shots/gitpane-live-diff-palette.png`。
+- **边界**：轻量正则词法器不是完整语法树；对比度断言只覆盖 neutral 明 / 暗，warm / graphite / noblue 只验证 token 能解析，没有逐套计算对比度。
+
+2026-12-08 — P384 GitPane diff 长行横向滚动
+
+- **现象**：真实宿主截图里 `data-element-admin-web` 的 `refunds.js` 长行到右侧边界就被切断，滚动条也没有出现，用户问「没显示全的地方怎么没有滚动」。
+- **根因**：`.gp-diff-cell` 自身 `overflow: hidden` + `min-width: 0` 把长行裁在单元格内，外层 `.gp-diff-code` 的 `overflow: auto` 只能量到单元格宽度。修复前 CDP 实测 `scrollWidth 858 = clientWidth 858`，长行文本需要 495px、单元格只给 387px，因此滚动条永远不会出现。之前的 `neutral-light-long-diff-line` 只断言「容器能滚 / 两列等宽」，被两列总宽超过面板这一条件骗过，属于假通过。
+- **改动**：`styles.css` 把 `.gp-diff-editor` 改成共享网格 `display: grid; width: max-content; min-width: 100%; grid-template-columns: minmax(min-content, 1fr) minmax(min-content, 1fr)`；`.gp-diff-row` 改 `display: contents`；`.gp-diff-cell` 去掉 `overflow: hidden` / `min-width: 0`，字体与 20px 行高下移；`.gp-diff-text` 去掉裁切用 `min-width: 0`；hover 从行改成单元格；`.gp-diff-fold` 加 `grid-column: 1 / -1`。这样每个单元格按最长行取宽，编辑器宽度取 `max-content`，横向滚动交给 `.gp-diff-code`。
+- **验证**：`npm run verify` 通过（typecheck + build + **37** 个场景）。`neutral-light-long-diff-line` 增加两条硬断言：探针行宽度必须大于面板宽度；滚到最右后 `text.right - pane.right <= 1`（长行末尾可见）。构建 `index-CyziAUaF.js` 121.03 kB / gzip 37.10 kB，`index-7AhAOIlL.css` 44.26 kB / gzip 8.54 kB，版本仍 **0.1.7**。截图 `shots/headless/neutral-light-long-diff-line.png`。
+- **连带修复**：`.gp-diff-row` 用 `display: contents` 之后，行元素 `getBoundingClientRect()` 返回 0×0，`DiffPane` 的「打开文件滚到第一处改动」会一直落在顶部（静默退化）。定位目标改为 `.gp-diff-row.is-change .gp-diff-cell`，用真实单元格计算偏移。
+- **真实宿主**：`robocopy /MIR` 同步到 `%APPDATA%\com.yebian.notes\plugins\gitpane.workbench\site`，旧 hash 资源清掉；只重载 GitPane iframe。`refunds.js` 实测 `clientWidth 858` / `scrollWidth 1179` / `maxScroll 321`，两列各 **590px**，`scrollLeft` 设 321 后内容位移、行号槽同步移动。同文件最长文本 547px，正是撑宽来源。截图 `shots/gitpane-live-diff-scroll.png`、`shots/gitpane-live-diff-scroll-longline.png`。
+- **边界**：极长单行（压缩 JS）会把两列一起撑宽，另一列被推到右侧屏外，需要横向滚动；这是「两列等宽 + 同步滚动」换来的代价，常规源码行不受影响。行号槽随内容横向移动，不是固定 gutter。
+
+2026-12-08 — P385 GitPane 仓库列表去掉首字母方块
+
+- **现象**：左侧仓库列表每行左侧的 `PR / SE / DA` 方块头像只是仓库名前两个字母，没有信息量，用户要求去掉。
+- **改动**：`.gp-repo-avatar` 默认 `display: none`（宽度预留一并消失，仓库名从行首 11px 开始）；`.gp-skeleton-avatar` 同样默认隐藏，保证骨架屏与真内容几何一致。`.gp-repo` 仍是 `min-height: 54px`，不改行高，避免列表重排和滚动位置抖动。
+- **窄栏保留**：≤1280px 时 rail 收成 68px（980 → 60px、760 → 54px），`.gp-repo-body` 与移除按钮都被隐藏，首字母是唯一能区分仓库的线索，因此在媒体查询里恢复 `display: grid`（34px）。窄屏截图确认仍显示 `YE / MO / CU / DA`。
+- **验证**：`npm run verify` 通过（typecheck + build + **37** 个场景）。构建 `index-xFpGw9EA.js` 121.03 kB / gzip 37.10 kB，`index-UPA7P0IC.css` 44.32 kB / gzip 8.56 kB，版本仍 **0.1.7**。真实 WebView2 重载 iframe 后 `avatarDisplay=none`、行高 54px、名字左偏移 11px；文溯侧 `verify-gitpane-reopen` **87** 帧 / 可见 **85** / boot 骨架 **0** / iframe id 不变。截图 `shots/gitpane-live-rail-no-avatar.png`。
+- **边界**：行高保持 54px；窄栏仍显示首字母，不是所有宽度都无图标。
+
+2026-12-08 — P386 GitPane 分支切换
+
+- **需求**：插件里没有直接切换分支的入口，只有 SCM 菜单里的“签出到…”。要求把入口补上，并且切换分支必须走文溯宿主的完整逻辑，不能插件自己造 git 命令。
+- **入口**：仓库标题旁的分支胶囊改为按钮，点击打开 `PickerDialog`；数据来自宿主 `branches`（本地 + 远程，本地优先、当前分支标记「当前」），支持筛选、方向键与 Enter。SCM 菜单的「签出到…」保留，并与胶囊共用同一个 `switchBranch` 实现。
+- **执行**：调用宿主 `gitAction` 的 `checkout`（宿主内部是 `git checkout <ref>`，并用 `required_ref` 拒绝 `-` 开头与控制字符）。插件不拼 `checkout -b` / `--track` / `--force`。本地分支传原名；远程分支按 git 默认 DWIM 传短名（`origin/develop` → `develop`），由 git 决定是否创建同名跟踪分支。冲突、脏工作区、多远端歧义都保留 git 原始输出并报错，不自动储藏或强切。
+- **切换后**：重新读取 `status` / `summary` / `branches`，清空旧提交详情，历史页重拉 log；右侧已打开的文件按新 status 重新定位，旧 diff 保持到新 diff 返回，避免空白/骨架帧。
+- **宿主缺陷**：`refs/remotes/origin/HEAD` 的 `%(refname:short)` 是 `origin`，原过滤条件 `short.ends_with("/HEAD")` 漏掉它，分支选择器会出现假的 `origin`。在 `parse_branch_output` 增加 `full.ends_with("/HEAD")`，并加单测 `branch_list_skips_symbolic_remote_head`；插件侧再用 `branch.full` 挡一层，兼容旧宿主。
+- **验证**：`npm run verify` 通过（typecheck + build + **38** 个场景）。新增 `neutral-light-branch-switch`：选择器含本地 `develop` 与「当前」标记、无假 `origin`、确认后 chip 变 `develop`、选择器关闭、toast 回显 checkout 结果。构建 `index-DICYpoeA.js` 121.89 kB / gzip 37.40 kB，`index-CrufRWCD.css` 44.68 kB / gzip 8.60 kB，版本 **0.1.8**。宿主目标单测通过。
+- **真实宿主**：测试仓库 `.testrun/secondary-ui` 建临时分支 `codex/branch-switch-probe`，通过 UI 胶囊切过去再切回 `main`，两次 `git rev-parse --abbrev-ref HEAD` 与 chip 一致；临时分支已删除。重载后 `data-element-admin-web` 选择器为 2 本地 + 36 远程，无 `origin`。
+- **边界**：没有「储藏并签出 / 强制签出」的二次确认，因为宿主没有对应复合动作；这类情况直接显示 git 失败输出。
+
+2026-12-08 — P387 GitPane 分支选择器分组
+
+- **现象**：分支选择器把本地与 35+ 个远程分支平铺在一起，每行重复「远程」标签和分支图标，用户反馈看花了眼。
+- **改动**：`PickerItem` 增加 `group` / `groupCollapsed`；`PickerDialog` 按组渲染，组头显示名称与数量并支持折叠，搜索时自动展开全部匹配组，方向键只遍历可见行。分支选择器按「本地 / 远程 · origin」分组，本地默认展开、远程默认折叠；去掉每行重复的「本地/远程」和行首分支图标，只保留当前分支的「当前」标记。
+- **不变**：分组只是渲染层；数据仍来自宿主 `branches`，确认后仍调用宿主 `gitAction` 的 `checkout`，没有新增或改写任何 git 命令。
+- **验证**：`npm run typecheck` / `npm run build` 通过；`npm run shots` **38** 个场景通过，`neutral-light-branch-switch` 断言本地组展开、远程组折叠、展开后行数增加。构建 `index-BuSkk04I.js` 122.82 kB / gzip 37.77 kB，`index-BTNxKhpV.css` 45.56 kB / gzip 8.72 kB，版本 **0.1.9**。
+- **真实宿主**：安装目录同步 0.1.9 后重启 dev 应用；`data-element-admin-web` 显示 `本地 2` 展开、`远程 · origin 35` 折叠，弹窗 580×330。截图 `shots/gitpane-live-branch-groups.png`。
+- **边界**：远程组默认折叠，需要展开或输入筛选才能看到远程分支；签出逻辑与 P386 完全一致。
+
+2026-12-08 — P389 资源监控与插件影响量化
+
+- **调研**：比较 GitHub 上轻量系统信息项目。`GuillaumeGomez/sysinfo`（Rust，2,771 stars / 464 forks，MIT，2026-12-06 更新，crates.io 0.40.5 累计 268,019,263 下载）可直接嵌进 Tauri Rust 核心；`sebhildebrandt/systeminformation`（3,149 stars）是 Node-only，要 sidecar；`HuakunShen/tauri-plugin-system-info`（146 stars，最后 push 2025-04-03）只是旧封装；`TX230/winproc-tui`（123 stars）是独立 TUI。选 `sysinfo` + Windows `GetProcessMemoryInfo`，不引图表库或外部监控服务。
+- **落地**：Rust 新增 `metrics.rs`（常驻 `System`、700ms 缓存、120 点历史、应用+WebView2 进程树、角色分类、Windows `PrivateUsage`）和 `resource_snapshot` 命令；用户库新增 `plugin_metrics` / `plugin_panel_metrics`（90 天）。前端新增 `/metrics` 资源页、进程明细、命令影响表、面板会话表和空 Worker 基线；Worker 记录 `runMs/rpcMs/heap`，`pluginRuntime` 记录源码读取、冷启动、执行、宿主 RPC、树 CPU、renderer CPU、IO、内存和结果大小；`PluginPanelHost` / `AtlasPanel` 记录可见会话并归一化为每分钟。工具收敛为 `tools/measure-resources.mjs`（`--bench` / `--clear` / `--recent` / `--json`），并加 `npm run measure:resources`。
+- **验证**：`cargo test --lib --no-default-features plugin_metrics_roundtrip_and_summary` 通过（短会话不参与速率 p50；只有短会话时不外推，速率返回 0 并由 UI 显示“样本不足”）；`cargo test --lib --no-default-features metrics::tests` **2/2** 通过；`npm run build` 通过，main **901.14 kB / gzip 296.81 kB**、CSS **494.76 kB / gzip 76.02 kB**。真实 dev WebView2：修掉“应用运行”误取系统开机时长的问题，改为应用进程 `run_time()`；空闲态 8 进程、私有 **690.6 MiB**、工作集 **987.1 MiB**、树 CPU **19.6% 单核当量 / 24 核 = 0.82% 整机**。
+- **插件实测**：清空样本后 `jiangshan.atlas.open` 3 次：墙钟 p50 **36ms** / p95 43ms，冷启动 p50 **8ms**，执行 p50 **25ms** / p95 30ms，宿主 p50 25ms，树 CPU p50 **79ms** / p95 95ms，renderer CPU p50 **16ms** / p95 32ms，私有内存 +**2.9 MiB**，结果 **86B**；空 Worker 基线 6ms/0ms，净启动 2ms、净执行 25ms，影响“低”。面板稳定会话：GitPane **7.01s**、加载 71ms、树 CPU **563ms**（4.82s/min）、renderer **125ms**（1.07s/min）、读/写 3.24/1.29 MiB、私有内存 +43.3 MiB；WeekPane **9.01s**、加载 117ms、树 CPU **1.06s**（7.07s/min）、renderer **125ms**（0.83s/min）、读/写 7.93/4.12 MiB、私有内存 +92.1 MiB。
+- **截图**：`shots/p389-metrics-light.png`、`p389-metrics-dark.png`、`p389-metrics-narrow.png`、`p389-metrics-plugins-light.png`（不提交）。
+- **边界**：Worker 与界面共享 WebView2 renderer，renderer CPU 不是插件独占；树 CPU 含 GPU/网络/后台；命令 `runMs` 含宿主 RPC 等待，净执行只扣空 Worker；内存变化受 GC/WebView2 缓存影响；面板不含 Host 挂载前的插件清单/Boot 等待；<2s 会话只进明细和累计、不进速率 p50；全部为 debug/dev（Vite HMR/索引会抬高系统 CPU/磁盘），release 稳态需重测。详见 [`docs/RESOURCE_MONITOR.md`](docs/RESOURCE_MONITOR.md)。
+
+2026-12-08 — P388 WeekPane 周报插件与独立工作台
+
+- **需求**：指定本地 Git 工作区，扫描所有本地/远端分支在指定时间窗的提交，用文溯已配置的 AI 引擎生成可审计周报；插件必须独立于笔记应用本体。
+- **调研**：核对 GitHub 当前快照（2026-12-08）：DevWeek 37★、Apache-2.0；GitPulse 15★、MIT；weekly-git-summary 203★、MIT；SmartBrief 149★、MIT；Git_AiReport 4★、GPL-3.0。共同能力是多仓库/全分支、日期预设、作者过滤、排除 merge/bot、生成前审查、模板/语气、Markdown/HTML/Word/PDF、AI 失败回退。结论与设计留在 vault `开发测试/周报插件调研与设计.md`。
+- **宿主**：新增 `src-tauri/src/weekpane.rs` + `weekpane_rpc` / `weekpane_pick_repo`，只接受校验过的本地工作树。扫描用 `git log --branches --remotes --date-order --source --numstat`，排除 `refs/stash`；上限 6,000 条 / 16 MiB，支持作者、merge、bot 过滤；提交转成 `E1...En` 证据。`generate` 重新扫描真实提交后调用现有 `clients::chat()`，模型条目必须带有效证据 ID，否则丢弃；无有效输出回退本地草稿，并记入 `record_ai_usage("weekpane", ...)`。
+- **独立插件**：独立 Preact + Vite 站点，不依赖笔记本体源码；三栏工作台（项目/时间/筛选、纸张式周报、按天/分支证据栏），支持 Markdown 编辑、预览、复制、下载。已安装到用户插件目录的 `weekpane.workbench`，权限 `git:read` + `ai:use`。
+- **修正**：`for-each-ref` 不能展开 `%x1f`，改制表符分隔；`--all` 会带 `refs/stash`，改 `--branches --remotes`；Windows canonical path 展示去掉 `\\?\` 前缀，canonicalize 仍用于安全校验。
+- **修正（选择项目）**：`PluginPanelHost.vue` 的 `WEEKPANE_READ_METHODS` 漏了 `pickRepo`，点击「选择目录」会在白名单处直接返回「不支持的 WeekPane 操作」。补入白名单后，CDP 实测能拉起原生目录对话框并正常取消，无报错横幅。
+- **修正（重复生成入口）**：顶部栏和左栏底部各渲染了一个「生成周报」，报告工具栏还有「重新生成」，三者都调用同一个 `generate()`。收敛为顶部栏唯一主入口，已有成稿时文案切为「重新生成」；移除 `SetupPane` 的 `setup-actions` 和报告工具栏的主按钮。`npm run verify` 通过；fixture DOM 断言只剩 1 个生成入口，截图 `weekpane-single-generate.png`。
+- **验证**：插件 `npm run verify` 通过；宿主 `npm run build` 通过（main 900.65 kB / gzip 296.61 kB，CSS 494.71 kB / gzip 76.02 kB）；`cargo test --locked --lib --no-default-features weekpane::tests` **4/4**（临时仓库多分支、只从 `refs/stash` 可达的提交排除、Windows `\\?\` 展示路径）；`probe-codex-shell --diff` 无差异。真实扫描主仓库上周（2026-11-30 → 2026-12-06）：4 个分支/远端引用、111 条提交（含 1 条 merge，默认不排除）、2 位作者，来源只有 `feat/native-production-facts-ui`，无 `refs/stash`；截图 `weekpane-host-scan-branches.png`。
+- **边界**：真实 AI 成稿尚未端到端验收（取决于本机模型 Key）；未打安装包；只从提交推断，测试、业务结果、验收结论需人工补充；模型无证据条目会被丢弃或回退；首版是单仓库，不做多仓库聚合和 Word/PDF。
+
+2026-12-08 — P390 常用页：收藏夹与单视图原生浏览器
+
+- **调研**：结合上次 GitHub 快照核对 nightTab、Bonjourr、Obsidian Surfing、Ferdium、Linkwarden、Karakeep 与 Tauri #2709。结论仍是不把浏览器塞进现有插件 Worker：插件不能联网、不能直接 invoke Tauri，sandbox iframe 仍受 `X-Frame-Options` / `frame-ancestors` 限制；收藏数据本身很轻，网页渲染才是成本。调研与性能评估留在 vault `开发测试/常用页面插件调研与性能评估-2026-12-08.md`。
+- **数据层**：`db.rs` 新增 `CommonPage` / `CommonPageInput` 与用户库 `common_pages` 表（含分组、排序、最近打开索引）；新增 `list_common_pages / save_common_page / delete_common_page / touch_common_page`。URL 只接受 `http/https`，长度 ≤2048；标题 ≤200 字，分组 ≤60 字；不抓正文或 favicon，`favicon` 恒为空。
+- **宿主与前端**：`lib.rs` 暴露 `common_pages_list / common_page_save / common_page_delete / common_page_touch`；新增 `/common` 路由、左栏「常用」、`Ctrl+8`、面包屑与命令面板「打开常用」。`CommonPagesView.vue` 支持分组/最近打开、搜索、添加/编辑/删除、系统浏览器打开，以及复用 `BrowserPanel` 在页内打开；`BrowserPanel` 新增可选 `clipToRail`，常用页定位到普通页面区域，NoteView 行为不变。1000 行列表用 `content-visibility: auto`，暂未虚拟滚动。
+- **验证**：`npm run build` 通过（main **900.74 kB / gzip 296.66 kB**，CSS **494.71 kB / gzip 76.02 kB**，`vue-tsc -b` 通过，仅保留既有 >500 kB chunk 警告）；`cargo test --lib --no-default-features common_pages` **1 passed**（往返、排序、touch、delete）；`probe-codex-shell --diff` 无差异；`verify-shell` **58/59**，新增导航 8 项与 `ctrl-8-common-navigation` 通过，唯一失败为既有 `sidebar-click-keeps-scroll  no visible note rows`。
+- **真实 UI**：添加 `https://example.com`（标题、分组）后列表出现，页内原生浏览器加载 `Example Domain`；关闭浏览器后收藏仍在，应用重启后持久化仍有效；命令面板 `Ctrl+K` →「常用」→「打开常用」进入 `/common`；删除后行消失、数据库删除成功。原生 `confirm` 删除框未通过 CDP 捕获逐帧验收，这是诚实边界。所有临时收藏与 1000 条测试数据已清理，`common_pages` 计数回到 **0**。
+- **性能（dev WebView2 + CDP）**：空常用页从 `#/note` 切到 `#/common` **26.9ms**，空态无额外浏览器进程。1000 条首次刷新加载至 1000 行可见 **432–447ms**，离开后重新进入 **200.8ms**，搜索 `0999` 到只剩 1 行 **30.7ms**；JS heap 约 **+4.0MB**，DOM 节点约 **+676**，进程数仍为 8。单个原生浏览器打开 `https://example.com` 新增 **1** 个 WebView2 进程，私有内存约 **+22.5MB**、工作集约 **+58.8MB**，关闭后进程消失。结论：1000 条仍可用，但重进入 200ms 不适合“无感”；超过约 1000 条应上虚拟滚动或分页。
+- **边界**：单视图原生浏览器，无多标签、下载管理、登录态隔离、崩溃恢复；保存地址不抓正文/favicon；收藏当前是本机全局，不按笔记库隔离，未接同步，允许重复 URL；未重打安装包。进程树总私有内存/工作集波动较大，稳定可归因的是 JS heap、DOM 增量与渲染耗时。
+
+2026-12-08 — P391 常用页虚拟滚动
+
+- **目标**：P390 的 1000 条列表一次挂 1000 行 DOM，首载 432–447ms、离开后重进入 200.8ms；把列表滚动与渲染成本同总条数解耦。
+- **改动**：`CommonPagesView.vue` 增加固定行高虚拟窗口：把分组头/页面行摊平成带 `top` 的渲染行，组头 27px、页面行 44px、组内 gap 1px、组间 10px，全部从 CSS 变量 `--common-row-h / --common-row-gap / --common-group-head-h / --common-group-gap` 读取；按 `.common-list-pane` 内虚拟列表的实时偏移计算窗口，上下各预渲染 480px；行用 `position:absolute` 定位，总高度撑出滚动条；最近打开条保留在窗口上方，查询/排序变化回到顶部。数据顺序仍来自现有 `groups` / `recentPages`，不改数据库与 API。
+- **验证**：1000 条首载 **104ms**、重进入 5 次 **19.5–33.7ms**、搜索 **5ms**，挂载 **15–26** 行；5000 条首载 **80ms**、重进入 3 次 **21.9–31.5ms**、搜索 **14.6ms**，挂载 **33** 行，总高度 **228,700px**；滚动 20000px 首行「测试页面 0426」、组头 2287px，滚到底 227744px 与 maxScroll 一致；最近打开条 bottom 256 = 列表 top 256；明暗截图 `shots/p391-common-virtual-top.png`、`p391-common-virtual-mid.png`、`p391-common-virtual-dark.png`、`p391-common-virtual-recent.png`（不提交）。
+- **验证命令**：`npm run build` 通过（main **902.89 kB / gzip 297.52 kB**，CSS **495.00 kB / gzip 76.09 kB**）；`cargo test --lib --no-default-features common_pages` **1 passed**；`probe-codex-shell --diff` 无差异；`verify-shell` **58/59**，唯一失败为既有 `sidebar-click-keeps-scroll  no visible note rows`。测试数据已清理，`common_pages` 计数回到 **0**。
+- **边界**：固定行高，不支持多行自适应卡片；键盘 Tab 在窗口回收后可能丢失焦点；分组仍按 `localeCompare('zh-CN')` 字典序，不按数字大小；未重打安装包。
+
+2026-12-08 — P392 插件窄浏览器桥 browser:open
+
+- **目标**：让插件能把外部页面交给宿主打开，同时不开放 Tauri IPC、不把网页塞进 iframe、不让插件自己创建 WebView。
+- **权限**：`plugins.rs` 的 `ALLOWED_PERMISSIONS` 增加 `browser:open`；仍默认拒绝，启用插件时显式授权。插件页说明写成“在页边浏览器打开 http/https 链接”，并提示 URL 参数可能被带到外部站点。
+- **Worker API**：`pluginWorker.js` 注入 `margin.browser.open(url)`，通过 `browser.open` RPC 到 `pluginRuntime.ts`；宿主检查 `browser:open` 后调用 `requestPluginBrowserOpen`，再派发 `yb-plugin-open-browser` 给 NoteView，复用现有 `openInBrowser`。
+- **面板 API**：`PluginPanelHost` 接受 `{ type: 'host:browser-open', id?, url }`；先校验 `event.source === frame.contentWindow`、iframe origin、插件启用/授权，再走同一 URL 校验和事件；成功后关闭非嵌入式面板，带 `id` 时回 `{ type: 'host:browser-result', id, ok, error }`。
+- **URL 边界**：只接受 http/https，≤2048 字符，拒绝用户名/密码；`javascript:`、`file:` 等不会进入浏览器。没有系统浏览器回退，也没有新增 bounds/页面读取 API。
+- **验证**：`npm run build` 通过（main **903.40 kB / gzip 297.83 kB**，CSS **495.00 kB / gzip 76.09 kB**）；`cargo test --lib --no-default-features plugins::` **10 passed**。真实 dev WebView2 + CDP：直接事件中 `javascript:alert(1)` 与 `https://user:pass@example.com/` 返回未接管，合法 `https://example.com/probe` 切到「浏览」且 `browser_url` 一致；临时 Worker 插件授权后 `margin.browser.open('https://example.org/bridge')` 成功并返回 `opened:true`，未授权时报 `插件没有获得 browser:open 权限` 且 URL 不变，`javascript:` 命令返回 `blocked:只支持 http/https 链接`；临时面板插件从本地 site 发 `host:browser-open`，页边浏览切到 `https://example.org/panel`，面板自动关闭。临时插件与 state 条目已清理。
+- **边界**：复用现有单视图 `note-browser`，仍无多标签、下载、登录态隔离或崩溃恢复；`browser:open` 是网络出口能力，不能阻止插件把数据编码进 URL；面板桥只在 NoteView 挂载时可打开页边浏览；未重打安装包。
+
+2026-12-08 — P393 GitPane 历史列表全宽
+
+- **现象**：历史页经常被右侧“差异预览 / 未选择文件”占位挤成窄列，提交标题显示不全；用户要求历史记录单独占用整个右侧，文件对比及其容器只在「更改」tab 出现。
+- **改动**：新增 `diffScope`（`worktree` / `commit`）区分工作区差异与提交文件差异；`splitActive` 改由 `showWorktreeDiff` / `showCommitDetail` / `showCommitDiff` / `showPlaceholder` 组合决定。历史列表不再挂载 `gp-detail`，持久化的 `detailReserved` 也不会再给历史页预留空列；只有主动点提交才打开提交详情，只有「更改」tab 才渲染差异/占位。
+- **状态保持**：切 tab 不清空已打开的差异，切回「更改」仍立即恢复原 diff，不产生额外读取。
+- **验证**：`npm run typecheck` / `npm run build` 通过；`npm run shots` **39** 个场景通过。新增 `neutral-light-history-full-width`：先打开工作区差异再切历史，断言 `gp-detail` / `gp-detail-empty` 都不存在、`main` 宽度等于 `content`。`operation-stability` 拆成 `history-list` 与 `history` 两个阶段，分别验证列表全宽和点提交后才出现详情。构建 `index-8FpvcQJU.js` 123.05 kB / gzip 37.85 kB，`index-BTNxKhpV.css` 45.56 kB / gzip 8.72 kB，版本 **0.1.10**。
+- **真实宿主**：安装目录同步 0.1.10 并重启；`data-element-admin-web` 打开工作区差异后切历史，`content` 与 `main` 都是 **1333×1010**，`gp-detail = null`、`placeholder = false`、`split = false`，历史列表 160 条。截图 `shots/gitpane-live-history-full.png`。
+- **边界**：历史里主动点提交仍会打开右侧提交详情；再点“更改的文件”里的文件会展开该提交的 diff。这是显式操作，不是默认占位；历史列表本身不再预留详情列。
+
+2026-12-08 — P394 WeekPane 生成记录持久化
+
+- **现象**：生成结果只存在插件 React 内存里；重新扫描、切换项目或排除提交都会清空，宿主只写了 `recent.json` 记录最近项目，没有任何周报历史。用户问「生成记录不保留吗」。
+- **数据层**：`weekpane.rs` 新增 `ReportRecord` / `ReportSummary` / `ReportRegistry`，独立写入 `%APPDATA%\com.yebian.notes\weekpane\reports.json`，不塞进 `recent.json`。单份记录保存完整 `ScanResult`、`GenerateResult`、仓库/时间/作者/merge/bot/语气/补充说明、排除 hash 和 Markdown 草稿；最多保留 20 份。`ScanResult`、`CommitEvidence`、`EvidenceRef`、`GenerateUsage`、`GenerateResult` 补 `Deserialize`。
+- **RPC**：新增 `listReports` / `loadReport` / `deleteReport` / `saveReportDraft`，并补进 `PluginPanelHost.vue` 的 WeekPane 白名单。`generate` 成功后自动 `save_report`，返回 `historyId` / `savedAt`；保存失败只把警告附到结果，仍返回成稿。草稿保存限制 2,000,000 字符。
+- **插件**：左栏新增「最近生成」，显示标题、时间、仓库、提交数和 AI/草稿状态；点击恢复当时 scan、result、Markdown、筛选、时间范围与排除提交，不重新扫描覆盖历史；支持删除。生成后立即保存渲染稿，Markdown 编辑 700ms 防抖回写。fixture 截图 `shots/weekpane-history-fixture.png`。
+- **验证**：插件 `npm run verify` 通过（index 45.29 kB / gzip 16.58 kB，CSS 26.93 kB / gzip 5.94 kB）；宿主 `npm run build` 通过（main **875.19 kB / gzip 289.98 kB**，CSS **488.33 kB / gzip 75.02 kB**）；`cargo test --locked --lib --no-default-features weekpane::tests` **5/5**，新增测试覆盖保存、草稿回读、跨实例重开和删除。插件站点与 `plugin.json` 已同步到本地安装目录；宿主新 RPC 需重启 dev 应用重新编译后生效。
+- **边界**：历史只在本地 app data，不参与同步；没有导出/清理策略以外的归档；真实 AI 成稿仍未端到端验收；未重打安装包。
+
+2026-12-08 — P395 ResourcePane 独立插件化
+
+- **目标**：用户明确要求资源监控不要做进文溯本体，改为独立仓库、以插件形式整合；页面/汇总/基准搬到独立站点，文溯只保留采样和窄 RPC。
+- **独立仓库**：`D:\Develop\resourcepane`，Preact + TypeScript + Vite；插件 id `resourcepane.workbench`，面板 context `resource-workbench`，入口 `plugin/plugin.json` + `main.js` + `site/index.html`；新增 `npm run install:local` 复制 7 个文件到 `%APPDATA%\com.yebian.notes\plugins\resourcepane.workbench\`。
+- **宿主**：`plugins.rs` 白名单新增 `resources:read` / `resources:write`，面板 context 新增 `resource-workbench`；`PluginPanelHost` 新增 ResourcePane 分支和 `handleResourceRpc`，只放行 `snapshot / metricsSummary / metricsRecent / panelSummary / panelRecent / plugins / baseline / benchmark / clear`。`/metrics` 改为 `ResourceWorkbenchView` 工作区壳，检查未安装/禁用/缺权限/缺面板；旧 `MetricsView.vue`、`metrics.css` 删除。
+- **插件 UI**：资源卡片、3 条 SVG sparkline、逐进程明细、命令影响、面板会话、最近运行、空 Worker 基准和两步清空全部在插件站点；使用宿主 `--shell-*` token，支持明暗/窄屏/减少动画。
+- **测量工具**：`tools/lib/cdp.mjs` 的 `send/evaluate` 支持 target session；`tools/measure-resources.mjs` 自动找 `resourcepane.workbench` iframe，附着 OOPIF 点击真实“运行基准”，再回到主页面读 Tauri 数据。PowerShell 参数化调用改用 `node tools/measure-resources.mjs --bench --recent`。
+- **验证**：真实 dev WebView2 安装/启用/授权后，`/metrics` 显示真实 9 进程树（应用 PID 35764，私有约 720.9MiB、工作集约 1.00GiB）。插件仓库 `npm run verify` 通过（**cards=6、commands=2、panels=2**），JS **35.20kB / gzip 12.97kB**、CSS **8.74kB / gzip 2.13kB**。宿主 `npm run build` 通过（main **875.19kB / gzip 289.98kB**，CSS **488.33kB / gzip 75.02kB**）；`plugins::tests` **11/11**、`metrics::tests` **2/2**。真实基准 `jiangshan.atlas.open` 6 次：执行 p50/p95 **19/28ms**、树 CPU **63/95ms**、renderer **16/47ms**、私有内存 **+3.4MiB**、结果 **86B**；ResourcePane 自身 11.36s 会话树 CPU **7.34s/min**、renderer **988ms/min**。两步清空 → 行归零 → 重跑基准恢复 1 个命令 × 3 次。
+- **边界**：ResourcePane 会测到自己，页面轮询本身有监控成本；Worker 与界面共享 renderer，CPU 不是插件独占；面板不含 Host 挂载前的清单/Boot 等待；安装脚本不改写 `state.json`，启用和授权仍由用户完成；全部为 dev/debug，release 需重测；未重打安装包。
+
+2026-12-08 — P396 常用页独立插件化
+
+- **目标**：用户明确要求常用页（收藏夹 + 浏览器）做成独立仓库插件，不再把收藏 UI/数据表塞进文溯主体；主仓只保留通用插件能力和工作区壳。
+- **独立仓库**：`D:\Develop\commonpages`，Preact + TypeScript + Vite；插件 id `commonpages.workbench`，版本 **0.1.1**，面板 context `commonpages-workbench`，权限 `browser:open` + `storage:readwrite`；`plugin/main.js` 不注册命令/定时器/后台监听，站点只在 `/common` 挂载。
+- **宿主**：`plugins.rs` 新增 `storage:readwrite` 白名单与 `plugin_storage_get/set`，存储文件 `%APPDATA%\com.yebian.notes\plugins\.storage\<plugin-id>.json`；单 key ≤128B、单值 ≤256KiB、总量 ≤1MiB、文件 ≤2MiB，原子写；必须插件存在、manifest 有效、已启用且授权才可读写。面板桥新增 `host:storage-get/set`，同样校验 iframe source/origin。`PluginPanelHost` 增加 `commonpages` 分支，`/common` 改为 `CommonPagesPaneView` 通用壳；旧 `CommonPagesView.vue` / SQLite `common_pages` 暂留但不再挂路由。
+- **存储分块**：5000 条单数组会超过 256KiB 单值上限。插件用 `bookmarks.v1` 存索引 `{version:2,chunks,count}`，`bookmarks.v2.NNN` 每块目标 ≤180KiB；兼容旧单数组，首次编辑后迁移。5000 条实测 5 块、文件 **968,054B**，未触发 1MiB 上限；删除后多余块写 `[]`。
+- **虚拟滚动**：面板列表按组头 25px、行 42px、行距 43px、组间距 18px 固定几何，只渲染视口上下约 480px；组块绝对定位，组内行切片绝对定位。滚动到中部/底部均能命中对应组与最后一行，编辑按钮可打开编辑表单。
+- **实测（dev WebView2 + CDP，面板 1531×995，列表可视高 935px）**：早期非虚拟化 5000 条全量渲染 **834–875ms / 80,113 DOM / 22–46MB JS heap / 搜索 34.8ms**；当前虚拟化 5000 条 **275–280ms / 28–45 行 / 575–864 DOM / 8.4–10.0MB heap / 搜索 5.1ms**，滚动总高约 **215,182px**。1000 条虚拟化后 **184–187ms / 28–33 行 / 575–660 DOM / 4.2–4.6MB heap / 搜索 3.0ms**。对照 P391 宿主内旧页的 80–104ms 是另一套样式与测量时机，不能混用。
+- **验证**：插件 `npm run typecheck`、`npm run build` 通过（JS **31.10kB / gzip 12.06kB**，CSS **11.22kB / gzip 2.69kB**）；宿主 `npm run build` 通过（main **875.19kB / gzip 289.98kB**，CSS **488.33kB / gzip 75.02kB**）；`cargo test --lib --no-default-features --manifest-path src-tauri/Cargo.toml plugins::` **11 passed**。真实 `/common` 空态、添加、搜索、编辑、非法 `javascript:` 拒绝、页内打开/关闭、删除、重启持久化均在独立插件版本上验收；测试收藏与 bench 分块已清理。
+- **边界**：单视图浏览器，无多标签/下载/登录态隔离/崩溃恢复；收藏按机器保存、不按笔记库隔离、不同步；不抓正文/favicon、不直接联网；面板固定行高，键盘 Tab 在窗口回收后可能丢焦点；全部为 dev/debug，release 未重测；未重打安装包。
+
+2026-12-08 — P397 面板插件声明式能力与 ZIP 安装
+- **问题**：四个面板插件各占一个 context，宿主里是四套前缀、四套方法白名单、三个 if 分支；新插件必须改宿主，协议靠手抄。
+- **新协议**：context: "workbench" + capabilities，统一 pane:；pane:rpc 带 capability。宿主新增 src/lib/pluginCapabilities.ts（能力 → 权限 + 方法白名单 + 传输），Rust CAPABILITIES 同名校验。能力为 git.read/write、week.read/ai、esource.read/write；未知能力或缺声明权限直接报错。
+- **安装**：PluginManager::install_zip + plugins_install_zip；插件页「从 ZIP 安装」。拒绝路径穿越、绝对路径、盘符、符号链接、超限包；临时目录解压后换入，失败回滚，保留 state.json。清单新增 minAppVersion。
+- **SDK**：plugin-sdk/wensu-pane.ts 零依赖；docs/PLUGIN_SDK.md 含清单、能力表、消息契约和四个插件的迁移步骤。ResourcePane 0.2.0 已迁移。
+- **验证**：plugins::tests 16/16；宿主 build main 876.11kB / gzip 290.31kB，CSS 488.33kB / gzip 75.02kB；ResourcePane verify 通过（JS 34.98kB / gzip 12.91kB）；真实 dev /metrics 的 pane:rpc 返回 9 进程 / 私有 570.6MiB / 整机 2.0%；ZIP 覆盖安装 eplaced=true 且保留启用状态和权限。
+- **边界**：能力是宿主白名单，无签名/市场/自动更新；校验在前端；minAppVersion 只比 x.y.z；面板仍是 iframe + postMessage。
+
+2026-12-08 — P398 WeekPane 独立仓库与统一面板协议
+
+- **目标**：把 WeekPane 从「独立项目但仍旧协议」收口到 P397 的 `pane:` 能力模型，并按主仓规范补齐插件仓库的开发、提交与验收文档。
+- **独立仓库**：`D:\Develop\weekpane` → `https://github.com/bomu1121/weekpane`；单插件仓库、MIT；新增 `AGENTS.md`、`CONTRIBUTING.md`、`docs/ACCEPTANCE.md`；版本 **0.2.0**，`package.json` / `package-lock.json` 与 `plugin/plugin.json` 同步。
+- **协议迁移**：manifest 改 `context: "workbench"` + `capabilities: ["week.read","week.ai"]` + `minAppVersion: "0.1.0"`；transport 改用宿主 `plugin-sdk/wensu-pane.ts` 的 `createPaneClient`，`generate` 走 `week.ai`，其余走 `week.read`；`pane:theme` 用 `applyThemeTokens()` 应用 `theme/mode/tokens`；保留 `?fixture` 预览。
+- **校验**：`tools/verify.mjs` / `tools/package.mjs` 断言 `workbench`、两项能力与 `minAppVersion`，并拒绝构建产物残留 `weekpane:` 旧协议。
+- **宿主**：`src/views/WeekPaneView.vue` 改为优先按 `capabilities.includes('week.read')` 查找面板，兼容旧 `weekly-workbench`；Rust 扫描/生成/历史逻辑未改。
+- **验证**：插件 `npm run verify` 通过（index JS **46.63kB / gzip 17.18kB**，CSS **26.93kB / gzip 5.94kB**）；`npm run package` 生成 **12 文件 / 1593.2KiB** ZIP，SHA256 `776dac943213cde449ad977d133fb9122e7a85fb31fd7fc50cde09c46cc5b7f1`；`npm run install:local` 覆盖本机插件目录。宿主 `npm run build` 通过（main **876.26kB / gzip 290.39kB**，CSS **488.33kB / gzip 75.02kB**）；`weekpane::tests` **5/5**、`plugins::tests` **16/16**。
+- **真实运行**：dev WebView2 打开 `/weekpane`，loopback iframe 正常挂载；`pane:theme` 下发 `theme=neutral` / `mode=light`，`--shell-surface=#ffffff`、`--shell-ink=#1a1c1f`；页面只有 1 个生成入口和 1 个“扫描”；2 条历史可回读标题与正文；点击“重新生成”后真实 `week.ai` **17.8s** 完成并自动保存第 3 条记录；从 ZIP 调用 `plugins_install_zip` 返回 `replaced=true`，0.2.0、`git:read` / `ai:use`、`enabled=true` 均保留。
+- **边界**：干净机器/安装版首次 ZIP 安装未验；ZIP 已生成但未打桌面安装包；GitPane/CommonPages 仍在旧协议，四插件收口未完成。
+
+2026-12-08 — P399 CommonPages 0.2.0 协议迁移与发布收口
+
+- **目标**：按 P397 的发布约定把常用页插件从旧 `commonpages-workbench` / `commonpages:` 协议迁到 `workbench` / `pane:`，并补齐独立仓库的安装、打包、CI 与 Release 链路。
+- **协议**：`plugin/plugin.json` 升到 **0.2.0**，`context: "workbench"`、`capabilities: []`、`minAppVersion: "0.1.0"`；`src/transport.ts` 改发 `pane:ready` / `pane:painted`，`src/main.tsx` 改听 `pane:theme`。收藏存储仍走 `host:storage-get/set`，页内打开仍走 `host:browser-open`。
+- **宿主**：`CommonPagesPaneView.vue` 改为按 `panel.id === 'workbench'` 查找面板，兼容已安装的旧 0.1.x manifest；`PluginPanelHost` 不需要再为 CommonPages 增加旧协议分支。
+- **发布**：独立仓库 `D:\Develop\commonpages` → `https://github.com/bomu1121/commonpages`；新增 `tools/install-local.mjs`、`tools/package.mjs`、`.github/workflows/ci.yml`、`release.yml`；`package.json` / `plugin.json` 同版本 0.2.0。
+- **验证**：插件 `npm run verify` 通过（JS **31.08kB / gzip 12.06kB**，CSS **11.22kB / gzip 2.69kB**）；`npm run package` 产出 `commonpages.workbench-0.2.0.zip` **16.6KiB**，SHA256 与文件一致；宿主 `npm run build` 通过（main **876.23kB / gzip 290.39kB**，CSS **488.33kB / gzip 75.02kB**）。真实 dev WebView2 验收：空态、添加、搜索、编辑、页内浏览器打开/关闭、删除、深色/浅色主题令牌跟随、ZIP 覆盖安装均通过；ZIP 安装返回 `replaced=true`，`state.json` 的启用状态和两项权限保留。
+- **边界**：单视图浏览器，无多标签/下载/登录态隔离/崩溃恢复；收藏按机器保存、不按笔记库隔离、不同步；没有签名、市场、自动更新；全部为 dev/WebView2 数字，release 安装包稳态未重测；GitPane 仍在旧协议，四插件收口未完成。
