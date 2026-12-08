@@ -142,7 +142,8 @@ pane.markPainted()
 - 覆盖安装只替换插件目录，保留 `state.json`；被替换的版本保存在 `plugins/.previous-<id>/`（`scan()` 跳过隐藏目录，不会当成第二个插件）。
 - 新版本号低于当前版本时，`plugins_install_zip` 默认拒绝并返回 `检测到降级：A → B`。插件页捕获后显示行内「确认降级安装」，只有用户确认才以 `allowDowngrade: true` 重试。
 - `plugins_rollback` 把当前目录与 `.previous-<id>` 交换；回滚后原当前版本变成新的上一版，所以可以再次切回。启用状态、权限和设置都在 `state.json`，不随目录交换丢失。
-- 卸载会同时删除当前目录和 `.previous-<id>`；插件私有存储（`.storage/<id>.json`）仍默认保留，清理选项属于 M2-05。
+- 卸载会同时删除当前目录和 `.previous-<id>`；插件私有存储（`.storage/<id>.json`）**默认保留**，因为里面可能是用户唯一的数据。插件详情会显示存储占用；存在存储时卸载区提供「同时删除私有存储（大小）」，只有勾选才以 `removeStorage: true` 调用 `plugins_uninstall`。若插件目录已删除但存储文件清理失败，错误会明确说明“插件已卸载，存储清理失败”并给出路径，不会误报成整个卸载失败。
+- `scan()` 会统计插件安装目录体积和私有存储体积（`sizeBytes` / `storageBytes`），插件页在「维护与详细信息」显示「安装体积」和「私有存储」；无存储时显示「无」。目录统计跳过符号链接，不跟随到插件目录外。
 - 覆盖安装结果包含 `addedPermissions` / `removedPermissions`。插件页会保留一条权限变更提示；新增权限未授权时插件状态为「缺少权限」并暂停运行，用户点「授权并启用」后才恢复。只移除权限时保持原启用状态。
 
 - 更新源：`plugin.json` 可选 `registry`，必须是 HTTPS；宿主「检查更新」只读取它，只有用户点「更新到 vX」才会下载并安装。推荐稳定地址 `https://github.com/<owner>/<repo>/releases/latest/download/registry.json`。最小格式：

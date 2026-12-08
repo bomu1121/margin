@@ -5,7 +5,11 @@
 
 ## 1. 当前状态
 
-- **插件一键更新（2026-12-09，P409，待提交）**：此前「检查更新」只显示新版，用户仍要打开浏览器下载 ZIP，再回插件页手动选择。现在新增 `PluginManager::install_registry_update` + Tauri `plugins_install_registry_update`：后端重新读取 registry，只接受 HTTPS ZIP，180s 超时，流式下载并同步计算 SHA256，包大小同时受 `Content-Length` 和实际字节限制（64 MiB）；下载完成后先核对 ZIP 内 `plugin.json` 的 id/version 与 registry 一致，再复用 `install_zip`，所以 `state.json`、权限差集、降级保护和 `.previous-<id>` 回滚都沿用原路径。同一插件的并发更新用进程内租约拒绝，临时 `.update-<uuid>.zip` 在成功或失败后删除。
+- **插件体积与卸载清理（2026-12-09，P410，待提交）**：`PluginInfo` 新增 `sizeBytes` / `storageBytes`，`scan()` 递归统计安装目录（跳过符号链接）和 `.storage/<id>.json`；插件详情「维护与详细信息」显示「安装体积」「私有存储」。`uninstall(id, remove_storage)` 默认保留私有存储，存在存储时详情提供「同时删除私有存储（大小）」复选框，勾选后确认按钮变为「确认卸载并清空数据」；Tauri 命令增加 `removeStorage`。若目录已删除但存储清理失败，错误明确写「插件已卸载，但私有存储清理失败」并给出路径。
+  - **验证**：`plugins::tests` **33/33**（默认保留、勾选清理两条路径）；`npm run build` 通过。真实 dev WebView2 用两个临时插件各写入 526 B：详情显示 4 KB / 526 B；勾选卸载后目录和 `.storage` 文件均删除；不勾选时目录删除、存储保留；随后清理测试数据。截图 `shots/p410-uninstall-volumes.png`、`p410-uninstall-confirm.png`。
+  - **边界**：体积是扫描时的逻辑字节数，不含 `.previous-<id>` 备份和簇对齐差异；不清理其他设备/同步数据；未重打安装包。M2 至此闭环，下一项建议 M4-06 长任务进度/取消。
+
+- **插件一键更新（2026-12-09，P409，已提交 0569565）**：此前「检查更新」只显示新版，用户仍要打开浏览器下载 ZIP，再回插件页手动选择。现在新增 `PluginManager::install_registry_update` + Tauri `plugins_install_registry_update`：后端重新读取 registry，只接受 HTTPS ZIP，180s 超时，流式下载并同步计算 SHA256，包大小同时受 `Content-Length` 和实际字节限制（64 MiB）；下载完成后先核对 ZIP 内 `plugin.json` 的 id/version 与 registry 一致，再复用 `install_zip`，所以 `state.json`、权限差集、降级保护和 `.previous-<id>` 回滚都沿用原路径。同一插件的并发更新用进程内租约拒绝，临时 `.update-<uuid>.zip` 在成功或失败后删除。
   - **前端**：更新卡的可更新状态从「下载安装包」改为「更新到 vX」；下载期间显示「正在下载并校验…」，成功后刷新列表并提示启用状态/权限/设置已保留、可回滚；失败走行内错误，当前版本不变。顶栏「从 ZIP 安装」继续作为首次/离线入口。
   - **验证**：`cargo test --lib --no-default-features plugins::tests` **32/32**（新增正常更新、坏 SHA、404、版本不匹配、非 HTTPS、无更高版本、不兼容、状态保留和回滚）；`npm run build` 通过（main **895.21kB / gzip 295.45kB**，CSS **489.38kB / gzip 75.19kB**）。真实 dev WebView2 用 Cloudflare 快速隧道挂本地 HTTPS registry + ZIP：`test.update-e2e` 1.0.0 → 1.0.1 只点一次「更新到 v1.0.1」完成；`state.json` 的 `enabled=true`、`notes:read` 授权、`threshold=7` 保留；坏 SHA 显示「当前插件未改动」且版本保持 1.0.0；回滚/切回成功。截图 `shots/p409-update-available.png`、`p409-update-sha-fail.png`、`p409-update-notice.png`；测试插件和临时隧道已清理。
   - **边界**：首次安装仍要 ZIP/内置安装；没有签名、市场、评分和自动发布；四个正式插件的 GitHub Release 仍未上传 `registry.json`，所以真实稳定地址目前仍是 404，需发新版本后才会在界面上出现可更新。只验 dev WebView2，未重打安装包。

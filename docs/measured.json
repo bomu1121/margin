@@ -5646,5 +5646,32 @@
       "official registries still return 404 until releases include registry.json",
       "dev WebView2 only; installer not rebuilt"
     ]
+  },
+  "pluginStorageControls20261209": {
+    "date": "2026-12-09",
+    "entry": "/plugins -> 插件详情 -> 维护与详细信息 / 卸载",
+    "fields": {
+      "sizeBytes": "recursive plugin directory size, symlinks skipped",
+      "storageBytes": ".storage/<id>.json size, zero means no private storage"
+    },
+    "uninstall": {
+      "default": "plugin directory, .previous-<id> and state removed; private storage kept",
+      "removeStorage": "true deletes .storage/<id>.json after the plugin is uninstalled"
+    },
+    "verification": {
+      "rust": "plugins::tests 33/33",
+      "build": "main 896.22 kB / gzip 295.65 kB; CSS 489.38 kB / gzip 75.19 kB",
+      "live": "test.uninstall-clear and test.uninstall-keep each wrote 526 B; detail showed 4 KB / 526 B; clear removed directory and storage file; keep removed directory and preserved storage file",
+      "failure": "storage delete failure after uninstall returns an explicit partial-success message with the storage path",
+      "screenshots": [
+        "shots/p410-uninstall-volumes.png",
+        "shots/p410-uninstall-confirm.png"
+      ]
+    },
+    "limits": [
+      "logical bytes only; excludes .previous-<id>, cluster alignment and compression",
+      "does not clean synced or other-device data",
+      "dev WebView2 only; installer not rebuilt"
+    ]
   }
 }

@@ -229,7 +229,7 @@ Worker 生命周期：
 - 安装自己的插件：把目录放进 plugins，点“重新扫描”。
 - ZIP 安装/更新：安装器校验清单、路径和大小，保留 `state.json`，上一版放 `.previous-<id>`；低版本默认拒绝，权限变化在插件页显式提示。
 - 一键更新：插件 manifest 声明 `registry` 后，插件页「检查更新」只读版本；点「更新到 vX」时 Rust 重新读取 registry，只接受 HTTPS ZIP，流式下载并同步计算 SHA256，校验通过才复用 `install_zip`。包内 `id/version` 必须与 registry 一致；失败不改变当前版本和上一版。
-- 卸载：删除目录 + state 条目；只允许 app data 下的插件目录。
+- 卸载：删除当前目录、`.previous-<id>` 和 state 条目；只允许 app data 下的插件目录。私有存储 `.storage/<id>.json` 默认保留，用户显式勾选后才删除。
 - 失败：manifest 错误显示在插件页；运行错误显示在结果弹窗；不自动禁用（v1），但可以手动禁用。
 
 ## 7. 内置示例（已于 P254 移除）
@@ -443,7 +443,7 @@ Worker 生命周期：
 - **回滚**：`plugins_rollback { id }` 把当前目录与 `.previous-<id>` 交换；被换下的当前版本成为新的上一版，所以可以连续「回滚 → 切回」。`PluginInfo.previousVersion` 暴露上一版号，插件页按版本关系显示「回滚到 vX」或「切回 vX」。
 - **状态**：启用、权限和设置都在插件目录外的 `state.json`，目录交换不读写它；实测 v1→v2→v1→v2 后 `enabled=true`、`notes:read`、`mode=x` 都保留。
 - **前端**：降级错误在插件页变成行内确认条，按钮「确认降级安装 / 取消」，不以浏览器原生 `confirm` 作为唯一交互；详情页有上一版信息与回滚按钮。`PluginPanelHost` 监听 `plugin.version/path`，覆盖安装或回滚后自动重载仍保活的 iframe，避免 GitPane 继续跑旧 JS。
-- **卸载**：同时删除当前目录和 `.previous-<id>`；插件私有存储 `.storage/<id>.json` 默认保留（清理选项仍属于 M2-05）。
+- **卸载**：同时删除当前目录和 `.previous-<id>`；插件私有存储 `.storage/<id>.json` 默认保留（P410 已补显式清理选项）。
 - **验证**：`cargo test --lib --no-default-features plugins::tests` **22/22**；`npm run build` 通过（main **878.21kB / gzip 290.97kB**，CSS **488.33kB / gzip 75.02kB**）；真实 dev WebView2 用临时 `codex.rollback-test` 跑完 v1 安装→启用/设置→v2 覆盖→回滚 v1→切回 v2→未确认降级被拒→确认降级成功→卸载清理，`state.json` 全程保留，测试插件和隐藏目录均已删除。
 - **边界**：只覆盖 `install_zip`；内置示例插件 `install_examples` 仍是直接覆盖，没有上一版。回滚不回滚插件私有存储格式。Windows 上旧面板占用文件时替换仍可能失败，但失败不会破坏当前版本和上一版。P401 时还没有签名、SHA256、更新检查和市场；P403 已补只读更新检查，P404 已补 ZIP 同目录 `.sha256` 校验。
 
@@ -511,5 +511,14 @@ P405 参考 VS Code Marketplace、Obsidian Community、Raycast、Chrome Web Stor
 - **前端**：下载期间按钮显示「正在下载并校验…」并禁用；成功后刷新列表、清空搜索/筛选、选中该插件，并提示「启用状态、权限和设置已保留，可回滚」；失败走现有行内错误提示。
 - **验证**：`plugins::tests` **32/32**（新增正常更新、坏 SHA、404、版本不匹配、非 HTTPS、无更高版本、不兼容和状态保留/回滚）；`npm run build` 通过。真实 dev WebView2 用 Cloudflare 快速隧道挂本地 HTTPS registry：1.0.0 → 1.0.1 只点一次更新完成，`state.json` 的启用/权限/设置保留；坏 SHA 显示明确错误且版本保持 1.0.0；回滚/切回均成功。截图 `shots/p409-update-available.png`、`p409-update-sha-fail.png`、`p409-update-notice.png`。
 - **边界**：首次安装仍要 ZIP/内置安装；没有签名、市场、评分和自动发布；registry 的 HTTPS 证书依赖宿主 rustls 根证书；测试用的 `http://127.0.0.1` 放行只在 `cfg(test)` 编译，release 不放行。只验 dev WebView2，未重打安装包。
+
+## 20. 安装体积与卸载清理（2026-12-09，P410）
+
+- **体积展示**：`PluginInfo` 新增 `sizeBytes` / `storageBytes`；`scan()` 递归统计插件安装目录（跳过符号链接，避免跟随到目录外）和 `.storage/<id>.json`。插件详情「维护与详细信息」显示「安装体积」「私有存储」，没有存储时显示「无」。
+- **卸载语义**：`PluginManager::uninstall(id, remove_storage)` 默认只删除插件目录、`.previous-<id>` 和 `state.json` 条目，保留私有存储；`remove_storage=true` 时才删除 `.storage/<id>.json`。Tauri 命令同步增加 `removeStorage` 参数，前端默认传 `false`。
+- **交互**：详情卸载区在存在私有存储时显示「同时删除私有存储（526 B）」复选框；勾选后确认按钮变为「确认卸载并清空数据」，未勾选保持「确认卸载」。成功提示分别说明「私有存储已删除 / 私有存储保留」。
+- **失败语义**：如果插件目录和 state 已处理完，但存储文件删除失败，错误文案明确写「插件已卸载，但私有存储清理失败」，并给出可手动删除的路径，避免把部分成功误报为整个卸载失败。
+- **验证**：`plugins::tests` **33/33**（新增默认保留、勾选清理两条路径）；`npm run build` 通过。真实 dev WebView2 用 `test.uninstall-clear` / `test.uninstall-keep` 两个临时插件各写入 526 B 存储：勾选后目录和 `.storage` 文件都消失；不勾选时目录消失、`.storage` 文件保留；详情体积显示 4 KB / 526 B。截图 `shots/p410-uninstall-volumes.png`、`p410-uninstall-confirm.png`。测试插件已清理，正式 5 个插件与常用页的正常存储未动。
+- **边界**：体积是 `scan()` 时的磁盘字节数，不包含 Windows 簇对齐/压缩差异，也不统计 `.previous-<id>` 备份；卸载不会自动清理同步或其他设备上的数据。真实安装包未重打。
 
 后续排期（四插件收口、剩余安装项、脚手架、签名与市场）见 [`PLUGIN_ROADMAP.md`](PLUGIN_ROADMAP.md)。

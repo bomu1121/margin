@@ -6890,3 +6890,12 @@ pm run build 通过（main **852.96 kB / gzip 281.94 kB**、CSS **456.26 kB / gz
 - **前端**：更新卡从「下载安装包」改为「更新到 vX」；下载期间显示「正在下载并校验…」，成功后刷新列表、清空搜索/筛选、选中该插件，提示启用状态/权限/设置已保留、可回滚；失败走行内错误。顶栏「从 ZIP 安装」保留为首次/离线入口。
 - **验证**：`cargo test --lib --no-default-features plugins::tests` **32/32**（正常更新、坏 SHA、404、版本不匹配、非 HTTPS、无更高版本、不兼容、状态保留/回滚）；`npm run build` 通过（main **895.21kB / gzip 295.45kB**，CSS **489.38kB / gzip 75.19kB**）。真实 dev WebView2 用 Cloudflare 快速隧道把本地 registry/ZIP 暴露成 HTTPS：1.0.0 → 1.0.1 只点一次，`state.json` 的启用、`notes:read` 授权和 `threshold=7` 全部保留；坏 SHA 显示「当前插件未改动」且版本仍为 1.0.0；回滚/切回成功。截图 `shots/p409-update-available.png`、`p409-update-sha-fail.png`、`p409-update-notice.png`；测试插件与临时隧道已清理。
 - **边界**：首次安装仍需 ZIP/内置安装；没有签名、市场、评分和自动发布；四个正式插件的 GitHub Release 仍未上传 `registry.json`，真实稳定地址目前仍 404，需发新版本后才会显示可更新。只验 dev WebView2，未重打安装包。
+
+2026-12-09 — P410 插件体积与卸载清理
+
+- **问题**：卸载一直只删插件目录和 state 条目，`.storage/<id>.json` 默认保留，但页面既不告诉用户存储有多大，也没有清理入口；用户想彻底删除时只能自己去 app data 找文件。
+- **后端**：`PluginInfo` 增加 `size_bytes` / `storage_bytes`；`path_size()` 递归统计插件目录并跳过符号链接，`scan()` 同时填入安装目录和 `.storage/<id>.json` 大小。`uninstall(id, remove_storage)` 默认保留存储，`remove_storage=true` 才删除；Tauri `plugins_uninstall` 增加 `removeStorage`。
+- **前端**：详情「维护与详细信息」显示「安装体积」「私有存储」；有存储时卸载区出现「同时删除私有存储（526 B）」复选框，勾选后确认按钮变为「确认卸载并清空数据」，成功提示区分「已删除 / 已保留」。
+- **失败语义**：目录与 state 处理完后若存储删除失败，返回「插件已卸载，但私有存储清理失败：…；可手动删除 <path>」，避免把部分成功说成整个卸载失败。
+- **验证**：`cargo test --lib --no-default-features plugins::tests` **33/33**；`npm run build` 通过（main 896.22 kB / gzip 295.65 kB，CSS 489.38 kB / gzip 75.19 kB）。真实 dev WebView2 建 `test.uninstall-clear` / `test.uninstall-keep`，各写 526 B：详情显示 4 KB / 526 B；勾选卸载后目录与存储文件均不存在；不勾选时目录不存在、存储仍在；最后清理测试数据。截图 `shots/p410-uninstall-volumes.png`、`p410-uninstall-confirm.png`。
+- **边界**：体积是逻辑字节数，不含 `.previous-<id>`、簇对齐和压缩差异；不清理同步/其他设备数据；只验 dev WebView2，未重打安装包。
