@@ -239,6 +239,35 @@ export function createMockPaneClient(options: MockPaneOptions = {}): MockPaneCli
     return clone(fixtureFor(capability, method, params)) as T
   }
 
+  const local = new Map<string, string>()
+
+  async function storageGet(key: string): Promise<string | null> {
+    if (typeof localStorage !== 'undefined') {
+      try {
+        const stored = localStorage.getItem(`wensu.mock.${key}`)
+        if (stored !== null) return stored
+      } catch {
+        // Fall through to the in-memory map.
+      }
+    }
+    return local.get(key) ?? null
+  }
+
+  async function storageSet(key: string, value: string): Promise<void> {
+    local.set(key, value)
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem(`wensu.mock.${key}`, value)
+      } catch {
+        // In-memory storage still works.
+      }
+    }
+  }
+
+  async function openBrowser(url: string): Promise<void> {
+    if (typeof window !== 'undefined') window.open(url, '_blank', 'noopener,noreferrer')
+  }
+
   return {
     ready: () => Promise.resolve(theme),
     markPainted: () => undefined,
@@ -254,6 +283,8 @@ export function createMockPaneClient(options: MockPaneOptions = {}): MockPaneCli
       active = next
       for (const handler of activeHandlers) handler(next)
     },
+    storage: { get: storageGet, set: storageSet },
+    browser: { open: openBrowser },
   }
 }
 

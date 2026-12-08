@@ -59,6 +59,11 @@ pane.setActive(false)
 assert.equal(active, false)
 stopActive()
 
+assert.equal(await pane.storage.get('missing'), null)
+await pane.storage.set('note', 'hello')
+assert.equal(await pane.storage.get('note'), 'hello')
+await pane.browser.open('https://example.com')
+
 await assert.rejects(pane.call('git.read', 'nope'), /mock 不支持/)
 
 fs.rmSync(outfile, { force: true })
