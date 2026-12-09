@@ -7301,3 +7301,11 @@ pm run install:local，宿主 iframe 改为 http://127.0.0.1:58717/groupferry.pa
 - **实现**：WeekPane 补 thin / 12% / 透明轨道 / 10px / 3px 透明边 / 999px 圆角 / 26% hover；CommonPages 统一 12%/26% 并补 content-box；GroupFerry 删除重复覆盖；ResourcePane 重新 install:local；新增 tools/audit-plugin-scrollbars.mjs 通过 CDP 审计插件 iframe。
 - **验证**：浅色五插件均为 thin + rgba(13,13,13,.12)，深色均为 thin + rgba(255,255,255,.12)；WeekPane .evidence-list 与 ResourcePane .rp-page gutter=10px；WeekPane / CommonPages / GroupFerry / ResourcePane / GitPane verify 通过（GitPane 需 YEBIAN_ROOT=D:\Develop\margin）。
 - **边界**：未 bump 插件版本，未重打 Release 或刷新市场索引；市场用户需等下一版发布。横向 tab 条仍显式隐藏。
+
+
+2026-12-10 — P461 群渡转发页空态与流程布局重做
+
+- **问题**：转发页空态左侧贴顶、右侧检查栏同时出现三行「—」、灰色检查清单和重复的禁用发送按钮；素材区、发送流程和目标栏的视觉权重接近，第一眼不知道先做什么。
+- **实现**：空态改用 `send-body is-empty` 居中工作区；素材区拆成左侧「新的一趟 / 把要转发的内容放进来」主操作和右侧装饰性素材篮预览，明确图片与文字的进入方式；三步发送流程改为底部横排流程条；无素材时检查栏只显示「还没有素材」，有内容后才出现条数、方式和目标，并删除检查栏内重复的发送按钮。目标群头像 24→26px、行高与选中态同步调整，补齐 1220 / 1080 / 820 / 680 / 520 响应式。
+- **验证**：`npm run verify` 通过（typecheck、6 个 sync availability 测试、7 个 avatar batching 测试、SDK 1.2.0 检查、build、verify）；`npm run install:local` 后真实宿主 iframe 复核浅色、深色、1000×760、760×720 和加入文字后的编辑态，测试文字与侧栏状态已还原。插件仓库提交 `1dd405d`，已推送 `main`。
+- **边界**：未 bump 插件版本，未重打 Release 或刷新市场索引；市场用户需等下一版发布。真实发送未执行。
