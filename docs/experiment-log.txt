@@ -6968,3 +6968,263 @@ pm run build 通过（main **852.96 kB / gzip 281.94 kB**、CSS **456.26 kB / gz
 - **修正**：删除 `src/components/PluginPaneBoot.vue`、workbench boot 导入、浮层和 paint/reveal/generation timer。iframe 直接显示；`pane:painted` 只调用 `markPanelMetricLoaded()`。保留宿主与 iframe 的中性背景，避免深色模式白闪。路由级四个 Boot 组件保留，用于插件列表元数据未就绪时的路由页，不是面板浮层。
 - **验证**：`npm run build` 通过（main 909.52kB / gzip 298.42kB，CSS 492.33kB / gzip 75.68kB）。真实 dev WebView2 1764×1100：四个面板 `.pane-boot` 均为 0，iframe 进入 DOM 约 1–7ms；CommonPages 约 80ms 出现真实布局；深色模式 0ms 中性深底、80ms 真实布局，无白闪。截图 `shots/p418-*` 仅本地验收。
 - **边界**：仍有 iframe 启动和插件自身首屏的极短过渡；插件首屏拉数据时应自己显示加载态。不是“零加载”，而是不再用通用假内容覆盖真实面板。
+
+2026-12-09 — P419 插件统一索引与市场安装
+
+- **问题**：P409 已能做 registry 一键更新，但首次安装仍要用户自己找 ZIP；四个插件也各自声明 registry，没有一个可浏览的入口。M4-01 要解决“普通用户不接触 ZIP 文件也能安装”。
+- **索引**：新增 catalog v1（`schemaVersion` / `generatedAt` / `plugins[]`）。Rust 拉取默认 HTTPS 索引，8s 超时、512 KiB 上限、UTF-8；校验 schemaVersion=1、重复 id、id/version/minAppVersion、HTTPS ZIP、64 位 SHA256、size、权限名、能力名、截图 URL。debug 构建可用 `WENSU_CATALOG_URL` 覆盖，release 强制默认地址。
+- **安装**：新增 `plugins_catalog` / `plugins_install_catalog`。市场安装先检查 minAppVersion 和已安装版本，再流式下载 ZIP、校验 SHA256 与实际 size、读取 ZIP 内 plugin.json 的 id/version，最后调用现有 `install_zip`；失败不替换当前版本，`.catalog-*.zip` 清理。
+- **前端**：插件页增加「已安装 / 市场」切换；市场列表复用 `.plugin-rail` / `.plugin-row`，详情展示版本、作者、许可证、来源域名、包大小、SHA256 短值、权限、能力、更新说明和安装状态。主按钮只有安装 / 更新 / 已安装 / 需更高文溯。顶部合计显示市场条目数，市场错误不阻塞已安装页。
+- **工具**：新增 `tools/build-catalog.mjs`，扫描 `--repos` 下含 `dist/registry.json` 的仓库，读取 `plugin/plugin.json` 与可选 `catalog.meta.json`，按 id 排序输出 `catalog.json`；缺 registry 的仓库跳过并打印原因，不重新打包。
+- **验证**：`cargo test --lib --no-default-features plugins::tests` **39/39**；`npm run build` 通过（main 920.52 kB / gzip 300.79 kB，CSS 492.33 kB / gzip 75.68 kB）。四个插件仓库 `npm run package` 后聚合得到 4 条索引（commonpages 0.2.0 / gitpane 0.2.0 / resourcepane 0.2.0 / weekpane 0.2.1）。真实 dev WebView2 用本地 catalog：市场显示 1 条，安装临时插件 5 → 6；索引改 0.2.0 后显示「可更新」，更新后 0.1.0 → 0.2.0 并保留状态；`.previous-test.market-smoke` 生成；卸载后插件数回到 5，目录、上一版和 state 条目清理。
+- **边界（P419 当时）**：M4-02 尚未开始，索引与 release 签名未强制校验，市场详情显示「未签名（开发期）」；该缺口已由 P420 补上。索引不缓存；评分、下载量、评论、远程截图未做。默认索引仓库还需要真实托管 `catalog.json`，四个插件也要在 P420 后签名发布；这两项已由 P423 完成。
+
+2026-12-09 — P420 插件 Ed25519 签名与安装来源
+
+- **问题**：P419 的市场链路只校验 SHA256、大小和 ZIP 清单，能证明下载完整，不能证明发布者身份；手动 ZIP 安装又允许未签名包，详情页无法区分“市场安装”和“手动安装”。
+- **签名**：新增 `src-tauri/src/plugin_signing.rs` 与 `ed25519-dalek`。release 签名覆盖固定域分隔字节串 `"wensu-plugin-v1\0" + id + "\0" + version + "\0" + sha256 + "\0" + minAppVersion`；索引签名覆盖 `catalog.json` 原始字节。标准 Base64，未知 keyId、撤销 key、非 64 字节和验证失败都拒绝。
+- **密钥环**：内置公钥 `wensu-plugins-2026`；私钥只在仓库外 `D:\Develop\wensu-keys`，不提交。新增 `tools/plugin-signing/generate-key.mjs`、`sign-release.mjs`、`verify-release.mjs`、`sign-catalog.mjs`、`verify-catalog.mjs`；`tools/build-catalog.mjs` 默认读取 `dist/<zip>.sig.json`，缺签名报错，`--allow-unsigned` 仅本地联调。
+- **市场**：`fetch_catalog_from` 先下载 `catalog.json.sig` 并验证原始字节；release 构建缺签名直接拒绝，debug 允许但 `verified=false`。`install_catalog_release` 在 SHA256/size 之后、ZIP 清单 id/version 之前强制验 release 签名；失败删临时文件且不替换当前版本。
+- **安装来源**：`PluginInfo` / `PluginState` 新增 `installSource` / `signatureKeyId` / `signatureVerified`。市场写 `catalog` + 已验证 key；手动 ZIP 写 `manual-zip` + 未签名；registry 写 `registry` + 未验签；内置写 `builtin`；回滚写 `rollback` + 未验证。旧状态为空，UI 显示「未记录」，不冒充已验证。已安装详情新增「安装来源」「安装签名」。
+- **验证**：`plugins::tests` **42/42**、`plugin_signing::tests` **6/6**；`npm run build` 通过（main 921.58kB / gzip 301.08kB，CSS 492.33kB / gzip 75.68kB）。本地签名索引 + 临时插件：市场显示已验证索引/发布签名，安装 0.1.0、更新 0.2.0 并保留启用状态、卸载回 5 个插件；CLI 改 1 字节、改版本号、换错公钥均失败。
+- **边界**：市场收口已由 P421 验收，真实托管已由 P423 补齐；release 资产不发布 `.sig.json`，市场只依赖 catalog 内联签名；旧 registry 一键更新仍只验 SHA256；手动 ZIP 仍允许未签名安装，只做标记；索引不缓存；无评分、下载量、评论、远程截图。
+
+2026-12-09 — P421 插件市场收口验收
+
+- **目的**：P419 已能安装、P420 已能验签，但市场还缺离线/404/坏索引/不兼容等真实状态和窄屏验收；本轮不改安装协议，只把展示与错误边界收口。
+- **验证方式**：debug 宿主用 `WENSU_CATALOG_URL=http://127.0.0.1:3950/catalog.json` + 本地签名 catalog；通过 CDP 驱动真实 WebView2。
+- **状态**：市场首屏、搜索（`zzz` 过滤为空、清空恢复）、空索引、服务离线、HTTP 404、`schemaVersion 2` 坏索引、`minAppVersion 99.0.0` 不兼容、安装/更新/已安装主状态均实测；错误就地显示并可重试。
+- **响应式/主题**：1440/1100/960/700/480 × 浅色/深色共 10 组，`documentElement.scrollWidth == innerWidth` 且 `body.scrollWidth == innerWidth`，无横向溢出；截图 `shots/m4-market-{light,dark}-<width>.png` 和 `shots/m4-market-state-*.png` 仅本地验收。
+- **状态保持**：市场搜索词在「已安装 / 市场」切换后保留；清空后列表恢复。分类筛选只有单个测试条目，未覆盖多分类排序。
+- **边界**：评分、下载量、评论、审核、远程截图未做；真实索引与四插件线上签名已由 P423 发布；索引不缓存。
+
+2026-12-09 — P422 面板崩溃恢复
+
+- **问题**：工作台面板是跨域 iframe，插件脚本报错、首帧卡住或 iframe 加载失败时，宿主只显示中性底色，用户看不出是插件坏了还是还在加载；原有 25s 超时只给错误文案，没有自动恢复。
+- **实现**：`PluginPanelHost` 统一恢复函数处理 iframe `error` 和 25s 加载超时，先自动重载一次；iframe `load` 后启动 12s 握手看门狗，收到 `pane:ready` / `pane:painted` / 任一 `pane:rpc` 即视为存活。没有握手就自动重载一次；第二次仍失败只显示非阻塞提示和「重新加载」，不覆盖可能仍在渲染的旧插件页面。
+- **验证**：`npm run build` 通过（main 921.58kB / gzip 301.08kB，CSS 492.33kB / gzip 75.68kB）。真实 dev WebView2 在 `/gitpane`、`/common`、`/weekpane` 各等 14s，均无恢复提示。临时把已安装 GitPane 的 `site/index.html` 换成不发握手的空白页：第一次看门狗后显示「GitPane 面板没有响应，正在自动重新加载…」，第二次显示「GitPane 面板没有报告首帧。如果页面空白，请重新加载。」和按钮，`error` 始终为空；还原原始 `index.html`（SHA256 `B247466C…`）并点击按钮后，提示与错误清零，iframe 数始终为 1。
+- **边界**：跨域 iframe 不能读 DOM，白屏判断只覆盖“加载后没有握手”，无法发现已握手后的静默卡死；没有插件侧心跳、未捕获异常上报或独立进程崩溃恢复；加载错误/超时路径已接入同一恢复函数，但未单独构造坏站点验收。
+
+2026-12-09 — P423 插件市场真实索引托管
+
+- **问题**：P419–P422 已把市场、验签和面板恢复做完，但默认索引用的是尚未上线的 `raw.githubusercontent.com` 地址；四个插件只有本地重建包的签名，线上 release 没有可被市场验证的签名。
+- **索引仓库**：公开仓库 `https://github.com/bomu1121/wensu-plugins` 已上线，`main` 提交 `d6aaec6`（catalog v1）和 `5ac698e`（jsDelivr 默认地址与缓存说明）；包含 `catalog.json` 5226 B、`catalog.json.sig` 139 B 和 README。索引签名 keyId `wensu-plugins-2026`。
+- **默认地址**：宿主改用 `https://cdn.jsdelivr.net/gh/bomu1121/wensu-plugins@main/catalog.json`。GitHub raw 仍是规范源，jsDelivr 只做镜像；索引签名继续覆盖原始字节。jsDelivr 分支缓存默认约 12 小时，更新后要 purge `catalog.json` 和 `catalog.json.sig`。
+- **发布字节**：不覆盖 GitPane / ResourcePane 的旧 `v0.2.0` release；下载四个线上 ZIP，核对包内 `plugin.json` 的 id/version 后按真实字节重签。commonpages `v0.2.0` 与 weekpane `v0.2.1` 补齐 tag 和 GitHub Release。签名内联在 catalog，release 资产不需要 `.sig.json`。
+- **网络**：`src-tauri/Cargo.toml` 的 `reqwest` 增加 `system-proxy`，索引与插件包下载使用 Windows 系统代理。
+- **验证**：jsDelivr catalog 与本地字节一致，`catalog.json.sig` 可取回并验签；四个线上 ZIP 的 release 签名 4/4 通过；`plugins::tests` **42/42**、`plugin_signing::tests` **6/6**。真实 dev WebView2 不设置 `WENSU_CATALOG_URL`，默认 jsDelivr 地址显示 4 个插件，索引签名「已验证」，四个插件发布签名均为 `wensu-plugins-2026（已验证）`；刷新市场无 4xx/5xx 和 JS 异常。
+- **边界**：发布仍依赖 `D:\Develop\wensu-keys` 的本机私钥手工签署，未接 CI 自动签名；没有在已有安装用户上执行覆盖安装/卸载（避免破坏本机插件状态），但四个线上包已通过代理下载、核大小/SHA256 并验签；评分、下载量、评论、审核、远程截图和索引缓存仍未实现。
+
+2026-12-09 — P424 能力调用审计
+
+- **问题**：市场、验签和面板恢复已有，但用户仍无法在宿主里确认“某个插件到底调用了哪个能力、用了多久、失败在哪一步”；插件出问题时只能看插件自己的界面或宿主日志。
+- **实现**：`PluginManager` 新增进程内 `VecDeque` 审计环，容量 200 条，默认查最近 50 条、最新在前；记录插件 id、能力、方法、耗时、成功/失败和错误文本（≤500 字符），重启即清空。新增 `plugin_audit_record` / `plugin_audit_recent` / `plugin_audit_clear` 三个命令，支持按插件过滤和清空。
+- **前端覆盖**：`PluginPanelHost` 在统一能力 RPC 的成功、后端失败、插件未启用、权限不足、未知方法、重复调用 id、取消/超时、未声明能力分支各写一条审计；`recordPaneAudit` 吞掉写入错误，审计失败不影响插件调用。插件详情「维护与详细信息」新增「能力调用审计」，显示成功/失败、能力、方法、耗时、时间、错误，支持刷新和按当前插件清空。
+- **验证**：`cargo test --lib --no-default-features plugins::tests` **43/43**（新增环形缓冲上限、最新在前、按插件过滤、清空用例）；`npx vue-tsc -b`、`npm run build` 通过（main **923.93kB / gzip 301.83kB**，CSS **492.33kB / gzip 75.68kB**）。真实 dev WebView2：打开 `/gitpane` 触发 `git.read` 的 `status`/`summary`，`/plugins` 的 GitPane 详情出现 4 条真实记录；点「清空」后列表立即为空，再打开 GitPane 后重新出现 2 条；审计区在 1440/960/700/480 四档 `scrollWidth == clientWidth`，无横向溢出；短时运行时监听只有 dev server 的 `favicon.ico` 404。
+- **边界**：只覆盖走统一能力注册表的 `workbench` 面板 RPC；旧 GitPane / WeekPane legacy 直连分支、Worker 命令和 storage/browser helper 尚未审计。审计只在内存，不落盘、不跨重启，不是防篡改安全日志；没有导出、筛选、保留策略、插件侧自报事件或独立进程归因。
+
+2026-12-09 — P425 权限细化：笔记分档、联网白名单与一次性授权
+
+- **问题**：`notes:read` 一旦授予就能读整个笔记库；面板又能直接访问任意网络，插件安装时的“读取笔记/联网”权限没有更细的边界。
+- **笔记分档**：新增 `notes:read:current`（只能读当前打开的笔记，跨笔记直接拒绝）和 `notes:read:all`（可读任意笔记，但读当前笔记以外的内容时弹一次“仅允许这一次”）；旧 `notes:read` 保留为 all 的兼容别名。确认框挂在应用根节点，队列逐个询问，只对当次 `margin.notes.read` 有效，不写入 `state.json`，拒绝后不返回正文。
+- **联网白名单**：新增 `network:<host>`、`network:*.example.com`、`network:*`；Rust 校验拒绝 IP、`localhost`、`.local` / `.internal`、scheme、端口和路径，`permissions` 最多 16 项。`plugin_site` 按插件 `plugin.json` 为站点响应加 CSP：未声明联网时 `connect-src 'self'`；声明后只放行对应 `https/wss` 连接、图片和媒体；`script-src 'self'` 继续拦截远程脚本。
+- **内置插件**：`jiangshan.atlas` 升到 **1.0.15**，权限从 `notes:read` 收窄为 `notes:read:current`；已安装旧版不会被静默改权限，手动“安装内置插件”升级后按权限变更流程重新授权。
+- **验证**：`cargo test --lib --no-default-features plugin` **53/53**（新增域名校验、CSP 默认/放行、内置插件升级用例）；`npx vue-tsc -b`、`npm run build` 通过（main **926.18kB / gzip 302.77kB**，CSS **492.33kB / gzip 75.68kB**）。真实 dev WebView2：跨笔记读取第一次弹“允许读取另一篇笔记？”，拒绝返回“用户拒绝了一次性读取这篇笔记”，允许返回正文；`notes:read:current` 读其他笔记直接报“插件只有读取当前笔记的权限”，不弹框。四个正式面板在 CSP 下正常渲染；GitPane 面板 `fetch('https://example.com')` 被拦截，临时插件声明 `network:example.com` 后同域名 `no-cors` 请求放行、`api.github.com` 被 CSP 拦截并产生明确违规日志。临时测试插件、状态和脚本已清理。
+- **边界**：一次性授权只覆盖命令插件跨笔记读取；`browser:open`、命令写操作和面板能力仍按安装时授权。CSP 不限制整页跳转（浏览器没有可用的 `navigate-to`），恶意面板仍可能把数据拼进 URL 导航；命令 Worker 本来就完全禁网，`network:` 只作用于面板站点；没有按域名的运行时“允许一次”提示，未声明域名直接拒绝。
+
+2026-12-09 — P426 单插件进程归因评估（M4-07，仅评估）
+
+- **问题**：`/metrics` 的插件影响数据依赖“最忙 renderer”和面板会话，但所有插件站点都由同一个 loopback 端口提供、同源同 site，WebView2 把多个 iframe 放进同一个 renderer；并行打开面板时，A 的 CPU 可能记到 B 的会话上，无法回答“这个插件占了多少”。
+- **方法**：新增 `tools/probe-plugin-attribution.mjs`，通过 CDP `SystemInfo.getProcessInfo` 统计 renderer 进程，给每个 iframe target 开 `Performance.enable`，只在一个插件里跑 1.5s 忙循环，对比各 target 的 `TaskDuration` / `ScriptDuration` / `JSHeapUsedSize`；另注入跨站和随机 `*.localhost` iframe，验证 site 隔离与每 renderer 的内存成本。
+- **同源结果**：GitPane / WeekPane / ResourcePane 三个 target，忙循环只跑 GitPane，三个 target 的 `TaskDuration` 增量分别 **1502.0 / 1501.9 / 1501.8ms**、`ScriptDuration` 都是 0、JS heap 都是 **4.64MiB**；`SystemInfo` 只有应用 UI + 插件群 2 个 renderer。`Performance.getMetrics` 返回的是进程级指标，按 target 读不能拆开同进程 iframe。
+- **独立 site 结果**：注入 `https://example.com/` 后 renderer **+1**；注入 `<随机>.localhost:<sitePort>` 后两个插件站点都加载成功，忙 target `TaskDuration` **+1201ms**、闲 target **0ms**，说明 `*.localhost` 子域被当成不同 site，各自进入独立 renderer，此时按 target 的 CPU/堆可代表该插件。
+- **内存成本**：再注入 3 个不同子域的 GitPane 面板，新增 renderer 私有内存 **26.4 / 23.7 / 23.8MiB**、工作集 **60.9 / 58.2 / 58.3MiB**；约每插件 **+24MiB 私有 / +58MiB 工作集**（1.7MB 站点、空闲状态）。四个插件全部独立粗算多占 **70–100MiB 私有 / 170–230MiB 工作集**。
+- **生产路径**：renderer 命令行只有 `--user-data-dir` / `--webview-exe-name` 等通用参数，没有站点 origin 或插件 id；生产 WebView2 默认不开远程调试，常开 `--remote-debugging-port` 等于把可控制 WebView 的入口暴露给本机任意进程。因此只能做“面板打开时对比 renderer PID 集合，把唯一新增 PID 归给本次会话”，多新增或无新增时明确标记“无法唯一归因”，回退共享口径。
+- **结论**：保持共享 renderer 作为默认和回退口径；若确实需要按插件归因，推荐分三步：先把站点 origin 定为 `http://<plugin-id>.localhost:<sitePort>/site/...`，再给面板会话记录新增 PID（需要 DB 迁移），最后按 PID 取 CPU/内存增量并给用户独立归因开关。不建议为归因上 sidecar 或 WASM：面板是 HTML 应用，WASM 解决不了 DOM，sidecar 等于重做渲染层。
+- **验证/清理**：探针与评估文档 [`PLUGIN_ATTRIBUTION_EVAL.md`](PLUGIN_ATTRIBUTION_EVAL.md) 已落盘；本轮没有改 `plugin_site` 站点 URL、面板会话 schema 或 `/metrics`，`/metrics` 仍是共享口径；临时 iframe 和测试站点已随 dev 实例关闭清理。
+- **边界**：只测 Windows 11 + WebView2 158.0.4370.61 + dev 构建；忙循环是合成负载，`TaskDuration` 不等于 CPU 总量；内存是空闲面板进程快照，含共享 V8/Blink 基础开销，不能线性外推到大插件或长时间运行；PID 差分在同时打开多个插件时天然有歧义。
+
+2026-12-09 — P427 插件面板切换抖动修复
+
+- **现象**：从 `/note` 切到 `/metrics`、`/common`、`/gitpane`、`/weekpane` 时，主区域宽度在约 220ms 内从 **1271px** 分多段撑到 **1608px**，面包屑、品牌和标题栏右侧同步产生 layout shift；dev 控制台同时持续出现 `ResizeObserver loop completed with undelivered notifications`。
+- **根因**：`.shell-body` 的全局 `transition: grid-template-columns` 把“路由改变第三列是否包含侧栏”误当成折叠/展开手势，逐帧推动主区域；视觉块桥接层每次 `MutationObserver` 扫描都会重建 `ResizeObserver`，并在回调里直接写 iframe 高度，形成观察尺寸与改尺寸的循环。
+- **修复**：`route.fullPath` 变化时给 `.shell-app` 增加两帧 `is-route-switching`，仅该窗口内禁用 `.shell-body` 的轨道过渡，手动 `Ctrl+B` 与拖拽仍保留原动画；视觉块按 `frame + document` 幂等绑定 observer，清理脱离 DOM 的 frame，把观察回调合并到下一 `requestAnimationFrame` 测量，并且只在高度/溢出真的变化时写 DOM。
+- **验证**：`tools/probe-panel-jitter.mjs /note /metrics /note /common /note /gitpane /note /weekpane /note` 中四个插件页 `mainWidths` 都只有一个值 **1608px**、`mainWidthChanges=0`、`resizeObserverErrors=0`；`/note` 返回时仍有 1 次右栏展开的观察器提示，这是 280ms 设计动画，不是主区域回弹。`verify-shell` **58/59**，唯一失败是既有用例在 `location.hash` 变化的同一 tick 检查 `.common-view`，组件随后正常渲染；`npx vue-tsc -b`、`npm run build` 通过（main **926.89kB / gzip 302.96kB**，CSS **492.38kB / gzip 75.70kB**）。
+- **边界**：本轮消除路由驱动的宽度回弹与插件页 `ResizeObserver` 刷屏，没有改 `/note` 首次载入时右栏展开的 280ms 设计动画；只验 dev WebView2，未重打安装包。
+
+2026-12-09 — P428 常用页与周报首帧去白屏
+
+- **现象**：进入 `/common` 时先出现多帧白底，再闪出骨架，最后才换成收藏列表；周报纸张首次出现时整张发白并向上浮动约 5px，红框区域的标题、指标和正文一起抖动。
+- **常用页根因**：插件嵌入模式在 `main.tsx` 固定等待 120ms 才读取收藏，读取期间 `App` 只能渲染 `cp-skeleton`；同时宿主 `/common` 每次进入都重建 iframe，启动骨架与真实插件的几何也不一致，形成“白底 → 骨架 → 真页面”的三段跳。
+- **周报根因**：`weekpane/src/styles.css` 的 `.paper` 绑定了 240ms `paperIn` 动画，关键帧从 `opacity: 0; translateY(5px)` 开始，因此报告纸张的首帧必然不可见并上浮。
+- **修复**：commonpages 导出 `loadBookmarks`，嵌入模式先读完收藏再以 `initialBookmarks` 首次 `render`，`App` 直接跳过 loading；工作台 `/common` 首次进入后常驻挂载（`v-show`），`PluginPanelHost` 转发 `pane:painted`，`CommonPagesPaneView` 在 painted 前覆盖与真实插件同几何的专用骨架，4 秒兜底撤除；周报删除 `.paper` 动画和 `@keyframes paperIn`。
+- **验证**：`npx vue-tsc -b`、主仓 `npm run build` 通过；commonpages `npm run verify` 通过（JS **31.25kB / gzip 12.12kB**，CSS **11.22kB / gzip 2.69kB**）；weekpane `npm run verify` 通过（SDK 检查 ok，JS **49.74kB / gzip 18.17kB**，CSS **27.55kB / gzip 6.07kB**）；两仓均已 `npm run install:local`。逐帧截图 `shots/common-after-boot-frames/` 共 11 帧，首帧即为同尺寸骨架，无白底空档；`shots/weekpane-after-fix-frames/` 共 21 帧，纸张直接完整出现，无淡入/上浮帧。返回 `/common` 后 `sameSrc=true`、DOM marker 保留，iframe 未重建。`probe-panel-jitter` 中 `/common`、`/weekpane` 均 `mainWidthChanges=0`、`resizeObserverErrors=0`；`verify-shell` **59/59**。
+- **边界**：本轮未重测常用页添加/编辑/删除交互；未重打安装包；`/note` 返回时仍有右栏 280ms 展开造成的一次 layout shift/观察器提示，这是既有设计动画，不是插件页回弹。
+
+2026-12-09 — P429 ResourcePane 滚动条越界
+
+- **现象**：`/metrics` 右侧滚动条和页面底部超出内容区，滚到底仍有一部分内容/内边距不可见；滚动条也比宿主其他面板更粗、更显眼。
+- **根因**：ResourcePane 的 `.rp-page` 同时使用 `height: 100%` 和上下 padding，但没有 `box-sizing: border-box`。1186px 的 iframe 里，滚动容器实际变成 `1186 + 24 + 52 = 1262px`，超出部分被 `body { overflow: hidden }` 裁掉，滚动条轨道也随之越界。插件也没有声明滚动条样式，所以用了 WebView 默认外观。
+- **修复**：`.rp-page` 增加 `box-sizing: border-box` 和 `scrollbar-gutter: stable`；全局滚动条改为宿主同款细条：`scrollbar-width: thin`、10px WebKit 轨道、透明 track、宿主 `--scrollbar-thumb` / `--scrollbar-thumb-hover` token。
+- **验证**：`npm run verify` 通过（SDK 1.2.0，JS **34.98kB / gzip 12.91kB**，CSS **9.34kB / gzip 2.27kB**）；`npm run install:local` 后 dev 实测 `.rp-page` 与 iframe 同为 **1607×1186**，`scrollWidth/clientWidth=1597`、滚动条宽 **10px**；滚到底 `scrollTop=max=5187`，最后内容底边距 **62.17px**；`/note → /metrics` `resizeObserverErrors=0`。截图 `shots/resourcepane-scrollbar-fix.png`。
+- **边界**：只改 ResourcePane 插件样式和 changelog；未改宿主面板框架；未重打主应用安装包。
+
+2026-12-09 — P430 笔记侧栏切换抖动
+
+- **现象**：从插件页、设置或制作台切回 `/note` 时，左侧笔记树整体抖动一下：行内容闪变，滚动位置像被重新定位，随后才稳定。
+- **根因**：`LibrarySidebar` 用 `v-if="hasSidebar"` 挂载，离开笔记路由就整棵卸载。返回时首个任务里虚拟树窗口重新 patch，实测 1.2 秒内 `.tree-window` 有 **1070 次 childList 变更**（其中 100ms 内完成），随后 `revealActiveNote()` 再滚动到当前笔记；同时 `>760px` 媒体查询里的 `.shell-sidebar-inner` 会重放 140ms 淡入 + 12px 位移。三者叠加就是整列抖动。
+- **修复**：笔记树首次进入后常驻（`librarySidebarMounted` + `v-show`），插件/设置路由只隐藏不卸载；`LibrarySidebar` 新增 `active` prop，隐藏时跳过全局快捷键、`yb-focus-search` / `yb-reveal-folder` / `yb-new-note` / `yb-new-folder` 和 `revealActiveNote`；ResizeObserver 忽略 `clientHeight=0`，保留最后一次真实视口；`.shell-app.is-route-switching` 期间同时禁用 `.shell-sidebar` 与 `.shell-sidebar-inner` 的过渡。
+- **验证**：`/common`、`/studio`、`/settings`、`/plugins` 分别往返 `/note`，`.tree-window` 变更 **0**，`.side-scroll` 滚动位置保持 **1200px**，可见行数保持 **69**；侧栏 inner 返回时只观察到 `opacity=1 / visibility=visible / transform=none` 一种状态。`verify-shell` **59/59**；`npx vue-tsc -b`、`npm run build` 通过（main **927.06kB / gzip 302.51kB**，CSS **492.48kB / gzip 75.71kB**）。截图 `shots/note-sidebar-persist.png`。
+- **边界**：冷启动首次进入 `/note` 仍有一次挂载；`Ctrl+B`、拖拽调宽的手动动画未改；未重打安装包。
+
+2026-12-09 — P431 常用页视觉重做
+
+- **现象**：常用页只有一条收藏时，整页仍像一张未完成的空白表：字号 8.5–10.5px、通栏 42px 细行、最近打开与分组重复展示同一条，分组没有颜色或层级。
+- **参考**：Arc / Raindrop 的启动页卡片货架（分组标题 + 卡片网格 + 域名标记）、Linear / Raycast 的安静导航栏（单色、计数、一个强调色）。所有颜色继续走宿主 `--shell-*` / `--scrollbar-*` token，不引入插件自有主题。
+- **改动**：收藏项从行改为 96px 卡片，网格按可用宽度 1–4 列自适应；卡片含分组色点/首字标、两行标题、域名/路径与最近打开时间，hover 出现编辑/删除/打开浮层；最近打开改为 44px 快捷条且至少 2 条才显示；分组栏加色点与计数；字号整体提升到 10–13px；编辑表单、空态、骨架同步放大。宿主 `CommonPagesBoot` 同步到 64px 头、212px 分组栏、96px 卡片几何。
+- **验证**：commonpages `npm run verify` 通过（JS **32.34kB / gzip 12.50kB**，CSS **15.16kB / gzip 3.45kB**）；宿主 `npx vue-tsc -b`、`npm run build` 通过（main **927.13kB / gzip 302.51kB**，CSS **492.48kB / gzip 75.71kB**）；`verify-shell` **59/59**；`probe-panel-jitter /note /common /note` 中 `/common` `mainWidthChanges=0`、`resizeObserverErrors=0`。真实 dev：15 条数据 4 列正常、最近打开 5 条、分组 4 个；121 条数据只渲染 49–80 张卡片，滚到底 `scrollTop=max=2668`；编辑、添加、删除、hover 浮层均回归通过。截图 `shots/common-redesign-final.png`、`common-redesign-many.png`、`common-redesign-deep.png`、`common-redesign-hover.png`。测试数据已恢复为 1 条真实收藏。
+- **边界**：单条收藏时右侧空白来自内容量，不是布局缺失；只验浅色，深色仅按 token/`data-mode` 规则实现；未重打安装包。
+
+2026-12-09 — P432 四个插件首帧统一
+
+- **现象**：首次进入常用页、GitPane、WeekPane、资源页时，会先闪一下各自的黑底或 loading，再出现内容；浅色主题下最明显，深色系统时黑帧更明显。
+- **根因**：插件 `index.html` 在 CSS 和宿主主题消息之前就渲染。CommonPages/GitPane 按 `prefers-color-scheme` 猜模式，WeekPane/ResourcePane 没有同步主题，系统深色而应用浅色时先画 `#0d0d0d`/深色底；同时 GitPane/WeekPane/ResourcePane 在 plugin 清单刚解析、iframe 还没首帧时就撤掉宿主骨架，于是出现“宿主骨架 → 插件自己的 loading → 内容”两次切换。
+- **修复**：四个 `index.html` 使用同一段 critical 脚本，从 URL 读取 `theme` / `mode` / `bg`，在样式表之前设置 `data-theme`、`data-mode`、`color-scheme` 和底色；`PluginPanelHost.buildUrl()` 传入 `bg=--shell-surface`，主题消息到达后再用真实 token 覆盖。四个入口都在 `painted` 握手后才撤 overlay，12 秒兜底；GitPane 等仓库和状态就绪、ResourcePane 等首份 snapshot 就绪后才报告 painted。四个骨架统一 `plugin-boot-shimmer` 和 overlay `pointer-events:none`。
+- **验证**：四个插件 typecheck/build 通过；commonpages `npm run verify` 通过（JS **32.78kB / gzip 12.71kB**，CSS **15.16kB / gzip 3.45kB**）；weekpane/resourcepane/gitpane `sdk:check` 均为 SDK 1.2.0 / `4e20c9984765`；宿主 `npx vue-tsc -b`、`npm run build` 通过（main **928.35kB / gzip 302.06kB**，CSS **492.50kB / gzip 75.65kB**）；`verify-shell` **59/59**。dev 首帧采样骨架覆盖到：`/common` **193ms**、`/gitpane` **223ms**、`/weekpane` **474ms**、`/metrics` **180ms**；四页均无黑帧和骨架断档。资源页首次进入后常驻，`/note ↔ /metrics` 往返时同一 iframe 节点、同一 URL、`load=0`、无骨架重现；首进到骨架撤下约 **281ms**。CommonPages iframe URL 含 `theme=neutral&mode=light&bg=%23ffffff`，文档内联底色实测 `rgb(255,255,255)`；深色模式 `/common` 首帧同样无黑屏。截图 `shots/first-paint/`。
+- **抖动**：`probe-panel-jitter /note /metrics /note /common /note` 所有路由 `mainWidthChanges=0`；`/metrics`、`/common` `resizeObserverErrors=0`；回到 `/note` 仍有 P427 已登记的右栏 280ms 展开观察器提示。
+- **边界**：`src-tauri/src/groupferry/data.rs` 的编译错误是工作区既有未完成改动，本轮未改；验证使用 13:46 的 dev 二进制加载 Vite，未重打安装包。`verify-shell` 测量时 dev 窗口被系统最小化会只剩 96×13 布局视口并造成 0 高度假失败，本次用窗口保活后在 1660×1080 视口复测通过。
+
+2026-12-09 — P433 群渡迁移为文溯业务插件
+
+- **迁移范围**：`https://gitee.com/turtle-of-the-moon/group-ferry.git` 原来是 FastAPI 控制台 + React 前端 + Python 微信执行端。现在控制台数据层进入宿主 Rust `src-tauri/src/groupferry/`（SQLite、素材/图片/草稿/目标群/批次状态机、过程记录、拾图、480px JPEG 缩略图与感知哈希、回环 HTTP + `X-Agent-Token`），面板改成独立仓库 `D:\Develop\groupferry-pane` 的 `groupferry.pane` 0.1.0（`context: workbench`，能力 `groupferry.read/write/runner`，权限另有 `storage:readwrite`，dev 端口 3946）。宿主新增 `groupferry_rpc` 命令与 `groupferry:*` 权限/能力；前端图片列表只取缩略图，弹窗再按 asset id 取原图。草稿篮、选群和已折叠批次改走宿主按插件隔离的 `pane.storage`，不再用 iframe 的 `localStorage`。Python 执行端只保留领任务所需源码，放在插件 `runner/`，通过 `127.0.0.1` claim/heartbeat/progress/complete/harvest。
+- **发送安全**：转发页显式分成「演练 / 真实」两档，默认演练；真实档要求面板 `allow_live_send` 总开关和执行端 `-Mode live -ConfirmLive` 同时打开。`allow_live_send` 默认关闭，本轮没有向任何真实微信群发送。
+- **验证**：`cargo test --lib groupferry` **7/7**（宿主测试 exe 需 comctl32 v6 manifest；本轮用 SDK `mt.exe` 给测试 exe 注入后直接运行，未改 `build.rs`）；插件 `npm run verify` 通过，JS **318.74kB / gzip 96.69kB**，CSS **142.27kB / gzip 23.42kB**；宿主 `cargo build --no-default-features`、`npm run build` 通过（main **931.51kB / gzip 302.57kB**）。真实 dev WebView2：`/plugins` 启用并授权三项业务权限与 `storage:readwrite`，面板可打开，浅/深主题跟随宿主；模拟执行端在线时文本批次约 **2s**、21KB PNG 图片批次约 **1s**，记录页回读 **9 条**过程事件；列表请求到 **480×315** JPEG 缩略图，上传原图仅 21KB。草稿篮写入 `.storage/groupferry.pane.json`，iframe 重载后仍保留，重载监听无异常；测试草稿和冒烟群/批次已清理。截图 `shots/groupferry-dev-panel.png`、`shots/groupferry-host-smoke.png`、`shots/groupferry-host-smoke-dark.png`（前两张早于「演练/真实」开关，最终布局以 `groupferry-dev-panel.png` 为准）。
+- **边界**：真实微信截图、OCR、剪贴板和鼠标键盘仍在 Python，没有迁进 Rust；`pywin32` / `rapidocr-onnxruntime` 未安装，live 探针未跑；本地微信群库同步（`syncGroups` / `wechatLocal`）仍返回 `disabled`，不是 bug；插件仓库已在本地 `git init -b main`，按「构建 / 面板 / 执行端 / 文档」分成 4 个 commit，远端指向 `https://github.com/bomu1121/groupferry.git`，`plugin.json` 的 `repository` / `registry` 已补齐，GitHub 空仓库待用户创建后推送；`assetsData` 仍一次性返回全部缩略图，图片 base64 在 30MB/24 张上限下仍会放大内存；`pane.storage` 总量上限 1 MiB，草稿篮只保存 asset id 和 trimmed URL，不保存 base64；面板仍是 iframe + postMessage，未做 sidecar 归因。
+
+2026-12-09 — P435 群渡发布到 GitHub 与签名插件市场
+
+- **仓库**：`https://github.com/bomu1121/groupferry` 已建并推送 `main`，4 个分层 commit：构建/发布配置、面板、执行端、文档。`plugin.json` 的 `repository` 和 `registry` 指向该仓库；补了 `LICENSE`、`.gitattributes`、`AGENTS.md`、`CONTRIBUTING.md`、`CHANGELOG.md`、CI 与 Release 工作流。
+- **Release**：推送标签 `v0.1.0` 后 CI 与 Release 均成功；Release 资产为 `groupferry.pane-0.1.0.zip`（**3,264,714 B**，SHA256 `e306d47f7acf…3ae2`）、`.sha256` 和 `registry.json`。按规范以线上 ZIP 实际字节重签 release，而不是本地重建产物。
+- **市场索引**：`wensu-plugins` 的 `catalog.json` 增量追加 `groupferry.pane` 0.1.0，保留原有 4 个插件条目不变；用本机 `wensu-plugins-2026` 私钥重签 `catalog.json.sig`。`raw.githubusercontent.com` 与 jsDelivr 拉回的索引都通过 `verify-catalog`，索引里的 release 签名通过 `verify-release`。已 purge jsDelivr 两个文件。
+- **市场安装验收**：真实 dev WebView2 从签名市场安装群渡：详情显示「索引签名 已验证」「发布签名 wensu-plugins-2026（已验证）」；先卸载本地安装（7→6），再从市场安装，约 **4.0s** 完成并回到 7 个插件；启用后工作区 iframe 正常打开，深色主题跟随宿主，默认仍是「演练」。截图 `shots/groupferry-market-install.png`。
+- **边界**：市场条目的 `publishedAt` 取 GitHub Release 时间（`2026-12-09T06:53:33Z`），`changelog` / `screenshots` 为空；补 `publishedAt` 的提交在测量时 jsDelivr 仍返回上一版缓存（签名有效、内容只差这个字段，待 TTL 到期刷新）；ZIP 含 4 种字体（约 3.1 MB），首版不做按需裁剪；其余 4 个插件的本地 `dist/registry.json` 仍是 CI 前旧哈希，所以没有整体重建 catalog，只做增量追加，避免回退线上条目；真实微信仍未发送。
+
+2026-12-09 — P434 打包台私有插件
+
+- **范围**：新增独立仓库 `D:\Develop\packrunner` 的 `packrunner.workbench` 0.1.0。宿主新增窄能力 `pack.read`（`projects` / `branches`）和 `pack.run`（`switchBranch` / `build` / `cancel` / `openOutput`），以及 Tauri `packrunner_rpc` / `packrunner_cancel` 和 `packrunner-progress` 事件；左侧轨道增加「打包」入口和 `Ctrl+9`。
+- **固定项目与 Node**：管理端 `data-element-admin-web`、算力端 `data-element-computing-web` 各硬编码 `build:test`、`build:test-193`、`build:prod-193`、`build:prod`、`build:prod-187`。管理端固定 Node **16.20.2**（等价原来的 `node16 npm run ...`），算力端固定 **22.12.0**（项目 `.nvmrc`）；宿主把 `D:\Develop\nvm\v<version>` 临时放到构建子进程 `PATH` 前，不执行 `nvm use`。不在面板里接受任意路径、任意脚本或自定义命令。
+- **构建前清理**：默认开启。管理端 `test-193` 直接运行项目已有的 `build:test-193:clean`，实际是 `rimraf node_modules/.cache dist/test && npm run build:test-193`；原因是 Webpack 使用 HardSource 缓存，且该环境输出到 `dist/test`，需要先清缓存和旧产物。其他管理端预设由宿主只删除本次目标环境、保留 `node_modules/.cache`（项目 `vue.config.js` 已按构建命令隔离 HardSource 缓存）；算力端普通预设删除 `dist`、`dist-embed`、`dist-workOrder`，193 预设额外删除 `dist-portal-auth-sdk`。这与“构建后只保留本次环境”是两个独立选项。
+- **dist 整理**：管理端构建到 `dist/<env>`；`production-193` / `production-187` 默认改名为 `production`，并按“构建后只保留本次环境”开关清理 `dist` 中其他目录，ZIP 保留 `dist/<env>/...`。算力端主包是并行构建的扁平 `dist/`，ZIP 保留 `dist/...`。改名时目标目录已存在则先备份到 `%APPDATA%\com.yebian.notes\packrunner\backups\<project>\`；直接构建到同名目录（如 `build:prod`）由构建工具覆盖，不另备份。日志写到 `logs\`，新 `dist.zip` 落在项目根目录。
+- **分支安全**：只列本机分支；切分支前检查 `git status --porcelain`，有未提交改动直接拒绝，不自动 stash；构建支持实时日志、进度、取消（Windows 用 `taskkill /T /F` 杀进程树）。
+- **稳定性修复**：git、taskkill 等 `std::process::Command` 统一加 `CREATE_NO_WINDOW`，避免闪控制台；插件在构建成功后的项目/分支刷新失败时只提示“打包完成，但状态刷新失败”，不再把成功结果覆盖成失败。
+- **验证**：插件 `npm run verify` 通过；宿主 `npx vue-tsc -b`、`cargo check --lib --no-default-features` 通过（仅既有 warning）；`packrunner` 单元测试 **7/7**，覆盖改名/清理/ZIP 外层/目录穿越、项目 Node 版本固定、预清理只删目标环境并保留缓存，以及扁平布局仅 193 预设清理 `dist-portal-auth-sdk`。真实子进程 PATH 已验证管理端 `node16` 返回 Node 16.20.2 / npm 8.19.4，算力端 Node 22.12.0 / npm 10.9.0。真实 dev 浅色 `/pack` 实拍：管理端分支 `buy_product/feature/home-metrics-compute`、提交 `d2e4b96`、有未提交改动时切分支按钮锁定，顶部 Node 16.20.2、`test-193` 命令为 `build:test-193:clean`，既有 `dist.zip` 约 **30.2 MB**；算力端分支 `datagroup/deploy_test`、顶部 Node 22.12.0、`prod-193` 命令为 `build:prod-193`。截图 `shots/packrunner-final-admin.png`、`shots/packrunner-final-computing.png`；`shots/packrunner-light.png`、`shots/packrunner-dark.png` 仍是插件站点 loopback 预览。
+- **边界**：**没有由插件真实执行一次 `npm run build:*`**，避免覆盖用户项目现有的 `dist` / `dist.zip`。这是 Windows-only、双固定路径的私人工具，不做通用打包器、不做市场分发、不承诺跨机器可直接运行；插件仓库尚未 `git init` / 建远端。算力端并行子包的失败归因仍以 npm 汇总日志为准，没有逐子包结构化结果。
+
+2026-12-09 — P436 群渡补左侧独立入口
+
+- **问题**：`groupferry.pane` 在插件市场安装并启用后，用户只看到插件页里的工作区，不知道还要从插件条目再点一次；宿主左侧轨道只硬编码了 GitPane/WeekPane，没有群渡入口。用户实际运行的安装版 `%LOCALAPPDATA%\页边笔记\yebian.exe` 构建于 **2026-11-27 18:20**，二进制不含 groupferry / 市场代码，也解释了为什么“启用了但什么都没有”。
+- **改动**：新增 `/groupferry` 路由和 `src/views/GroupFerryPaneView.vue`，复用 `PluginPanelHost embedded` 与 `pane:` 协议；按插件 id `groupferry.pane`、`context: workbench`、`groupferry.read` 能力查找面板。`App.vue` 增加左侧 `Send` 图标、`aria-label="群渡"`、active 状态、面包屑「群渡」和首次进入后的保活；`PluginsView.workbenchEntry` 把群渡映射到 `/groupferry`，文案为「打开群渡」。未安装、配置错误、禁用、缺权限和缺面板都有明确状态页。
+- **验证**：`npm run build` 通过（main **934.31kB / gzip 303.01kB**，CSS **492.50kB / gzip 75.65kB**）。真实 dev WebView2（CDP 9222）：左侧轨道 12 个入口，群渡按钮 **36×36**；点击后 hash `#/groupferry`，`.plugin-workbench-view[aria-label="群渡"]` 存在，iframe 从 `127.0.0.1` 回环地址加载，无 blocked 文案，按钮 `is-active`；iframe 实测 **1607×1186** CSS px。插件页「打开群渡」真实点击也落到 `#/groupferry`。截图 `shots/groupferry-left-rail.png`。
+- **边界**：安装版仍是 2026-11-27 的旧二进制，必须运行新 dev 或重打安装包才能看到入口；左侧 rail 仍是宿主硬编码贡献，插件清单没有 `rail` / `icon` 声明协议；本轮未重打安装包、未做干净机器验收。
+
+2026-12-09 — P437 群渡 0.2.0 工作台样式重构
+
+- **问题**：0.1.0 虽然迁成了 groupferry.pane，但面板仍保留 iframe 内的应用外壳、巨大标题和 landing-page 留白，与 GitPane / WeekPane 的宿主工作台密度不一致；窄屏下上下文侧栏还会挡住主区。
+- **改动**：去掉 iframe 内重复的标题栏和图标 rail，只保留宿主左轨 + 42px 页面 tab + 上下文侧栏。转发页改为三栏：目标群 / 素材编排 / 发送检查；拾图页改为盯群栏 + 图库 + 巡群说明；记录页改为批次列表 + 发出之后说明；群页改为群表 + 手动添加 / 发送前核对。字号、行高、边框和色彩全部走宿主 --shell-* token，删除 Newsreader / Noto Serif / Sora / Bricolage 字体。1080px 以下隐藏发送检查栏，900px 以下群页单列，820px 以下侧栏自动收起并加可点击遮罩；680px 以下标题和操作纵向排列。
+- **验证**：插件 
+pm run verify 通过，JS **325.96kB / gzip 98.29kB**、CSS **187.24kB / gzip 29.41kB**；
+pm run package 生成 **5 文件 / 133,692B（130.6KiB）**，SHA256 9817843792f7b9ef26e223cccf16ec5b7cb99c0e2cea79375f277fcb8fc99e5。真实 dev WebView2 浅/暗主题点击验证 转发 / 拾图 / 记录 / 群；Chrome 独立视口 900 / 850 / 700px 复测：900px 群页单列，850px 发送检查栏隐藏，700px 侧栏 is-sidebar-collapsed + gf-scrim。删除 devPaneUrl 后执行 
+pm run install:local，宿主 iframe 改为 http://127.0.0.1:58717/groupferry.pane/site/index.html?theme=neutral&mode=dark，暗色静态站点整窗截图通过。临时群、盯群、测试草稿/素材已清理。
+- **边界**：只验证了布局、主题和静态站点加载，没有真实向微信群发送；900/850/700px 是 Chrome 独立视口，不是宿主窗口真实缩放；宿主左轨仍是硬编码入口，插件清单不能声明 rail 图标；0.2.0 尚未提交、打 Release 或更新市场索引。
+
+2026-12-09 — P438 群渡远程微信扫码登录闭环
+
+- **问题**：群渡已迁成宿主插件，但微信未登录时执行端没有入口抓登录二维码；远端执行端又只能连 127.0.0.1，用户必须两头跑。
+- **改动**：宿主新增内存登录会话（`waiting_agent → starting_wechat → qr_ready → scanned → logged_in`，异常 `expired/failed/cancelled`）和 `/api/runner/login`、`/api/runner/login/update`；二维码只进内存与面板轮询响应，不写 SQLite/assets/日志。执行端新增登录窗定位、客户区截图、OCR 状态识别、微信缺失时的受控启动，并在登录期间暂停领任务。同步服务器新增 `/v1/groupferry/rooms/*` 请求中继，房间 12 小时、只转发 `/api/runner/*`、正文只在内存；宿主主动出站轮询并注入自己的执行端令牌。插件「群」页新增微信登录卡片、二维码展示、远程中继地址、配对码与远程启动命令。
+- **验证**：插件 `npm run verify` 通过（JS **332.62kB / gzip 99.96kB**，CSS **190.37kB / gzip 29.86kB**）；`npm run package` 生成 0.3.0 ZIP，SHA256 `edafb17829deb7799bc97153e69baabaf3bce32fea049aa603f0606859cba4ee`。宿主 `cargo check --lib --no-default-features` 通过（需临时 `AWS_LC_SYS_NO_ASM=1` 规避本机缺 NASM）。同步服务器 `cargo test` 4/4；本机中继端到端跑通房间创建、宿主长轮询、执行端 call、宿主 reply；`RunnerClient` 经中继 GET/POST 均成功。执行端 live 依赖已安装，当前已登录微信下 `login_probe()` 返回 `logged_in`。
+- **边界**：没有退出用户当前微信登录，因此未真实完成手机扫码；登录窗 OCR 文案和尺寸需要真机校准一次。宿主测试编译被用户工作区既有的 `deploy::ZipPlan` 未实现 `Debug` 挡住，未改无关代码。新宿主二进制尚未重启，当前运行的是旧进程；插件静态站已更新到 0.3.0，但旧宿主不认登录/中继方法，必须下次启动新二进制后才能验收。
+
+2026-12-09 — P439 打包台 0.2.0 SSH 发布
+
+- **范围**：把 SSH 发布并入现有 `packrunner.workbench`，不新造完整 SSH 客户端。插件升到 0.2.0，新增 `deploy:read` / `deploy:run` 权限与 `deploy.read` / `deploy.run` 能力；宿主新增 `src-tauri/src/deploy.rs`、`deploy_rpc` / `deploy_cancel` 和 `AppState.deploy`。
+- **固定产物**：只允许 `data-element-admin-web` / `data-element-computing-web` 根目录的 `dist.zip`；面板只传 `projectId` / `targetId`，宿主自己解析路径，不接受任意本地文件、任意 ZIP 或任意 shell。
+- **目标与凭据**：目标保存到 `%APPDATA%\com.yebian.notes\deploy\targets.json`，历史在 `history.json`，日志在 `logs\`；密码和私钥口令只作为一次 RPC 参数进入宿主，用 Windows DPAPI 加密到 `secrets\<target>.dpapi`，列表不回传明文。`probe` 只做 SSH 握手并读取主机指纹，不认证；保存和部署都要求指纹。
+- **发布流程**：SFTP 上传 → 远端 `sha256sum` 与本地比对 → `unzip` 到临时目录 → 检查 `index.html` → 旧线上目录改名为 `.wensu-<name>-backup-*` → 新内容目录改名为线上目录 → 可选执行远端目录内相对 `.sh`。备份成功之后，切换失败、脚本失败或取消都会把新版本移开并把备份改回线上目录；临时 release 目录用独立取消令牌清理。
+- **安全修复**：原实现在备份后、切换前的 `check_cancel` 会留下“线上目录缺失、备份还在”的状态；现在用统一的 `restore_after_failed_switch` 收口。回滚不再产生永不清理的 `.wensu-*-replaced-*`，而是把当前版本存成标准 backup，参与最近 5 个备份的保留策略。ZIP 解压结果检查改为检查目录本身，`cp` 时才拼 `/.`。同时拒绝 ZIP 内符号链接，并校验回滚记录里的备份路径只能是备份目录下的单一合法名称。
+- **依赖修复**：`russh` 0.66 默认启用 aws-lc-rs，Windows 缺 NASM 时 `aws-lc-sys` 直接失败。仓库根新增 `.cargo/config.toml`，设置 `AWS_LC_SYS_NO_ASM=1`，不新增系统依赖。另修 `groupferry/relay.rs` 两处 `br#` 中文 JSON 和 `sync-server/src/groupferry_relay.rs` 缺少 `Value` 导入的编译错误，否则整个 lib / 测试无法通过编译。
+- **验证**：`cargo check --lib --no-default-features` 通过，仅既有 warning；`deploy` 单测 **10/10**（ZIP 路径安全、符号链接拒绝、多环境目录拒绝与显式前缀、远端目录、脚本路径、DPAPI 往返；测试 exe 用 SDK `mt.exe` 注入 comctl32 v6 manifest 后运行）；插件 `npm run typecheck`、`npm run verify`、`npm run install:local` 通过（JS **57.83kB / gzip 19.31kB**，CSS **23.39kB / gzip 4.84kB**），安装到 `%APPDATA%\com.yebian.notes\plugins\packrunner.workbench`。另加默认 `#[ignore]` 的网络冒烟测试，对 `github.com:22` 真实完成 SSH 握手并读回 `SHA256:` 主机指纹（不认证、不上传），**1.02s 通过**。
+- **边界**：**尚未对真实 SSH 服务器完成一次 live 部署**。密码/私钥认证、远端 `sha256sum` / `unzip` / `cp -a`、带口令私钥、不同发行版差异、跳板机、端口转发、交互终端和 Windows OpenSSH Server 都未验证。没有真实执行一次打包后的 SSH 发布，也没有验证发布后脚本的成功/失败回滚链路。
+
+2026-12-09 — P440 群渡远程微信扫码登录闭环
+
+- **问题**：微信未登录时，用户只能在远端电脑手动看二维码，再回到宿主操作；上一版虽然已有中继和登录接口，但线上同步服务器仍是旧二进制（`http://10.88.0.1:8787/v1/groupferry/rooms` 实测 **404**），宿主运行进程也还是 15:19 的旧构建，真实链路无法闭环。
+- **方案**：面板只发起登录会话；宿主 `groupferry/login.rs` 把二维码放内存，`waiting_agent → starting_wechat → qr_ready → scanned → logged_in`，150 秒 TTL，成功/取消立即清空；宿主 `relay.rs` 主动长轮询同步服务器 `/v1/groupferry/rooms/<room>/poll`，把执行端 `call` 转发到自己的 `127.0.0.1:8788` 并注入 `runner.token`；执行端只主动 `call` 中继。
+- **诊断**：`relayInfo` / `runnerInfo.relay` 新增 `connected`（宿主轮询）、`agent_online`（远端心跳）、`agent_name`、`agent_mode`、`expires_at`、`expires_in_seconds`；面板能区分“中继通”“远端执行端在线”“登录会话状态”，不再把三者混成一个绿点。
+- **执行端安全修复**：原先竖屏浮动聊天窗会被误判成登录卡，`_enter_if_needed()` 还会在已有主窗口时点 OCR 到的“进入微信”。现在横屏大窗只读判 `logged_in`；竖屏候选必须 OCR 命中扫码/登录文案；`_enter_if_needed` 只处理竖屏账号卡并只 OCR 下半区；黑屏直接 `failed`；二维码过期先点一次登录卡刷新；相同 `qr_ready` 画面最多 3 秒上传一次。远端素材下载也改走中继，不再误打远端自己的 `127.0.0.1:8788`。
+- **中继加固**：路径白名单拒绝空路径、`..` 和 `://`；`relay.rs` 对中继地址拒绝空格、引号和反斜杠，避免拼远程命令时注入；登录 HTTP 响应统一 `Cache-Control: no-store`。
+- **验证**：宿主 `cargo check --lib --no-default-features` 通过（仅既有 warning）；同步服务器 `cargo test` **6/6**；本机中继端到端（创建房间 → 宿主长轮询 → 执行端 `GET /api/runner/login` → 宿主 200 reply → 非白名单路径 403）通过；`RunnerClient` 经中继 `login_pending()` 和 `download_asset()` 通过；已登录微信下 `login_probe()` 只记录 `login.logged_in`，不再点击；合成登录卡覆盖 `qr_ready / scanned / logged_in / expired 自动刷新`；插件 `npm run verify` 通过（JS **335.93kB / gzip 100.85kB**，CSS **191.57kB / gzip 30.07kB**）；`npm run package` 生成 **136,886B（133.7KiB）**，SHA256 `5a8a74c9068937594899b8ddd891c60ba49bebcc393d1f1c8613691794644ee4`；`npm run install:local` 已更新 `%APPDATA%\com.yebian.notes\plugins\groupferry.pane`。无头浏览器截图 `groupferry-pane/shots/gf-login-mock-030.png` 显示登录步骤、二维码、中继/远端状态分层。
+- **边界**：**线上同步服务器还没有升级**，宿主当前仍是旧进程；真实手机扫码未做，需要用户明确同意退出当前微信登录后验收。宿主 `cargo test` 仍被既有 `deploy::ZipPlan` 未实现 `Debug` 挡住，本轮没有改无关代码。没有自动关闭文溯、没有退出微信、没有推送/Release/更新市场。
+
+2026-12-09 — P441 常用页改为浏览器固定页并接通站点图标
+
+- **问题**：常用页仍是左侧分组栏 + 横向大卡片的“自定义仪表盘”样式；站点图标从未读取，用户看到的只有首字母。用户要求照浏览器固定页/新标签页的样式逻辑重做，不要另起一套。
+- **插件**：`D:\Develop\commonpages` 升到 0.3.0，去掉左侧分组栏，改成顶部搜索 + 分组胶囊 + 固定页图标瓦片（图标 56px 容器、32px 图片、标题两行、悬停才出现编辑/删除），添加页改为瓦片 + 弹窗；空态、加载骨架、底部说明同步改版。分组仍保留，但只在顶部筛选，不再占垂直空间。
+- **宿主 favicon 窄桥**：新增 `src-tauri/src/favicon.rs`、`plugin_favicon(id,url)` 命令、`favicon:read` 权限与 `host:favicon-get → host:favicon-result` 消息。只接受 http/https 页面 URL，先读页面声明的 `link[rel~=icon]` / `apple-touch-icon`，再回退同源 `/favicon.ico`、`/favicon.png`；只返回受支持图片的 `data:` URL，不返回正文。HTML/图标各限 512KiB、SVG 128KiB、单请求 6s/整体 7s；成功缓存 24h、失败 10min、最多 256 个源。
+- **验证**：插件 `npm run verify` 通过（JS **32.78kB / gzip 12.87kB**，CSS **22.80kB / gzip 4.72kB**）；`npm run install:local` 已安装到 `%APPDATA%\com.yebian.notes\plugins\commonpages.workbench`。宿主 `cargo check --lib --no-default-features` 通过（仅既有 warning），`npm run build` 通过（main **934.60kB / gzip 303.12kB**）。`favicon::tests` **4/4**、`plugins::tests` **44/44** 通过（测试 exe 仍用 SDK `mt.exe` 注入 comctl32 v6 manifest）。真实 dev WebView2（2560×1392，DPR 1）：内网 `http://10.10.10.49.187:8081/` 的图标读成 **188×188 PNG data URL**，GitHub 读成 **32×32 ICO data URL**，都显示为图片而不是首字母；新增、编辑、二次确认删除、搜索、分组筛选、最近打开排序、页边浏览器打开全部走通，测试收藏已删除，原有「工作/数据要素算力平台」保留。浅色/深色截图 `shots/commonpages-host-light-final.png`、`shots/commonpages-host-dark-final.png`；窄宽 900/760/520/390 下 `scrollWidth == innerWidth`，无横向溢出。
+- **修复**：图标瓦片首版把 `.cp-add-row` / `.cp-foot-note` 放在纵向 flex 里又用 `margin:auto`，交叉轴自动外边距把「添加常用页」缩成内容宽并居中；改成 `align-items:stretch` + `margin: 28px 0 0` 后与瓦片左对齐。宿主 `CommonPagesBoot.vue` 的加载骨架也从「左侧分组栏 + 横卡」改成同样的 58px 头部 + 44px 胶囊筛选 + 图标瓦片，避免首屏先闪旧布局再跳新布局。
+- **边界**：没有重新跑 1000/5000 条性能基准，旧数字属于 96px 卡片布局；新布局沿用同一虚拟滚动与分块存储，但行高改为 108px。favicon 只在宿主内存缓存，插件不落盘；读取失败、登录后才有图标、脚本生成图标或超过大小限制的站点会回退首字母。`favicon:read` 允许宿主访问内网/本机地址（读取内网站点图标所需），也意味着目标站点能看到请求来源和 UA，并可被用来探测内网端点；它不是通用网络代理，只返回图片 data URL。共享 SDK 暂未封装 `host:favicon-get`，CommonPages 使用手写 transport；本地 `npm run package` 已生成 **20.1 KiB** ZIP 与 `registry.json`（最后一次本地包 SHA256 为 `2a4589cf51ab08eed0fbeeccf26a24191fa118d1097787e8353c298f6a7ba61d`），但没有推送 tag/Release，也未在 release 安装包复测。
+
+2026-12-09 — P442 常用页推翻重做为 Chrome 式固定页 + 可变标签
+
+- **问题**：P441 的图标瓦片仍像“应用仪表盘”，不是浏览器；用户要求完整推倒，视觉向 Chrome 看齐但保留文溯背景 token，并且固定页入口与普通网页窗口必须同时存在。
+- **插件**：`D:\Develop\commonpages` 保持 0.4.0，固定页栏改成 34px 行高的书签式列表：16px 站点图标、单行标题、24px 分组头；顶部保留搜索、分组筛选、分组/最近排序；编辑弹窗改成 10px 圆角的小型浏览器书签弹窗。新增/编辑/删除、搜索、排序和分块存储逻辑不变。
+- **宿主**：`CommonPagesPaneView.vue` 顶部改成连续 Chrome 式标签带：固定页是 38px 图标图钉标签，右下角蓝色图钉标记，和普通标签之间用分隔线；普通标签 232px 宽，带标题与关闭按钮。下面一行是后退/前进/刷新/地址栏/系统浏览器打开。左侧固定页 iframe 常驻，右侧每个标签挂载独立原生 WebView，只显示当前 active 标签。
+- **复用修复**：标签新增 `fixedKey`，保存固定页最初收藏 URL；GitLab 等站点重定向到 `/users/sign_in` 后再次点击同一固定页仍复用原图钉标签，不再新建。固定页标题不被网页标题覆盖。
+- **布局修复**：嵌入态 `.plugin-panel-overlay.is-embedded` 仍继承旧弹窗的居中 flex，导致 iframe 高 891px、向上溢出并盖住标签栏/地址栏。现在显式 `align-items: stretch`、`justify-content: flex-start`、`overflow: hidden`，panel/iframe 高度锁到固定页栏；900px 宽下 iframe 与 overlay 都是 `y=130, height=761`。
+- **验证**：插件 `npm run verify` 通过（JS **32.00kB / gzip 12.64kB**，CSS **12.60kB / gzip 2.93kB**）；`npm run install:local` 已安装；`npm run package` 生成 **18.1 KiB** ZIP，SHA256 `b2b84e57d36d11c1dc1ed3a051b6faee0b9508700ab08fe7faba3d3c6f2d62d5`。宿主 `npm run build` 通过（main **946.88kB / gzip 306.61kB**，CSS **492.50kB / gzip 75.65kB**）；`cargo check --lib --no-default-features` 通过（仅既有 warning）。真实 dev Tauri 用 Win32 `PrintWindow` 抓子 WebView，900/760/520 CSS 宽均 `scrollWidth == innerWidth`，520 宽时固定页栏 224px、网页区约 234px；浅/暗截图通过；内网图标实际显示为图片；重定向后再次打开仍为 1 个图钉标签 + 1 个普通标签。
+- **边界**：没有重跑 1000/5000 条基准（旧数字属于 96px 卡片布局）；图钉角标是文溯自己的固定/普通区分，不是 Chrome 逐像素复刻；无标签会话恢复、下载、登录态隔离或崩溃恢复；520px 下保留双栏，网页区较窄是有意取舍。
+2026-12-09 — P443 常用页标签栏改用 chrome-tabs 的开源几何
+
+- **问题**：P442 的标签仍是自搓的圆角白卡，固定页和白标签叠在一起像悬浮卡片；新建按钮在大宽度下会被推到右侧，和浏览器标签栏的行为不一致。用户要求有开源方案就直接采用，不要把标签栏再手调一遍。
+- **参考**：采用 [`chrome-tabs`](https://github.com/adamschwartz/chrome-tabs)（MIT，1.8k stars）的标签几何：36px 标签高、9px 内容边距、19px 相邻标签重叠、52% 宽的左右 SVG 形状（保留固定曲率肩部与底部外扩）、1px 分隔线、4px 工具条色底边。没有直接把它的 DOM 组件塞进 Vue，而是把 MIT 几何常量移植到宿主 CSS/模板，避免和 Vue 状态、原生 WebView 生命周期互相抢 DOM。
+- **实现**：`CommonPagesPaneView.vue` 每个标签增加 `.cp-tab-shape`（左右两个 `<use href="#cp-tab-geometry">`）、`.cp-tab-divider` 和 `.cp-tab-hit`；`#cp-tab-geometry` 只定义一次。`commonpages.css` 把标签带底色压暗到 `--shell-canvas` 的 92%，active 标签填 `--shell-surface`，通过 `.cp-tabbar::after` 的 4px 底边和工具条无缝相接；未激活标签保持透明，hover 才显示浅填色，分隔线在 active 两侧和 hover 时隐藏。`+` 紧跟最后一个标签，标签多了先按 flex 收缩到 76–86px，再横向滚动。固定页仍保留 40px 图标标签和蓝色图钉角标。
+- **清理**：删掉 `plugins.css` 里旧的 `.cp-tabbar/.cp-tab/.cp-newtab` 一整套规则（约 3.4KB）和对应媒体查询，标签样式只剩 `commonpages.css` 一处来源；宿主 `.cp-toolbar` 自己带底边框，`.cp-chrome` 不再重复画线。
+- **验证**：`npm run build` 通过（main **947.75kB / gzip 307.01kB**，CSS **492.50kB / gzip 75.65kB**）。真实 dev Tauri：9 个标签在 1607px 宽下每个收缩到 **205px**、`+` 紧跟末尾；520px 窗口下 3 个标签仍无横向溢出；hover 有浅填色和关闭按钮，active 标签与地址栏连成一体；点击固定页仍复用原图钉标签（2 个标签不变），关闭普通标签后 active 正确落到相邻标签。浅/暗截图 `shots/commonpages-v4-final.png`、`commonpages-v4-tabs-many.png`、`commonpages-v4-tabs-hover.png`、`commonpages-v4-tabs-dark.png`、`commonpages-v4-520.png`。
+- **边界**：没有拖拽排序、标签会话恢复、下载、登录态隔离或崩溃恢复；分隔线和 shape 是 chrome-tabs 的经典几何，不是对当前 Chrome 版本的逐像素复刻；标签标题仍用省略号截断，没有做 Chrome 的渐变遮罩；未重跑 1000/5000 条性能基准。
+2026-12-09 — P444 常用页取消顶部图钉窄标签
+
+- **问题**：P443 仍把固定页在顶部缩成 40px 图标图钉，只显示 favicon 和蓝色角标，标题完全看不到；左侧栏已经承担固定入口，顶部再区分一次属于重复设计。
+- **改动**：`CommonPagesPaneView.vue` 改为单个 `v-for="tab in tabs"`，固定页与普通页共用同一种标签结构：16px 站点图标、完整标题（超长省略号）、关闭按钮、同一套 chrome-tabs 几何。删除 fixedTabs/normalTabs 两组模板、`.is-pinned` 类、蓝色图钉角标和固定页专用关闭态；`Pin` 图标只保留在新标签页提示里。`commonpages.css` 删除图钉窄标签、图钉角标及其媒体查询共约 1.3KB。点击左侧固定页仍通过 `fixedKey` 复用同一个标签，不重复创建。
+- **验证**：`npm run build` 通过（main **946.59kB / gzip 306.73kB**，CSS **492.50kB / gzip 75.65kB**）。真实 dev 窗口：固定页标签宽 **250px**、标题「数据要素算力平台」完整显示，与「新标签页」标签完全同构；再次点击左侧固定页后仍为 2 个标签（1 固定页 + 1 空白页），active 正确切换。截图 `shots/commonpages-v5-normal-tabs.png`。
+- **边界**：没有标签拖拽排序、会话恢复、下载、登录态隔离或崩溃恢复；固定页语义只保留在左侧栏和复用逻辑里，顶部不再做视觉区分；未重跑 1000/5000 条性能基准。
+2026-12-09 — P445 标签栏按 chrome-tabs 实测值校正内边距
+
+- **问题**：P444 统一了标签类型，但内部间距仍是手调的：标签 250px，favicon 距标签左边只有 9px，关闭按钮距右边 9px，分隔线上下 8px。实际截图里 favicon 贴着标签肩部、X 贴着右边缘，和 Chrome 的呼吸感明显不同。
+- **方法**：不再凭感觉调。把 `chrome-tabs`（MIT）原库下载到临时目录，用 headless Chrome 以同样两条标签渲染并读取真实几何：标签 **258px**（240px 内容 + 两侧 9px 边距）、内容 `padding: 9px 8px`、favicon `margin-left: 4px`（距标签左边 **21px**）、标题距左边 **45px**、关闭按钮距右边 **17px**、分隔线上下各 **7px**、底部 4px 工具条色横条。
+- **修复**：`commonpages.css` 对齐以上数值；标签内容盒改为 `inset: 0 9px` + `padding: 0 8px`，favicon `margin-left: 4px`，标题 `margin-left: 8px`，关闭按钮自然落在右侧 17px。标题由省略号改为 chrome-tabs 的右侧 24px 渐变遮罩；active 标题色改为 `ink-2 74% + ink`（实测 `rgb(74,76,80)`，接近 Chrome 的 `#45474a`）；inactive hover 填充改为 `surface 64% + 标签带底色`；最小宽度 86px 正好是“边距 18 + 内边距 16 + favicon 4+16 + 标题间距 8 + 关闭 16”的下限。
+- **验证**：dev WebView2 实测标签 `width=258`、favicon `x=21`、标题 `x=45`、关闭按钮 `right=17`；`npm run build` 通过（main **946.59kB / gzip 306.73kB**，CSS **492.50kB / gzip 75.65kB**）。用 headless Chrome 渲染 chrome-tabs 原库，与真实宿主窗口等宽裁切并排对比：`shots/commonpages-v6-tabs-reference-compare.png`（上为原库，下为文溯）；完整窗口 `shots/commonpages-v6-tabs-aligned.png`。
+- **边界**：没有标签拖拽排序、会话恢复、下载、登录态隔离或崩溃恢复；inactive 标签的关闭按钮仍只在 hover 时出现（现代 Chrome 行为），而 chrome-tabs 原库是常显 0.8；不是对 2026 版 Chrome 的逐像素复刻；未重跑 1000/5000 条基准。
+2026-12-09 — P446 标签栏改用当前 Chromium 几何
+
+- **问题**：P445 的数值来自 2019 年 `chrome-tabs` 演示库，和当前 Chrome 仍对不上：标签 36px 高、内容左右只留 9px、底部 4px 白条、active 是旧式肩部轮廓。用户截图里最明显的是关闭 X 又小又淡，因为 Lucide 的 24 视框缩到 10px 后实际笔画只有约 5px。
+- **方法**：直接以 Chromium 源码为准，不再参考旧演示库。`tab_style.cc` 给出标准标签 256px（232 主体 + 两侧各 12px 底部延伸）、顶角 10 / 底角 12、相邻标签重叠 18px、分隔线 2×16；`layout_constants.cc` 给出标签条 41px、strip padding 6、toolbar overlap 1、内容左右内缩 20px、关闭按钮 14px；`horizontal_tab_style_views.cc` 给出 active 带脚轮廓和 hover 的独立 232×28 圆角块。
+- **修复**：`src/styles/commonpages.css` 标签栏整段重写为上述几何；active 标签用自绘 SVG 填充并描边，底部延伸盖住 1px 工具条分隔线；inactive hover 改成独立圆角块，不再使用旧肩部形状；标题改用 Chrome UI 字体栈和 24px 渐变遮罩；关闭按钮改成 14×14 自绘 X，笔画 1.4；`+` 改为 18px 图标加 28px 圆形 hover。`CommonPagesPaneView.vue` 删除旧的 `<svg class="cp-tab-defs">`、肩部 geometry 和 Lucide `X` 小图标，改为内联 active/hover SVG 与自绘关闭图标。颜色仍走 `--shell-*` token，没有硬编码 Chrome 色。
+- **验证**：`npm run build` 通过（main **946.86kB / gzip 306.81kB**，CSS **492.50kB / gzip 75.65kB**）。真实 dev WebView2（2560×1392，DPR 1）实测标签 `256×41`、favicon 距标签左 20、标题距左 44、关闭按钮距右 20 且为 `14×14`；active 与地址栏连通，hover 标签为独立圆角块，站点 favicon 正常显示。截图 `shots/commonpages-v7-chrome-metrics.png`、`shots/commonpages-v7-tabbar.png`、`shots/commonpages-v7-hover.png`、`shots/commonpages-v7-hover-tabbar.png`、`shots/commonpages-v7-final.png`。
+- **边界**：标签宽度仍是 flex 收缩到最小 86px，没有实现 Chromium 的逐标签宽度分配，标签很多时与 Chrome 有差异；inactive 关闭按钮只在 hover 时出现；没有拖拽排序、会话恢复、下载、登录态隔离或崩溃恢复；未重跑 1000/5000 条性能基准。
+
+2026-12-09 — P447 常用页原生 WebView 路由残留
+
+- **问题**：从「常用」切到「打包」等左侧功能区后，GitLab 页面仍盖在新页面上。CommonPages 是 App 里常驻的 `v-show` 视图，每个网页标签各挂一个 `common-browser-*` WebView2 子视图；HMR、重载或旧组件实例留下的子视图不属于当前 Vue 组件，`BrowserPanel` 的 `active` 只会隐藏自己记得的 label。复现时即使手动对当前标签调用 `browser_set_visible(false)`，残留仍然存在。
+- **修复**：宿主 `browser.rs` 新增 `browser_sync_common(active)`，遍历 `app.webviews()`，只显示指定的 `common-browser-*`，其余全部 `hide()`；单个 hide 失败不会中断其余视图。`CommonPagesPaneView.vue` 在进入/离开、活动标签变化和卸载时调用该命令，`api.ts` 增加对应封装。
+- **验证**：真实 dev 在 1400×900 先复现残留，修复后两个标签从「常用」切到「打包」无残影；返回「常用」后活动标签正常恢复；新建标签和站点加载不受影响。`npm run build` 通过（main **946.97kB / gzip 306.74kB**，CSS **492.50kB / gzip 75.65kB**）；宿主 `cargo check --lib --no-default-features` 通过。截图 `shots/commonpages-after-pack-fixed.png`、`shots/commonpages-pack-two-tabs-fixed.png`、`shots/commonpages-return-fixed.png`。
+- **边界**：孤儿子视图只是被隐藏，仍占 WebView2 进程/内存；没有按当前标签集合主动 close 未知 label。标签会话恢复、拖拽排序、下载和登录态隔离仍未做。
+
+2026-12-09 — P448 服务器端群同步真实验收
+
+- **问题**：远端一直“找不到微信主窗口”，本机扫描又正常。枚举服务器窗口后发现 python.exe 的黑色控制台窗口始终在最前，微信窗口被整个盖住；所有截图和点击都落在控制台，OCR 自然读不到微信。
+- **方法**：在服务器交互会话（session 1）用一次性计划任务跑诊断：PrintWindow 截窗口、枚举 pid 12628 的 Qt 窗口、记录 GetWindowPlacement 与前台窗口，再对照整屏截图确认遮挡关系。
+- **修复**：把 GroupFerryRunner 的动作从 python.exe 改为 pythonw.exe，bootstrap.py 自行把 stdout/stderr 重定向到 runner.log；插件仓库 scripts/install-autostart.ps1 改为生成 runner-autostart.py（pythonw + 日志重定向），缺少 pythonw.exe 时直接报错而不是退回带控制台的 python.exe。另手动关闭两个遮挡弹窗：「为了你的账号安全，请重新登录」和「存储空间不足」。
+- **验证**：服务器 list_groups() 真实返回 3 个群（31/32/8 人），扫描记录 candidates=6、found=3；宿主面板显示远端机器 10_1_0_5 · 微信执行端、执行端在线真实、中继已连接；宿主 cargo check --lib --no-default-features、groupferry 测试 14/14、插件 typecheck 与 verify、执行端 unittest 9/9 通过。
+- **边界**：插件按钮触发的“中继 → 远端扫描 → 宿主入库”端到端点击还没完成；真实扫码需要用户同意退出服务器小号；遮挡弹窗尚未自动化；服务器 C 盘空间不足。
+
+

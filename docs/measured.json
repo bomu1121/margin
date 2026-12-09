@@ -2446,7 +2446,7 @@
       "round2": 7.5,
       "round3": 8.2,
       "round4": 8.6,
-      "round5": 9.0,
+      "round5": 9,
       "note": "independent model judge; scores are subjective, issue lists were actionable"
     },
     "limits": "<=980 overlay drawer intentionally covers the right half of the timeline; dark mode not audited; failure visual state only covers user-cancelled runs, not max-round/token-budget/gate-exhausted mocks; old cancelled runs keep stale pre-fix trajectories; a 390px inspector hides the token footnote on screens <=800px tall (the same sentence is in the 推理 tile tooltip)"
@@ -2582,7 +2582,7 @@
     ],
     "visualReview": {
       "round1": 6.5,
-      "round2": 8.0,
+      "round2": 8,
       "mustFixAtRound2": 0,
       "note": "independent model judge reading PNGs; subjective, not a user study"
     },
@@ -2605,8 +2605,8 @@
       "narrow": "single page scroll at <=1100px; 980 stacks with tabs above chat and output below"
     },
     "visualReview": {
-      "round1": 7.0,
-      "round2": 9.0,
+      "round1": 7,
+      "round2": 9,
       "mustFixAtRound2": 0,
       "note": "independent model judge reading PNGs; subjective, not a user study"
     },
@@ -2811,9 +2811,8 @@
       }
     ],
     "limits": "same 895 B material; bash/ fetch_url not exercised by these notes; no full ZCode tool parity (no Glob/Grep/WebSearch/MCP); no gate means structure/length rely on the task; installer not rebuilt"
-  }
-,
-  "wizardOptions20261119":   {
+  },
+  "wizardOptions20261119": {
     "date": "2026-11-19",
     "changes": [
       "TagInput token editor replaces the comma-separated text field",
@@ -2927,8 +2926,8 @@
       "rounds": 3,
       "finalVerdicts": "all pass",
       "finalScores": {
-        "1440": 9,
         "1024": 8,
+        "1440": 9,
         "full": 9,
         "pending": 9,
         "dark": 9
@@ -3107,23 +3106,58 @@
     ],
     "measured": {
       "railFinished": {
-        "1440": { "clientHeight": 724, "scrollHeight": 724, "width": 279 },
-        "1024": { "clientHeight": 584, "scrollHeight": 584, "width": 279 },
-        "980": { "clientHeight": 588, "scrollHeight": 588, "width": 259 }
+        "980": {
+          "clientHeight": 588,
+          "scrollHeight": 588,
+          "width": 259
+        },
+        "1024": {
+          "clientHeight": 584,
+          "scrollHeight": 584,
+          "width": 279
+        },
+        "1440": {
+          "clientHeight": 724,
+          "scrollHeight": 724,
+          "width": 279
+        }
       },
       "railRunningSimulated": {
-        "1440": { "clientHeight": 510, "scrollHeight": 510 },
-        "1024": { "clientHeight": 510, "scrollHeight": 510 }
+        "1024": {
+          "clientHeight": 510,
+          "scrollHeight": 510
+        },
+        "1440": {
+          "clientHeight": 510,
+          "scrollHeight": 510
+        }
       },
       "runningCard": {
-        "1440": { "height": 124, "width": 712 },
-        "1024": { "height": 124, "width": 655 }
+        "1024": {
+          "height": 124,
+          "width": 655
+        },
+        "1440": {
+          "height": 124,
+          "width": 712
+        }
       },
-      "railAt760": { "clientHeight": 303, "scrollHeight": 500, "note": "rail moves below the main column" },
-      "p154Baseline1024": { "content": 625, "rail": 496, "scrollNeeded": 129 },
+      "railAt760": {
+        "clientHeight": 303,
+        "scrollHeight": 500,
+        "note": "rail moves below the main column"
+      },
+      "p154Baseline1024": {
+        "content": 625,
+        "rail": 496,
+        "scrollNeeded": 129
+      },
       "horizontalOverflow": "none: scrollWidth == clientWidth at 1440/1024/980"
     },
-    "tests": { "vueTsc": "exit 0", "npmRunBuild": "pass" },
+    "tests": {
+      "vueTsc": "exit 0",
+      "npmRunBuild": "pass"
+    },
     "visualReview": {
       "rounds": 2,
       "firstPass": "6 pages pass; 3 must-fix: no space in 正在AI 加工, rail 来源 label conflicted with the header, note path looked like part of the filename",
@@ -3155,10 +3189,57 @@
       "stretched empty timeline/inspector panels"
     ],
     "measured": {
-      "task1440": { "timeline": [1030, 399], "rowsHeight": 309, "inspector": [358, 271], "outcome": [1030, 46] },
-      "task1024": { "timeline": [686, 399], "inspector": [298, 357], "outcome": [686, 46] },
-      "task980": { "timeline": [954, 399], "inspector": "collapsed by default", "outcome": [954, 46] },
-      "task760": { "timeline": [734, 399], "inspector": "collapsed by default", "outcome": [734, 46] },
+      "task1440": {
+        "timeline": [
+          1030,
+          399
+        ],
+        "rowsHeight": 309,
+        "inspector": [
+          358,
+          271
+        ],
+        "outcome": [
+          1030,
+          46
+        ]
+      },
+      "task1024": {
+        "timeline": [
+          686,
+          399
+        ],
+        "inspector": [
+          298,
+          357
+        ],
+        "outcome": [
+          686,
+          46
+        ]
+      },
+      "task980": {
+        "timeline": [
+          954,
+          399
+        ],
+        "inspector": "collapsed by default",
+        "outcome": [
+          954,
+          46
+        ]
+      },
+      "task760": {
+        "timeline": [
+          734,
+          399
+        ],
+        "inspector": "collapsed by default",
+        "outcome": [
+          734,
+          46
+        ]
+      },
       "horizontalOverflow": "none: page scrollWidth == clientWidth at 1440/1024/980/760",
       "totals": {
         "jobTokens": 38659,
@@ -3174,7 +3255,10 @@
       },
       "defaultSelection": "AI 加工 (19,861 tokens) on initial load of a completed run; completion while watching keeps the last node"
     },
-    "tests": { "vueTsc": "exit 0", "npmRunBuild": "pass" },
+    "tests": {
+      "vueTsc": "exit 0",
+      "npmRunBuild": "pass"
+    },
     "visualReview": {
       "rounds": 2,
       "firstPass": "6 pages: baseline pass; 1440/1024/dark failed on selected-row contrast (1.03/1.04:1), 1024 inspector width compressing the chart, and unreconciled tokens/cost; 980/760 pass",
@@ -3212,16 +3296,68 @@
       "removed": "figures.mjs, figures.d.mts, renderFigureBlock, lang==='figure' branch, .fig* CSS"
     },
     "measured": {
-      "handwrittenBlock": { "iframeHeight1440": 361, "theme": "light/dark follows; accent colors preserved" },
-      "agentRun": { "noteBytes": 5683, "cjk": 451, "h2": 4, "visualBlocks": 1, "taskDialogCardsPerRow": 4 },
-      "recheckAfterRestart": { "turns": 4, "cjk": 395, "noteBytes": 4135, "visualBlocks": 1, "noteChars": 515, "layout": "four-row vertical timeline; no self-referential title" },
-      "search": { "读取来源": "hit", "radius": "0 hits", "padding": "0 hits", "display": "0 hits", "note": "FTS plus fallback LIKE both use plain_text" },
+      "handwrittenBlock": {
+        "iframeHeight1440": 361,
+        "theme": "light/dark follows; accent colors preserved"
+      },
+      "agentRun": {
+        "noteBytes": 5683,
+        "cjk": 451,
+        "h2": 4,
+        "visualBlocks": 1,
+        "taskDialogCardsPerRow": 4
+      },
+      "recheckAfterRestart": {
+        "turns": 4,
+        "cjk": 395,
+        "noteBytes": 4135,
+        "visualBlocks": 1,
+        "noteChars": 515,
+        "layout": "four-row vertical timeline; no self-referential title"
+      },
+      "search": {
+        "读取来源": "hit",
+        "radius": "0 hits",
+        "padding": "0 hits",
+        "display": "0 hits",
+        "note": "FTS plus fallback LIKE both use plain_text"
+      },
       "multiRun": {
-        "default": { "label": "Super Agent", "cjk": 2397, "visuals": 2, "tables": 10, "bytes": 12226 },
-        "gdp": { "label": "Japan GDP", "cjk": 1084, "visuals": 1, "tables": 6, "bytes": 7737 },
-        "timeline": { "label": "US outages", "cjk": 1635, "visuals": 1, "tables": 0, "bytes": 9217 },
-        "interview": { "label": "Interview", "cjk": 2697, "visuals": 1, "tables": 19, "bytes": 13371 },
-        "capitalism": { "label": "ITIF capitalism", "cjk": 1883, "visuals": 1, "tables": 0, "bytes": 9532 },
+        "default": {
+          "label": "Super Agent",
+          "cjk": 2397,
+          "visuals": 2,
+          "tables": 10,
+          "bytes": 12226
+        },
+        "gdp": {
+          "label": "Japan GDP",
+          "cjk": 1084,
+          "visuals": 1,
+          "tables": 6,
+          "bytes": 7737
+        },
+        "timeline": {
+          "label": "US outages",
+          "cjk": 1635,
+          "visuals": 1,
+          "tables": 0,
+          "bytes": 9217
+        },
+        "interview": {
+          "label": "Interview",
+          "cjk": 2697,
+          "visuals": 1,
+          "tables": 19,
+          "bytes": 13371
+        },
+        "capitalism": {
+          "label": "ITIF capitalism",
+          "cjk": 1883,
+          "visuals": 1,
+          "tables": 0,
+          "bytes": 9532
+        },
         "overflow1440": "none; all frames reported scrollWidth == clientWidth",
         "clipping": "none; heights 240..837px",
         "issues": [
@@ -3243,7 +3379,11 @@
       "charCount": "plain_text strips style/script/tags only inside ```html fences; regular Markdown code fences are kept",
       "note": "the running dev binary was not restarted, so the in-app char count and FTS still used the old index during the visual test"
     },
-    "tests": { "cargoTestLib": "211 passed / 7 ignored", "vueTsc": "exit 0", "npmRunBuild": "pass" },
+    "tests": {
+      "cargoTestLib": "211 passed / 7 ignored",
+      "vueTsc": "exit 0",
+      "npmRunBuild": "pass"
+    },
     "visualReview": {
       "rounds": 2,
       "verdicts": "540/541/542/543/544 fail, 545 pass",
@@ -3303,7 +3443,12 @@
       "completionTokens": 30117,
       "cost": 0.1406010528,
       "durationMs": 198501,
-      "sections": ["速览", "判断句 H2×10", "弦外之音", "速查"]
+      "sections": [
+        "速览",
+        "判断句 H2×10",
+        "弦外之音",
+        "速查"
+      ]
     },
     "agentWithSulanRecipe": {
       "job": "run_27eaa5c5",
@@ -3316,7 +3461,12 @@
       "completionTokens": 15584,
       "cost": 0.093155184,
       "durationMs": 86788,
-      "sections": ["速览", "判断句 H2×8", "弦外之音", "速查"]
+      "sections": [
+        "速览",
+        "判断句 H2×8",
+        "弦外之音",
+        "速查"
+      ]
     },
     "agentDefault": {
       "job": "run_a473be9d",
@@ -4022,353 +4172,384 @@
       }
     },
     "p180": {
-        "batchControls": {
-          "report": "citation is optional; failure returns error and usage",
-          "costAccounting": "CostModel.apply sets priced/currency; add_usage adds estimatedCost; removed duplicate manual cost adds",
-          "catalogFilter": "catalog candidates are excluded from batch and hide the AI fill action",
-          "probe": {
-            "stopped": "1/1 success, CNY 0.0073, 2 not started",
-            "budget": "1/1 success, CNY 0.0078, 1 not started, cap CNY 0.0001",
-            "failure": "0/1 success, 1 failed; 来源返回 HTTP 404 Not Found"
-          },
-          "tests": "227 passed / 7 ignored"
-        }
-      },
-      "p181": {
-        "sourceQualityBench": {
-          "tool": "tools/bench-cite-source-quality.mjs",
-          "queries": 5,
-          "rawTop1Primary": 3,
-          "rankedTop1Primary": 5,
-          "gate": "ranked top-1 primary >= 4/5",
-          "latencyMs": [273, 654],
-          "data": "docs/source-quality-bench.json"
+      "batchControls": {
+        "report": "citation is optional; failure returns error and usage",
+        "costAccounting": "CostModel.apply sets priced/currency; add_usage adds estimatedCost; removed duplicate manual cost adds",
+        "catalogFilter": "catalog candidates are excluded from batch and hide the AI fill action",
+        "probe": {
+          "stopped": "1/1 success, CNY 0.0073, 2 not started",
+          "budget": "1/1 success, CNY 0.0078, 1 not started, cap CNY 0.0001",
+          "failure": "0/1 success, 1 failed; 来源返回 HTTP 404 Not Found"
         },
-        "endToEnd": {
-          "tool": "tools/bench-cite-fill.mjs",
-          "claims": 5,
-          "ok": 4,
-          "primary": 4,
-          "durationMs": 25597,
-          "costCny": 0.018469,
-          "failure": "三国志·武帝纪: no continuous original found on fetched pages",
-          "data": "docs/cite-fill-bench.json"
-        },
-        "suffixExperiment": "adding 原文 to the search query reduced end-to-end from 4/5 to 3/5; reverted",
-        "limits": "source quality is host-level only; wrong volume/page is caught by verbatim check but yields no fill; search API cost is not priced"
-      },
-      "p182": {
-        "citationCollapse": "rail clamps to 2 lines; source page clamps only above 140 chars; duplicate original suppressed when only punctuation differs",
-        "catalogHint": "manual fill, or delete and add a primary-library link",
-        "visualReview": "two independent re-reviews: pass",
-        "installer": {
-          "nsisBytes": 9004718,
-          "exeBytes": 22955520,
-          "sha256": "68F0913960130852DF2072E3B476F568A3CBC90D8CA1F79BDA4E0A9477D45CBA",
-          "installPath": "D:\\Program Files (x86)\\页边笔记",
-          "silentInstallExit": 0,
-          "notesPreserved": 98,
-          "installedBatchUi": "AI 补齐候选 3 and budget input present; temporary citations removed"
-        }
-      },
-      "p183": {
-        "searchCost": {
-          "provider": "deepseek",
-          "officialPrice": "CNY 5 / 1,000 successful Search API calls",
-          "perCallCny": 0.005,
-          "basis": "official per-successful-call price, not a billing export",
-          "otherProviders": "Tavily/Zhipu count calls but are not priced"
-        },
-        "endToEnd": {
-          "claims": 5,
-          "ok": 4,
-          "primary": 4,
-          "durationMs": 22411,
-          "modelCostCny": 0.0116396784,
-          "searchCalls": 5,
-          "searchCostCny": 0.025,
-          "totalCostCny": 0.0366396784,
-          "searchShare": 0.682,
-          "data": "docs/cite-fill-bench.json"
-        },
-        "searchBench": {
-          "rawTop1PrimaryRuns": [3, 4],
-          "rankedTop1Primary": 5,
-          "costCny": 0.025,
-          "data": "docs/source-quality-bench.json"
-        },
-        "uiNotice": "AI 补原文 · 二手 · 5.5s · ¥0.0199（检索 ¥0.0050）",
-        "tests": "228 passed / 7 ignored",
-        "installer": {
-          "nsisBytes": 9010283,
-          "exeBytes": 22960128,
-          "installedSha256": "0071A3491122CDBDE27D7A13677E9A8A376788F8472F6F2A0F21AB46C94D68F5",
-          "releaseSha256": "D707E8A3AF287B2BEC3841D696AECD31BEF91BC4BA306A4471B361FB5E3D604C",
-          "hashDifference": "3 bytes: LE_TYPE_VAR_UNK in release becomes LE_TYPE_VAR_NSS after install",
-          "installMethod": "existing install made /S open the maintenance wizard; clicked Next/Install/Finish",
-          "notesPreserved": 98
-        }
-      },
-      "p184": {
-        "claimsAudit": {
-          "tool": "tools/audit-ai-claims.mjs",
-          "notes": 3,
-          "claims": 18,
-          "usable": 2,
-          "usableRate": 0.111,
-          "notesWithUsableClaims": 1,
-          "notesAllPending": 2,
-          "detail": "十五万人去受降 8/8 待查; 康熙 8/8 待查; 九个字里的官渡 2/2 usable, 1 found + 1 candidate",
-          "data": "docs/ai-claims-audit.json"
-        },
-        "summary": "AI 成稿史源清单没有可引用条目（8 条待查）",
-        "uiVerified": true,
-        "installedBuildVerified": true,
-        "tests": "228 passed / 7 ignored",
-        "installer": {
-          "nsisBytes": 9009253,
-          "exeBytes": 22960640,
-          "installedSha256": "2D163AAB9889995A39A9EB8AF9E31F7E44AA99CE4A806BE59551812F05103915",
-          "releaseSha256": "4FA128FCA070C8BB4DF978B45B6B557C759BADE21D2261D76B0AAB3CA97355A4",
-          "hashDifference": "3 bytes: LE_TYPE_VAR_UNK in release becomes LE_TYPE_VAR_NSS after install",
-          "notesPreserved": 98
-        }
-      },
-      "p185": {
-        "corpus": {
-          "works": 3,
-          "passages": 361551,
-          "databaseBytes": 173174784,
-          "detail": "资治通鉴 258436; 后汉书 67160; 三国志 35955",
-          "normalization": "OpenCC TSCharacters.txt (Apache-2.0), traditional -> simplified for normalized_text; original_text keeps source characters",
-          "data": "docs/local-corpus.json"
-        },
-        "endToEnd": {
-          "claims": 5,
-          "ok": 5,
-          "local": 4,
-          "primary": 1,
-          "trusted": 5,
-          "durationMs": 15642,
-          "modelCostCny": 0.0089961408,
-          "searchCostCny": 0.005,
-          "totalCostCny": 0.0139961408,
-          "previousTotalCostCny": 0.036640,
-          "costReduction": 0.618,
-          "data": "docs/cite-fill-bench.json"
-        },
-        "localRows": {
-          "三国志·武帝纪": "2985ms / CNY 0.0018",
-          "后汉书·五行志": "509ms / CNY 0",
-          "资治通鉴·泰始二年": "2029ms / CNY 0.0010",
-          "三国志·华佗传": "1464ms / CNY 0.0012",
-          "宋书·薛安都传": "fallback web, 8655ms / CNY 0.0100 including CNY 0.005 search"
-        },
-        "ui": {
-          "importDialog": "pass after styling native file button",
-          "localSection": "pass",
-          "installedBuild": "3 local works visible; local fill returned provider local-corpus with 0 cost"
-        },
-        "tests": "230 passed / 7 ignored",
-        "installer": {
-          "nsisBytes": 9036976,
-          "exeBytes": 23135232,
-          "installedSha256": "D555E2ABFB76A77F568C03B904D82D6539EF936409307668D051028158A67684",
-          "releaseSha256": "3EC806458B14F8D15669578385435D7B9922BC4E7AB0CB76B554CC700A61DDBD",
-          "hashDifference": "3 bytes: LE_TYPE_VAR_UNK in release becomes LE_TYPE_VAR_NSS after install",
-          "notesPreserved": 98
-        }
-      },
-      "p186": {
-        "problem": "get_source returned all passages; a 258,436-passage local work froze the detail page",
-        "sourcePage": {
-          "total": 258436,
-          "rows": 50,
-          "payloadBytes": 14336,
-          "firstPageMs": 426,
-          "installedFirstPageMs": 192,
-          "pageJump": "page 100 => 4,951–5,000 / 258,436",
-          "search": "泗水冰合 => 1 hit, 909ms",
-          "data": "LIKE on original_text and normalized_text; not FTS"
-        },
-        "ui": "range count, prev/next, jump page, in-source search; repeated 全卷 header removed; copy centered",
-        "visualReview": "pass after fixes",
-        "tests": "230 passed / 7 ignored",
-        "installer": {
-          "nsisBytes": 9040226,
-          "exeBytes": 23148544,
-          "installedSha256": "BCB663651350B81AF13942278BEA50842310FB8991237E5ADD2E4268A2018E02",
-          "releaseSha256": "FD013DF0F46B772791B10B15C8061622CA6709835B5B104BB259A488EBD3E49B",
-          "hashDifference": "3 bytes: LE_TYPE_VAR_UNK in release becomes LE_TYPE_VAR_NSS after install",
-          "notesPreserved": 98
-        }
-      },
-      "p187": {
-        "reader": {
-          "pageSizePassages": 200,
-          "totalPassages": 258436,
-          "paragraphsFirstPage": 13,
-          "charsFirstPage": 4000,
-          "search": "泗水冰合 => page 576, 1 match, highlight scrolled into view at 700px",
-          "paragraphBreak": "sentence punctuation, not blind character count",
-          "data": "get_source_reader"
-        },
-        "visualReview": "fail first (hit below fold / mid-sentence paragraphs), pass after fixes",
-        "tests": "230 passed / 7 ignored",
-        "installer": {
-          "nsisBytes": 9049318,
-          "exeBytes": 23178240,
-          "installedSha256": "744AB88A0A8503A1F8FBA82B717A53B3CC6288B0AD02368AD4E8B744BB6BF850",
-          "releaseSha256": "CDF99A5CC7B178E6B06B1303DBBE7B8D7FDE0D4C625030AA1F2F3125F7093374",
-          "hashDifference": "3 bytes: LE_TYPE_VAR_UNK in release becomes LE_TYPE_VAR_NSS after install",
-          "notesPreserved": 98
-        }
-      },
-      "p188": {
-        "simplifiedDisplay": {
-          "mapping": "OpenCC TSCharacters, generated by tools/build-t2s-ts.mjs into src/lib/t2s.ts",
-          "characters": 4148,
-          "scope": "source reader paragraphs, source title/author, citation original text, source library original text",
-          "dataPolicy": "original_text remains traditional in DB; search and verbatim checks unchanged",
-          "verified": "installed reader first paragraph 资治通鉴-新注资治通鉴序 古者国各有史…; citation 公至延津，绍众大溃。"
-        },
-        "tests": "230 passed / 7 ignored",
-        "installer": {
-          "nsisBytes": 9061346,
-          "exeBytes": 23194624,
-          "installedSha256": "9875E4586E3EEF0A69A117AACBBB942755212349B9E885748274AD937B56ECA9",
-          "releaseSha256": "A46A6AAEF850D1D9DCEABA609485C87A724FBB9C0BC441567E5E5EDA7B38761B",
-          "hashDifference": "3 bytes: LE_TYPE_VAR_UNK in release becomes LE_TYPE_VAR_NSS after install",
-          "notesPreserved": 98
-        }
-      },
-      "p189": {
-        "fts": {
-          "table": "source_passages_fts",
-          "tokenizer": "trigram",
-          "content": "external content on source_passages.normalized_text",
-          "indexedPassages": 361552,
-          "dbBytes": 324308992,
-          "firstBuildStartupMs": 9161,
-          "warmStartupMs": 1183
-        },
-        "chapters": {
-          "total": 504,
-          "zizhitongjian": 307,
-          "importedFrom": "EPUB title per file",
-          "orderColumn": "ordinal"
-        },
-        "benchmark": {
-          "queries": 20,
-          "p50Ms": 288,
-          "p95Ms": 297,
-          "maxMs": 304,
-          "data": "docs/local-search-bench.json"
-        },
-        "readerMs": 283,
-        "chaptersEndpointMs": 62,
-        "installed": {
-          "readerMs": 243,
-          "searchMs": 297,
-          "chaptersMs": 98,
-          "chapters": 307
-        },
-        "tests": "230 passed / 7 ignored",
-        "installer": {
-          "nsisBytes": 9067723,
-          "exeBytes": 23235072,
-          "installedSha256": "0BC4C1830BDC612ADFB107EA638B72A024BDF71CF7E7A38A5B09127BBEFDBAD2",
-          "releaseSha256": "E234B1D078451A515E76C554F95FEFE70B0BF86D88B0C05BA99B1FFB42AB1F0A",
-          "hashDifference": "3 bytes: LE_TYPE_VAR_UNK in release becomes LE_TYPE_VAR_NSS after install",
-          "notesPreserved": 98
-        }
-      },
-      "p190": {
-        "scope": "AI-note 待查句子 → 本地全文库候选",
-        "corpusPassages": 361551,
-        "pendingClaims": 16,
-        "candidates": 4,
-        "candidateRate": 0.25,
-        "notesWithCandidates": 1,
-        "citeLatencyMs": [104, 129],
-        "firstVersion": {
-          "candidates": 6,
-          "falseCandidates": 4,
-          "note": "12 个抽样三元组、score>=6；常用词造成误配，已废弃"
-        },
-        "groundedCandidateCheck": {
-          "candidates": 4,
-          "matchingEvent": 4,
-          "false": 0,
-          "method": "逐条人工阅读候选片段与笔记句子"
-        },
-        "fills": {
-          "found": 3,
-          "unresolved": 1,
-          "fakeFound": 0,
-          "localOnly": 2,
-          "localOnlyCost": 0.00212544,
-          "localOnlySearches": 0,
-          "modelCost": 0.0210968496,
-          "searchCost": 0.01,
-          "totalCost": 0.0310968496
-        },
-        "tests": "232 passed / 7 ignored",
-        "data": "docs/p2b-local-candidates.json",
-        "installer": "not rebuilt this round (milestone-only policy)"
-      },
-      "p2c": {
-        "scope": "受控扩语料：宋书、魏书、清史稿前 200 卷",
-        "baseline": {
-          "dbBytes": 324313088,
-          "passages": 361551,
-          "chapters": 504
-        },
-        "final": {
-          "dbBytes": 473432064,
-          "dbGrowthBytes": 149118976,
-          "dbGrowthRatio": 0.46,
-          "passages": 479390,
-          "passageGrowth": 117839,
-          "chapters": 917
-        },
-        "imports": {
-          "songshu": { "passages": 50240, "seconds": 17 },
-          "weishu": { "passages": 63349, "seconds": 17 },
-          "qingshigao200": { "passages": 4249, "seconds": 11 }
-        },
-        "search": { "queries": 20, "p50Ms": 279, "p95Ms": 299, "maxMs": 299 },
-        "candidates": { "claims": 16, "candidates": 3, "false": 0, "citeLatencyMs": [126, 119] },
-        "fills": {
-          "found": 3,
-          "fakeFound": 0,
-          "local": 2,
-          "webFallback": 1,
-          "modelCost": 0.0092319264,
-          "searchCost": 0.005,
-          "totalCost": 0.0142319264
-        },
-        "syncCrash": {
-          "before": "auto sync HTTP 413 then 512MB allocation failure, ~4.97GB working set",
-          "cause": "source_passages included in SYNCED_TABLES",
-          "fix": "remove source_passages from SYNCED_TABLES",
-          "after": "~61MB stable for 140s"
-        },
-        "tests": "234 passed / 7 ignored",
-        "data": "docs/p2c-controlled-corpus.json",
-        "installer": {
-          "nsisBytes": 9079769,
-          "exeBytes": 23262208,
-          "installerSha256": "7F8D6BE1834667B2E0AF36ED8580821E5CE04CE473826B88D5924008DE7613A1",
-          "releaseSha256": "A8ECEEBE6660F9945A203C944AFA06F67E82B2A68113275F0726A83559F22820",
-          "installedSha256": "4FC3695E49A474672E60D90CD8F9EDEB3170C4CFB22327633FBE190926DDF6F4",
-          "binaryDiffBytes": 3,
-          "citeMs": 37,
-          "fillMs": 1786
-        }
+        "tests": "227 passed / 7 ignored"
       }
+    },
+    "p181": {
+      "sourceQualityBench": {
+        "tool": "tools/bench-cite-source-quality.mjs",
+        "queries": 5,
+        "rawTop1Primary": 3,
+        "rankedTop1Primary": 5,
+        "gate": "ranked top-1 primary >= 4/5",
+        "latencyMs": [
+          273,
+          654
+        ],
+        "data": "docs/source-quality-bench.json"
+      },
+      "endToEnd": {
+        "tool": "tools/bench-cite-fill.mjs",
+        "claims": 5,
+        "ok": 4,
+        "primary": 4,
+        "durationMs": 25597,
+        "costCny": 0.018469,
+        "failure": "三国志·武帝纪: no continuous original found on fetched pages",
+        "data": "docs/cite-fill-bench.json"
+      },
+      "suffixExperiment": "adding 原文 to the search query reduced end-to-end from 4/5 to 3/5; reverted",
+      "limits": "source quality is host-level only; wrong volume/page is caught by verbatim check but yields no fill; search API cost is not priced"
+    },
+    "p182": {
+      "citationCollapse": "rail clamps to 2 lines; source page clamps only above 140 chars; duplicate original suppressed when only punctuation differs",
+      "catalogHint": "manual fill, or delete and add a primary-library link",
+      "visualReview": "two independent re-reviews: pass",
+      "installer": {
+        "nsisBytes": 9004718,
+        "exeBytes": 22955520,
+        "sha256": "68F0913960130852DF2072E3B476F568A3CBC90D8CA1F79BDA4E0A9477D45CBA",
+        "installPath": "D:\\Program Files (x86)\\页边笔记",
+        "silentInstallExit": 0,
+        "notesPreserved": 98,
+        "installedBatchUi": "AI 补齐候选 3 and budget input present; temporary citations removed"
+      }
+    },
+    "p183": {
+      "searchCost": {
+        "provider": "deepseek",
+        "officialPrice": "CNY 5 / 1,000 successful Search API calls",
+        "perCallCny": 0.005,
+        "basis": "official per-successful-call price, not a billing export",
+        "otherProviders": "Tavily/Zhipu count calls but are not priced"
+      },
+      "endToEnd": {
+        "claims": 5,
+        "ok": 4,
+        "primary": 4,
+        "durationMs": 22411,
+        "modelCostCny": 0.0116396784,
+        "searchCalls": 5,
+        "searchCostCny": 0.025,
+        "totalCostCny": 0.0366396784,
+        "searchShare": 0.682,
+        "data": "docs/cite-fill-bench.json"
+      },
+      "searchBench": {
+        "rawTop1PrimaryRuns": [
+          3,
+          4
+        ],
+        "rankedTop1Primary": 5,
+        "costCny": 0.025,
+        "data": "docs/source-quality-bench.json"
+      },
+      "uiNotice": "AI 补原文 · 二手 · 5.5s · ¥0.0199（检索 ¥0.0050）",
+      "tests": "228 passed / 7 ignored",
+      "installer": {
+        "nsisBytes": 9010283,
+        "exeBytes": 22960128,
+        "installedSha256": "0071A3491122CDBDE27D7A13677E9A8A376788F8472F6F2A0F21AB46C94D68F5",
+        "releaseSha256": "D707E8A3AF287B2BEC3841D696AECD31BEF91BC4BA306A4471B361FB5E3D604C",
+        "hashDifference": "3 bytes: LE_TYPE_VAR_UNK in release becomes LE_TYPE_VAR_NSS after install",
+        "installMethod": "existing install made /S open the maintenance wizard; clicked Next/Install/Finish",
+        "notesPreserved": 98
+      }
+    },
+    "p184": {
+      "claimsAudit": {
+        "tool": "tools/audit-ai-claims.mjs",
+        "notes": 3,
+        "claims": 18,
+        "usable": 2,
+        "usableRate": 0.111,
+        "notesWithUsableClaims": 1,
+        "notesAllPending": 2,
+        "detail": "十五万人去受降 8/8 待查; 康熙 8/8 待查; 九个字里的官渡 2/2 usable, 1 found + 1 candidate",
+        "data": "docs/ai-claims-audit.json"
+      },
+      "summary": "AI 成稿史源清单没有可引用条目（8 条待查）",
+      "uiVerified": true,
+      "installedBuildVerified": true,
+      "tests": "228 passed / 7 ignored",
+      "installer": {
+        "nsisBytes": 9009253,
+        "exeBytes": 22960640,
+        "installedSha256": "2D163AAB9889995A39A9EB8AF9E31F7E44AA99CE4A806BE59551812F05103915",
+        "releaseSha256": "4FA128FCA070C8BB4DF978B45B6B557C759BADE21D2261D76B0AAB3CA97355A4",
+        "hashDifference": "3 bytes: LE_TYPE_VAR_UNK in release becomes LE_TYPE_VAR_NSS after install",
+        "notesPreserved": 98
+      }
+    },
+    "p185": {
+      "corpus": {
+        "works": 3,
+        "passages": 361551,
+        "databaseBytes": 173174784,
+        "detail": "资治通鉴 258436; 后汉书 67160; 三国志 35955",
+        "normalization": "OpenCC TSCharacters.txt (Apache-2.0), traditional -> simplified for normalized_text; original_text keeps source characters",
+        "data": "docs/local-corpus.json"
+      },
+      "endToEnd": {
+        "claims": 5,
+        "ok": 5,
+        "local": 4,
+        "primary": 1,
+        "trusted": 5,
+        "durationMs": 15642,
+        "modelCostCny": 0.0089961408,
+        "searchCostCny": 0.005,
+        "totalCostCny": 0.0139961408,
+        "previousTotalCostCny": 0.03664,
+        "costReduction": 0.618,
+        "data": "docs/cite-fill-bench.json"
+      },
+      "localRows": {
+        "三国志·武帝纪": "2985ms / CNY 0.0018",
+        "后汉书·五行志": "509ms / CNY 0",
+        "资治通鉴·泰始二年": "2029ms / CNY 0.0010",
+        "三国志·华佗传": "1464ms / CNY 0.0012",
+        "宋书·薛安都传": "fallback web, 8655ms / CNY 0.0100 including CNY 0.005 search"
+      },
+      "ui": {
+        "importDialog": "pass after styling native file button",
+        "localSection": "pass",
+        "installedBuild": "3 local works visible; local fill returned provider local-corpus with 0 cost"
+      },
+      "tests": "230 passed / 7 ignored",
+      "installer": {
+        "nsisBytes": 9036976,
+        "exeBytes": 23135232,
+        "installedSha256": "D555E2ABFB76A77F568C03B904D82D6539EF936409307668D051028158A67684",
+        "releaseSha256": "3EC806458B14F8D15669578385435D7B9922BC4E7AB0CB76B554CC700A61DDBD",
+        "hashDifference": "3 bytes: LE_TYPE_VAR_UNK in release becomes LE_TYPE_VAR_NSS after install",
+        "notesPreserved": 98
+      }
+    },
+    "p186": {
+      "problem": "get_source returned all passages; a 258,436-passage local work froze the detail page",
+      "sourcePage": {
+        "total": 258436,
+        "rows": 50,
+        "payloadBytes": 14336,
+        "firstPageMs": 426,
+        "installedFirstPageMs": 192,
+        "pageJump": "page 100 => 4,951–5,000 / 258,436",
+        "search": "泗水冰合 => 1 hit, 909ms",
+        "data": "LIKE on original_text and normalized_text; not FTS"
+      },
+      "ui": "range count, prev/next, jump page, in-source search; repeated 全卷 header removed; copy centered",
+      "visualReview": "pass after fixes",
+      "tests": "230 passed / 7 ignored",
+      "installer": {
+        "nsisBytes": 9040226,
+        "exeBytes": 23148544,
+        "installedSha256": "BCB663651350B81AF13942278BEA50842310FB8991237E5ADD2E4268A2018E02",
+        "releaseSha256": "FD013DF0F46B772791B10B15C8061622CA6709835B5B104BB259A488EBD3E49B",
+        "hashDifference": "3 bytes: LE_TYPE_VAR_UNK in release becomes LE_TYPE_VAR_NSS after install",
+        "notesPreserved": 98
+      }
+    },
+    "p187": {
+      "reader": {
+        "pageSizePassages": 200,
+        "totalPassages": 258436,
+        "paragraphsFirstPage": 13,
+        "charsFirstPage": 4000,
+        "search": "泗水冰合 => page 576, 1 match, highlight scrolled into view at 700px",
+        "paragraphBreak": "sentence punctuation, not blind character count",
+        "data": "get_source_reader"
+      },
+      "visualReview": "fail first (hit below fold / mid-sentence paragraphs), pass after fixes",
+      "tests": "230 passed / 7 ignored",
+      "installer": {
+        "nsisBytes": 9049318,
+        "exeBytes": 23178240,
+        "installedSha256": "744AB88A0A8503A1F8FBA82B717A53B3CC6288B0AD02368AD4E8B744BB6BF850",
+        "releaseSha256": "CDF99A5CC7B178E6B06B1303DBBE7B8D7FDE0D4C625030AA1F2F3125F7093374",
+        "hashDifference": "3 bytes: LE_TYPE_VAR_UNK in release becomes LE_TYPE_VAR_NSS after install",
+        "notesPreserved": 98
+      }
+    },
+    "p188": {
+      "simplifiedDisplay": {
+        "mapping": "OpenCC TSCharacters, generated by tools/build-t2s-ts.mjs into src/lib/t2s.ts",
+        "characters": 4148,
+        "scope": "source reader paragraphs, source title/author, citation original text, source library original text",
+        "dataPolicy": "original_text remains traditional in DB; search and verbatim checks unchanged",
+        "verified": "installed reader first paragraph 资治通鉴-新注资治通鉴序 古者国各有史…; citation 公至延津，绍众大溃。"
+      },
+      "tests": "230 passed / 7 ignored",
+      "installer": {
+        "nsisBytes": 9061346,
+        "exeBytes": 23194624,
+        "installedSha256": "9875E4586E3EEF0A69A117AACBBB942755212349B9E885748274AD937B56ECA9",
+        "releaseSha256": "A46A6AAEF850D1D9DCEABA609485C87A724FBB9C0BC441567E5E5EDA7B38761B",
+        "hashDifference": "3 bytes: LE_TYPE_VAR_UNK in release becomes LE_TYPE_VAR_NSS after install",
+        "notesPreserved": 98
+      }
+    },
+    "p189": {
+      "fts": {
+        "table": "source_passages_fts",
+        "tokenizer": "trigram",
+        "content": "external content on source_passages.normalized_text",
+        "indexedPassages": 361552,
+        "dbBytes": 324308992,
+        "firstBuildStartupMs": 9161,
+        "warmStartupMs": 1183
+      },
+      "chapters": {
+        "total": 504,
+        "zizhitongjian": 307,
+        "importedFrom": "EPUB title per file",
+        "orderColumn": "ordinal"
+      },
+      "benchmark": {
+        "queries": 20,
+        "p50Ms": 288,
+        "p95Ms": 297,
+        "maxMs": 304,
+        "data": "docs/local-search-bench.json"
+      },
+      "readerMs": 283,
+      "chaptersEndpointMs": 62,
+      "installed": {
+        "readerMs": 243,
+        "searchMs": 297,
+        "chaptersMs": 98,
+        "chapters": 307
+      },
+      "tests": "230 passed / 7 ignored",
+      "installer": {
+        "nsisBytes": 9067723,
+        "exeBytes": 23235072,
+        "installedSha256": "0BC4C1830BDC612ADFB107EA638B72A024BDF71CF7E7A38A5B09127BBEFDBAD2",
+        "releaseSha256": "E234B1D078451A515E76C554F95FEFE70B0BF86D88B0C05BA99B1FFB42AB1F0A",
+        "hashDifference": "3 bytes: LE_TYPE_VAR_UNK in release becomes LE_TYPE_VAR_NSS after install",
+        "notesPreserved": 98
+      }
+    },
+    "p190": {
+      "scope": "AI-note 待查句子 → 本地全文库候选",
+      "corpusPassages": 361551,
+      "pendingClaims": 16,
+      "candidates": 4,
+      "candidateRate": 0.25,
+      "notesWithCandidates": 1,
+      "citeLatencyMs": [
+        104,
+        129
+      ],
+      "firstVersion": {
+        "candidates": 6,
+        "falseCandidates": 4,
+        "note": "12 个抽样三元组、score>=6；常用词造成误配，已废弃"
+      },
+      "groundedCandidateCheck": {
+        "candidates": 4,
+        "matchingEvent": 4,
+        "false": 0,
+        "method": "逐条人工阅读候选片段与笔记句子"
+      },
+      "fills": {
+        "found": 3,
+        "unresolved": 1,
+        "fakeFound": 0,
+        "localOnly": 2,
+        "localOnlyCost": 0.00212544,
+        "localOnlySearches": 0,
+        "modelCost": 0.0210968496,
+        "searchCost": 0.01,
+        "totalCost": 0.0310968496
+      },
+      "tests": "232 passed / 7 ignored",
+      "data": "docs/p2b-local-candidates.json",
+      "installer": "not rebuilt this round (milestone-only policy)"
+    },
+    "p2c": {
+      "scope": "受控扩语料：宋书、魏书、清史稿前 200 卷",
+      "baseline": {
+        "dbBytes": 324313088,
+        "passages": 361551,
+        "chapters": 504
+      },
+      "final": {
+        "dbBytes": 473432064,
+        "dbGrowthBytes": 149118976,
+        "dbGrowthRatio": 0.46,
+        "passages": 479390,
+        "passageGrowth": 117839,
+        "chapters": 917
+      },
+      "imports": {
+        "songshu": {
+          "passages": 50240,
+          "seconds": 17
+        },
+        "weishu": {
+          "passages": 63349,
+          "seconds": 17
+        },
+        "qingshigao200": {
+          "passages": 4249,
+          "seconds": 11
+        }
+      },
+      "search": {
+        "queries": 20,
+        "p50Ms": 279,
+        "p95Ms": 299,
+        "maxMs": 299
+      },
+      "candidates": {
+        "claims": 16,
+        "candidates": 3,
+        "false": 0,
+        "citeLatencyMs": [
+          126,
+          119
+        ]
+      },
+      "fills": {
+        "found": 3,
+        "fakeFound": 0,
+        "local": 2,
+        "webFallback": 1,
+        "modelCost": 0.0092319264,
+        "searchCost": 0.005,
+        "totalCost": 0.0142319264
+      },
+      "syncCrash": {
+        "before": "auto sync HTTP 413 then 512MB allocation failure, ~4.97GB working set",
+        "cause": "source_passages included in SYNCED_TABLES",
+        "fix": "remove source_passages from SYNCED_TABLES",
+        "after": "~61MB stable for 140s"
+      },
+      "tests": "234 passed / 7 ignored",
+      "data": "docs/p2c-controlled-corpus.json",
+      "installer": {
+        "nsisBytes": 9079769,
+        "exeBytes": 23262208,
+        "installerSha256": "7F8D6BE1834667B2E0AF36ED8580821E5CE04CE473826B88D5924008DE7613A1",
+        "releaseSha256": "A8ECEEBE6660F9945A203C944AFA06F67E82B2A68113275F0726A83559F22820",
+        "installedSha256": "4FC3695E49A474672E60D90CD8F9EDEB3170C4CFB22327633FBE190926DDF6F4",
+        "binaryDiffBytes": 3,
+        "citeMs": 37,
+        "fillMs": 1786
+      }
+    }
   },
-    "settingsRedesign20261204": {
+  "settingsRedesign20261204": {
     "routeModel": "one settings entry at #/settings; 9 primary sections in 4 groups; tabbed sections use ?tab=",
     "sections": [
       "外观",
@@ -4756,7 +4937,11 @@
       "cleanNote": {
         "id": "yn-000a195d845785df1e4c4008",
         "rows": 3,
-        "labels": ["当前正文", "生成 v1", "同源 v1"],
+        "labels": [
+          "当前正文",
+          "生成 v1",
+          "同源 v1"
+        ],
         "falseHandEditedLabel": false
       },
       "staleResponseSettledMs": 1400,
@@ -4803,10 +4988,26 @@
       "preparing": "button label 准备中… in place; rail block tops unchanged"
     },
     "sampledLayout": {
-      "idle": { "versionTopPx": 229, "fileTopPx": 414, "actionRowPx": 22 },
-      "running42": { "versionTopPx": 229, "fileTopPx": 414, "actionRowPx": 22 },
-      "done": { "versionTopPx": 229, "fileTopPx": 414, "actionRowPx": 22 },
-      "narrow1040": { "railScrollWidth": 399, "railClientWidth": 399, "actionRowPx": 22 }
+      "idle": {
+        "versionTopPx": 229,
+        "fileTopPx": 414,
+        "actionRowPx": 22
+      },
+      "running42": {
+        "versionTopPx": 229,
+        "fileTopPx": 414,
+        "actionRowPx": 22
+      },
+      "done": {
+        "versionTopPx": 229,
+        "fileTopPx": 414,
+        "actionRowPx": 22
+      },
+      "narrow1040": {
+        "railScrollWidth": 399,
+        "railClientWidth": 399,
+        "actionRowPx": 22
+      }
     },
     "behavior": {
       "progressLiveUpdate": "42% -> 87% without reload",
@@ -4851,25 +5052,63 @@
     "sampledLayout1747x921": {
       "samples": 86,
       "runSamples": 79,
-      "dialog": { "top": 20, "left": 293.67, "width": 1160, "height": 881.33 },
+      "dialog": {
+        "top": 20,
+        "left": 293.67,
+        "width": 1160,
+        "height": 881.33
+      },
       "titleBarHeight": 107.73,
       "tabHeight": 39.67,
       "mainHeight": 730.6,
       "workbenchHeight": 679.44,
       "railWidth": 234,
-      "stageRows": [48, 48, 48, 48, 48, 48, 48],
-      "log": { "top": 356.06, "width": 860.67, "height": 505.44 },
-      "artifactSlot": { "top": 256.06, "height": 66 },
-      "preview": { "top": 322.73, "width": 860.67, "height": 340, "bodyViewport": 302.67, "scrollHeight": 1082 },
+      "stageRows": [
+        48,
+        48,
+        48,
+        48,
+        48,
+        48,
+        48
+      ],
+      "log": {
+        "top": 356.06,
+        "width": 860.67,
+        "height": 505.44
+      },
+      "artifactSlot": {
+        "top": 256.06,
+        "height": 66
+      },
+      "preview": {
+        "top": 322.73,
+        "width": 860.67,
+        "height": 340,
+        "bodyViewport": 302.67,
+        "scrollHeight": 1082
+      },
       "titleHeight": 28.59,
       "metaHeight": 23.14,
       "stability": "all sampled dialog/header/tabs/main/workbench/rail/detail/head/artifact/log/hint top-height-width values were constant across preview open-close, stage switches and tab switches"
     },
     "narrow1040x760": {
-      "dialog": { "width": 1000, "height": 720 },
-      "log": { "width": 700.67, "height": 344.1 },
-      "preview": { "width": 700.67, "height": 340 },
-      "pageScroll": { "scrollWidth": 1040, "clientWidth": 1040 },
+      "dialog": {
+        "width": 1000,
+        "height": 720
+      },
+      "log": {
+        "width": 700.67,
+        "height": 344.1
+      },
+      "preview": {
+        "width": 700.67,
+        "height": 340
+      },
+      "pageScroll": {
+        "scrollWidth": 1040,
+        "clientWidth": 1040
+      },
       "usageRows": "6 rows; all third columns 160px with nowrap and no clipped text"
     },
     "interaction": {
@@ -4909,8 +5148,14 @@
   "taskTrackingStability20261205": {
     "label": "P363: quick rerun binds to the exact note file (including same-id duplicates); task dialog focuses the run; silent graph polling no longer flashes the artifact slot",
     "duplicateBinding": {
-      "readingNote": { "id": "c7973cab5bdf1ac4", "path": "时事/聚焦核心问题 拒绝金融绞杀论.md" },
-      "otherCopy": { "id": "yn-7f8ac4cbaf82638b4fcfa625", "path": "待整理/聚焦核心问题 拒绝金融绞杀论.md" },
+      "readingNote": {
+        "id": "c7973cab5bdf1ac4",
+        "path": "时事/聚焦核心问题 拒绝金融绞杀论.md"
+      },
+      "otherCopy": {
+        "id": "yn-7f8ac4cbaf82638b4fcfa625",
+        "path": "待整理/聚焦核心问题 拒绝金融绞杀论.md"
+      },
       "sharedFrontId": "yn-7f8ac4cbaf82638b4fcfa625",
       "before": "quick rerun resolved by source/registry to the 待整理 copy, so noteActiveJob matched neither the 时事 copy nor its progress",
       "after": "traceNotePath pins 时事/...; backend derives the stable id from front matter and publish/outbox prefer that exact file when it still exists and carries the same id",
@@ -4925,7 +5170,11 @@
     "railTracking": {
       "matchesExactPath": true,
       "ignoresOtherCopy": true,
-      "observedStates": ["42%", "87%", "已刷新"],
+      "observedStates": [
+        "42%",
+        "87%",
+        "已刷新"
+      ],
       "method": "CDP injected temporary running jobs; no model spend"
     },
     "artifactSlotStability": {
@@ -4975,7 +5224,10 @@
   },
   "noteSwitchStability20261206": {
     "label": "P365: note switching waits for the next note's version data, then swaps the reading pane and version/file blocks in one frame",
-    "viewport": { "width": 2040, "height": 1080 },
+    "viewport": {
+      "width": 2040,
+      "height": 1080
+    },
     "before": {
       "oneVersionBlockHeight": 127.9,
       "loadingOnlyHeight": 69.7,
@@ -5001,7 +5253,9 @@
       "verifyPanels": "22/27 (5 chat checks lack a current-note thread)",
       "gitDiffCheck": "CRLF warning only"
     },
-    "screenshots": ["shots/p365-note-switch-stable-1440.png"],
+    "screenshots": [
+      "shots/p365-note-switch-stable-1440.png"
+    ],
     "limits": [
       "note content waits for version data before swapping; same-id duplicate lookup measured about 180ms, ordinary notes 70-80ms",
       "dev WebView2 only; installer not rebuilt"
@@ -5042,7 +5296,9 @@
         "cssGzipKb": 72.13
       }
     },
-    "screenshots": ["shots/p366-failure-rail-1440.png"],
+    "screenshots": [
+      "shots/p366-failure-rail-1440.png"
+    ],
     "limits": [
       "no synthetic 403 end-to-end injection; verified the real failure record, same-url replay recovery and a successful download after the fix",
       "a manual failed rerun still needs the user to press 重新生成 again",
@@ -5056,7 +5312,16 @@
       "visibleEffect": "sidebar index banner appeared and disappeared several times, pushing the note tree up and down"
     },
     "after": {
-      "ignoredFolders": [".yebian", ".trash", ".git", ".obsidian", "node_modules", "target", "Attachments", "90-Templates"],
+      "ignoredFolders": [
+        ".yebian",
+        ".trash",
+        ".git",
+        ".obsidian",
+        "node_modules",
+        "target",
+        "Attachments",
+        "90-Templates"
+      ],
       "tempWriteTest": {
         "files": 6,
         "bytesEach": 204800,
@@ -5115,7 +5380,11 @@
       "loader": "AutoModel with the three local snapshot directories",
       "runCmd": "calls serve_local.py directly; no ModelScope directory listing",
       "autostart": "YebianASR.vbs unchanged",
-      "endpoints": ["/v1/audio/transcriptions", "/health", "/v1/models"]
+      "endpoints": [
+        "/v1/audio/transcriptions",
+        "/health",
+        "/v1/models"
+      ]
     },
     "verification": {
       "offlineProxySimulation": "HTTP_PROXY/HTTPS_PROXY=http://127.0.0.1:1",
@@ -5139,7 +5408,11 @@
     "before": {
       "bannerText": "整理笔记 0 / 195",
       "bannerHeightPx": 33,
-      "treeHeaderTopPx": [163, 204, 163],
+      "treeHeaderTopPx": [
+        163,
+        204,
+        163
+      ],
       "visibleFlashMs": 32,
       "cause": "remove_wait emitted indexing; a watcher parent-directory event made delta_job run a full scan and emit scanning 0/195"
     },
@@ -5176,15 +5449,26 @@
     "date": "2026-12-06",
     "article": "历史/南朝和北朝各找十个人，组成最强阵容.md",
     "before": {
-      "kinds": ["bars"],
+      "kinds": [
+        "bars"
+      ],
       "items": 3,
       "problem": "only the one-sided role composition survived; the useful south-vs-north roster compare was dropped"
     },
     "after": {
       "visuals": 2,
-      "kinds": ["compare", "compare"],
-      "scores": [4.2, 4.2],
-      "verdicts": ["keep", "keep"],
+      "kinds": [
+        "compare",
+        "compare"
+      ],
+      "scores": [
+        4.2,
+        4.2
+      ],
+      "verdicts": [
+        "keep",
+        "keep"
+      ],
       "geometryChecks": 12,
       "failed": 0,
       "rosterNamesPreserved": 20
@@ -5197,7 +5481,10 @@
     "inApp": {
       "visualFrames": 2,
       "width": 861,
-      "heights": [469, 514],
+      "heights": [
+        469,
+        514
+      ],
       "overflow": 0
     },
     "limits": [
@@ -5210,7 +5497,10 @@
     "date": "2026-12-06",
     "entry": "note rail -> 信息 -> 来源 -> 引擎",
     "defaultEngine": "artifact.run.projectName when it is ai-note/tech-note; otherwise production.settings.defaultTemplate; otherwise ai-note",
-    "options": ["ai-note", "tech-note"],
+    "options": [
+      "ai-note",
+      "tech-note"
+    ],
     "request": {
       "ai-note": {
         "templateId": "ai-note",
@@ -5221,7 +5511,9 @@
         "templateId": "tech-note",
         "prompt": "技术笔记",
         "noteTask": "",
-        "styles": ["技术笔记"],
+        "styles": [
+          "技术笔记"
+        ],
         "screenReader": "backend engine_mode default: vision for non-text sources"
       }
     },
@@ -5229,7 +5521,10 @@
       "railWidth": 400,
       "rowWidth": 368,
       "rowOverflow": 0,
-      "optionWidths": [49, 58]
+      "optionWidths": [
+        49,
+        58
+      ]
     },
     "verification": {
       "pureRequestTest": "tools/test-quick-request.mjs PASS",
@@ -5265,12 +5560,24 @@
       "minRect": "260x200",
       "maxRect": "760x760",
       "radiusPx": 12.5,
-      "tokens": ["--shell-surface", "--shell-ink", "--shell-ink-2", "--shell-ink-3", "--shell-border", "--shell-border-strong", "--shell-radius"]
+      "tokens": [
+        "--shell-surface",
+        "--shell-ink",
+        "--shell-ink-2",
+        "--shell-ink-3",
+        "--shell-border",
+        "--shell-border-strong",
+        "--shell-radius"
+      ]
     },
     "header": {
       "kicker": "B 站 · UP 主",
       "title": "note title, single-line ellipsis, hover full title; full-width row <=340px",
-      "actions": ["在浏览器打开", "竖屏/横屏", "关闭"],
+      "actions": [
+        "在浏览器打开",
+        "竖屏/横屏",
+        "关闭"
+      ],
       "drag": "whole header; double-click resets"
     },
     "footer": {
@@ -5285,20 +5592,88 @@
       "min460": "slider 88px"
     },
     "measured": {
-      "viewport": [1746, 922],
-      "dock": { "x": 18, "y": 599, "w": 400, "h": 305 },
+      "viewport": [
+        1746,
+        922
+      ],
+      "dock": {
+        "x": 18,
+        "y": 599,
+        "w": 400,
+        "h": 305
+      },
       "headerH": 46,
-      "stage": { "w": 398.7, "h": 225.7 },
+      "stage": {
+        "w": 398.7,
+        "h": 225.7
+      },
       "footerH": 32,
       "chrome": 80,
       "overflow": 0,
-      "min260": { "w": 260, "h": 200, "stageH": 120.7, "headerRows": "22px 16px", "titleW": 244.7, "titleTextLeft": 15.7, "overflow": 0 },
-      "w300": { "w": 300, "h": 200, "titleW": 284.7, "slider": 52, "overflow": 0 },
-      "w760": { "w": 760, "h": 305, "slider": 88, "footerText": "B 站播放器 · P1 + volume", "overflow": 0 },
-      "portrait": { "from": [400, 305], "to": [400, 560], "stageH": 480.7 },
-      "drag": { "from": [18, 599], "to": [12, 509], "reset": [18, 599] },
-      "migration": { "legacyRect": [400, 291], "migratedRect": [400, 305], "assumedLegacyChrome": 66, "persistedChrome": 80 },
-      "volume": { "mute": "11->0", "unmute": "0->11" },
+      "min260": {
+        "w": 260,
+        "h": 200,
+        "stageH": 120.7,
+        "headerRows": "22px 16px",
+        "titleW": 244.7,
+        "titleTextLeft": 15.7,
+        "overflow": 0
+      },
+      "w300": {
+        "w": 300,
+        "h": 200,
+        "titleW": 284.7,
+        "slider": 52,
+        "overflow": 0
+      },
+      "w760": {
+        "w": 760,
+        "h": 305,
+        "slider": 88,
+        "footerText": "B 站播放器 · P1 + volume",
+        "overflow": 0
+      },
+      "portrait": {
+        "from": [
+          400,
+          305
+        ],
+        "to": [
+          400,
+          560
+        ],
+        "stageH": 480.7
+      },
+      "drag": {
+        "from": [
+          18,
+          599
+        ],
+        "to": [
+          12,
+          509
+        ],
+        "reset": [
+          18,
+          599
+        ]
+      },
+      "migration": {
+        "legacyRect": [
+          400,
+          291
+        ],
+        "migratedRect": [
+          400,
+          305
+        ],
+        "assumedLegacyChrome": 66,
+        "persistedChrome": 80
+      },
+      "volume": {
+        "mute": "11->0",
+        "unmute": "0->11"
+      },
       "dark": {
         "dock": "#181818",
         "footer": "#131313",
@@ -5366,8 +5741,7 @@
       "folder expand/collapse FLIP animation is kept",
       "dev WebView2 only; installer not rebuilt"
     ]
-  }
-,
+  },
   "pluginRollback20261208": {
     "date": "2026-12-08",
     "entry": "/plugins -> ZIP install / rollback",
@@ -5401,7 +5775,10 @@
     "plugin": {
       "id": "commonpages.workbench",
       "version": "0.2.0",
-      "permissions": ["browser:open", "storage:readwrite"],
+      "permissions": [
+        "browser:open",
+        "storage:readwrite"
+      ],
       "panelContext": "workbench",
       "capabilities": [],
       "minAppVersion": "0.1.0",
@@ -5421,37 +5798,73 @@
       "chunkPrefix": "bookmarks.v2.",
       "chunkTargetBytes": 184320,
       "legacySingleArray": true,
-      "test1000": { "chunks": 1, "fileBytes": 192322 },
-      "test5000": { "chunks": 5, "fileBytes": 968054 }
+      "test1000": {
+        "chunks": 1,
+        "fileBytes": 192322
+      },
+      "test5000": {
+        "chunks": 5,
+        "fileBytes": 968054
+      }
     },
     "build": {
       "host": "main 876.23 kB / gzip 290.39 kB; CSS 488.33 kB / gzip 75.02 kB",
       "plugin": "index.html 0.45 kB; JS 31.08 kB / gzip 12.06 kB; CSS 11.22 kB / gzip 2.69 kB; ZIP 16.6 KiB"
     },
     "measurements": {
-      "method": "dev WebView2 + CDP 9222; panel 1531x995, list client height 935px; 480px overscan; 4 groups; search to one title",
       "1000": {
-        "loadOrReenterMs": [183.7, 186.5],
-        "mountedRows": [28, 33],
-        "domNodes": [575, 660],
-        "iframeJsHeapMB": [4.24, 4.64],
+        "loadOrReenterMs": [
+          183.7,
+          186.5
+        ],
+        "mountedRows": [
+          28,
+          33
+        ],
+        "domNodes": [
+          575,
+          660
+        ],
+        "iframeJsHeapMB": [
+          4.24,
+          4.64
+        ],
         "searchOneMs": 3
       },
+      "method": "dev WebView2 + CDP 9222; panel 1531x995, list client height 935px; 480px overscan; 4 groups; search to one title",
       "5000Virtualized": {
-        "loadOrReenterMs": [275.2, 280.2],
-        "mountedRows": [28, 45],
-        "domNodes": [575, 864],
-        "iframeJsHeapMB": [8.35, 10.02],
+        "loadOrReenterMs": [
+          275.2,
+          280.2
+        ],
+        "mountedRows": [
+          28,
+          45
+        ],
+        "domNodes": [
+          575,
+          864
+        ],
+        "iframeJsHeapMB": [
+          8.35,
+          10.02
+        ],
         "searchOneMs": 5.1,
         "virtualHeightPx": 215182,
         "groupsVisibleAtOnce": 1
       },
       "5000Unvirtualized": {
         "method": "early non-virtualized build; panel viewport height 1126px",
-        "loadOrReenterMs": [833.8, 874.6],
+        "loadOrReenterMs": [
+          833.8,
+          874.6
+        ],
         "mountedRows": 5000,
         "domNodes": 80113,
-        "iframeJsHeapMB": [22.28, 45.87],
+        "iframeJsHeapMB": [
+          22.28,
+          45.87
+        ],
         "searchOneMs": 34.8
       }
     },
@@ -5568,20 +5981,25 @@
       "ZIP install only; install_examples does not report permission changes",
       "diff compares manifest declarations, not the user's granted set",
       "state.json keeps historical grants removed from the new manifest; they are inert without a declaration",
-    "dev WebView2 only; installer not rebuilt"
+      "dev WebView2 only; installer not rebuilt"
     ]
   },
   "pluginUpdateCheck20261209": {
     "date": "2026-12-09",
     "entry": "/plugins -> 检查更新",
     "manifest": "optional registry URL, HTTPS only",
-    "registryShapes": ["{plugins:[...]}", "top-level array", "single object"],
-    "limits": {
-      "timeoutSeconds": 8,
-      "responseBytes": 65536,
-      "version": "x.y.z",
-      "sha256": "64 lowercase or uppercase hex"
-    },
+    "registryShapes": [
+      "{plugins:[...]}",
+      "top-level array",
+      "single object"
+    ],
+    "limits": [
+      "check only; no automatic ZIP download, checksum enforcement or install",
+      "registry SHA256 is format-validated only; install checks a sidecar .sha256 when present (P404)",
+      "current GitHub releases do not contain registry.json; stable URLs currently return 404",
+      "local GitHub access also timed out at 8 seconds in this session; positive path used a temporary HTTPS registry",
+      "dev WebView2 only; installer not rebuilt"
+    ],
     "build": {
       "host": "main 883.26 kB / gzip 292.31 kB; CSS 488.33 kB / gzip 75.02 kB"
     },
@@ -5591,37 +6009,30 @@
       "positivePath": "temporary HTTPS registry returned 0.2.1; UI showed 可更新 v0.2.0 → v0.2.1",
       "pluginPackaging": "all four npm run package passed; ZIP, .sha256 and registry.json generated",
       "hostInstall": "all four plugin ZIPs reinstalled through plugins_install_zip with replaced=true, enabled=true and no permission diff",
-      "screenshots": ["shots/p403/plugin-update-source-error.png", "shots/p403/plugin-update-available.png"]
-    },
-    "limits": [
-      "check only; no automatic ZIP download, checksum enforcement or install",
-      "registry SHA256 is format-validated only; install checks a sidecar .sha256 when present (P404)",
-      "current GitHub releases do not contain registry.json; stable URLs currently return 404",
-      "local GitHub access also timed out at 8 seconds in this session; positive path used a temporary HTTPS registry",
-    "dev WebView2 only; installer not rebuilt"
-    ]
+      "screenshots": [
+        "shots/p403/plugin-update-source-error.png",
+        "shots/p403/plugin-update-available.png"
+      ]
+    }
   },
   "pluginZipChecksum20261209": {
     "date": "2026-12-09",
     "entry": "/plugins -> 从 ZIP 安装",
     "sidecar": "<name>.zip.sha256 next to the selected ZIP; optional",
     "algorithm": "SHA-256, streaming; first 64-hex token; case-insensitive",
-    "limits": {
-      "checksumFileBytes": 4096
-    },
+    "limits": [
+      "only the sidecar next to the ZIP is checked; the registry sha256 is not downloaded or used during install",
+      "no signature; packages without a sidecar keep the old install path",
+      "the error is surfaced through the existing plugin-page action error",
+      "dev WebView2 only; installer not rebuilt"
+    ],
     "verification": {
       "rust": "plugins::tests 28/28",
       "matching": "matching sidecar installs successfully",
       "mismatch": "tampered ZIP is rejected and the current version remains unchanged",
       "build": "main 883.27 kB / gzip 292.33 kB; CSS 488.33 kB / gzip 75.02 kB",
       "live": "temporary codex.checksum-test: bad sidecar rejected with a clear SHA256 error and plugin list stayed at 8; corrected sidecar installed v1.0.0, then uninstalled"
-    },
-    "limits": [
-      "only the sidecar next to the ZIP is checked; the registry sha256 is not downloaded or used during install",
-      "no signature; packages without a sidecar keep the old install path",
-      "the error is surfaced through the existing plugin-page action error",
-      "dev WebView2 only; installer not rebuilt"
-    ]
+    }
   },
   "pluginRegistryUpdate20261209": {
     "date": "2026-12-09",
@@ -5638,7 +6049,11 @@
       "build": "main 895.21 kB / gzip 295.45 kB; CSS 489.38 kB / gzip 75.19 kB",
       "live": "Cloudflare quick tunnel + local HTTPS registry: test.update-e2e 1.0.0 -> 1.0.1 in one click; enabled, notes:read grant and threshold=7 preserved; rollback to 1.0.0 and switch back both succeeded",
       "failure": "bad SHA rejected; version stayed 1.0.0 with an explicit '当前插件未改动' error; 404, version mismatch, non-HTTPS and no-newer cases covered by unit tests",
-      "screenshots": ["shots/p409-update-available.png", "shots/p409-update-sha-fail.png", "shots/p409-update-notice.png"]
+      "screenshots": [
+        "shots/p409-update-available.png",
+        "shots/p409-update-sha-fail.png",
+        "shots/p409-update-notice.png"
+      ]
     },
     "limits": [
       "first install still needs ZIP or built-in install",
@@ -5725,8 +6140,7 @@
       "the lock proves byte identity, not that the plugin calls the new APIs",
       "dev check only; installer not rebuilt"
     ]
-  }
-,
+  },
   "pluginDevPaneUrl20261209": {
     "date": "2026-12-09",
     "entry": "debug plugin panel -> panels[].devPaneUrl",
@@ -5743,8 +6157,7 @@
       "solves development iteration only; first install still uses ZIP or bundled install",
       "dev WebView2 only; installer not rebuilt"
     ]
-  }
-,
+  },
   "pluginScaffold20261209": {
     "date": "2026-12-09",
     "entry": "margin -> npm run create:plugin",
@@ -5762,8 +6175,7 @@
       "generated plugin still needs npm install and one install:local",
       "temp plugin, test directory and Vite process were removed after verification"
     ]
-  }
-,
+  },
   "pluginMockFixtures20261209": {
     "date": "2026-12-09",
     "entry": "plugin-sdk/wensu-pane-mock.ts + fixtures/",
@@ -5827,6 +6239,790 @@
       "plugins that fetch on first paint must own their loading state",
       "route-level GitPaneBoot/CommonPagesBoot/ResourcePaneBoot/WeekPaneBoot remain for routes whose plugin list metadata is not ready",
       "shots/p418-* are local verification artifacts and are not committed"
+    ]
+  },
+  "pluginMarket20261209": {
+    "entry": "/plugins -> 市场",
+    "commands": [
+      "plugins_catalog",
+      "plugins_install_catalog"
+    ],
+    "catalog": {
+      "schemaVersion": 1,
+      "maxBytes": 524288,
+      "timeoutSecs": 8,
+      "defaultUrl": "https://raw.githubusercontent.com/bomu1121/wensu-plugins/main/catalog.json",
+      "debugOverride": "WENSU_CATALOG_URL (debug builds only; release is forced to the default HTTPS index)"
+    },
+    "validation": [
+      "schemaVersion must be 1; duplicate ids reject the whole index",
+      "zip must be HTTPS; sha256 must be 64 hex chars; size must match downloaded bytes",
+      "permissions and capabilities must be known host names; id/version inside the ZIP must match the index"
+    ],
+    "tests": "cargo test --lib --no-default-features plugins::tests 39/39",
+    "build": "npm run build passed; main 920.52 kB / gzip 300.79 kB, CSS 492.33 kB / gzip 75.68 kB",
+    "aggregate": "npm run package in commonpages/gitpane/resourcepane/weekpane; tools/build-catalog.mjs produced 4 entries (commonpages 0.2.0, gitpane 0.2.0, resourcepane 0.2.0, weekpane 0.2.1)",
+    "live": "dev WebView2 with local catalog: market showed 1 entry; install 5 -> 6 plugins; catalog changed to 0.2.0 showed 可更新; update 0.1.0 -> 0.2.0 preserved state; .previous-test.market-smoke existed; uninstall returned to 5 and removed directory/previous/state",
+    "limits": [
+      "at P419 time M4-02 signing was not implemented; superseded by pluginSigning20261209, where market installs enforce index and release signatures",
+      "the catalog is not cached; entering the market refetches it",
+      "ratings, download counts, reviews and remote screenshots are not implemented",
+      "the default catalog repository still needs real hosting; the four plugins still need signed releases"
+    ]
+  },
+  "pluginSigning20261209": {
+    "entry": "plugins market install / manual ZIP install",
+    "commands": [
+      "plugins_catalog",
+      "plugins_install_catalog"
+    ],
+    "signing": {
+      "algorithm": "Ed25519",
+      "releasePayload": "wensu-plugin-v1\\0 + id + \\0 + version + \\0 + sha256 + \\0 + minAppVersion",
+      "catalogPayload": "raw catalog.json bytes",
+      "encoding": "standard Base64",
+      "keyId": "wensu-plugins-2026",
+      "revocation": "supported in the host keyring"
+    },
+    "enforcement": [
+      "release builds reject a catalog without catalog.json.sig; debug builds allow it but set verified=false",
+      "market installs reject a missing or invalid release signature before replacing the plugin",
+      "manual ZIP installs remain allowed without a signature and are marked manual-zip"
+    ],
+    "provenance": {
+      "fields": [
+        "installSource",
+        "signatureKeyId",
+        "signatureVerified"
+      ],
+      "market": "catalog + verified key",
+      "manualZip": "manual-zip + unsigned",
+      "registry": "registry + unverified",
+      "builtin": "builtin + unverified",
+      "rollback": "rollback + unverified"
+    },
+    "tests": "plugins::tests 42/42; plugin_signing::tests 6/6",
+    "build": "npm run build passed; main 921.58 kB / gzip 301.08 kB, CSS 492.33 kB / gzip 75.68 kB",
+    "live": "signed local catalog + temporary plugin: install 0.1.0, update 0.2.0 with enabled state preserved, uninstall back to 5 plugins; CLI one-byte tamper, version replay and wrong key all failed",
+    "artifacts": [
+      "D:\\Develop\\wensu-plugins\\catalog.json",
+      "D:\\Develop\\wensu-plugins\\catalog.json.sig",
+      "four dist/<zip>.sig.json sidecars outside the repository"
+    ],
+    "limits": [
+      "at P420 time M4-08 market states and responsive/theme screenshots were not finished; superseded by pluginMarketCloseout20261209",
+      "superseded by pluginHostedCatalog20261209: the default jsDelivr catalog is hosted",
+      "superseded by pluginHostedCatalog20261209: four online release ZIPs are signed and embedded in the catalog; release .sig.json sidecars are not required",
+      "legacy registry updates still verify only SHA256",
+      "manual ZIP installs can still be unsigned; the UI only labels them",
+      "the catalog is not cached and ratings/downloads/reviews/remote screenshots are not implemented"
+    ]
+  },
+  "pluginMarketCloseout20261209": {
+    "entry": "/plugins -> 市场",
+    "driver": "real dev WebView2 over CDP; local signed catalog on 127.0.0.1:3950",
+    "states": [
+      "market first screen with one signed entry",
+      "search 'zzz' filters to zero rows and shows the rail empty state; clearing restores the row",
+      "signed empty catalog shows 市场里还没有插件",
+      "server offline shows the retry error state",
+      "HTTP 404 shows 插件市场返回 HTTP 404",
+      "signed schemaVersion 2 catalog shows 插件索引格式错误",
+      "minAppVersion 99.0.0 shows 需文溯 99.0.0 and disables the primary action",
+      "install, update and installed states reuse the P420 signed-catalog run"
+    ],
+    "responsive": {
+      "widths": [
+        1440,
+        1100,
+        960,
+        700,
+        480
+      ],
+      "modes": [
+        "light",
+        "dark"
+      ],
+      "checks": 10,
+      "failures": 0,
+      "criterion": "documentElement.scrollWidth == innerWidth and body.scrollWidth == innerWidth"
+    },
+    "statePersistence": {
+      "searchQuery": "kept across 已安装 / 市场 switches",
+      "selectedEntry": "kept while the filtered list still contains it",
+      "classification": "only one test entry, so multi-category sorting was not covered"
+    },
+    "screenshots": [
+      "shots/m4-market-light-1440.png",
+      "shots/m4-market-light-1100.png",
+      "shots/m4-market-light-960.png",
+      "shots/m4-market-light-700.png",
+      "shots/m4-market-light-480.png",
+      "shots/m4-market-dark-1440.png",
+      "shots/m4-market-dark-1100.png",
+      "shots/m4-market-dark-960.png",
+      "shots/m4-market-dark-700.png",
+      "shots/m4-market-dark-480.png",
+      "shots/m4-market-state-offline.png",
+      "shots/m4-market-state-not-found.png",
+      "shots/m4-market-state-bad-index.png",
+      "shots/m4-market-state-empty.png",
+      "shots/m4-market-state-incompatible.png"
+    ],
+    "limits": [
+      "screenshots are local verification artifacts and are not committed",
+      "ratings, download counts, reviews, moderation and remote screenshots are not implemented",
+      "superseded by pluginHostedCatalog20261209: the public catalog and four release signatures are hosted",
+      "the catalog is not cached"
+    ]
+  },
+  "pluginPanelRecovery20261209": {
+    "entry": "/gitpane, /common and /weekpane workbench panels",
+    "driver": "real dev WebView2 on localhost:1420 over CDP",
+    "behavior": {
+      "loadErrorOrTimeout": "one automatic reload, then an error overlay with 重新加载",
+      "noHandshake": "12 s after iframe load without pane:ready, pane:painted or any pane:rpc, reload once; a second failure shows a non-blocking notice with 重新加载",
+      "manualReload": "resets automatic recovery attempts and restarts the same iframe src"
+    },
+    "normalPanels": [
+      "GitPane: no recovery notice after 14 s",
+      "CommonPages: no recovery notice after 14 s",
+      "WeekPane: no recovery notice after 14 s"
+    ],
+    "blankPanel": {
+      "setup": "temporarily replaced the installed GitPane site/index.html with a no-JS blank page, then restored the original SHA256 B247466C...",
+      "firstWatchdog": "GitPane 面板没有响应，正在自动重新加载…; stuck=false; error empty; iframe count 1",
+      "secondWatchdog": "GitPane 面板没有报告首帧。如果页面空白，请重新加载。; stuck=true; button present; error empty; iframe count 1",
+      "manualRecovery": "after restoring index.html and clicking 重新加载, notice and error cleared; iframe count 1"
+    },
+    "build": "npm run build passed; main 921.58 kB / gzip 301.08 kB, CSS 492.33 kB / gzip 75.68 kB",
+    "limits": [
+      "cross-origin iframe DOM is not readable; a missing handshake is only a heuristic for a blank or paint-failed panel",
+      "a panel that completed the handshake and later hangs is not detected",
+      "there is no plugin heartbeat, uncaught-error report or per-plugin process isolation",
+      "load-error and timeout paths share the recovery function but were not separately exercised with a broken site"
+    ]
+  },
+  "pluginHostedCatalog20261209": {
+    "entry": "/plugins -> 市场; no WENSU_CATALOG_URL override",
+    "driver": "real dev WebView2 on localhost:1420 over CDP",
+    "catalog": {
+      "repository": "https://github.com/bomu1121/wensu-plugins",
+      "defaultUrl": "https://cdn.jsdelivr.net/gh/bomu1121/wensu-plugins@main/catalog.json",
+      "canonicalUrl": "https://raw.githubusercontent.com/bomu1121/wensu-plugins/main/catalog.json",
+      "catalogBytes": 5226,
+      "signatureBytes": 139,
+      "signatureKeyId": "wensu-plugins-2026",
+      "commits": [
+        "d6aaec6 feat(catalog): publish signed plugin index v1",
+        "5ac698e docs: document jsDelivr default and cache purge"
+      ]
+    },
+    "plugins": [
+      {
+        "id": "commonpages.workbench",
+        "version": "0.2.0",
+        "size": 17000,
+        "sha256": "1b90f84fb6f3611e3f57c3c43227727e785bec64c88bbfb71d5ba36150cd4af0"
+      },
+      {
+        "id": "gitpane.workbench",
+        "version": "0.2.0",
+        "size": 1696869,
+        "sha256": "390e589fd0b50136a853c02639b085c8075034f0b2ee618703aa2c001a8ebcc2"
+      },
+      {
+        "id": "resourcepane.workbench",
+        "version": "0.2.0",
+        "size": 21212,
+        "sha256": "9ab318fdfe42d8f3eafa8fa0f485be2d8c93a81c77e7d1b611b067dbff96259c"
+      },
+      {
+        "id": "weekpane.workbench",
+        "version": "0.2.1",
+        "size": 1632637,
+        "sha256": "1d547037956327da81fd1b35bfa2e7fb416d59b2bd678e485a168c3d91681f9c"
+      }
+    ],
+    "releaseHandling": {
+      "gitpane.workbench": "kept existing v0.2.0 release; signed the published ZIP bytes",
+      "resourcepane.workbench": "kept existing v0.2.0 release; signed the published ZIP bytes",
+      "commonpages.workbench": "created missing v0.2.0 tag and Release; Actions succeeded",
+      "weekpane.workbench": "created missing v0.2.1 tag and Release; Actions succeeded",
+      "signatureStorage": "catalog embeds each release signature; .sig.json release sidecars are not required"
+    },
+    "network": "reqwest system-proxy enabled; Windows proxy 127.0.0.1:7897",
+    "verification": {
+      "jsdelivrBytes": "catalog.json matched the local staging bytes; catalog.json.sig was retrievable",
+      "catalogSignature": "verified with keyId wensu-plugins-2026",
+      "releaseSignatures": "4/4 online release ZIPs verified",
+      "rustTests": "plugins::tests 42/42; plugin_signing::tests 6/6",
+      "webview": "4 market entries; index signature verified; all four release signatures show wensu-plugins-2026 (verified); no 4xx/5xx or JS exceptions on refresh",
+      "cleanup": "dev host stopped; ports 1420 and 9222 released; no yebian process left"
+    },
+    "limits": [
+      "publishing still uses the local private key under D:\\Develop\\wensu-keys; CI automatic signing is not implemented",
+      "jsDelivr branch cache is about 12 hours; catalog and signature must be purged after updates",
+      "no overwrite-install or uninstall was run against the user's existing plugins; the four online ZIPs were downloaded through the proxy, size/SHA256 checked and signature-verified",
+      "ratings, download counts, reviews, moderation, remote screenshots and catalog caching are not implemented"
+    ]
+  },
+  "pluginCapabilityAudit20261209": {
+    "entry": "/plugins -> installed plugin details -> 维护与详细信息 -> 能力调用审计",
+    "driver": "real dev WebView2 on localhost:1420 over CDP",
+    "backend": {
+      "storage": "in-memory VecDeque ring, capacity 200, no persistence and cleared on restart",
+      "query": "plugin_audit_recent defaults to 50, newest first, optional plugin id filter, limit clamped 1..200",
+      "clear": "plugin_audit_clear by plugin id or all",
+      "fields": "timestamp, pluginId, capability, method, durationMs, ok, error",
+      "validation": "plugin id validated; capability/method 1-64 chars; duration capped at 3600000 ms; error truncated to 500 chars"
+    },
+    "frontend": {
+      "coverage": "unified workbench capability RPC: success, backend failure, plugin disabled, missing permission, unknown method, duplicate call id, cancel/timeout, undeclared capability",
+      "isolation": "audit write failures are swallowed and never fail the plugin call",
+      "ui": "success/failure, capability, method, duration, time, error; refresh and per-plugin clear; re-query when switching plugins; max 50 rows"
+    },
+    "verification": {
+      "rustTests": "plugins::tests 43/43",
+      "typecheckAndBuild": "npx vue-tsc -b and npm run build passed; main 923.93 kB / gzip 301.83 kB, CSS 492.33 kB / gzip 75.68 kB",
+      "realCall": "opening /gitpane produced 4 real git.read records (status x3, summary x1) with capability, method, duration, time and success",
+      "clear": "clearing emptied the list immediately; reopening /gitpane produced 2 fresh records",
+      "responsive": "1440/960/700/480: documentElement.scrollWidth == clientWidth and body.scrollWidth == clientWidth, no horizontal overflow",
+      "console": "short runtime watch showed only the dev server favicon.ico 404; no plugin exceptions",
+      "cleanup": "dev host stopped; ports 1420 and 9222 released; no yebian process left"
+    },
+    "limits": [
+      "only unified capability workbench RPC is covered; legacy GitPane/WeekPane branches, Worker commands and storage/browser helpers are not audited",
+      "the ring is diagnostic memory only: not persisted, not tamper-evident, not a security log",
+      "no export, filter beyond plugin id, retention policy, plugin self-reported events or per-plugin process attribution"
+    ]
+  },
+  "pluginPermissionRefinement20261209": {
+    "entry": "command plugins reading notes; plugin panel sites served by the loopback plugin_site server",
+    "driver": "real dev WebView2 on localhost:1420 over CDP",
+    "notePermissions": {
+      "notes:read:current": "only the currently open note; another note id is rejected without a prompt",
+      "notes:read:all": "any note; reading a note other than the open one asks for one-time consent on every call",
+      "notes:read": "legacy alias of notes:read:all, labelled as legacy in the plugin page",
+      "consent": "app-root queue in src/stores/pluginConsent.ts + src/components/PluginConsent.vue; allow applies to that single margin.notes.read call and is never written to state.json"
+    },
+    "networkPermissions": {
+      "syntax": "network:<host>, network:*.example.com or network:*; lowercase DNS names only",
+      "rejected": "IP literals, localhost, .local/.internal, scheme, port, path, empty labels; permissions capped at 16",
+      "csp": "plugin_site reads plugin.json per response; no network permission -> connect-src 'self'; declared hosts add https/wss to connect-src and https to img-src/media-src; script-src 'self' still blocks remote scripts",
+      "worker": "command Workers remain fully offline; network permissions only affect panel sites"
+    },
+    "builtin": "jiangshan.atlas 1.0.15 narrowed from notes:read to notes:read:current",
+    "verification": {
+      "rustTests": "cargo test --lib --no-default-features plugin: 53/53",
+      "typecheckAndBuild": "npx vue-tsc -b and npm run build passed; main 926.18 kB / gzip 302.77 kB, CSS 492.33 kB / gzip 75.68 kB",
+      "consent": "notes:read:all read the open note without a prompt; a foreign note showed 允许读取另一篇笔记？; 拒绝 returned 用户拒绝了一次性读取这篇笔记; 仅允许这一次 returned the note title; notes:read:current rejected a foreign note with 插件只有读取当前笔记的权限 without a prompt",
+      "panels": "GitPane, WeekPane, ResourcePane and CommonPages rendered normally under the new CSP",
+      "networkBlocked": "GitPane panel fetch('https://example.com') was blocked by connect-src 'self'",
+      "networkAllowed": "temporary plugin with network:example.com passed a no-cors fetch to example.com and was still blocked for api.github.com with an explicit CSP violation log",
+      "cleanup": "temporary plugins, their state entries and probe scripts removed; dev host stopped; ports 1420 and 9222 released"
+    },
+    "limits": [
+      "one-time consent covers only command-plugin reads of a non-open note; browser:open, command writes and panel capabilities still use install-time grants",
+      "CSP does not restrict whole-page navigation, so a malicious panel can still embed data in a URL navigation",
+      "there is no runtime per-domain allow-once prompt; undeclared domains are simply blocked",
+      "worker network was already fully denied and is not widened by network permissions"
+    ]
+  },
+  "pluginAttributionEval20261209": {
+    "entry": "docs/PLUGIN_ATTRIBUTION_EVAL.md; probe tools/probe-plugin-attribution.mjs",
+    "driver": "CDP SystemInfo.getProcessInfo + per-target Performance.getMetrics on real dev WebView2",
+    "environment": "Windows 11 + WebView2 158.0.4370.61 + dev build",
+    "sameOrigin": {
+      "plugins": [
+        "gitpane.workbench",
+        "weekpane.workbench",
+        "resourcepane.workbench"
+      ],
+      "busyLoop": "1500 ms only inside GitPane",
+      "taskDurationDeltaMs": [
+        1502,
+        1501.9,
+        1501.8
+      ],
+      "scriptDurationMs": [
+        0,
+        0,
+        0
+      ],
+      "jsHeapUsedSizeMiB": [
+        4.64,
+        4.64,
+        4.64
+      ],
+      "rendererCount": 2,
+      "conclusion": "shared renderer; per-target metrics are process-wide and cannot attribute a plugin"
+    },
+    "crossSite": {
+      "injectedFrame": "https://example.com/",
+      "rendererCountDelta": 1
+    },
+    "subdomainSite": {
+      "injectedFrame": "<random>.localhost:<sitePort>",
+      "busyTaskDurationDeltaMs": 1201,
+      "idleTaskDurationDeltaMs": 0,
+      "conclusion": "*.localhost is treated as a distinct site and gets its own renderer"
+    },
+    "memoryPerRenderer": {
+      "privateMiB": [
+        26.4,
+        23.7,
+        23.8
+      ],
+      "workingSetMiB": [
+        60.9,
+        58.2,
+        58.3
+      ],
+      "estimatePerIdlePlugin": "about +24 MiB private / +58 MiB working set",
+      "fourPluginsEstimate": "about +70-100 MiB private / +170-230 MiB working set"
+    },
+    "production": {
+      "cmdline": "renderer command lines expose only generic flags such as --user-data-dir and --webview-exe-name; no origin or plugin id",
+      "cdp": "remote debugging is off in production; keeping it on would expose a controllable WebView endpoint",
+      "feasiblePath": "diff renderer PID sets when a panel opens; attribute a single new PID to that session; otherwise mark unattributable and fall back to shared metrics"
+    },
+    "conclusion": "keep the shared renderer as the default and fallback; per-plugin attribution requires per-plugin site origins plus PID diffing, not a metrics-only change",
+    "limits": [
+      "synthetic 1.5s busy loop, not a real plugin workload; TaskDuration is not total CPU",
+      "memory is an idle-panel process snapshot that includes shared V8/Blink baseline cost and cannot be linearly extrapolated",
+      "PID diffing is ambiguous when multiple plugins open at the same time",
+      "no runtime behavior changed in P426; /metrics still reports the shared renderer scope"
+    ]
+  },
+  "pluginPanelFirstPaint20261209": {
+    "entry": "docs/HANDOFF.md P428; docs/experiment-log.txt P428",
+    "rootCause": {
+      "commonpages": "embedded mode waited a fixed 120 ms before reading bookmarks; the host showed a white background, then cp-skeleton, then the real list, and every /common visit rebuilt the iframe",
+      "weekpane": ".paper ran a 240 ms paperIn animation from opacity 0 and translateY(5px), so the report paper was invisible and shifted on its first frame"
+    },
+    "fix": {
+      "commonpages": "loadBookmarks before first render and pass initialBookmarks; keep /common mounted after first visit; forward pane:painted and cover with a same-geometry boot until painted or a 4 s timeout",
+      "weekpane": "removed the .paper paperIn animation and its keyframes"
+    },
+    "frames": {
+      "commonpages": "11 captured frames; first frame is the same-size boot, no white gap",
+      "weekpane": "21 captured frames; paper appears fully rendered with no fade or upward shift"
+    },
+    "jitter": {
+      "commonpages": {
+        "mainWidthChanges": 0,
+        "resizeObserverErrors": 0
+      },
+      "weekpane": {
+        "mainWidthChanges": 0,
+        "resizeObserverErrors": 0
+      },
+      "commonpagesIframe": "sameSrc=true after returning to /common; DOM marker retained, iframe not rebuilt"
+    },
+    "verification": {
+      "main": "npx vue-tsc -b and npm run build passed",
+      "commonpages": "npm run verify passed; JS 31.25 kB / gzip 12.12 kB, CSS 11.22 kB / gzip 2.69 kB",
+      "weekpane": "npm run verify passed; SDK check ok, JS 49.74 kB / gzip 18.17 kB, CSS 27.55 kB / gzip 6.07 kB",
+      "shell": "node --no-warnings tools/verify-shell.mjs: 59/59"
+    },
+    "limits": [
+      "commonpages add/edit/delete interactions were not re-tested in this round",
+      "no installer was rebuilt",
+      "/note still shows one layout shift from the existing 280 ms right-sidebar reveal on return"
+    ]
+  },
+  "resourcePaneScrollbar20261209": {
+    "entry": "docs/HANDOFF.md P429; docs/experiment-log.txt P429",
+    "rootCause": ".rp-page used height:100% with 24px/52px vertical padding but no border-box, so a 1186px iframe got a 1262px scroll container; body overflow hidden clipped the extra 76px",
+    "fix": "box-sizing:border-box and scrollbar-gutter:stable on .rp-page; host-matched thin scrollbar with transparent track and --scrollbar-thumb tokens",
+    "measurements": {
+      "iframe": [
+        1607,
+        1186
+      ],
+      "page": [
+        1607,
+        1186
+      ],
+      "scrollbarWidth": 10,
+      "scrollWidth": 1597,
+      "clientWidth": 1597,
+      "scrollTopAtBottom": 5187,
+      "maxScrollTop": 5187,
+      "bottomGap": 62.17,
+      "resizeObserverErrors": 0
+    },
+    "verification": "resourcepane npm run verify passed; npm run install:local applied; screenshot shots/resourcepane-scrollbar-fix.png",
+    "limits": [
+      "only ResourcePane plugin CSS changed; the host panel framework was not modified",
+      "no main app installer was rebuilt"
+    ]
+  },
+  "noteSidebarPersist20261209": {
+    "entry": "docs/HANDOFF.md P430; docs/experiment-log.txt P430",
+    "rootCause": "LibrarySidebar was unmounted by v-if on every non-note route; returning rebuilt the virtual tree (1070 childList mutations in .tree-window within 1.2 s), re-ran revealActiveNote and replayed the 140 ms sidebar-inner fade/slide",
+    "fix": "keep LibrarySidebar mounted after first note visit with v-show; guard global shortcuts/events/reveal with an active prop; ignore zero-height ResizeObserver while hidden; disable sidebar transitions during route switching",
+    "measurements": {
+      "routesTested": [
+        "/common",
+        "/studio",
+        "/settings",
+        "/plugins"
+      ],
+      "treeWindowMutations": 0,
+      "scrollTopPreserved": 1200,
+      "visibleRows": 69,
+      "sidebarInnerStates": "opacity 1 / visibility visible / transform none only"
+    },
+    "verification": "verify-shell 59/59; npx vue-tsc -b and npm run build passed; main 927.06 kB / gzip 302.51 kB, CSS 492.48 kB / gzip 75.71 kB; screenshot shots/note-sidebar-persist.png",
+    "limits": [
+      "cold start still mounts the tree once",
+      "manual Ctrl+B and drag-width animations are unchanged",
+      "no installer was rebuilt"
+    ]
+  },
+  "commonPagesRedesign20261209": {
+    "entry": "docs/HANDOFF.md P431; docs/experiment-log.txt P431; shots/common-redesign-final.png",
+    "references": [
+      "Arc / Raindrop new-tab card shelves: grouped cards, domain marks, recent row",
+      "Linear / Raycast navigation: quiet rail, counts, one accent"
+    ],
+    "changes": {
+      "layout": "full-width rows replaced by 96px cards in a 1-4 column responsive grid",
+      "navigation": "group rail with deterministic group dots and counts",
+      "recent": "44px quick shelf shown only when at least two recents exist",
+      "typography": "raised from 8.5-10.5px to 10-13px",
+      "interaction": "hover/focus action pill for edit, delete and open",
+      "virtualization": "column-aware slicing; 121 items rendered 49-80 cards at a time"
+    },
+    "verification": {
+      "pluginVerify": "JS 32.34 kB / gzip 12.50 kB, CSS 15.16 kB / gzip 3.45 kB",
+      "hostBuild": "main 927.13 kB / gzip 302.51 kB, CSS 492.48 kB / gzip 75.71 kB",
+      "verifyShell": "59/59",
+      "jitter": "/common mainWidthChanges=0, resizeObserverErrors=0",
+      "data": "15-item screenshot used 4 columns and 5 recents; 121-item deep scroll reached scrollTop=max=2668",
+      "interactions": "edit, add, delete and hover pill all passed",
+      "cleanup": "temporary bookmarks removed; the original single bookmark restored"
+    },
+    "limits": [
+      "empty right side with one bookmark is content-driven, not a missing layout",
+      "dark mode implemented through tokens but only light mode was screenshot-verified",
+      "no installer was rebuilt"
+    ]
+  },
+  "pluginFirstPaint20261209": {
+    "entry": "docs/HANDOFF.md P432; docs/experiment-log.txt P432; shots/first-paint/",
+    "rootCause": "plugin index.html painted before CSS and the host theme message; CommonPages/GitPane guessed prefers-color-scheme, WeekPane/ResourcePane had no early theme, so a light app on a dark OS flashed black. GitPane/WeekPane/ResourcePane also removed the host skeleton before the iframe painted.",
+    "fix": "shared critical script reads theme/mode/bg from the iframe URL; PluginPanelHost passes bg=--shell-surface; all four routes keep the matching overlay until the plugin paints, 12 s fallback; GitPane waits for repo+status, ResourcePane waits for the first snapshot",
+    "measurements": {
+      "bootLastAtMs": {
+        "common": 193,
+        "gitpane": 223,
+        "weekpane": 474,
+        "metrics": 180
+      },
+      "blackFrames": 0,
+      "skeletonGaps": 0,
+      "commonIframeUrl": "theme=neutral&mode=light&bg=%23ffffff",
+      "commonInlineBackground": "rgb(255, 255, 255)",
+      "darkCommon": "no black first frame",
+      "resourceReentry": {
+        "firstPaintMs": 281,
+        "sameIframeNode": true,
+        "sameSrc": true,
+        "loadEvents": 0,
+        "resourceEntries": 1,
+        "bootReappeared": false
+      }
+    },
+    "verification": {
+      "host": "npx vue-tsc -b and npm run build passed; main 928.35 kB / gzip 302.06 kB, CSS 492.50 kB / gzip 75.65 kB",
+      "commonpages": "npm run verify passed; JS 32.78 kB / gzip 12.71 kB, CSS 15.16 kB / gzip 3.45 kB",
+      "sdk": "weekpane/resourcepane/gitpane sdk:check ok, SDK 1.2.0 / 4e20c9984765",
+      "shell": "node --no-warnings tools/verify-shell.mjs: 59/59 with the dev window visible at 1660x1080",
+      "jitter": "/note /metrics /note /common /note: mainWidthChanges=0 on every route; plugin routes resizeObserverErrors=0; /note retains the known P427 right-rail expand observer prompt"
+    },
+    "limits": [
+      "src-tauri/src/groupferry/data.rs has pre-existing compile errors from unfinished work and was not changed",
+      "verification used the 13:46 dev binary loading Vite; no installer was rebuilt",
+      "verify-shell needs a visible dev window; a minimized window exposes a 96x13 layout viewport and causes false 0-height failures"
+    ]
+  },
+  "pluginGroupFerry20261209": {
+    "entry": "docs/HANDOFF.md P433; docs/experiment-log.txt P433; docs/PLUGIN_SDK.md section 12; shots/groupferry-dev-panel.png",
+    "source": "https://gitee.com/turtle-of-the-moon/group-ferry.git",
+    "plugin": {
+      "id": "groupferry.pane",
+      "version": "0.1.0",
+      "repository": "D:/Develop/groupferry-pane",
+      "apiVersion": 2,
+      "context": "workbench",
+      "panels": [
+        "console"
+      ],
+      "permissions": [
+        "groupferry:read",
+        "groupferry:write",
+        "groupferry:runner",
+        "storage:readwrite"
+      ],
+      "capabilities": [
+        "groupferry.read",
+        "groupferry.write",
+        "groupferry.runner"
+      ],
+      "devPort": 3946
+    },
+    "host": {
+      "module": "src-tauri/src/groupferry/",
+      "command": "groupferry_rpc",
+      "storage": "SQLite under app_data/groupferry/",
+      "runnerHttp": "127.0.0.1:8788 preferred, random loopback port on conflict",
+      "runnerAuth": "X-Agent-Token generated by the host",
+      "uploadLimit": "32 MiB",
+      "thumbnail": "480px JPEG, perceptual hash for harvest dedupe"
+    },
+    "migration": {
+      "keptInPython": "WeChat screenshot capture, OCR, clipboard, mouse and keyboard control",
+      "movedToRust": "assets, images, drafts, target groups, batches and state machine, events, harvest, HTTP runner API",
+      "disabled": "local WeChat group database sync (syncGroups / wechatLocal return state=disabled)",
+      "liveSendDefault": false
+    },
+    "verification": {
+      "rustTests": "7/7 groupferry tests passed; test exe needed a comctl32 v6 manifest injected with mt.exe because cargo 1.96 test binaries have no resource manifest",
+      "cargoBuild": "cargo build --no-default-features passed; 7/7 groupferry tests",
+      "pluginVerify": {
+        "status": "passed",
+        "js": "318.74 kB / gzip 96.69 kB",
+        "css": "142.27 kB / gzip 23.42 kB"
+      },
+      "hostBuild": "npm run build passed; main 931.51 kB / gzip 302.57 kB",
+      "devSmoke": {
+        "pluginPage": "enabled groupferry.pane and granted the three business permissions plus storage:readwrite",
+        "panel": "opened in workbench, followed host light and dark themes",
+        "textBatchSeconds": 2,
+        "imageBatchSeconds": 1,
+        "sourceImage": "21 kB PNG",
+        "listThumbnail": "480x315 JPEG",
+        "recordEvents": 9,
+        "runnerClaimComplete": "passed with the simulated runner",
+        "storageRoundTrip": "tray item written to .storage/groupferry.pane.json and survived an iframe reload; reload produced no runtime exceptions"
+      },
+      "screenshots": [
+        "shots/groupferry-dev-panel.png",
+        "shots/groupferry-host-smoke.png",
+        "shots/groupferry-host-smoke-dark.png"
+      ]
+    },
+    "limits": [
+      "no real WeChat group send was performed",
+      "pywin32 and rapidocr-onnxruntime are not installed; live runner probe was not run",
+      "local WeChat group sync is not migrated and returns disabled",
+      "plugin repository is published at https://github.com/bomu1121/groupferry with four layered commits and tag v0.1.0",
+      "assetsData returns all thumbnails at once; image base64 still expands memory up to the 30 MB x 24 asset limit",
+      "pane.storage is capped at 1 MiB and only keeps asset ids plus trimmed URLs, not base64",
+      "panels remain iframe plus postMessage; no sidecar attribution"
+    ]
+  },
+  "pluginGroupFerryRelease20261209": {
+    "entry": "docs/experiment-log.txt P435; shots/groupferry-market-install.png",
+    "repository": "https://github.com/bomu1121/groupferry",
+    "release": {
+      "tag": "v0.1.0",
+      "zip": "groupferry.pane-0.1.0.zip",
+      "zipBytes": 3264714,
+      "sha256": "e306d47f7acfa86949ef9498255ef96074732fc741ad4811e0ac0a5cd0083ae2",
+      "workflows": {
+        "ci": "success",
+        "release": "success"
+      },
+      "assets": [
+        "groupferry.pane-0.1.0.zip",
+        "groupferry.pane-0.1.0.zip.sha256",
+        "registry.json"
+      ]
+    },
+    "catalog": {
+      "repository": "https://github.com/bomu1121/wensu-plugins",
+      "entry": "groupferry.pane 0.1.0",
+      "appendOnly": true,
+      "existingEntriesUnchanged": 4,
+      "catalogSignature": "wensu-plugins-2026",
+      "releaseSignature": "wensu-plugins-2026",
+      "rawVerify": "passed",
+      "jsDelivrVerify": "passed",
+      "jsDelivrPurge": "both catalog.json and catalog.json.sig finished",
+      "publishedAt": "2026-12-09T06:53:33Z"
+    },
+    "marketInstallSmoke": {
+      "platform": "real dev WebView2",
+      "indexSignature": "verified",
+      "releaseSignature": "wensu-plugins-2026 verified",
+      "uninstallBeforeInstall": "plugins 7 to 6",
+      "installDurationMs": 4027,
+      "pluginsAfterInstall": 7,
+      "panelOpened": true,
+      "defaultMode": "simulated",
+      "screenshot": "shots/groupferry-market-install.png"
+    },
+    "limits": [
+      "real WeChat sending still not exercised",
+      "catalog changelog and screenshots are empty for this entry",
+      "release ZIP is 3.1 MB because it bundles four font families",
+      "the other four repositories have stale local dist/registry.json from before CI, so the catalog was appended instead of rebuilt",
+      "release and catalog signing still use the local key; CI does not sign automatically",
+      "at measurement time jsDelivr still served the previous cached catalog pair (valid signature, publishedAt empty); the committed catalog has 2026-12-09T06:53:33Z and will appear after the CDN TTL"
+    ]
+  },
+  "pluginPackRunner20261209": {
+    "entry": "docs/HANDOFF.md P434; docs/experiment-log.txt P434; docs/PLUGIN_SDK.md section 13; docs/PLUGIN_SYSTEM.md section 36; shots/packrunner-light.png; shots/packrunner-dark.png",
+    "plugin": {
+      "id": "packrunner.workbench",
+      "version": "0.1.0",
+      "repository": "D:/Develop/packrunner",
+      "apiVersion": 2,
+      "context": "workbench",
+      "panels": [
+        "workbench"
+      ],
+      "permissions": [
+        "pack:read",
+        "pack:run",
+        "storage:readwrite"
+      ],
+      "capabilities": [
+        "pack.read",
+        "pack.run"
+      ]
+    },
+    "host": {
+      "module": "src-tauri/src/packrunner.rs",
+      "command": "packrunner_rpc",
+      "cancelCommand": "packrunner_cancel",
+      "progressEvent": "packrunner-progress",
+      "backups": "%APPDATA%/com.yebian.notes/packrunner/backups/<project>/",
+      "logs": "%APPDATA%/com.yebian.notes/packrunner/logs/"
+    },
+    "projects": {
+      "admin": {
+        "path": "D:/Develop/项目/教育算力共享服务平台/data-element-admin-web",
+        "nodeVersion": "16.20.2",
+        "nodeCommand": "node16 (equivalent; host prepends D:/Develop/nvm/v16.20.2 to the build child PATH)",
+        "layout": "env-folders",
+        "presets": [
+          "build:test",
+          "build:test-193",
+          "build:prod-193",
+          "build:prod",
+          "build:prod-187"
+        ]
+      },
+      "computing": {
+        "path": "D:/Develop/项目/教育算力共享服务平台/data-element-computing-web",
+        "nodeVersion": "22.12.0",
+        "nodeSource": ".nvmrc",
+        "layout": "flat",
+        "presets": [
+          "build:test",
+          "build:test-193",
+          "build:prod-193",
+          "build:prod",
+          "build:prod-187"
+        ]
+      }
+    },
+    "rules": {
+      "adminDist": "rename production-193 / production-187 to production by default, optionally remove other dist entries, zip contains dist/<env>/...",
+      "computingDist": "the post-build step does not prune dist; zip contains dist/...",
+      "preclean": "on by default; admin test-193 runs build:test-193:clean (rimraf node_modules/.cache dist/test), other admin presets only remove the target env and keep node_modules/.cache, computing removes dist, dist-embed and dist-workOrder, 193 presets also remove dist-portal-auth-sdk",
+      "zip": "written to the project root as dist.zip",
+      "branch": "local branches only; refuse switch when git status --porcelain is non-empty; no auto-stash",
+      "cancel": "Windows taskkill /PID <pid> /T /F",
+      "isolation": "project paths, npm presets, dist cleanup and ZIP layout are hard-coded in the host; no arbitrary directory or shell input"
+    },
+    "verification": {
+      "pluginVerify": {
+        "status": "passed",
+        "js": "41.23 kB / gzip 15.11 kB",
+        "css": "17.64 kB / gzip 4.02 kB",
+        "sdk": "1.2.0 / 4e20c9984765"
+      },
+      "host": "npx vue-tsc -b passed; cargo check --lib --no-default-features passed with pre-existing warnings",
+      "unitTests": "packrunner 7/7 passed after injecting a comctl32 v6 manifest into the cargo test exe; covers env rename/cleanup, keep-other-environments, ZIP wrapper, traversal rejection, pinned Node versions, target-only preclean with kept cache and flat-layout 193-only SDK cleanup",
+      "realHostScreenshots": "shots/packrunner-final-admin.png (Node 16.20.2, build:test-193:clean); shots/packrunner-final-computing.png (Node 22.12.0, build:prod-193)",
+      "nodeSmoke": "admin node16 -> Node 16.20.2 / npm 8.19.4; computing PATH v22.12.0 -> Node 22.12.0 / npm 10.9.0",
+      "devReadSmoke": {
+        "adminBranch": "buy_product/feature/home-metrics-compute",
+        "adminCommit": "d2e4b96",
+        "adminDirtyFiles": 16,
+        "adminPresets": 5,
+        "existingZipBytes": "about 30.2 MB",
+        "computingBranch": "datagroup/deploy_test",
+        "switchLockedWhileDirty": true,
+        "darkTheme": "card titles and status visible via accessibility inspection"
+      },
+      "screenshots": [
+        "shots/packrunner-light.png",
+        "shots/packrunner-dark.png"
+      ],
+      "screenshotNote": "shots were captured from the plugin site loopback preview with simulated data; the real host dark theme was inspected, but the real host light theme was not captured separately"
+    },
+    "limits": [
+      "no npm run build:* was executed by the plugin; real project dist/dist.zip was not overwritten",
+      "Windows-only and hard-coded to two local project paths",
+      "private tool, not a general packager; not intended for market distribution",
+      "plugin repository is not a git repository and has no remote",
+      "computing-web parallel sub-build failures are reported through the aggregated npm log, not per-sub-package structured results"
+    ]
+  },
+  "pluginGroupFerryRailEntry20261209": {
+    "entry": "docs/experiment-log.txt P436; shots/groupferry-left-rail.png",
+    "problem": "groupferry.pane was enabled but only reachable from /plugins; the shell rail had hard-coded GitPane/WeekPane entries and no groupferry entry",
+    "changes": {
+      "route": "/groupferry (name groupferry)",
+      "rail": "aria-label 群渡, Send icon, active state, tooltip",
+      "keepAlive": "GroupFerryPaneView mounts on first visit and uses v-show afterwards",
+      "pluginsPage": "workbenchEntry maps groupferry.pane to /groupferry with 打开群渡",
+      "hosting": "reuses PluginPanelHost embedded and the pane: protocol"
+    },
+    "verification": {
+      "hostBuild": "npm run build passed; main 934.31 kB / gzip 303.01 kB; CSS 492.50 kB / gzip 75.65 kB",
+      "cdp": "rail item 36x36; click -> #/groupferry; .plugin-workbench-view present; iframe loaded; no blocked text; rail item is-active; plugins page 打开群渡 click also -> #/groupferry",
+      "iframe": "http://127.0.0.1:60157/groupferry.pane/site/index.html?...; 1607x1186 CSS px",
+      "screenshot": "shots/groupferry-left-rail.png"
+    },
+    "limits": [
+      "the installed yebian.exe from 2026-11-27 predates groupferry and has no rail entry; a new dev or release build is required",
+      "rail entries are still hard-coded host contributions; plugin manifests cannot declare a rail icon yet",
+      "release installer and clean-machine install were not retested"
+    ]
+  },
+  "pluginGroupFerryWorkbench20261209": {
+    "entry": "docs/experiment-log.txt P437; shots/groupferry-redesign-*.png; shots/groupferry-020-static-dark-live3.png",
+    "problem": "the 0.1.0 pane kept an in-iframe titlebar/rail and landing-page spacing, so it did not read as a host workbench; the contextual sidebar also covered the work surface at narrow widths",
+    "changes": {
+      "shell": "host rail remains the only global navigation; one 42px page tab bar; contextual sidebar plus content",
+      "send": "three columns: target-group rail, composer, send inspector; inspector hides below 1080px",
+      "harvest": "watched-group rail, stats, group chips, image grid and a collection guide",
+      "records": "batch list and an after-send guide",
+      "groups": "group table plus manual-add and preflight side panel; one column below 900px",
+      "typography": "host --shell-* tokens only; removed Newsreader / Noto Serif / Sora / Bricolage fonts",
+      "narrow": "auto-collapse the contextual sidebar below 820px and show a dismissible scrim; stack the header below 680px"
+    },
+    "verification": {
+      "pluginVerify": "passed; JS 325.96 kB / gzip 98.29 kB; CSS 187.24 kB / gzip 29.41 kB",
+      "package": "5 files / 133,692 bytes / 130.6 KiB; SHA256 b9817843792f7b9ef26e223cccf16ec5b7cb99c0e2cea79375f277fcb8fc99e5",
+      "screenshotsDev": "1591px light and dark: send, harvest, records, groups; send populated and groups populated",
+      "viewportChecks": "900px groups one column; 850px send inspector hidden; 700px sidebar is-sidebar-collapsed with gf-scrim",
+      "staticHost": "after removing devPaneUrl, npm run install:local; the host iframe loaded http://127.0.0.1:58717/groupferry.pane/site/index.html?theme=neutral&mode=dark and rendered the dark workbench",
+      "cleanup": "temporary groups, watch groups and the test text tray were removed; clips and drafts are empty"
+    },
+    "limits": [
+      "no real WeChat group send was exercised",
+      "900/850/700px were Chrome standalone viewports, not a native resize of the host window",
+      "the host rail entry is still hard-coded; plugin manifests cannot declare a rail icon",
+      "0.2.0 has not been committed, released or added to the market index"
     ]
   }
 }

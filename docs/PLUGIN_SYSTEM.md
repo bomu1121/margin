@@ -69,7 +69,7 @@ Worker 的边界：
 | --- | --- | --- |
 | `commands` | ✅ | `primary` 命令直接显示在笔记标题下方的主操作区，其余命令收在「更多」菜单；返回 Markdown 或面板 |
 | `settings` | ✅ | boolean / text / select / number；select 支持 `optionLabels`；宿主渲染设置表单 |
-| `permissions` | ✅ | `notes:read / git:read / git:write / ai:use / browser:open / storage:readwrite / resources:read / resources:write`；默认拒绝，启用时授权 |
+| `permissions` | ✅ | `notes:read / git:read / git:write / ai:use / browser:open / storage:readwrite / favicon:read / resources:read / resources:write`；默认拒绝，启用时授权 |
 | `panels` | ✅ | v2：跨域 sandbox iframe + URL 模板 + 字段；当前“江山时序”使用 |
 | `notes:write` | ❌ | 应用不是编辑器；写入需要 patch/备份/同步设计，另开 |
 | `net.fetch` | ❌ | 默认离线；后续走 Rust 侧域名 allowlist |
@@ -113,7 +113,7 @@ Worker 的边界：
 - `id`：`^[a-z0-9][a-z0-9._-]{1,63}$`；目录名必须等于 id。
 - `version`：semver；`apiVersion` 接受 `1`（命令插件）和 `2`（命令 + 面板）。
 - `main`：只允许单层文件名（不允许 `../`、绝对路径）。
-- `permissions`：白名单；`notes:read / git:read / git:write / ai:use / browser:open / storage:readwrite / resources:read / resources:write`。
+- `permissions`：白名单；`notes:read / git:read / git:write / ai:use / browser:open / storage:readwrite / favicon:read / resources:read / resources:write`，以及各业务面板自己的窄权限（如 `groupferry:*`、`pack:read` / `pack:run` / `deploy:read` / `deploy:run`）。
 - `homepage` / `repository`：可选，只接受 `https://`，≤500 字符；插件页渲染成外链按钮。
 - `license`：可选，≤40 字符，例如 `GPL-3.0`；只展示文本，不自动推断。
 - `features`：可选，最多 8 条，每条 1–120 字符，用于插件详情「能做什么」。
@@ -192,6 +192,14 @@ parent.postMessage({ type: 'host:browser-open', id: 'req-1', url: 'https://examp
 
 宿主会校验 `event.source`、iframe origin、插件启用状态和 `browser:open` 授权，再打开页边浏览器；成功时关闭非嵌入式面板。若带 `id`，回执为 `{ type: 'host:browser-result', id, ok, error }`。桥只接受 http/https，拒绝带用户名/密码的 URL，最多 2048 字符。
 
+面板也可以按页面 URL 请求站点图标：
+
+```js
+parent.postMessage({ type: 'host:favicon-get', id: 'ico-1', url: 'https://example.com/' }, '*')
+```
+
+需要 `favicon:read`。宿主只接受 http/https 页面 URL（最多 2048 字符，拒绝用户名/密码），先读页面声明的 `link[rel~="icon"]` / `apple-touch-icon`，再回退到同源 `/favicon.ico`、`/favicon.png`；只返回受支持的小尺寸图片 `data:` URL，不返回正文。回执为 `{ type: 'host:favicon-result', id, ok, value, error }`。成功缓存 24 小时、失败缓存 10 分钟，最多 256 个源；HTML 与图标各限制 512 KiB，单次整体超时 7 秒。
+
 命令返回：
 - `{ markdown: string }`：宿主在结果弹窗里按 Markdown 渲染（支持 ```html 视觉块）。
 - `{ message: string }`：纯文本。
@@ -247,15 +255,16 @@ Worker 生命周期：
 - 入口/清单大小限制；路径只允许单层文件名。
 - 插件状态本地保存，不进同步。
 - `storage:readwrite` 给面板/命令插件一份按插件隔离的本机 JSON 存储（单值 256KiB、总量 1MiB），仍要求插件有效、启用且显式授权；不是通用数据库，不参与同步。
+- `favicon:read` 只做“按页面 URL 读图标”：http/https、无凭据、限长，返回图片 `data:` URL；不返回正文、Cookie 或响应头，也不是通用网络代理。它允许访问内网/本机地址，因为内网站点的图标本来就在内网；这是显式权限，安装时需要用户授权。
 - registry 一键更新只接受 HTTPS，限制单包 64 MiB、180s 超时，拒绝非 HTTPS 重定向；下载边写盘边算 SHA256，并在换入前核对 ZIP 内 `plugin.json` 的 id/version，避免“registry 说是 A、包其实是 B”。
 
 **没做 / 后续**
 - 没有签名/审核/市场；本地插件等同“用户信任的代码”。
-- 插件不能写笔记、不能直接联网、不能注册 agent 工具；`browser:open` 只是宿主代开链接，属于网络出口能力，URL 参数可能携带笔记内容。
+- 插件不能写笔记、不能直接联网、不能注册 agent 工具；`browser:open` 只是宿主代开链接，属于网络出口能力，URL 参数可能携带笔记内容。`favicon:read` 是受限的出站 GET：目标站点仍能看到请求来源和 UA，且可被用来探测内网端点是否存在、响应快慢和图片格式；不要把它当成匿名代理。
 - Worker 仍是同源脚本，能消耗 CPU/内存；超时只管时间，不管内存。
 - 没有 per-note scope；`notes:read` 可读整个笔记库。
 - 没有持久化运行日志/审计表；v1 只在 UI 显示本次结果/错误。
-- 面板 UI 已有 sandbox iframe，但只有 manifest 白名单 context、字段传递、`host:browser-open` 和 `host:storage-get/set` 窄桥；不是通用页面路由，也不提供任意 Tauri IPC。
+- 面板 UI 已有 sandbox iframe，但只有 manifest 白名单 context、字段传递、`host:browser-open`、`host:storage-get/set` 和 `host:favicon-get` 窄桥；不是通用页面路由，也不提供任意 Tauri IPC。
 
 ## 9. 参考
 
@@ -412,16 +421,18 @@ Worker 生命周期：
 - 实测：默认详情 6 条功能、官网/仓库两个按钮、`GPL-3.0`、截图 `naturalWidth=1000`；搜索「地图」1 行，示例过滤 3 个；禁用字数统计后统计 `3 个已启用 · 3 个命令`，恢复后回 4；设置改动出现「未保存」、保存后消失。`cargo test --lib` **292 passed / 8 ignored**；截图 `p244-plugins-final.png`、`p244-plugins-1024.png`、`p244-plugins-900.png`、`p244-plugins-520f.png`。
 - **边界**：没有远程市场、评分、下载量、更新检查和签名；图标/截图只支持插件 `site/` 下的相对路径；详情不渲染 README/Changelog；地图面板仍需在历史笔记里打开；已安装机器需手动点「安装内置插件」才会重拷 1.0.14 站点。P244 后 NSIS **18,551,103 B / 17.69 MiB**，主程序 25,004,544 B；main 675.64 kB / gzip 226.42 kB、whiteboard 66.26 kB。
 
-## 13. 常用页独立插件与私有存储（2026-12-08，P396）
+## 13. 常用页固定页插件、私有存储与站点图标（2026-12-09，P441）
 
-- **定位**：常用页（收藏夹 + 分组搜索 + 页边浏览器入口）不再属于文溯内建路由页面，而在独立仓库 `D:\Develop\commonpages` 维护；文溯只保留通用插件宿主、`/common` 工作区壳和 `browser:open` / `storage:readwrite` 两条窄桥。
-- **manifest**：id `commonpages.workbench`，版本 **0.2.0**，面板 context `workbench`、`capabilities: []`、`minAppVersion: 0.1.0`，站点 `site/index.html`；`plugin/main.js` 不注册命令、定时器或后台监听，因此未打开 `/common` 时不常驻 Worker/iframe。
+- **定位**：常用页（浏览器固定页式收藏夹 + 分组搜索 + 页边浏览器入口）不再属于文溯内建路由页面，而在独立仓库 `D:\Develop\commonpages` 维护；文溯只保留通用插件宿主、`/common` 工作区壳和 `browser:open` / `storage:readwrite` / `favicon:read` 三条窄桥。
+- **manifest**：id `commonpages.workbench`，版本 **0.3.0**，权限 `browser:open` + `storage:readwrite` + `favicon:read`；面板 context `workbench`、`capabilities: []`、`minAppVersion: 0.1.0`，站点 `site/index.html`；`plugin/main.js` 不注册命令、定时器或后台监听，因此未打开 `/common` 时不常驻 Worker/iframe。
+- **固定页界面（P441）**：去掉左侧分组栏，改成顶部搜索 + 分组胶囊 + 图标瓦片；瓦片高 108px、图标容器 56px、图标 32px、标题两行，编辑/删除只在悬停或键盘聚焦时出现，添加页是虚线瓦片 + 弹窗。宿主 `CommonPagesBoot.vue` 的首屏骨架也按同一 58px 头部 + 胶囊筛选 + 瓦片布局绘制，避免先闪旧侧栏/横卡再跳版。
 - **存储 API**：Rust `PluginManager` 新增 `storage_get/set`，Tauri 命令 `plugin_storage_get/set`，前端 `pluginStorageGet/Set`；面板 iframe 发 `{type:'host:storage-get'|'host:storage-set', id, key, value}`，宿主校验 `event.source`、iframe origin、manifest、启用状态和权限后回 `{type:'host:storage-result', id, ok, value, error}`。Worker 命令侧同名 API 是 `margin.storage.get/set`。
 - **限额与落盘**：key 1–128B，单值 ≤256KiB，单插件总量 ≤1MiB，文件 ≤2MiB；JSON 为 `BTreeMap<String,String>`，临时文件 + rename 原子写；路径是 `<app_data>/plugins/.storage/<plugin-id>.json`。`scan()` 跳过 `assets` 和所有 `.` 开头目录，`.storage` 不会被当插件。
 - **分块**：插件用 `bookmarks.v1` 存索引 `{version:2,chunks,count}`，`bookmarks.v2.NNN` 每块目标 ≤180KiB；保留旧单数组迁移。5000 条实测 5 块、**968,054B**，在 1MiB 总量内；1000 条 1 块、**192,322B**。
-- **性能**：固定行高虚拟滚动只挂视口上下约 480px；面板 1531×995、列表可视高 935px 时，5000 条由全量渲染 **834–875ms / 80,113 DOM / 22–46MB heap**（早期非虚拟化）降到 **275–280ms / 28–45 行 / 575–864 DOM / 8.4–10.0MB heap**，搜索 1 条 **5.1ms**；1000 条 **184–187ms / 28–33 行 / 575–660 DOM / 4.2–4.6MB heap / 搜索 3.0ms**。滚动总高约 **215,182px**，中部/底部命中正确组和最后一行。
-- **验证**：插件 `npm run verify` 通过（JS 31.08kB / gzip 12.06kB，CSS 11.22kB / gzip 2.69kB）；`npm run package` 产出 `commonpages.workbench-0.2.0.zip`（16.6KiB，SHA256 校验一致）；宿主 `npm run build` 通过；`plugins::` **11 passed**；真实 `/common` 空态、添加、搜索、编辑、页内浏览器打开/关闭、删除、深色主题跟随和 ZIP 覆盖安装均跑过，`state.json` 启用状态和权限保留。测试收藏已清理，存储文件已删除。
-- **边界**：`storage:readwrite` 是插件私有 key-value，不是 SQL/同步；没有自动抓正文/favicon；单视图浏览器无多标签/下载/登录态隔离/崩溃恢复；dev/WebView2 数字不代表 release 稳态；未重打安装包。
+- **站点图标（P441）**：宿主新增 `src-tauri/src/favicon.rs`、`plugin_favicon(id, url)` 和 `host:favicon-get → host:favicon-result` 消息。只接受 http/https 页面 URL（≤2048 字符、无凭据），先读页面声明的 `link[rel~="icon"]` / `apple-touch-icon` 并按尺寸排序，再回退同源 `/favicon.ico`、`/favicon.png`；只返回小尺寸图片 `data:` URL，不返回正文、Cookie 或响应头。HTML/图标各限 512KiB、SVG 128KiB、单请求 6s、整体 7s；成功缓存 24h、失败 10min、最多 256 个源。
+- **旧性能数字**：下面的虚拟滚动数据来自 P396 的 96px 横向卡片布局，不是当前 108px 固定页瓦片布局。新布局沿用同一分块存储与虚拟滚动，但 P441 没有重跑 1000/5000 条基准，不能把旧数字当作新布局实测。面板 1531×995、列表可视高 935px 时，5000 条由全量渲染 **834–875ms / 80,113 DOM / 22–46MB heap** 降到 **275–280ms / 28–45 行 / 575–864 DOM / 8.4–10.0MB heap**，搜索 1 条 **5.1ms**；1000 条 **184–187ms / 28–33 行 / 575–660 DOM / 4.2–4.6MB heap / 搜索 3.0ms**。
+- **验证（P441）**：插件 `npm run verify` 通过（JS **32.78kB / gzip 12.87kB**，CSS **22.80kB / gzip 4.72kB**），`npm run install:local` 已更新本机插件目录；`npm run package` 产出 **20.1KiB** ZIP 和 registry，最后一次本地包的 SHA256 为 `2a4589cf51ab08eed0fbeeccf26a24191fa118d1097787e8353c298f6a7ba61d`。宿主 `cargo check --lib --no-default-features` 与 `npm run build` 通过（main **934.60kB / gzip 303.12kB**），`favicon::tests` **4/4**、`plugins::tests` **44/44**。真实 dev WebView2（2560×1392，DPR 1）：内网 `http://10.10.10.49.187:8081/` 图标读成 **188×188 PNG data URL**，GitHub 读成 **32×32 ICO data URL**；新增、编辑、二次确认删除、搜索、分组筛选、最近打开排序和页边浏览器打开均走通，原收藏保留，测试收藏已删除。浅色/深色截图 `shots/commonpages-host-light-final.png`、`shots/commonpages-host-dark-final.png`，窄宽 900/760/520/390 无横向溢出。
+- **边界**：`storage:readwrite` 是插件私有 key-value，不是 SQL/同步，也不抓正文；favicon 只在宿主内存缓存，插件不落盘，读取失败、登录后才有图标、脚本生成图标或超过大小限制时回退首字母。`favicon:read` 允许宿主访问目标站点和内网/本机地址（读取内网图标所需），目标站点能看到请求来源和 UA，也可被用来探测内网端点；它不是通用代理。单视图浏览器无多标签/下载/登录态隔离/崩溃恢复；新布局性能未重测；未在 release 安装包复测，未推送 tag/Release。
 
 ## 14. 声明式面板能力与 ZIP 安装（2026-12-08，P397）
 
@@ -498,7 +509,7 @@ P405 参考 VS Code Marketplace、Obsidian Community、Raycast、Chrome Web Stor
 ### 18.5 P406 实现纠偏
 
 - 滚动：插件页以前没有自己的滚动容器，外层 `.shell-main-frame` 是 `overflow: hidden`，超过一屏的权限/维护内容滚轮到不了；已改为 `.plugins-page` 自身 `height:100%; overflow-y:auto`，横向留白用 padding 计算，sticky 左栏在顶部 16px。真实滚轮在 1764/1200/900/700/480 五档均能到页底；列表溢出时先滚列表，到底后链到页面。
-- 四个正式 workbench 从插件页进入 `/gitpane`、`/weekpane`、`/metrics`、`/common`，不再把全屏工作区塞进浮层；浮层只留给没有专用路由的第三方 workbench，并对所有非 embedded 面板显示标题栏和关闭按钮。
+- 五个正式 workbench 从插件页进入 `/gitpane`、`/weekpane`、`/groupferry`、`/metrics`、`/common`，不再把全屏工作区塞进浮层；群渡同时有左侧轨道独立入口。浮层只留给没有专用路由的第三方 workbench，并对所有非 embedded 面板显示标题栏和关闭按钮。
 - 命令/面板文案按真实入口改写：主操作在笔记标题下方，其余命令在「更多」菜单；`when: history` 只控制是否出现，不再暗示存在一个不存在的「插件」菜单。
 - 选中项跟随可见集合：筛选或启用状态变化后，如果当前插件离开列表，自动切到下一个可见插件；筛选数量归零时回到「全部」；安装 ZIP 后清空搜索/筛选并选中新插件。
 - 顶栏「更多」菜单支持点击外部与 Esc 关闭；插件目录读取失败显示独立错误态，避免把加载失败误报成“还没有插件”。
@@ -587,4 +598,91 @@ P405 参考 VS Code Marketplace、Obsidian Community、Raycast、Chrome Web Stor
 - **验证**：`npm run build` 通过（main 909.52kB / gzip 298.42kB，CSS 492.33kB / gzip 75.68kB）。真实 dev WebView2 1764×1100：四个面板 `.pane-boot` 均为 0，iframe 进入 DOM 约 1–7ms；CommonPages 约 80ms 显示真实布局；深色模式 0ms 中性深底、80ms 真实布局，无白闪。
 - **边界**：仍有 iframe 启动和插件自身首屏的极短过渡，但不是通用假内容；插件首屏若拉数据，应由插件自己显示加载态，而不是宿主用假卡片盖住。
 
-后续排期（四插件收口、剩余安装项、脚手架、签名与市场）见 [`PLUGIN_ROADMAP.md`](PLUGIN_ROADMAP.md)。
+## 29. 统一索引与市场安装（2026-12-09，P419）
+
+- **索引**：新增 catalog v1：`schemaVersion` / `generatedAt` / `plugins[]`，每个条目含展示元数据和 `latest`（version、minAppVersion、zip、sha256、size、permissions、capabilities、changelog、screenshots、signature）。`id` 重复整份索引拒绝，`schemaVersion` 只接受 1。
+- **拉取**：Rust `plugins_catalog` 拉取默认 HTTPS 索引，8s 超时、512 KiB 上限、UTF-8 与字段校验；`GET` 重定向只允许 HTTPS。debug 构建可用 `WENSU_CATALOG_URL=http://127.0.0.1:3950/catalog.json` 覆盖，release 忽略该环境变量。
+- **安装**：Rust `plugins_install_catalog` 先按 id 取条目，检查 `minAppVersion` 和“是否已有更高版本”，再流式下载 ZIP、校验 SHA256 与实际 size、读取 ZIP 内 `plugin.json` 的 id/version，最后复用 `install_zip`。任何一步失败都不替换当前版本，临时 `.catalog-*.zip` 会清理。
+- **前端**：插件页新增「已安装 / 市场」切换。市场列表复用现有 `.plugin-rail` / `.plugin-row`，详情展示版本、作者、许可证、来源域名、包大小、SHA256 短值、权限、能力、更新说明和安装状态；主按钮只有安装 / 更新 / 已安装 / 需更高文溯。
+- **工具**：新增 `tools/build-catalog.mjs`，扫描 `--repos` 下含 `dist/registry.json` 的仓库，读取 `plugin/plugin.json` 与可选 `catalog.meta.json`，按 id 排序输出 `catalog.json`；缺 registry 的仓库跳过并打印原因，不重新打包或签名。
+- **验证**：`cargo test --lib --no-default-features plugins::tests` **39/39**；`npm run build` 通过。四个插件仓库 `npm run package` 产出真实 registry/ZIP 后，聚合脚本得到 4 条索引（commonpages 0.2.0 / gitpane 0.2.0 / resourcepane 0.2.0 / weekpane 0.2.1）。真实 dev WebView2 用本地 `catalog.json` 从零安装临时插件，插件数 5 → 6；把索引改为 0.2.0 后市场显示「可更新」，更新后 0.1.0 → 0.2.0 并保留启用状态；`.previous-test.market-smoke` 生成；卸载后目录、上一版和 state 条目清理，插件数回到 5。
+- **边界（P419 当时）**：M4-02 尚未开始，索引和 release 签名都没有强制校验，市场详情显示「未签名（开发期）」；该缺口已由 P420 补上。`catalog.json` 本身不缓存，每次进入市场重新拉取。远程截图仍不展示，市场没有评分、下载量或自动更新。正式索引仓库与四个插件的线上签名发布已由 P423 补齐。
+
+## 30. Ed25519 签名与安装来源（2026-12-09，P420）
+
+- **载荷**：release 签名覆盖固定域分隔字节串 `"wensu-plugin-v1\0" + id + "\0" + version + "\0" + sha256 + "\0" + minAppVersion`；`sha256` 为小写十六进制，`minAppVersion` 为空也保留末尾分隔符。索引签名覆盖 `catalog.json` 原始字节，不能用格式化后的 JSON 重签。
+- **密钥环**：`src-tauri/src/plugin_signing.rs` 内置公钥 `wensu-plugins-2026`，支持 `keyId` 和撤销；未知 key、撤销 key、非 Base64、非 64 字节和 Ed25519 验证失败都拒绝。私钥只在仓库外本机密钥目录或 CI Secret，不提交。
+- **索引**：`catalog.json` 旁放 `catalog.json.sig`（`{ keyId, value }`）。release 构建缺索引签名直接拒绝；debug 构建允许缺失，但 `verified=false`，UI 显示「未签名（开发期）」。宿主只把验签结果写入 `verified` / `signatureVerified` / `signatureError`，不接受索引自称已验证。
+- **市场安装**：顺序为索引签名 → 条目字段 → 下载 → SHA256/实际大小 → release 签名 → ZIP 内 id/version → `install_zip`。release 签名缺失或与 id/version/sha256/minAppVersion 不匹配时，市场安装直接拒绝并保留当前版本。
+- **安装来源**：`PluginInfo` 与 `state.json` 记录 `installSource` / `signatureKeyId` / `signatureVerified`。市场安装写 `catalog` + 已验证 key；手动 ZIP 写 `manual-zip` + 未签名；旧 registry 更新写 `registry` + 未验签；内置安装写 `builtin`；回滚写 `rollback` + 未验证。旧状态为空，UI 显示「未记录」，不冒充已验证。
+- **前端**：市场详情显示索引签名和发布签名；已安装详情「维护与详细信息」显示安装来源与安装签名，手动 ZIP 明确标为「未签名（手动安装）」。
+- **验证**：`cargo test --lib --no-default-features plugins::tests` **42/42**、`plugin_signing::tests` **6/6**；`npm run build` 通过（main **921.58kB / gzip 301.08kB**，CSS **492.33kB / gzip 75.68kB**）。本地签名索引 + 临时插件完成安装 0.1.0、更新 0.2.0、卸载回 5 个插件；CLI 改 1 字节、改版本号、换错公钥均失败。
+- **边界**：市场收口已由 P421 验收，真实托管已由 P423 补齐；release 资产不发布 `.sig.json`，市场只依赖 catalog 内联签名；旧 registry 一键更新仍只验 SHA256；手动 ZIP 仍允许未签名安装，只做标记；索引不缓存；无评分、下载量、评论、远程截图。
+
+## 31. 市场收口验收（2026-12-09，P421）
+
+- **状态**：真实 dev WebView2 + 本地签名 catalog 验证市场首屏、搜索、空索引、服务离线、HTTP 404、`schemaVersion 2` 坏索引、`minAppVersion` 不兼容，以及安装/更新/已安装主状态；错误在页面内显示，可直接重试，不弹全局框。
+- **响应式/主题**：1440/1100/960/700/480 × 浅色/深色共 10 组，`documentElement.scrollWidth` 与 `body.scrollWidth` 都等于 `innerWidth`，无横向溢出；桌面双栏、≤960 上下堆叠、≤700 单列操作区均正常。
+- **状态保持**：市场搜索词在「已安装 / 市场」切换后保留；清空后列表恢复。分类筛选只有单个测试条目，未覆盖多分类排序。
+- **截图**：`shots/m4-market-{light,dark}-<width>.png`、`shots/m4-market-state-{offline,not-found,bad-index,empty,incompatible}.png`，仅本地验收，不提交。
+- **边界**：评分、下载量、评论、审核、远程截图未做；真实索引与四插件线上签名已由 P423 发布；索引不缓存。
+
+## 32. 面板崩溃恢复（2026-12-09，P422）
+
+- **加载恢复**：`PluginPanelHost` 在 iframe `error` 或 25s 加载超时时调用同一恢复函数，自动重载一次；第二次失败显示「页面加载失败/超时」和「重新加载」按钮。
+- **白屏检测**：iframe `load` 后启动 12s 看门狗；期间收到 `pane:ready`、`pane:painted` 或任一 `pane:rpc` 都算存活。没有握手就自动重载一次；第二次仍没有握手只显示非阻塞提示，不覆盖可能仍在渲染的旧插件页面。
+- **手工入口**：恢复提示里的「重新加载」和错误态的「重新加载」都走 `reload()`；用户手动重载会重置自动恢复次数。
+- **验证**：`npm run build` 通过（main **921.58kB / gzip 301.08kB**，CSS **492.33kB / gzip 75.68kB**）。真实 dev WebView2：GitPane / 常用页 / WeekPane 14s 内均无恢复提示；临时把 GitPane 入口换成不发握手的空白页后，第一次显示「正在自动重新加载…」，第二次显示「没有报告首帧」和按钮，还原后点击恢复；iframe 数始终为 1。
+- **边界**：iframe 是跨域的，宿主不能读子页面 DOM；“白屏”只能按加载后是否收到握手判断，不能发现已握手后的静默卡死。没有插件侧心跳、未捕获异常上报或独立进程崩溃恢复；加载错误/超时路径已接入恢复函数，但没有单独构造坏站点验收。
+
+## 33. 真实索引托管与四插件发布签名（2026-12-09，P423）
+
+- **公开索引**：`https://github.com/bomu1121/wensu-plugins` 的 `main` 包含 `catalog.json`、`catalog.json.sig` 和 README；索引签名 keyId 为 `wensu-plugins-2026`。
+- **默认地址**：宿主读取 `https://cdn.jsdelivr.net/gh/bomu1121/wensu-plugins@main/catalog.json`。GitHub raw 是规范源，jsDelivr 只做镜像；镜像被篡改时索引签名验证会失败。jsDelivr 分支缓存默认约 12 小时，更新后需 purge catalog 和 sig。
+- **发布签名**：四个插件按线上 release ZIP 的真实字节生成签名，catalog 内联 `signature`。GitPane / ResourcePane 保留已有 `v0.2.0` release；commonpages `v0.2.0` 与 weekpane `v0.2.1` 补齐 tag/release。release 资产不需要 `.sig.json`。
+- **网络**：宿主 `reqwest` 启用 `system-proxy`，索引下载和插件包下载可以使用 Windows 系统代理。
+- **验证**：jsDelivr catalog 与本地字节一致，`catalog.json.sig` 可取回并验签；四个线上 ZIP 发布签名 4/4 通过；`plugins::tests` **42/42**、`plugin_signing::tests` **6/6**。真实 dev WebView2 默认地址显示 4 个插件，索引签名「已验证」，四个插件发布签名均为 `wensu-plugins-2026（已验证）`；刷新市场无 4xx/5xx 和 JS 异常。
+- **边界**：发布仍依赖本机私钥手工签署，未接 CI 自动签名；没有在现有已安装用户上执行覆盖安装/卸载，避免破坏本机插件状态；评分、下载量、评论、审核、远程截图和索引缓存仍未实现。
+
+## 34. 能力调用审计（2026-12-09，P424）
+
+- **存储**：`PluginManager` 内新增 `Mutex<VecDeque<PluginAuditEvent>>`，容量固定 200 条；写入超过容量时丢最旧一条，读取默认取最近 50 条并按最新在前返回。审计只在进程内存，不写 `state.json`、不落盘，宿主重启即清空。
+- **字段**：`timestamp`、`pluginId`、`capability`、`method`、`durationMs`、`ok`、`error`。插件 id 走现有 `validate_id`，能力/方法名限制 1–64 字符，耗时上限 3,600,000 ms，错误文本截断到 500 字符。
+- **命令**：`plugin_audit_record`、`plugin_audit_recent`（可按插件 id 过滤，`limit` 默认 50、上限 200）、`plugin_audit_clear`（按插件或全部清空）。
+- **前端**：`PluginPanelHost` 在 `runPaneCapability` 的成功、失败、插件未启用、权限不足、未知方法、重复调用 id、取消/超时，以及消息入口的未声明能力分支都写一条审计；`recordPaneAudit` 的写入本身用 `catch` 吞掉错误，审计失败不影响插件调用。旧 GitPane / WeekPane legacy 直连分支、Worker 命令和 storage/browser helper 不经过这里，暂不审计。
+- **插件页**：已安装插件详情的「维护与详细信息」新增「能力调用审计」，显示成功/失败、能力、方法、耗时、时间和错误，支持刷新与按当前插件清空；切换插件会重新查询，列表最多 50 条。
+- **验证**：`cargo test --lib --no-default-features plugins::tests` **43/43**（新增环形缓冲上限、最新在前、按插件过滤和清空用例）；`npx vue-tsc -b`、`npm run build` 通过（main **923.93kB / gzip 301.83kB**，CSS **492.33kB / gzip 75.68kB**）。真实 dev WebView2 打开 GitPane 触发 `git.read` 的 `status`/`summary`，插件页出现真实审计记录；清空后立即为空，再次打开 GitPane 后重新记录；1440/960/700/480 无横向溢出，短时监听只有 `favicon.ico` 404。
+- **边界**：这是调试辅助，不是安全审计或防篡改日志；没有持久化、导出、筛选、保留策略、插件侧自报事件或独立进程归因。覆盖范围只到统一能力注册表的 `workbench` RPC，legacy 分支和 Worker 命令尚未接入。
+
+## 35. 权限细化：笔记分档、联网白名单与一次性授权（2026-12-09，P425）
+
+- **笔记权限分档**：`notes:read:current` 只允许命令插件读取当前打开的笔记；`notes:read:all` 允许任意笔记，但每次读取当前笔记以外的内容都会由宿主弹出“仅允许这一次”确认。旧 `notes:read` 保留为 `notes:read:all` 的兼容别名，插件页明确标成旧权限。
+- **一次性授权**：确认框由 `src/stores/pluginConsent.ts` + `src/components/PluginConsent.vue` 提供，挂在应用根节点；只对当次 `margin.notes.read` 生效，不写入 `state.json`，拒绝后宿主不返回正文。多个并发请求按队列逐个询问。
+- **联网白名单**：清单新增 `network:<host>`（域名、`*.example.com` 或 `*`），Rust 校验拒绝 IP、`localhost`、`.local` / `.internal`、scheme、端口和路径；`permissions` 最多 16 项。`plugin_site` 按插件 `plugin.json` 给站点响应加 CSP：无联网权限时 `connect-src 'self'`，有权限时只放行对应 `https/wss` 连接、图片和媒体；`script-src 'self'` 不让远程脚本进入面板，并禁止嵌套 frame、`object`、表单提交和 `<base>` 改写。
+- **内置插件**：`jiangshan.atlas` 升到 **1.0.15**，权限从 `notes:read` 收窄为 `notes:read:current`；已安装旧版不会被静默改权限，手动“安装内置插件”升级后会按权限变更流程要求重新授权。
+- **验证**：`cargo test --lib --no-default-features plugin` **53/53**（含域名校验、CSP 允许/默认拒绝、内置插件升级）；`npx vue-tsc -b`、`npm run build` 通过（main **926.18kB / gzip 302.77kB**，CSS **492.33kB / gzip 75.68kB**）。真实 dev WebView2：`notes:read:all` 读当前笔记不弹框，读其他笔记弹“允许读取另一篇笔记？”，拒绝返回错误、允许返回正文；`notes:read:current` 读其他笔记直接报“插件只有读取当前笔记的权限”，不弹框。四个正式面板在 CSP 下正常渲染；GitPane 面板 `fetch('https://example.com')` 被拦截，`test.network` 声明 `network:example.com` 后同域名放行、`api.github.com` 被 CSP 拦截并产生明确违规日志。临时测试插件和脚本已删除。
+- **边界**：一次性授权只覆盖命令插件跨笔记读取；面板能力、命令写操作和 `browser:open` 仍按安装时授权执行。CSP 不限制整页跳转（浏览器没有可用的 `navigate-to`），恶意面板仍可能把数据拼进 URL 导航；命令 Worker 本来就完全禁网，`network:` 只作用于面板站点。没有按域名的运行时“允许一次”提示，未声明的域名直接拒绝。
+
+后续排期（M4-07、CI 自动签名等）见 [`PLUGIN_ROADMAP.md`](PLUGIN_ROADMAP.md)。
+
+## 36. 打包台：能力窄边界（2026-12-09，P434）
+
+`packrunner.workbench` 只服务本机两个固定项目。和其他业务插件不同，它刻意不提供“选择任意目录”“执行任意命令”或“自定义环境变量”的入口：
+
+- 项目路径和 npm 脚本写死在宿主 `src-tauri/src/packrunner.rs`；插件只能按 `projectId` / `presetId` 选择，未知值直接报错。
+- Node 版本也写死在项目配置里：管理端 16.20.2、算力端 22.12.0。宿主只把 `D:\Develop\nvm\v<version>` 临时放到构建子进程的 `PATH` 前面，不执行 `nvm use`，所以面板跑完不会改变用户当前全局 Node。
+- `pack.read` 只允许 `projects` / `branches`；`pack.run` 只允许 `switchBranch` / `build` / `cancel` / `openOutput`。`build` 的脚本名还会再次经过字符白名单校验，不会把插件参数拼成任意 shell。
+- 切分支前由宿主检查 `git status --porcelain`，有未提交改动就拒绝；不做自动 stash，也不覆盖工作区。
+- 构建前清理默认开启：管理端 `test-193` 运行项目已有的 `build:test-193:clean`，其他预设只删除本次目标环境、保留 `.cache`；算力端普通预设删除 `dist`、`dist-embed`、`dist-workOrder`，193 预设额外删除 `dist-portal-auth-sdk`。
+- 构建后的“只保留本次环境”、`production-193` → `production` 改名、旧目录备份和 ZIP 外层布局全部由宿主实现；插件拿到的是构建日志、进度和结果，不是文件系统权限。
+- 产物写入固定项目根目录 `dist.zip`，备份与日志写入 `%APPDATA%\com.yebian.notes\packrunner\`。这是私人工具，不承诺跨机器路径、跨项目复用或市场分发。
+
+SSH 发布（0.2.0，P439）继续沿用同一套窄边界：
+
+- `deploy.read` 只允许 `targets` / `history`；`deploy.run` 只允许 `saveTarget` / `deleteTarget` / `probe` / `deploy` / `cancel` / `rollback`。
+- 发布产物同样固定为两个项目根目录的 `dist.zip`，面板只传 `projectId` / `targetId`；不接受任意本地路径、任意 ZIP 或任意 shell。
+- 远端目录必须是绝对路径，发布后脚本只能是目录内的相对 `.sh`；主机指纹必须先 `probe` 并由用户保存，部署时指纹不匹配直接拒绝。
+- 上传后远端 `sha256sum` 与本地比对；解压检查 `index.html` 后才备份旧目录并原子换入新目录。备份成功后任何失败或取消都恢复旧版本；保留最近 5 个备份。
+- ZIP 可以有多个环境目录；自动模式发现多个最浅 `index.html` 时会拒绝并列出候选，用户在「ZIP 内目录」填 `dist/production` 之类的前缀后只发布该子树。
+- 密码和私钥口令只在一次 RPC 中进入宿主，用 Windows DPAPI 加密保存，面板不回读明文。部署/回滚由宿主串行执行。
+- **未对真实部署目标执行 live 发布**；当前只验证了编译、8 个部署单测和对 `github.com:22` 的真实 SSH 握手冒烟。

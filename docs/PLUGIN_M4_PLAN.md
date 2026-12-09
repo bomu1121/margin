@@ -1,6 +1,6 @@
 # 插件市场 M4 开发方案（2026-12-10 开工）
 
-> 状态：方案已定，M4 代码尚未开始。本文是明天到公司后的直接工单；当前进度快照看 [`HANDOFF.md`](HANDOFF.md)，长期待办看 [`PLUGIN_ROADMAP.md`](PLUGIN_ROADMAP.md)，协议细节看 [`PLUGIN_SDK.md`](PLUGIN_SDK.md)。
+> 状态：**M4-01 已实现（P419）**，**M4-02 Ed25519 签名已实现（P420）**，**M4-03 权限细化已实现（P425）**，**M4-04 能力调用审计已实现（P424）**，**M4-05 面板崩溃恢复已实现（P422）**，**M4-07 单插件归因已评估（P426，仅评估）**，**M4-08 市场收口已验收（P421）**，**真实索引托管与四插件发布签名已上线（P423）**。当前进度快照看 [`HANDOFF.md`](HANDOFF.md)，长期待办看 [`PLUGIN_ROADMAP.md`](PLUGIN_ROADMAP.md)，协议细节看 [`PLUGIN_SDK.md`](PLUGIN_SDK.md)。
 
 ## 0. 开工前 15 分钟
 
@@ -78,6 +78,89 @@ npm run dev:app
 | P416 SDK 1.2.0 | `pane.storage.get/set`、`pane.browser.open`；三个插件仓库已同步并推送 |
 | P417 示例插件 | `example.workbench` 只声明 `storage:readwrite`；开发入口与打包站点都完成添加、落盘、关闭重开恢复 |
 
+### 已完成（P419）
+
+| 项 | 结果 |
+| --- | --- |
+| catalog v1 | `PluginCatalog` / `CatalogPlugin` / `CatalogRelease`，schemaVersion、重复 id、URL、SHA256、权限、能力、大小全部校验 |
+| 拉取与安装 | `plugins_catalog` / `plugins_install_catalog`；debug 可用 `WENSU_CATALOG_URL`，release 强制默认 HTTPS |
+| 市场 UI | 「已安装 / 市场」切换，列表、搜索、分类、详情、权限、更新说明、安装/更新/已安装状态 |
+| 聚合脚本 | `tools/build-catalog.mjs` 读取四个仓库 `dist/registry.json`，输出按 id 排序的 `catalog.json` |
+| 真机验收 | 本地索引安装临时插件 5 → 6；索引改 0.2.0 后更新成功并保留状态；卸载后回到 5 |
+
+### 已完成（P420）
+
+| 项 | 结果 |
+| --- | --- |
+| Ed25519 验签 | 新增 `src-tauri/src/plugin_signing.rs` 与 `ed25519-dalek`；固定域分隔 release 载荷，索引签名覆盖原始字节；未知/撤销/错 key/篡改/重放都拒绝 |
+| 密钥环 | 内置公钥 `wensu-plugins-2026`，支持 `keyId`、`revoked`；私钥只在本机 `D:\Develop\wensu-keys`，不在仓库或构建产物 |
+| 市场强制签名 | 索引 release 构建必须有 `catalog.json.sig`；市场安装必须有有效 release 签名；手动 ZIP 仍未签名兼容 |
+| 签名工具 | `tools/plugin-signing/*`：生成密钥、签 release、验 release、签索引、验索引；`build-catalog.mjs` 默认读取 `dist/<zip>.sig.json`，缺签名直接报错 |
+| 真机验收 | 本地签名索引 + 临时插件：安装 0.1.0 成功，改索引后更新 0.2.0 成功并保留启用状态；卸载后回到 5 个插件；CLI 改 1 字节/改版本/换错 key 均失败 |
+
+### 已完成（P421）
+
+| 项 | 结果 |
+| --- | --- |
+| 市场状态 | 首屏、搜索、空态、离线、HTTP 404、签名无效/坏索引、不兼容均实测；错误就地显示并可直接重试 |
+| 断点/主题 | 1440/1100/960/700/480 × 浅色/深色共 10 组，`scrollWidth == innerWidth`，无横向溢出；截图 `shots/m4-market-*` 仅本地验收 |
+| 状态保持 | 市场搜索词在「已安装 / 市场」切换后保留；清空后恢复列表；不兼容主按钮禁用并显示所需宿主版本 |
+| 安装/更新 | 沿用 P420 本地签名索引验收：安装 0.1.0、更新 0.2.0、卸载回 5 个插件 |
+
+### 已完成（P422）
+
+| 项 | 结果 |
+| --- | --- |
+| 加载恢复 | iframe `error` 或 25s 加载超时自动重载一次；二次失败显示错误和「重新加载」 |
+| 白屏检测 | iframe `load` 后 12s 内没有 `pane:ready` / `pane:painted` / RPC 任一握手时自动重载一次；二次仍无握手只显示非阻塞提示，不覆盖旧插件页面 |
+| 真机验收 | GitPane / 常用页 / WeekPane 14s 内无恢复提示；临时空白 GitPane 首次显示自动重载提示，第二次显示「没有报告首帧」和按钮，还原后点击恢复；iframe 数始终为 1 |
+
+### 已完成（P423）
+
+| 项 | 结果 |
+| --- | --- |
+| 公开索引 | `https://github.com/bomu1121/wensu-plugins` 已上线，`main` 包含 `catalog.json`（5226 B）、`catalog.json.sig`（139 B）和 README；索引签名 keyId 为 `wensu-plugins-2026` |
+| 默认地址 | 宿主默认改为 `https://cdn.jsdelivr.net/gh/bomu1121/wensu-plugins@main/catalog.json`；GitHub raw 仍是规范源，jsDelivr 只做镜像，签名决定内容真实性 |
+| 发布签名 | 下载四个线上 release ZIP，核对包内 `plugin.json` 的 id/version 后按真实 ZIP 字节重签；catalog 内联 `signature`，release 资产不需要 `.sig.json` |
+| release 处理 | GitPane / ResourcePane 保留已有 `v0.2.0` release，不覆盖；补齐 commonpages `v0.2.0` 与 weekpane `v0.2.1` tag/release |
+| 网络 | `src-tauri/Cargo.toml` 的 `reqwest` 启用 `system-proxy`，让索引与插件包下载走 Windows 系统代理 |
+| 验证 | jsDelivr catalog 与本地字节一致、`catalog.json.sig` 可取回并验签；四个线上 ZIP release 签名 4/4 通过；`plugins::tests` **42/42**、`plugin_signing::tests` **6/6**；真实 dev WebView2 显示 4 个插件，索引签名与四个发布签名均「已验证」，刷新市场无 4xx/5xx 和 JS 异常 |
+
+### 已完成（P424）
+
+| 项 | 结果 |
+| --- | --- |
+| 后端环形缓冲 | `PluginManager` 进程内 `VecDeque` 最多 200 条；默认查最近 50 条、最新在前；可按插件过滤和清空；重启即清空 |
+| 记录字段 | 插件 id、能力、方法、耗时、成功/失败、错误文本；id 校验，能力/方法 1–64 字符，耗时上限 3,600,000 ms，错误截断 500 字符 |
+| 覆盖范围 | 统一能力注册表的 `workbench` RPC：成功、后端失败、插件未启用、权限不足、未知方法、重复调用 id、取消/超时、未声明能力；审计写入失败不影响插件调用 |
+| 插件页 | 已安装详情「维护与详细信息」新增「能力调用审计」；成功/失败、能力、方法、耗时、时间、错误；刷新、按插件清空，切插件重查 |
+| 验证 | `plugins::tests` **43/43**；`vue-tsc`、`npm run build` 通过（main **923.93kB / gzip 301.83kB**，CSS **492.33kB / gzip 75.68kB**）；真实 dev WebView2 触发 `git.read` 后出现 4 条真实记录，清空后为空、重开 GitPane 再记录；1440/960/700/480 无横向溢出 |
+| 边界 | 只到统一能力 RPC；旧 GitPane / WeekPane legacy 直连分支、Worker 命令、storage/browser helper 尚未审计；内存审计不是安全日志，无持久化/导出/筛选/保留策略 |
+
+### 已完成（P425）
+
+| 项 | 结果 |
+| --- | --- |
+| 笔记权限分档 | `notes:read:current` 只读当前笔记，跨笔记直接拒绝；`notes:read:all` 任意笔记，但跨笔记每次弹“仅允许这一次”；旧 `notes:read` 兼容为 all |
+| 一次性授权 | 应用根节点的确认框，队列逐个询问；确认只对当次 `margin.notes.read` 有效，不写入 `state.json`，拒绝不返回正文 |
+| 联网白名单 | `network:<host>` / `*.example.com` / `*`；拒绝 IP、localhost、`.local` / `.internal`、scheme、端口和路径；`permissions` 最多 16 项 |
+| CSP | 插件站点无联网权限时 `connect-src 'self'`；声明后只放行对应 `https/wss` 连接、图片和媒体，`script-src 'self'` 拦截远程脚本 |
+| 内置插件 | `jiangshan.atlas` 升到 1.0.15，权限收窄为 `notes:read:current`；旧安装不被静默改权限 |
+| 验证 | `cargo test --lib --no-default-features plugin` **53/53**；`vue-tsc`、`npm run build` 通过（main **926.18kB / gzip 302.77kB**，CSS **492.33kB / gzip 75.68kB**）；真实 WebView2 验证拒绝/允许、current 拒绝、四个面板渲染、允许域名放行与未声明域名 CSP 拦截 |
+| 边界 | 一次性授权只覆盖命令插件跨笔记读取；`browser:open`、命令写操作和面板能力仍按安装时授权；CSP 不限制整页跳转，命令 Worker 本来就完全禁网 |
+
+### 已完成（P426）
+
+| 项 | 结果 |
+| --- | --- |
+| 结论 | 当前所有插件面板同源，WebView2 把它们放进同一个 renderer；`Performance.getMetrics` 是进程级指标，按 target 读无法区分插件，`resourceDelta` 的“最忙 renderer”也会把并行面板的 CPU 记到错误会话 |
+| 同源实测 | GitPane / WeekPane / ResourcePane 三个 target，忙循环只跑 GitPane：三个 target 的 `TaskDuration` 都约 **1500ms**、JS heap 都 **4.64MiB**；renderer 只有应用 UI + 插件群 2 个 |
+| 独立 site | 注入 `https://example.com/` 后 renderer **+1**；注入 `<id>.localhost:<sitePort>` 后忙 target **+1201ms**、闲 target **0ms**，说明 `*.localhost` 子域按 site 隔离，可拆 renderer |
+| 内存成本 | 新增 3 个空闲 renderer 私有内存 **26.4 / 23.7 / 23.8MiB**、工作集 **60.9 / 58.2 / 58.3MiB**；约每插件 **+24MiB 私有 / +58MiB 工作集** |
+| 生产限制 | renderer 命令行没有 origin 或插件 id；生产不能常开 CDP，只能面板打开时对比 PID 集合，把唯一新增 PID 归给本次会话，多新增或无新增时标记“无法唯一归因” |
+| 交付 | 新增可复现探针 `tools/probe-plugin-attribution.mjs` 与评估文档 [`PLUGIN_ATTRIBUTION_EVAL.md`](PLUGIN_ATTRIBUTION_EVAL.md)；**没有改运行时架构** |
+| 边界 | 只测 Windows 11 + WebView2 158.0.4370.61 + dev 构建的合成负载；内存是空闲面板快照，含共享 V8/Blink 基础开销；PID 差分在并行打开多个插件时有天然歧义 |
+
 M3 已闭环。现在开发者可以：
 
 - 用脚手架生成插件；
@@ -88,11 +171,11 @@ M3 已闭环。现在开发者可以：
 
 ### 还没完成
 
-- 没有统一插件索引；四个插件仍各自声明 `registry`。
-- 首次安装仍要从 ZIP 文件选择器或内置安装。
-- 没有签名；registry 的 SHA256 只能证明下载完整，不能证明发布者身份。
-- 没有市场页；插件页只展示本机已安装插件。
-- 没有下载量、评分、审核；这些也不应在本轮伪造。
+- 发布签名仍依赖 `D:\Develop\wensu-keys` 的本机私钥手工签署，尚未接 CI 自动签名；私钥丢失或泄露需要轮换 keyId 并重发 catalog。
+- jsDelivr 分支缓存默认约 12 小时；每次更新 `catalog.json` 或 `catalog.json.sig` 后要 purge 这两个文件，否则市场可能继续读到旧索引。
+- 市场没有在现有已安装用户上执行覆盖安装/卸载验收，避免破坏本机插件状态；四个线上 ZIP 已通过代理下载、核对大小和 SHA256 并验签。
+- 没有下载量、评分、评论、审核、远程截图；这些不应在本轮伪造。
+- M4-07 只完成评估：`/metrics` 仍是共享 renderer 口径，不能按插件归因；独立站点 + PID 差分的实施（站点 URL、会话 schema、DB 迁移、回退逻辑）尚未启动。
 
 ## 2. 本轮目标与明确不做
 
@@ -112,7 +195,7 @@ M3 已闭环。现在开发者可以：
 - 不做用户评分、评论、下载量统计：没有真实后端，先不展示假数字。
 - 不做自动后台更新：仍由用户点击。
 - 不做任意远程站点面板：面板仍只允许本地打包站点或 debug `devPaneUrl`。
-- 不做 WASM / sidecar 单插件进程：M4-07 另行评估。
+- 不做 WASM / sidecar 单插件进程：M4-07 已在 P426 完成评估，结论是不值得为归因重做渲染层；独立 renderer 仍只作为后续可选路线。
 - 不把 README 原样渲染成 HTML：避免引入不受控 Markdown/HTML；本轮只展示纯文本描述和结构化字段。
 
 ## 3. 端到端链路
@@ -199,21 +282,40 @@ catalog.json (HTTPS)
 
 ### 4.2 索引托管
 
-本轮先固定一个官方索引地址，建议：
+公开索引仓库已经上线：
+
+```text
+https://github.com/bomu1121/wensu-plugins
+```
+
+规范源是 GitHub raw：
 
 ```text
 https://raw.githubusercontent.com/bomu1121/wensu-plugins/main/catalog.json
 ```
 
-实现时在 Rust 常量中保存默认地址；debug 构建允许环境变量覆盖：
+宿主默认读取 jsDelivr 镜像，因为 raw.githubusercontent.com 在部分大陆网络经常被重置：
+
+```text
+https://cdn.jsdelivr.net/gh/bomu1121/wensu-plugins@main/catalog.json
+```
+
+jsDelivr 与 GitHub raw 必须提供相同的 `catalog.json` 和 `catalog.json.sig`；镜像内容被替换时会被索引签名拒绝。jsDelivr 分支缓存默认约 12 小时，更新 catalog 后要 purge：
+
+```text
+https://purge.jsdelivr.net/gh/bomu1121/wensu-plugins@main/catalog.json
+https://purge.jsdelivr.net/gh/bomu1121/wensu-plugins@main/catalog.json.sig
+```
+
+默认地址保存在 Rust 常量中；debug 构建允许环境变量覆盖：
 
 ```text
 WENSU_CATALOG_URL=http://127.0.0.1:3950/catalog.json
 ```
 
-只在 debug 放行 loopback，release 仍强制 HTTPS。这样明天不用先搭 Cloudflare 隧道就能联调。
+只在 debug 放行 loopback，release 仍强制 HTTPS。这样本地联调不需要先搭 Cloudflare 隧道。
 
-索引仓库可以先手动维护，也可以由 GitHub Actions 聚合。不要在宿主前端直接 `fetch` 索引：现有 CSP `connect-src` 只允许 IPC 和 dev server，网络必须走 Rust。
+索引仓库当前手工维护。不要在宿主前端直接 `fetch` 索引：现有 CSP `connect-src` 只允许 IPC 和 dev server，网络必须走 Rust。
 
 ### 4.3 Rust 实现
 
@@ -347,7 +449,9 @@ node tools/build-catalog.mjs --repos D:\Develop --out D:\Develop\wensu-plugins\c
 - 断网/404 时市场显示可重试错误，已安装页不受影响；
 - 更新时状态保留。
 
-## 5. M4-02 签名
+## 5. M4-02 签名（已实现，P420）
+
+实现落在 `src-tauri/src/plugin_signing.rs`、`src-tauri/src/plugins.rs` 和 `tools/plugin-signing/`。下面保留原始契约，作为后续 key 轮换、托管和发布时的验收依据。
 
 ### 5.1 算法与签名载荷
 
@@ -427,7 +531,7 @@ Node 侧可直接用 `crypto.sign(null, payload, privateKey)`；Ed25519 不需�
 7. 手动 ZIP 未签名仍可安装，但详情标记「未签名」；
 8. 私钥不在 `git status`、日志、构建产物中出现。
 
-## 6. M4-08 市场展示
+## 6. M4-08 市场展示（已完成，P421）
 
 ### 6.1 信息架构
 
@@ -466,7 +570,7 @@ Node 侧可直接用 `crypto.sign(null, payload, privateKey)`；Ed25519 不需�
 
 不要为了让图片显示而把 `img-src` 放宽成 `https:`；那会扩大整个 renderer 的攻击面。
 
-### 6.4 M4-08 验收
+### 6.4 M4-08 验收（P421 已通过）
 
 - 市场首屏、搜索、分类、空态、离线态、索引格式错误态；
 - 安装、更新、已安装、不兼容四种主状态；
@@ -491,7 +595,7 @@ Node 侧可直接用 `crypto.sign(null, payload, privateKey)`；Ed25519 不需�
 3. 真机从市场安装 `example.workbench`，确认无文件选择器。
 4. 补 404 / 超限 / 坏 SHA / id 版本不匹配测试。
 
-### 第二天上午：签名
+### 第二天上午：签名（已完成，保留作回归清单）
 
 1. 加 Ed25519 keyring 与 `verify_release_signature`。
 2. 写生成/签名/自检工具。
@@ -543,7 +647,7 @@ Node 侧可直接用 `crypto.sign(null, payload, privateKey)`；Ed25519 不需�
 
 | 风险 | 处理 |
 | --- | --- |
-| 索引仓库还没建 | 第一天先用本地 `catalog.json` 和 debug URL；真实托管可后补，不阻塞安装链路 |
+| 索引仓库托管 | 第一天先用本地 `catalog.json` 和 debug URL；真实托管可后补，不阻塞安装链路。2026-12-09 已由 P423 建好公开仓库并托管签名索引 |
 | 私钥放哪 | 只放本机密码库 / CI Secret；仓库内只提交公钥和 keyId |
 | 四插件 registry 仍是旧格式 | M4-01 先兼容现有 `registry.json` 聚合；不要求四个仓库同一天升级 |
 | CSP 阻止远程截图 | 先不展示远程截图，或做 Rust 图片代理；不要放宽成 `https:` |
@@ -562,15 +666,40 @@ M4-01 完成：
 
 M4-02 完成：
 
-- 索引与 release 都有 Ed25519 签名；
-- 篡改、错 key、未知 key、id/version 重放全部拒绝；
-- 私钥不在仓库和产物中。
+- **已完成（P420）**：索引与 release 都有 Ed25519 签名；签名工具可生成/签署/自检。
+- **已完成（P420）**：篡改、错 key、未知 key、撤销 key、id/version/minAppVersion 重放全部拒绝。
+- **已完成（P420）**：私钥只在本机密钥目录，仓库和构建产物中没有私钥。
+- **已完成（P423）**：`catalog.json`、`catalog.json.sig` 与四个线上 release ZIP 的签名已发布；签名内联在 catalog，release 资产不需要 `.sig.json`。
 
 M4-08 完成：
 
 - 市场页可浏览、搜索、安装、更新；
 - 四种主状态和错误态完整；
 - 不展示假下载量/评分；
-- 1440 / 960 / 480 与浅色/深色通过。
+- 1440 / 1100 / 960 / 700 / 480 与浅色/深色通过。
 
-三项都完成后，普通用户才真正摆脱“先下载 ZIP 再选文件”的安装方式。当前状态不是这样，不能在汇报里提前写成已完成。
+M4-05 完成：
+
+- **已完成（P422）**：iframe `error`、25s 加载超时和 12s 无握手白屏都会自动重载一次；
+- **已完成（P422）**：二次失败显示可手动「重新加载」，正常面板不误报；
+- **边界**：跨域 iframe 不能读 DOM，无法发现已握手后的静默卡死；没有插件侧心跳或崩溃上报。
+
+M4-04 完成：
+
+- **已完成（P424）**：宿主进程内环形缓冲 200 条，默认查最近 50 条，记录能力/方法/耗时/结果/错误；
+- **已完成（P424）**：插件页可刷新和按插件清空；真实 GitPane `git.read` 调用可见；
+- **边界**：只覆盖统一能力 RPC，legacy 分支和 Worker 命令尚未接入；审计不落盘，不是安全日志。
+
+M4-03 完成：
+
+- **已完成（P425）**：笔记读取拆成当前笔记 / 任意笔记，跨笔记逐次一次性确认；旧 `notes:read` 兼容；
+- **已完成（P425）**：面板 `network:<host>` 白名单落到 CSP，未声明域名和远程脚本被拦截；
+- **边界**：`browser:open`、写操作和面板能力仍按安装时授权；CSP 不能阻止整页跳转。
+
+M4-07 完成（仅评估）：
+
+- **已完成（P426）**：证明当前同源 iframe 无法按插件归因，独立 `*.localhost` 站点可拆 renderer；
+- **已完成（P426）**：量化独立 renderer 的成本（约每插件 +24MiB 私有 / +58MiB 工作集）并给出 PID 差分路线；
+- **未完成**：运行时改造尚未启动，`/metrics` 仍显示共享口径；是否开启独立归因需要产品决定。
+
+M4-01/M4-02/M4-03/M4-04/M4-05/M4-08 已完成，真实索引与四插件发布签名已由 P423 上线；普通用户已经可以不接触 ZIP 从市场安装。M4-07 已完成评估但未实施。剩余限制是索引不缓存、没有评分/下载量/评论/审核/远程截图，发布仍依赖本机私钥手工签署，以及插件面板仍共享 renderer、无法按插件归因。

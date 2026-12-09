@@ -2,7 +2,7 @@
 
 2026-12-08。这是插件体系后续工作的**唯一待办入口**；新需求先归类到这里，不再零散改协议。
 
-> 当前基线：声明式能力 + `pane:` 协议 + ZIP 安装已落地；GitPane、ResourcePane、WeekPane、CommonPages 均为 0.2.0 并已迁到 `workbench`。ZIP 降级保护、回滚、权限变更提示、更新检查、`.sha256` 安装校验、插件页信息架构重构、P406–P408 交互/残留清理、P409 一键更新、P410 体积/卸载清理、P411 长任务进度/取消、P412 SDK 版本化/漂移检查、P413 debug 开发入口、P414 插件脚手架、P415 离线能力 fixtures、P416 SDK 存储/浏览器 helper 和 P417 最小示例插件已落地（P401–P417）。宿主 `plugins::tests` **34/34**、`weekpane::tests` **6/6**，`npm run build`、`npm run sdk:check` 通过；SDK 当前 **1.2.0 / `4e20c9984765`**，三个插件仓库 `sdk:check` 与构建通过，`example.workbench` 已真机验收。
+> 当前基线：声明式能力 + `pane:` 协议 + ZIP 安装已落地；GitPane、ResourcePane、WeekPane、CommonPages 均为 0.2.x 并已迁到 `workbench`。ZIP 降级保护、回滚、权限变更提示、更新检查、`.sha256` 安装校验、插件页信息架构重构、P406–P408 交互/残留清理、P409 一键更新、P410 体积/卸载清理、P411 长任务进度/取消、P412 SDK 版本化/漂移检查、P413 debug 开发入口、P414 插件脚手架、P415 离线能力 fixtures、P416 SDK 存储/浏览器 helper、P417 最小示例插件、P418 面板去假骨架、**P419 统一索引/市场安装**、**P420 Ed25519 签名**、**P421 市场收口验收**、**P422 面板崩溃恢复** 和 **P423 真实索引托管/四插件发布签名** 已落地（P401–P423）。宿主 `plugins::tests` **42/42**、`plugin_signing::tests` **6/6**、`weekpane::tests` **6/6**，`npm run build`、`npm run sdk:check` 通过；SDK 当前 **1.2.0 / `4e20c9984765`**，三个插件仓库 `sdk:check` 与构建通过，`example.workbench` 已真机验收。
 
 相关：[PLUGIN_SDK.md](PLUGIN_SDK.md) · [PLUGIN_SYSTEM.md](PLUGIN_SYSTEM.md) · [RESOURCE_MONITOR.md](RESOURCE_MONITOR.md) · [PLUGIN_M4_PLAN.md](PLUGIN_M4_PLAN.md)
 
@@ -42,7 +42,7 @@
 | --- | --- | --- | --- |
 | M1-01 | GitPane 迁到 `workbench` + `git.read/git.write` | **已完成** 0.2.0；`context: workbench`、两项能力，`install:local` / `package` 已补 | 版本 0.2.0；面板打开、仓库列表、状态、diff、暂存、提交各一次成功 |
 | M1-02 | WeekPane 迁到 `workbench` + `week.read/week.ai` | **已完成（P398）** 0.2.0；verify/package/install、真实生成与历史回读通过 | 扫描、生成、历史报告读回成功 |
-| M1-03 | CommonPages 迁到 `workbench`，能力留空 | **已完成** 0.2.0；`context: workbench`、`capabilities: []`、`pane:` 主题/active/painted | 0.2.0；收藏读写、页内打开、主题跟随 |
+| M1-03 | CommonPages 迁到 `workbench`，能力留空 | **已完成（P441）** 当前 0.3.0；`context: workbench`、`capabilities: []`、`pane:` 主题/active/painted | 0.3.0；收藏读写、页内打开、主题跟随 |
 | M1-04 | 三个仓库补 `install:local` / `package` / CI | **已完成**；GitPane / WeekPane / ResourcePane / CommonPages 均可产 ZIP | 每个仓库都能产 ZIP，CI 跑 verify |
 | M1-05 | 旧分支下线 | 兼容中；四个插件均已 ≥0.2.0，待一轮真机后删除 | 四个插件都 ≥0.2.0 并真机一轮后，删除旧 context/prefix 分支 |
 
@@ -50,7 +50,7 @@
 
 - GitPane：已完成（0.2.0）。`transport.ts` 改用 `wensu-pane.ts`，manifest 为 `workbench` + `git.read/git.write`；`install:local` / `package` 已补。
 - WeekPane：已完成（P398）。`transport.ts` 改用 `wensu-pane.ts`；`verify/package` 已断言 `workbench` + 两项能力 + 无旧 `weekpane:` 残留。
-- CommonPages：已完成 `workbench` 迁移，补齐 `tools/install-local.mjs`、`tools/package.mjs`、`.github/workflows/ci.yml`、`release.yml`；产物 `commonpages.workbench-0.2.0.zip`。
+- CommonPages：已完成 `workbench` 迁移，补齐 `tools/install-local.mjs`、`tools/package.mjs`、`.github/workflows/ci.yml`、`release.yml`；P441 升 0.3.0 为固定页图标瓦片并接入 `favicon:read`，产物 `commonpages.workbench-0.3.0.zip`。
 
 验收补充：宿主加一个 debug 计数器，记录旧分支命中次数；四插件迁移后真机跑一轮，计数器为 0 才允许删分支。
 
@@ -70,7 +70,7 @@ M2-02 原来是 P1（静默降级会把用户环境降坏）；P401 已修，并
 
 M2-03 已修：权限差集在 Rust 安装阶段计算，前端不再用一句“权限已保留”盖过 manifest 变化；只移除权限不误停插件，新增权限必须重新授权。
 
-M2-07 不改变底层包格式（仍是 ZIP），但已消除“先保存 ZIP、再回插件页选文件”的手工流程：声明了 `registry` 的插件可以在插件页直接更新。**首次安装仍需要 ZIP 或内置安装**；完全的市场化安装要等 M4-01/02/08。开发阶段已可用 M3-04 的 debug `devPaneUrl` 免 ZIP；首次安装和普通用户仍需 ZIP 或内置安装。
+M2-07 不改变底层包格式（仍是 ZIP），但已消除“先保存 ZIP、再回插件页选文件”的手工流程：声明了 `registry` 的插件可以在插件页直接更新。M4-01/02/08 与 P423 已落地，普通用户首次安装可直接从市场完成；ZIP 和内置安装保留为离线、开发和兜底入口。开发阶段仍可用 M3-04 的 debug `devPaneUrl` 免 ZIP。
 
 M2 已闭环（P401–P410），M4-06 长任务协议（P411）、M3-01/M3-02（P412）、M3-04 宿主 dev 入口（P413）、M3-03 脚手架（P414）、M3-05 离线能力 fixtures（P415）、M3-06 最小示例仓库（P417）和 SDK 1.2.0 存储/浏览器 helper（P416）已完成。**M3 已闭环**；下一批进入 **M4-01 统一索引 → M4-02 签名 → M4-08 市场**，先解决普通用户“不下载 ZIP 也能安装/更新”的链路，再做展示与审核。
 
@@ -93,18 +93,22 @@ M3-04 已按 `cfg!(debug_assertions)` 收口：字段在 release 读取时清空
 
 | 编号 | 事项 | 说明 |
 | --- | --- | --- |
-| M4-01 | 统一索引 | 一个 `registry.json` 汇总四个插件；或每仓库一份 + 聚合脚本 |
-| M4-02 | 签名 | Ed25519/minisign，公钥内置宿主；签名覆盖 ZIP，失败拒绝安装 |
-| M4-03 | 权限细化 | `notes:read:current` / `notes:read:all`、`network:<domain>`、一次性授权 |
-| M4-04 | 能力调用审计 | 宿主环形缓冲记录 `plugin/capability/method/耗时/结果`，插件页可查最近 N 条 |
-| M4-05 | 面板崩溃恢复 | iframe `error` / 白屏检测，自动重载一次并提供「重新加载」 |
+| M4-01 | 统一索引 | **已完成（P419）**：catalog v1 + Rust `plugins_catalog` / `plugins_install_catalog` + 插件页「市场」+ `tools/build-catalog.mjs`；真实 dev WebView2 从市场安装、更新、卸载通过 |
+| M4-02 | 签名 | **已完成（P420）**：Ed25519 公钥内置、固定域分隔 release 载荷、索引原始字节签名、未知/撤销/错 key/重放拒绝；市场安装强制验签，手动 ZIP 保持未签名兼容；密钥/签署/自检工具齐全 |
+| M4-03 | 权限细化 | **已完成（P425）**：`notes:read:current` 只读当前笔记；`notes:read:all` 跨笔记逐次弹“仅允许这一次”；旧 `notes:read` 兼容为 all。面板 `network:<host>` 由站点 CSP 放行 `https/wss` 连接、图片与媒体，远程脚本仍拦截；域名校验拒绝 IP/localhost/`.local` |
+| M4-04 | 能力调用审计 | **已完成（P424）**：宿主进程内环形缓冲 200 条，记录 `plugin/capability/method/耗时/结果/错误`；插件页默认查最近 50 条，最新在前，可按插件刷新和清空；只覆盖统一能力注册表的 `workbench` RPC |
+| M4-05 | 面板崩溃恢复 | **已完成（P422）**：iframe `error` / 25s 加载超时自动重载一次；`load` 后 12s 无 `pane:` 握手视为白屏并自动重载一次；二次失败显示非阻塞提示和「重新加载」；正常三类面板无误报 |
 | M4-06 | 长任务协议 | **已完成（P411）**：`pane:rpc-progress` + `pane:cancel`；宿主默认 120s 看门狗、`week.ai` 300s；`weekpane_cancel` 用 `CancellationToken` 真正终止 Git 扫描（drop 子进程）和模型 HTTP 请求。WeekPane 显示阶段进度和取消按钮 | 真实生成显示 `scan 5% → ai 40% → validate 85%`；1.5s 取消返回「已取消」；完整生成成功并写入历史 |
-| M4-07 | 单插件进程归因 | 评估 Extism/WASM 或 sidecar，换掉共享 renderer 口径 |
-| M4-08 | 市场 | 下载量、评分、审核；在 M4-01/02 之前不做 |
+| M4-07 | 单插件进程归因 | **评估完成（P426）**：同源 iframe 共用一个 renderer，CDP 按 target 读到的指标完全相同，无法归因；`*.localhost` 独立站点可拆 renderer（忙 target +1201ms、闲 target 0ms），代价约每插件 +24 MiB 私有内存 / +58 MiB 工作集；生产不能常开 CDP，需面板打开时做 PID 差分。详见 [`PLUGIN_ATTRIBUTION_EVAL.md`](PLUGIN_ATTRIBUTION_EVAL.md)。**未改运行时架构** |
+| M4-08 | 市场 | **已完成（P421/P423）**：市场首屏、搜索、空态、离线、404、坏索引、不兼容与安装/更新状态通过；1440/1100/960/700/480 明暗无横向溢出；P423 已发布公开签名索引与四个插件线上 release 签名；评分、下载量、评论、审核和远程截图未做 |
 
-M4-01/02/08 的具体 catalog schema、Rust command、Ed25519 载荷、市场交互、文件清单和两日执行顺序见 [`PLUGIN_M4_PLAN.md`](PLUGIN_M4_PLAN.md)。该文档是开工工单，不代表已实现。
+M4-01/M4-02/M4-03/M4-04/M4-05/M4-08 已实现，真实索引托管与四插件签名发布已由 P423 完成；M4-07 已完成方案评估，但独立 renderer 的实施尚未启动；CI 自动签名仍未接。详见 [`PLUGIN_M4_PLAN.md`](PLUGIN_M4_PLAN.md)。未完成部分不代表已实现。
 
-M4-06 已提前到 M2 之后完成（P411）：长任务现在有真实进度和取消，不再只靠把超时从 20s 拉到 120s。M3-01/M3-02/P416 已把 SDK 收口到 1.2.0 并接入漂移检查，M3 全部完成。下一步按 **M4-01 统一索引 → M4-02 签名 → M4-08 市场** 推进；在此之前普通用户仍需要 ZIP 或内置安装。
+M4-06 已提前到 M2 之后完成（P411）：长任务现在有真实进度和取消，不再只靠把超时从 20s 拉到 120s。M3-01/M3-02/P416 已把 SDK 收口到 1.2.0 并接入漂移检查，M3 全部完成；M4-01 统一索引与市场安装已在 P419 落地，M4-02 Ed25519 签名已在 P420 落地，M4-03 权限细化已在 P425 落地，M4-04 能力调用审计已在 P424 落地，M4-05 面板崩溃恢复已在 P422 落地，M4-08 市场收口已在 P421 验收，真实索引托管与四插件发布签名已在 P423 上线，M4-07 已在 P426 完成评估。发布签名目前仍是本机私钥手工签署，未接 CI 自动签名。
+
+### M5 业务插件迁移：群渡（P433）
+
+群渡从独立 FastAPI 控制台迁到文溯插件：宿主 Rust 承接素材、图片、草稿、目标群、批次状态机、拾图和执行端令牌；面板改为 `workbench` + `groupferry.read/write/runner`；真实微信操作仍由随仓库提供的 Python 执行端完成。0.1.0 已在真实 dev WebView2 完成启用、授权、文本/图片模拟发送、执行端领取与记录回读。仓库已发布到 `https://github.com/bomu1121/groupferry`，`v0.1.0` Release 与签名市场索引已上线，市场安装验收通过；宿主左侧轨道已补「群渡」入口和 `/groupferry`（P436）。本地微信群同步仍未迁移，面板明确显示 `disabled`。
 
 ## 3. 技术债与风险
 

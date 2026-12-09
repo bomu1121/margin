@@ -63,8 +63,38 @@
 | `week.ai` | `git:read` + `ai:use` | `generate` |
 | `resource.read` | `resources:read` | `snapshot` `metricsSummary` `metricsRecent` `panelSummary` `panelRecent` `plugins` |
 | `resource.write` | `resources:write` | `clear` `baseline` `benchmark` |
+| `groupferry.read` | `groupferry:read` | `health` `dashboard` `systemStatus` `clips` `assetData` `assetsData` `drafts` `draft` `groups` `batches` `batch` `events` `batchEvents` `agents` `harvest` `harvestMatches` |
+| `groupferry.write` | `groupferry:write` | `addTextClip` `addImageClip` `addImageClips` `deleteClip` `createDraft` `draftFromClips` `updateDraft` `duplicateDraft` `deleteDraft` `createGroup` `updateGroup` `deleteGroup` `syncGroups` `createBatch` `send` `startBatch` `pauseBatch` `resumeBatch` `cancelBatch` `retryBatch` `rebuildBatch` `pauseAll` `addWatchGroup` `updateWatchGroup` `deleteWatchGroup` `setHarvestEnabled` `scanHarvest` `hideHarvestImage` `keepHarvestImage` `harvestToDraft` |
+| `groupferry.runner` | `groupferry:runner` | `runnerInfo` `setAllowLive` `regenerateToken` `loginStatus` `loginStart` `loginCancel` `relayInfo` `configureRelay` `createPairing` |
+| `pack.read` | `pack:read` | `projects` `branches` |
+| `pack.run` | `pack:run` | `switchBranch` `build` `cancel` `openOutput` |
 
 新增能力的最小改动：在 `src/lib/pluginCapabilities.ts` 注册一条，并在 `src-tauri/src/plugins.rs` 的 `CAPABILITIES` 加同名条目（权限集合）。两处不一致会被 Rust 清单校验挡住。
+
+### 3.1 笔记与联网权限
+
+`notes:read` 现在拆成两档，旧权限仍保留：
+
+| 权限 | 行为 |
+| --- | --- |
+| `notes:read:current` | 命令插件只能读取当前打开的笔记；`margin.notes.read` 传入其他 id 会被宿主直接拒绝，不弹确认 |
+| `notes:read:all` | 可以读取任意笔记；每次读取当前笔记以外的内容，宿主都会弹一次“仅允许这一次”确认，拒绝后不会返回正文 |
+| `notes:read` | 旧权限，等同 `notes:read:all`（含跨笔记一次性确认）；新插件请改用上面两档 |
+
+一次性确认只对那一次调用有效，不写入 `state.json`、不跨命令复用。内置「江山时序」已改为 `notes:read:current`（1.0.15）。
+
+面板联网按域名声明：
+
+```json
+"permissions": ["network:api.example.com", "network:*.example.com"]
+```
+
+- `network:<host>` 只接受小写 DNS 域名；可写 `*.example.com`（至少两级域名，不能 `*.com`），或 `network:*` 表示任意域名。
+- 不允许 IP 字面量、`localhost`、`.local` / `.internal`、scheme、端口和路径。
+- 宿主给插件站点加 CSP：未声明联网时 `connect-src 'self'`；声明后只放行对应域名的 `https/wss` 连接、图片和媒体。远程脚本仍被 `script-src 'self'` 拦截。
+- CSP 同时禁止嵌套 frame、`object`、表单提交和 `<base>` 改写；面板应是单页应用，不要依赖 iframe 或表单跳转。
+- 命令 Worker 仍然完全禁止联网（`fetch` / XHR / WebSocket / `importScripts` / 子 Worker 都在运行前被锁掉），`network:` 只影响面板站点。
+- `permissions` 最多 16 项。
 
 ## 4. 消息协议
 
@@ -89,10 +119,11 @@ iframe → 宿主：
 
 宿主只接受当前 iframe 的消息，并校验 `event.origin`；能力、方法、权限三层都通过才会执行。错误文本会原样回到插件，便于在界面上显示“缺少权限：git:write”而不是空白。
 
-存储和浏览器是独立于能力的通用消息，所有面板都能用：
+存储、浏览器和站点图标是独立于能力的通用消息，所有面板都能用：
 
 - `host:storage-get` / `host:storage-set` → `host:storage-result`，需要 `storage:readwrite`
 - `host:browser-open` → `host:browser-result`，需要 `browser:open`
+- `host:favicon-get` → `host:favicon-result`，需要 `favicon:read`。payload 为 `{ id, url }`，成功时 `value` 是图片 `data:` URL；只接受 http/https 页面 URL，宿主先读页面声明的 icon / apple-touch-icon，再回退 `/favicon.ico`、`/favicon.png`，不返回正文。共享 SDK 目前没有封装这个方法（CommonPages 使用手写 transport），面板可以直接 `postMessage`。
 
 ## 5. SDK
 
@@ -138,6 +169,7 @@ pane.markPainted()
 - 不在 iframe 里（本地 `vite dev` 夹具模式）时，`ready()` 返回中性主题，`call()` 直接报错，不会卡住。
 - `pane.storage.get(key)` / `pane.storage.set(key, value)` 读写当前插件私有存储；需要 `storage:readwrite`。key 为 1–128 字节，value 必须是字符串；宿主落在 `.storage/<plugin-id>.json`，不同插件互相隔离。
 - `pane.browser.open(url)` 交给宿主在页边浏览器打开；需要 `browser:open`。非嵌入面板退化为 `window.open`。
+- 站点图标没有 SDK 包装：直接发 `host:favicon-get`，需要 `favicon:read`；失败时宿主返回 `ok: false`，面板应回退到首字母或默认图标。
 - SDK 不绑定框架；Preact、Vue、原生 TS 都能用。
 
 ### 5.1 同步 SDK 与漂移检查
@@ -173,6 +205,7 @@ npm run sdk:check
 | WeekPane | `workbench` | `week.read` + `week.ai` | 同上；`generate` 要同时有 `git:read` 和 `ai:use`；0.2.0 已迁移（P398） |
 | ResourcePane | `workbench` | `resource.read` + `resource.write` | 同上；0.2.0 已迁移，可作参考实现 |
 | 常用页 / CommonPages | `workbench` | 留空 | 只用 `pane:` 主题/active/painted；存储走通用消息 |
+| 群渡 / GroupFerry | `workbench` | `groupferry.read` + `groupferry.write` + `groupferry.runner` | 0.3.0；面板只做素材、编排、群、记录和远程登录，数据在宿主；真实微信仍由独立 Python 执行端完成；[GitHub](https://github.com/bomu1121/groupferry)，已收录签名市场 |
 
 迁移顺序（单个插件约 30 分钟）：
 
@@ -215,6 +248,32 @@ npm run sdk:check
 - registry 也接受顶层数组或单对象。宿主最多读 64 KiB、8 秒超时，校验 id、`x.y.z` 版本、HTTPS ZIP、64 位 SHA256 和可选 `minAppVersion`；单个插件失败只写该条 `error`，不影响其他插件。
 - 一键更新由 `plugins_install_registry_update` 执行：重新读取 registry，只接受 HTTPS ZIP（拒绝非 HTTPS 重定向），180s 超时，单包最多 64 MiB；流式下载并同步计算 SHA256。下载完成后要求 ZIP 内 `plugin.json` 的 id 与已安装插件一致、version 与 registry 声明一致，才调用 `install_zip`。任何一步失败都不改变当前版本和上一版。
 
+### 市场索引（P419）
+
+- 插件页「市场」读取统一 `catalog.json`，而不是每个插件各自的 `registry.json`。索引条目声明展示元数据和 `latest` 发布信息；安装仍走 `install_zip` 的路径/清单/权限校验。
+- `plugins_catalog` 拉取索引：8s 超时、512 KiB 上限、`schemaVersion` 只接受 1、重复 id 整份拒绝；ZIP 必须 HTTPS，SHA256 必须 64 位十六进制，权限/能力必须是宿主已知名称。
+- `plugins_install_catalog` 下载 ZIP 后校验 SHA256、实际大小和 ZIP 内 id/version，才调用 `install_zip`。失败不替换当前版本，临时文件会删除。
+- 公开索引在 `https://github.com/bomu1121/wensu-plugins`，`main` 包含 `catalog.json` / `catalog.json.sig`。宿主默认读取 `https://cdn.jsdelivr.net/gh/bomu1121/wensu-plugins@main/catalog.json`；GitHub raw 仍是规范源，jsDelivr 只做镜像。
+- debug 构建可用 `WENSU_CATALOG_URL=http://127.0.0.1:<port>/catalog.json` 联调；release 忽略该变量并强制默认 HTTPS 索引。
+- 索引生成工具：`node tools/build-catalog.mjs --repos <dir> --out <catalog.json>`。它只聚合已有 `dist/registry.json` 和 `dist/<zip>.sig.json`，不重新打包；缺 release 签名默认报错，离线联调可加 `--allow-unsigned`。
+- 已发布 catalog 用的是四个线上 release ZIP 的真实字节；catalog 内联 `signature`，release 资产不发布 `.sig.json`。更新 catalog 后要 purge jsDelivr 的 `catalog.json` 与 `catalog.json.sig`。
+
+### Ed25519 签名（P420）
+
+- 算法与载荷：Ed25519，标准 Base64。release 签名覆盖固定域分隔字节串：
+
+```text
+"wensu-plugin-v1\0" + id + "\0" + version + "\0" + sha256 + "\0" + minAppVersion
+```
+
+- `sha256` 必须是小写十六进制；`minAppVersion` 为空也保留末尾分隔符。索引签名覆盖 `catalog.json` 的原始字节，不能用格式化后的 JSON 重签。
+- release 条目新增 `signature: { keyId, value }`；索引旁放 `catalog.json.sig`，格式同样是 `{ keyId, value }`。宿主只把验签结果写入 `signatureVerified` / `signatureError` / `verified`，不接受索引自称已验证。
+- 宿主密钥环在 `src-tauri/src/plugin_signing.rs`，当前公钥 keyId 为 `wensu-plugins-2026`；未知 keyId、撤销 key、签名长度/Base64 错误和 Ed25519 验证失败都拒绝。
+- 市场安装顺序：索引签名 → 条目字段 → 下载 → SHA256/大小 → release 签名 → ZIP 内 id/version → `install_zip`。release 签名缺失时市场安装直接拒绝；手动 ZIP 安装仍允许未签名包，详情标「未签名（手动安装）」。
+- 工具：`tools/plugin-signing/generate-key.mjs`、`sign-release.mjs`、`verify-release.mjs`、`sign-catalog.mjs`、`verify-catalog.mjs`。私钥只放本机密钥目录或 CI Secret，不提交。
+- debug 构建仍允许没有 `catalog.json.sig` 的本地索引，UI 显示「未签名（开发期）」；release 构建要求索引签名文件。P423 已发布真实索引与四个插件的线上签名；发布仍依赖本机私钥手工签署，未接 CI 自动签名。
+- 边界：索引不缓存，每次进入市场重新拉取；不展示评分、下载量或远程截图。
+
 ### debug 开发入口（devPaneUrl）
 
 在 `panels[]` 上设置 `devPaneUrl`，debug 构建会直接加载这个地址，跳过内置站点和 URL 模板，Vite / React 的 HMR 会直接在面板里生效，不用每次重打 ZIP：
@@ -241,11 +300,13 @@ npm run sdk:check
 - 能力是宿主定义的白名单，不是任意 RPC。插件不能自己发明能力名。
 - 能力校验在宿主前端完成；Rust 侧仍然只暴露固定的 Tauri 命令，插件拿不到 `invoke`。
 - `git.write` / `week.ai` 这类能力会真实改动仓库或消耗模型额度，授权文案必须让用户看懂。
-- 目前没有签名、市场和下载量统计；「检查更新」只提示版本差，一键更新只在用户点击后下载并安装。手动 ZIP 安装仍只校验用户放在同目录的 `.sha256`；一键更新使用 registry 的 `sha256`，不会额外下载 sidecar。
+- 市场安装已有 Ed25519 索引/release 验签；旧 registry 一键更新仍然只校验 SHA256，不读取签名 sidecar。「检查更新」只提示版本差，更新只在用户点击后下载并安装。手动 ZIP 安装仍只校验用户放在同目录的 `.sha256`，允许未签名包。
 - 回滚只保证插件目录和 `state.json`；如果新版本已经改过插件私有存储的格式，回滚后的旧代码仍会看到新数据，插件需要自己做兼容或迁移。
 - 权限差集按新旧 manifest 的 `permissions` 声明比较，不按用户已授权集合比较；移除权限不会删除 `state.json` 里的历史授权项，但新 manifest 没有声明就不会生效。
 - 失败保护保证当前版本和上一版不被半写入破坏，但 Windows 上如果旧面板仍占用文件，替换阶段仍可能报错；此时需要关闭对应面板后重试。
 - 面板仍是 iframe + postMessage，不是 sidecar；单插件独立进程 CPU/IO 归因还做不到。
+- `network:<domain>` 用 CSP 限制 `fetch` / XHR / WebSocket / 图片 / 媒体和远程脚本，但浏览器没有可用的 `navigate-to` 实现；恶意面板仍可能用整页跳转把数据拼进 URL。它不是网络隔离沙箱。
+- 一次性授权只覆盖“命令插件读取当前笔记以外的内容”；面板能力、命令写操作和 `browser:open` 仍按安装时授权执行。
 - `minAppVersion` 只比较 `x.y.z` 数字段，不支持预发布标记和范围表达式。
 
 ## 9. 脚手架（create-wensu-plugin）
@@ -303,3 +364,120 @@ npm run install:local
 验证记录：真实 dev WebView2 分别走开发入口和打包后的 `site/index.html`，添加条目、写入 `.storage/example.workbench.json`、关闭面板再打开后恢复计数和内容都通过；生产构建 JS 36.40 kB / gzip 14.19 kB，CSS 2.57 kB / gzip 0.92 kB。
 
 边界：示例不覆盖命令 worker、Git、AI、资源监控或网络；也不包含 registry/签名，不能当作市场分发包。
+
+## 12. 群渡 GroupFerry（0.3.0）
+
+群渡是第一批“业务工具型”插件：它不复用宿主笔记数据，也不把微信群操作塞进 renderer。面板是 `workbench` 静态站点，宿主 Rust 负责 SQLite、图片、批次状态机和回环 HTTP，Python 执行端只负责操作微信。
+
+```text
+插件面板（静态站点）
+   │ groupferry.read / write / runner
+   ▼
+宿主 groupferry_rpc（Rust + SQLite + app_data/groupferry）
+   │ X-Agent-Token, 127.0.0.1:8788（冲突时随机端口）
+   ▼
+groupferry-runner（Windows 微信 4.2.1 视觉执行端）
+```
+
+远程登录时链路改为：
+
+```text
+群渡面板 ── groupferry.runner ── 宿主（登录会话，二维码只在内存）
+                                      │ 主动出站 /v1/groupferry/rooms/<room>/poll
+                                      ▼
+                              同步服务器请求中继（内存队列，12h 房间）
+                                      ▲ 主动出站 call
+                                      │
+                              远端 groupferry-runner → 微信登录窗截图 / OCR
+```
+
+关键边界：
+
+- 真实发送总开关 `allow_live_send` 默认关闭；关闭时面板仍可创建模拟批次，不会操作微信。
+- 执行端令牌只经 `groupferry.runner` 返回；`groupferry.read` 的 `systemStatus` 不返回 token 和真实数据目录。
+- 图片以 base64 进入宿主，列表只用 480px JPEG 缩略图；完整图只在预览时按 asset id 取回。
+- 草稿篮、选群和已折叠批次通过 `pane.storage` 保存，声明 `storage:readwrite`；只存 asset id 和 trimmed URL，不存 base64，总量上限 1 MiB。
+- 本地微信群库同步尚未迁移，`syncGroups` / `wechatLocal` 明确返回 `disabled`，不是静默失败。
+- 执行端源码随插件仓库提供：`runner/` + `scripts/install-runner.ps1 -Live`；未安装时「群」页会同时显示安装命令和启动命令。
+- 真实微信仍要求同一桌面会话、微信 4.2.1、执行端 `-Mode live -ConfirmLive`；会话锁屏和 RDP 断开仍可能让截图变黑。
+- 微信未登录时，执行端可截取登录窗并通过 `/api/runner/login/update` 回报状态；二维码不落 SQLite、素材库或日志，扫码完成、登录成功或取消即清空。远程执行端经同步服务器中继访问宿主，中继只转发 `/api/runner/*`，不持有宿主令牌。
+- 远程登录面板现在区分四层状态：中继地址已保存、宿主中继轮询在线、远端执行端心跳在线、登录二维码会话状态。`relayInfo` / `runnerInfo.relay` 返回 `connected`、`agent_online`、`agent_mode`、`agent_login`、`agent_name`、`expires_at` 和 `last_error`；只有 `mode=live` 且 `capabilities.login=true` 的执行端才允许抓二维码，避免演练模式把登录会话卡在等待。
+- 执行端只把横屏大窗口当已登录主窗；竖屏候选还要 OCR 命中扫码/登录文案才当登录卡，浮动聊天窗不会被误判，也不会在已有主窗时点击“进入微信”。二维码失效会先点一次登录卡刷新；锁屏黑屏直接报 `failed`。
+- 登录 HTTP 响应带 `Cache-Control: no-store`；执行端拉取远程素材也走中继，避免远端把 `127.0.0.1:8788` 指向自己。
+- 部署要求：同步服务器必须是包含 `/v1/groupferry/*` 的新 `yebian-sync-server.exe`。旧二进制返回 404，面板会显示“中继拒绝创建房间：HTTP 404”。
+- 宿主左侧轨道提供「群渡」入口（`/groupferry`）。这个 rail 入口目前和 GitPane/WeekPane 一样硬编码在宿主 `App.vue`，插件清单还不能声明图标或导航位；面板本身仍按 `workbench` + 能力发现。
+
+## 13. 打包台 PackRunner（0.2.0，私有）
+
+打包台不是通用打包器，也不是通用 SSH 客户端，而是为当前机器上两个固定项目写死的私人工作面板。宿主在 `src-tauri/src/packrunner.rs` / `src-tauri/src/deploy.rs` 里硬编码项目路径、npm 脚本和部署不变量；插件只能选择项目、预设、分支和已保存的部署目标，不接收任意目录、任意脚本、任意 ZIP 或 shell 字符串。
+
+```text
+插件面板（packrunner.workbench）
+   │ pack.read / pack.run
+   ▼
+宿主 packrunner_rpc（固定路径 + npm 脚本白名单 + dist 整理）
+   │ 临时 PATH → nvm/v<version>；cmd /C npm run <preset>
+   ▼
+项目 dist/ → 清理/改名 → 项目根目录 dist.zip
+   │ deploy.read / deploy.run
+   ▼
+宿主 deploy_rpc（固定 dist.zip + 主机指纹 + SFTP）
+   │ SHA256 → 解压 → 备份 → 原子换目录 → 可选 .sh
+   ▼
+远端目录（失败/取消自动恢复备份，支持回滚）
+```
+
+固定项目与常用的打包预设：
+
+- `data-element-admin-web`（管理端，Vue CLI）：`build:test`、`build:test-193`、`build:prod-193`、`build:prod`、`build:prod-187`。
+  - 固定 Node **16.20.2**，等价于原来的 `node16 npm run ...`；只改构建子进程的 `PATH`，不执行 `nvm use`。
+- `data-element-computing-web`（算力端，Vite）：同样五个脚本。
+  - 固定 Node **22.12.0**，来自项目 `.nvmrc`。
+
+整理规则：
+
+- 管理端输出 `dist/<env>`。`production-193` / `production-187` 可按面板设置改名为 `production`，因为服务器脚本只认这个名称；默认清理 `dist` 中其他环境目录，只保留本次产物。ZIP 内保留 `dist/<env>/...`。
+- 算力端主包是扁平 `dist/`，多个子包并行构建；构建后不再裁剪 `dist`，直接生成 `dist.zip`，ZIP 内保留 `dist/...`。
+- 需要改名的目标目录已存在时，先备份到 `%APPDATA%\com.yebian.notes\packrunner\backups\<project>\`；直接构建到同名目录（如 `build:prod` → `dist/production`）由构建工具覆盖，不再另备份。构建日志写入 `logs\`，新 `dist.zip` 写入项目根目录。
+
+构建前清理（默认开启，和构建后“只保留本次环境”是两个开关）：
+
+- 管理端 `test-193` 直接运行项目已有的 `build:test-193:clean`，实际是 `rimraf node_modules/.cache dist/test && npm run build:test-193`。原因来自项目配置：Webpack 使用 HardSource 缓存，且 `test-193` 当前输出到 `dist/test`，先清缓存和旧产物可避免复用脏构建。
+- 管理端其他预设由宿主只删除本次目标环境目录（如 `dist/production-193`），保留 `node_modules/.cache`；项目 `vue.config.js` 已按构建命令隔离 HardSource 缓存，不需要每次清空。
+- 算力端普通预设由宿主删除 `dist`、`dist-embed`、`dist-workOrder`；193 预设再额外删除 `dist-portal-auth-sdk`。这是完整清理，不是只清主包。
+
+分支与运行边界：
+
+- `branches` 只列本机分支；工作区有未提交改动时 `switchBranch` 直接拒绝，不自动 stash、不覆盖用户改动。
+- `build` 通过宿主事件 `packrunner-progress` 回报阶段、百分比和日志，支持 `cancel` 杀掉整个进程树；完成后 `openOutput` 在资源管理器中选中 `dist.zip`。
+- 仓库路径、预设脚本、ZIP 布局和清理策略都由宿主决定；插件拿到的是结构化状态，不是文件系统或命令执行权限。
+
+### 13.1 SSH 发布（0.2.0）
+
+部署能力是打包台的延伸，不单独做完整终端。宿主新增两个窄能力：
+
+- `deploy.read`：读取部署目标与部署历史，对应 Rust 方法 `targets` / `history`。
+- `deploy.run`：保存/删除目标、探测主机指纹、部署、取消和回滚，对应 `saveTarget` / `deleteTarget` / `probe` / `deploy` / `cancel` / `rollback`。
+
+面板仍然只通过 `pane.call` 调用能力，不接触 Tauri、私钥文件、已保存密码或任意 shell。密码和私钥口令只作为一次 RPC 参数进入宿主，保存时用 Windows DPAPI 加密到 `%APPDATA%\com.yebian.notes\deploy\secrets\<target>.dpapi`；读取目标列表不会返回明文。目标与历史分别在 `targets.json` / `history.json`，日志在 `logs\`。
+
+固定安全边界：
+
+- 只能发布 `data-element-admin-web` / `data-element-computing-web` 根目录下的 `dist.zip`。面板传 `projectId`，宿主自己解析路径；不接受任意本地文件、任意 ZIP 或任意命令。
+- 远端目录必须是绝对路径，拒绝 `/`、`..`、空片段和非 ASCII 路径；发布后脚本只能是远端目录内的相对 `.sh` 文件。
+- 必须先通过 `probe` 读取并保存 SSH 主机指纹（只握手、不认证），部署时指纹不匹配直接拒绝。
+- 上传后先在远端计算 `sha256sum`，与本地 SHA256 比对；不一致不切换线上目录。随后解压、检查 `index.html`、把当前线上目录改名为备份，再把新内容原子改名为线上目录。
+- 备份成功之后，切换失败、发布后脚本失败或用户取消，都会把新版本移开并把备份改回线上目录；临时目录用独立取消令牌清理，不因用户取消而遗留。
+- 保留最近 5 个 `.wensu-<name>-backup-*`；回滚也把当前版本存成同前缀备份，因此参与同一套保留策略，不再产生永远不清理的 `replaced` 目录。
+- ZIP 内目录：自动模式会找最浅的 `index.html` 作为部署根。若一个 ZIP 里有多个环境（如 `dist/development`、`dist/production`、`dist/test` 各有 `index.html`），宿主会报错并列出候选，不会擅自选一个；面板在「ZIP 内目录」里填 `dist/production` 即可只发布该目录，其余环境忽略。
+- ZIP 中如果包含符号链接条目直接拒绝；回滚记录里的备份路径必须是备份目录下的单一合法名称，不能借 `../` 指向其他目录。
+
+真实限制：
+
+- 本轮只有 Rust 单元测试与编译验证，**尚未对真实 SSH 服务器完成一次 live 部署**；指纹校验、密码/私钥认证、SFTP 上传、远端 `sha256sum` / `unzip` / `mv` 的真实服务器兼容性仍需首次联调确认。
+- 已用默认 `#[ignore]` 的网络冒烟测试对 `github.com:22` 完成一次真实 SSH 握手并读回 `SHA256:` 指纹（不认证、不上传），证明 `russh` / aws-lc 在 Windows 能运行；这不等于发布链路已验证。
+- 依赖远端存在 POSIX shell、`sha256sum`、`unzip`、`cp` 和可写的父目录；不支持 Windows OpenSSH 服务器或没有 SFTP 子系统的环境。
+- `russh` 0.66 默认使用 aws-lc-rs。仓库根 `.cargo/config.toml` 设置 `AWS_LC_SYS_NO_ASM=1`，这样 Windows 未安装 NASM 也能构建；代价是加密实现没有汇编优化。
+- 部署运行被宿主串行化，同一时间只允许一个部署或回滚；面板不提供并发发布。
+
+验证记录：插件 `npm run verify` 通过（0.2.0，JS **57.83 kB / gzip 19.31 kB**，CSS **23.39 kB / gzip 4.84 kB**，SDK **1.2.0 / `4e20c9984765`**）；宿主 `npx vue-tsc -b`、`cargo check --lib --no-default-features` 通过；`packrunner` 单元测试 **7/7**，覆盖改名/只保留目标环境、保留其他环境、ZIP 外层、目录名穿越、Node 版本固定、预清理范围，以及扁平布局仅 193 预设清理 `dist-portal-auth-sdk`；`deploy` 单元测试 **10/10**，覆盖 ZIP 路径安全、符号链接拒绝、ZIP 层级、远端目录、脚本路径和 DPAPI 往返；另有 `github.com:22` 真实 SSH 握手冒烟 **1/1**。真实子进程 PATH 已验证管理端 `node16` 返回 Node 16.20.2 / npm 8.19.4，算力端 Node 22.12.0 / npm 10.9.0。真实 dev 浅色 `/pack` 已实拍管理端 Node 16.20.2 + `build:test-193:clean`、算力端 Node 22.12.0 + `build:prod-193`，截图 `shots/packrunner-final-admin.png` / `shots/packrunner-final-computing.png`。**没有由插件实际执行一次 `npm run build:*`**，也**没有对真实服务器执行一次 SSH 部署**；Windows-only、固定路径、硬编码预设和固定产物即是设计边界。

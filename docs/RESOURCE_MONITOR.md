@@ -210,7 +210,7 @@ PowerShell 下 `npm run ... -- --recent` 可能把参数吃掉；参数化调用
 6. **所有数字来自 debug/dev**：Vite HMR、索引、其他应用会抬高系统 CPU/磁盘；release/LTO 构建、干净机器和长时间稳态需要重测。
 7. **Windows 专属补丁**：`PrivateUsage` / `WorkingSetSize` 只在 Windows 生效；其他平台回退到 `sysinfo` 的 `memory()`。
 8. **只有插件样本持久化**：系统资源快照和历史在内存里，重启即清空；命令/面板样本写入用户库并保留 90 天，不随 vault 同步。
-9. **没有自动归因到单个插件进程**：当前插件没有独立进程；如果未来把插件拆成 sidecar，才能得到真正独立的 CPU/IO。
+9. **没有自动归因到单个插件进程**：当前所有插件面板同源，WebView2 把它们放进共享 renderer，`Performance.getMetrics` 与“最忙 renderer”都无法区分插件；P426 实测独立 `*.localhost` 站点可拆 renderer，但每插件约多 24MiB 私有 / 58MiB 工作集，生产还需 PID 差分。评估与方案见 [`PLUGIN_ATTRIBUTION_EVAL.md`](PLUGIN_ATTRIBUTION_EVAL.md)，本轮未改运行时。
 10. **监控本身也有成本**：每次强制快照会 `refresh_processes(All)`，页面按 2s 轮询、快照有 700ms 缓存；进程很多的机器上会增加少量 CPU/IO，本轮没有做“关闭监控”的对照基线。
 11. **汇总按插件聚合**：影响表把同一插件的所有命令样本合并后取 p50/p95；每个样本仍保留 `commandId`，可在“最近命令运行”或 `--recent` 里看单条命令。若一个插件同时有轻重差异很大的命令，应按命令拆开复测，而不是只看插件汇总。
 12. **资源页是外置插件**：`/metrics` 不再内置回退 UI；插件目录缺失、被禁用、缺权限或清单缺 `resource-workbench` 时，只能显示状态卡。插件安装和授权不随文溯安装包分发。
