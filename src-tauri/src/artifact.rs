@@ -27,7 +27,15 @@ pub const YEBian_DIR: &str = ".yebian";
 pub const OUTBOX_DIR: &str = ".yebian/outbox";
 pub const REGISTRY_DIR: &str = ".yebian/artifacts";
 const LEGACY_SIDECAR_SUFFIX: &str = ".yebian-artifact.json";
-const SKIP_DIRS: &[&str] = &[".git", ".trash", ".yebian", "node_modules", "target", "Attachments", "90-Templates"];
+const SKIP_DIRS: &[&str] = &[
+    ".git",
+    ".trash",
+    ".yebian",
+    "node_modules",
+    "target",
+    "Attachments",
+    "90-Templates",
+];
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -197,20 +205,34 @@ pub fn for_note(root: &Path, note_path: &Path, note: &NoteMeta) -> Option<Studio
     if !is_artifact_note(&rel, &front) {
         return None;
     }
-    Some(build(root, None, file_from_front(&front), Some(rel), Some(note)))
+    Some(build(
+        root,
+        None,
+        file_from_front(&front),
+        Some(rel),
+        Some(note),
+    ))
 }
 
 /// Scan the dedicated folder and every sidecar in the vault. Notes inside
 /// `ScribeFlow/` are accepted even without a sidecar so existing ScribeFlow
 /// output works without changing the producer.
 pub fn scan(root: &Path, notes: &[NoteMeta]) -> Vec<StudioArtifact> {
-    let by_rel: HashMap<&str, &NoteMeta> = notes.iter().map(|note| (note.rel_path.as_str(), note)).collect();
-    let by_id: HashMap<&str, &NoteMeta> = notes.iter().map(|note| (note.id.as_str(), note)).collect();
+    let by_rel: HashMap<&str, &NoteMeta> = notes
+        .iter()
+        .map(|note| (note.rel_path.as_str(), note))
+        .collect();
+    let by_id: HashMap<&str, &NoteMeta> =
+        notes.iter().map(|note| (note.id.as_str(), note)).collect();
     let mut out: Vec<StudioArtifact> = Vec::new();
     let mut seen: HashMap<String, usize> = HashMap::new();
 
     for mut artifact in read_registry(root) {
-        if let Some(note) = by_rel.get(artifact.note_rel_path.as_str()).copied().or_else(|| by_id.get(artifact.note_id.as_str()).copied()) {
+        if let Some(note) = by_rel
+            .get(artifact.note_rel_path.as_str())
+            .copied()
+            .or_else(|| by_id.get(artifact.note_id.as_str()).copied())
+        {
             artifact.annotation_count = note.annotation_count;
             artifact.note_exists = true;
         }
@@ -237,7 +259,10 @@ pub fn scan(root: &Path, notes: &[NoteMeta]) -> Vec<StudioArtifact> {
             continue;
         }
         let path = entry.path();
-        if fs::metadata(path).map(|meta| meta.len() > 2 * 1024 * 1024).unwrap_or(true) {
+        if fs::metadata(path)
+            .map(|meta| meta.len() > 2 * 1024 * 1024)
+            .unwrap_or(true)
+        {
             log::warn!("ScribeFlow sidecar too large, ignored: {}", path.display());
             continue;
         }
@@ -249,8 +274,14 @@ pub fn scan(root: &Path, notes: &[NoteMeta]) -> Vec<StudioArtifact> {
             continue;
         };
         let note_path = resolve_sidecar_note(root, path, &file);
-        let rel = note_path.as_deref().map(|path| relative(root, path)).unwrap_or_default();
-        let note = by_rel.get(rel.as_str()).copied().or_else(|| by_id.get(file.note_id.as_str()).copied());
+        let rel = note_path
+            .as_deref()
+            .map(|path| relative(root, path))
+            .unwrap_or_default();
+        let note = by_rel
+            .get(rel.as_str())
+            .copied()
+            .or_else(|| by_id.get(file.note_id.as_str()).copied());
         let artifact = build(root, Some(path.to_path_buf()), file, Some(rel), note);
         merge(&mut out, &mut seen, artifact);
     }
@@ -332,8 +363,14 @@ pub(crate) fn read_registry(root: &Path) -> Vec<StudioArtifact> {
         if path.extension().map(|ext| ext != "json").unwrap_or(true) {
             continue;
         }
-        if fs::metadata(&path).map(|meta| meta.len() > 2 * 1024 * 1024).unwrap_or(true) {
-            log::warn!("artifact registry file too large, ignored: {}", path.display());
+        if fs::metadata(&path)
+            .map(|meta| meta.len() > 2 * 1024 * 1024)
+            .unwrap_or(true)
+        {
+            log::warn!(
+                "artifact registry file too large, ignored: {}",
+                path.display()
+            );
             continue;
         }
         let Ok(text) = fs::read_to_string(&path) else {
@@ -357,7 +394,11 @@ pub(crate) fn registry_for_note(root: &Path, note_id: &str) -> Option<StudioArti
 /// Mark every registry entry pointing at a retired note path. The JSON file is
 /// rewritten in place instead of through `artifact_id`, because old producers
 /// did not always use the note id as the file name.
-pub(crate) fn set_artifact_status(root: &Path, note_rel_path: &str, status: &str) -> Result<usize, String> {
+pub(crate) fn set_artifact_status(
+    root: &Path,
+    note_rel_path: &str,
+    status: &str,
+) -> Result<usize, String> {
     let dir = root.join(REGISTRY_DIR);
     let Ok(entries) = fs::read_dir(dir) else {
         return Ok(0);
@@ -374,10 +415,8 @@ pub(crate) fn set_artifact_status(root: &Path, note_rel_path: &str, status: &str
         let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&raw) else {
             continue;
         };
-        let matches = value
-            .get("noteRelPath")
-            .and_then(serde_json::Value::as_str)
-            == Some(note_rel_path);
+        let matches =
+            value.get("noteRelPath").and_then(serde_json::Value::as_str) == Some(note_rel_path);
         if !matches {
             continue;
         }
@@ -389,7 +428,11 @@ pub(crate) fn set_artifact_status(root: &Path, note_rel_path: &str, status: &str
     Ok(changed)
 }
 
-fn merge(out: &mut Vec<StudioArtifact>, seen: &mut HashMap<String, usize>, artifact: StudioArtifact) {
+fn merge(
+    out: &mut Vec<StudioArtifact>,
+    seen: &mut HashMap<String, usize>,
+    artifact: StudioArtifact,
+) {
     let key = artifact.note_rel_path.clone();
     if let Some(index) = seen.get(&key).copied() {
         if artifact.revision >= out[index].revision {
@@ -412,7 +455,11 @@ fn build(
         .as_deref()
         .filter(|rel| !rel.is_empty())
         .map(|rel| root.join(rel))
-        .or_else(|| sidecar.as_deref().and_then(|path| resolve_sidecar_note(root, path, &file)));
+        .or_else(|| {
+            sidecar
+                .as_deref()
+                .and_then(|path| resolve_sidecar_note(root, path, &file))
+        });
     let note_rel_path = note_path
         .as_deref()
         .map(|path| relative(root, path))
@@ -521,7 +568,10 @@ fn build(
 fn file_from_front(front: &HashMap<String, String>) -> ArtifactFile {
     let mut file = ArtifactFile::default();
     file.note_id = front.get("id").cloned().unwrap_or_default();
-    file.artifact_id = front.get("scribeflow_artifact").cloned().unwrap_or_default();
+    file.artifact_id = front
+        .get("scribeflow_artifact")
+        .cloned()
+        .unwrap_or_default();
     file.title = front.get("标题").cloned().unwrap_or_default();
     file.status = if front.contains_key("id") || front.contains_key("原始链接") {
         "published".into()
@@ -550,7 +600,9 @@ fn resolve_sidecar_note(root: &Path, sidecar: &Path, file: &ArtifactFile) -> Opt
     if !raw.is_empty() {
         let candidate = Path::new(&raw);
         if candidate.is_absolute() {
-            if candidate.starts_with(root) && (candidate.exists() || candidate.extension().is_some()) {
+            if candidate.starts_with(root)
+                && (candidate.exists() || candidate.extension().is_some())
+            {
                 return Some(candidate.to_path_buf());
             }
         } else {
@@ -655,7 +707,8 @@ mod tests {
 
     #[test]
     fn scans_sidecar_and_derives_from_frontmatter() {
-        let root = std::env::temp_dir().join(format!("yebian-artifact-{}", Uuid::new_v4().simple()));
+        let root =
+            std::env::temp_dir().join(format!("yebian-artifact-{}", Uuid::new_v4().simple()));
         fs::create_dir_all(root.join(STUDIO_FOLDER)).unwrap();
         let note = root.join(STUDIO_FOLDER).join("demo.md");
         fs::write(
@@ -700,7 +753,10 @@ mod tests {
 
     #[test]
     fn derives_from_frontmatter_and_ignores_ordinary_notes() {
-        let root = std::env::temp_dir().join(format!("yebian-artifact-derived-{}", Uuid::new_v4().simple()));
+        let root = std::env::temp_dir().join(format!(
+            "yebian-artifact-derived-{}",
+            Uuid::new_v4().simple()
+        ));
         fs::create_dir_all(root.join(STUDIO_FOLDER)).unwrap();
         fs::create_dir_all(root.join("研究")).unwrap();
         fs::write(
@@ -745,7 +801,8 @@ id: n2
 
     #[test]
     fn original_link_outside_studio_exposes_source() {
-        let root = std::env::temp_dir().join(format!("yebian-artifact-link-{}", Uuid::new_v4().simple()));
+        let root =
+            std::env::temp_dir().join(format!("yebian-artifact-link-{}", Uuid::new_v4().simple()));
         fs::create_dir_all(root.join("历史")).unwrap();
         let note = root.join("历史").join("旧视频.md");
         fs::write(
@@ -782,7 +839,8 @@ id: n3
             annotation_count: 0,
             is_new: false,
         };
-        let artifact = for_note(&root, &note, &meta).expect("front matter source should build an artifact");
+        let artifact =
+            for_note(&root, &note, &meta).expect("front matter source should build an artifact");
         let source = artifact.source.expect("source");
         assert_eq!(source.kind, "B站");
         assert_eq!(source.url, "https://www.bilibili.com/video/BV1D9ySzsEmk");

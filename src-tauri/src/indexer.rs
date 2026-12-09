@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde::Serialize;
 
 use crate::db::{self, IndexStats, Store};
@@ -97,17 +97,19 @@ impl IndexService {
             let timer_root = root.clone();
             thread::Builder::new()
                 .name("yebian-index-reconcile".into())
-                .spawn(move || loop {
-                    thread::sleep(Duration::from_secs(900));
-                    let root = timer_root.lock().ok().and_then(|root| root.clone());
-                    let Some(root) = root else { continue };
-                    if timer_tx
-                        .send(IndexJob::Startup {
-                            root: PathBuf::from(root),
-                        })
-                        .is_err()
-                    {
-                        break;
+                .spawn(move || {
+                    loop {
+                        thread::sleep(Duration::from_secs(900));
+                        let root = timer_root.lock().ok().and_then(|root| root.clone());
+                        let Some(root) = root else { continue };
+                        if timer_tx
+                            .send(IndexJob::Startup {
+                                root: PathBuf::from(root),
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
                     }
                 })
                 .ok();
@@ -252,8 +254,9 @@ impl StatusEmitter {
             guard.generation = generation;
             guard.clone()
         };
-        let should_emit =
-            force || state != self.last_state || self.last_emit.elapsed() >= Duration::from_millis(100);
+        let should_emit = force
+            || state != self.last_state
+            || self.last_emit.elapsed() >= Duration::from_millis(100);
         if !should_emit {
             return;
         }
@@ -294,21 +297,11 @@ fn actor_loop(
             IndexJob::Startup { root } => {
                 emitter.set_quiet(false);
                 let started = Instant::now();
-                let result = startup_job(
-                    &mut conn,
-                    &index_path,
-                    &store,
-                    &root,
-                    &mut emitter,
-                    started,
-                );
+                let result =
+                    startup_job(&mut conn, &index_path, &store, &root, &mut emitter, started);
                 finish(&result, &mut emitter, &root_state, &root);
             }
-            IndexJob::Delta {
-                root,
-                paths,
-                reply,
-            } => {
+            IndexJob::Delta { root, paths, reply } => {
                 emitter.set_quiet(true);
                 let started = Instant::now();
                 let current = root_state.lock().ok().and_then(|root| root.clone());
@@ -329,14 +322,8 @@ fn actor_loop(
             IndexJob::Rebuild { root, reply } => {
                 emitter.set_quiet(false);
                 let started = Instant::now();
-                let result = rebuild_job(
-                    &mut conn,
-                    &index_path,
-                    &store,
-                    &root,
-                    &mut emitter,
-                    started,
-                );
+                let result =
+                    rebuild_job(&mut conn, &index_path, &store, &root, &mut emitter, started);
                 finish(&result, &mut emitter, &root_state, &root);
                 if let Some(reply) = reply {
                     let _ = reply.send(result);
@@ -358,11 +345,7 @@ fn actor_loop(
                     let _ = reply.send(result);
                 }
             }
-            IndexJob::Move {
-                root,
-                pairs,
-                reply,
-            } => {
+            IndexJob::Move { root, pairs, reply } => {
                 emitter.set_quiet(true);
                 let started = Instant::now();
                 let result = match conn.as_mut() {
@@ -487,7 +470,16 @@ fn full_scan_delta(
     let mut seen: HashSet<String> = HashSet::new();
     let mut changed: Vec<PathBuf> = Vec::new();
     let mut unchanged = 0usize;
-    emitter.set("scanning", 0, total, "", None, Some(root_key(root)), 0, true);
+    emitter.set(
+        "scanning",
+        0,
+        total,
+        "",
+        None,
+        Some(root_key(root)),
+        0,
+        true,
+    );
     for (index, path) in files.iter().enumerate() {
         let rel = vault::rel_path(path, root);
         if !seen.insert(rel.clone()) {
@@ -714,7 +706,10 @@ fn apply_paths(
             "indexing",
             done,
             parsed.len(),
-            chunk.last().map(|note| note.rel_path.as_str()).unwrap_or(""),
+            chunk
+                .last()
+                .map(|note| note.rel_path.as_str())
+                .unwrap_or(""),
             None,
             Some(root_key.clone()),
             0,
@@ -734,7 +729,15 @@ fn apply_paths(
         generation,
         true,
     );
-    stats(conn, added, updated, removed_count, skipped, unchanged, started)
+    stats(
+        conn,
+        added,
+        updated,
+        removed_count,
+        skipped,
+        unchanged,
+        started,
+    )
 }
 
 fn remove_job(
@@ -894,7 +897,9 @@ fn rebuild_job(
         let live = conn.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
         live.prepare("SELECT rel_path, id FROM notes")
             .map_err(db_err)?
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
             .map_err(db_err)?
             .collect::<Result<_, _>>()
             .map_err(db_err)?
@@ -934,7 +939,16 @@ fn rebuild_job(
     }
 
     let total = files.len();
-    emitter.set("indexing", 0, total, "", None, Some(root_key.clone()), 0, true);
+    emitter.set(
+        "indexing",
+        0,
+        total,
+        "",
+        None,
+        Some(root_key.clone()),
+        0,
+        true,
+    );
     let mut used_ids: HashSet<String> = live_ids
         .iter()
         .filter(|(rel, _)| seen.contains(*rel))
@@ -994,25 +1008,64 @@ fn rebuild_job(
     // Keep the sidebar honest about which phase is running instead of leaving
     // it at "50,000 / 50,000" until the swap.
     let mut written = 0usize;
-    emitter.set("writing", 0, total, "", None, Some(root_key.clone()), 0, true);
+    emitter.set(
+        "writing",
+        0,
+        total,
+        "",
+        None,
+        Some(root_key.clone()),
+        0,
+        true,
+    );
     for chunk in parsed.chunks(STAGING_BATCH) {
         let tx = staging.transaction().map_err(db_err)?;
         for note in chunk {
             db::upsert_note(&tx, note)?;
             written += 1;
             if written % 500 == 0 {
-                emitter.set("writing", written, total, "", None, Some(root_key.clone()), 0, false);
+                emitter.set(
+                    "writing",
+                    written,
+                    total,
+                    "",
+                    None,
+                    Some(root_key.clone()),
+                    0,
+                    false,
+                );
             }
         }
         tx.commit().map_err(db_err)?;
-        emitter.set("writing", written, total, "", None, Some(root_key.clone()), 0, false);
+        emitter.set(
+            "writing",
+            written,
+            total,
+            "",
+            None,
+            Some(root_key.clone()),
+            0,
+            false,
+        );
     }
-    emitter.set("committing", total, total, "", None, Some(root_key.clone()), 0, true);
+    emitter.set(
+        "committing",
+        total,
+        total,
+        "",
+        None,
+        Some(root_key.clone()),
+        0,
+        true,
+    );
     let optimize_started = Instant::now();
     if let Err(error) = staging.execute("INSERT INTO notes_fts(notes_fts) VALUES('optimize')", []) {
         log::warn!("staging fts optimize failed: {error}");
     }
-    log::info!("staging fts optimize {}ms", optimize_started.elapsed().as_millis());
+    log::info!(
+        "staging fts optimize {}ms",
+        optimize_started.elapsed().as_millis()
+    );
     let stage_ms = stage_started.elapsed().as_millis();
     let swap_started = Instant::now();
     drop(staging);
@@ -1119,9 +1172,8 @@ fn load_rows(conn: &Connection, rels: &[String]) -> Result<HashMap<String, RowIn
     let mut out = HashMap::new();
     for chunk in rels.chunks(400) {
         let placeholders = vec!["?"; chunk.len()].join(",");
-        let sql = format!(
-            "SELECT id, rel_path, body FROM notes WHERE rel_path IN ({placeholders})"
-        );
+        let sql =
+            format!("SELECT id, rel_path, body FROM notes WHERE rel_path IN ({placeholders})");
         let mut stmt = conn.prepare(&sql).map_err(db_err)?;
         let rows = stmt
             .query_map(params_from_iter(chunk.iter()), |row| {
@@ -1212,7 +1264,14 @@ fn is_markdown(rel: &str) -> bool {
     let blocked = normalized.split('/').any(|part| {
         matches!(
             part,
-            ".trash" | ".yebian" | ".git" | ".obsidian" | "node_modules" | "target" | "Attachments" | "90-Templates"
+            ".trash"
+                | ".yebian"
+                | ".git"
+                | ".obsidian"
+                | "node_modules"
+                | "target"
+                | "Attachments"
+                | "90-Templates"
         )
     });
     normalized.to_ascii_lowercase().ends_with(".md") && !blocked
@@ -1285,7 +1344,10 @@ mod tests {
         let seen = Arc::new(Mutex::new(Vec::<String>::new()));
         let sink_seen = seen.clone();
         let sink: StatusSink = Arc::new(move |snapshot: &IndexStatus| {
-            sink_seen.lock().expect("seen lock").push(snapshot.state.clone());
+            sink_seen
+                .lock()
+                .expect("seen lock")
+                .push(snapshot.state.clone());
         });
         let mut emitter = StatusEmitter::new(status, Some(sink));
         emitter.set_quiet(true);
@@ -1315,12 +1377,9 @@ mod tests {
             fs::create_dir_all(&root).expect("create vault");
             let db = base.join("index.sqlite");
             let store = Arc::new(Store::open(&db).expect("open store"));
-            let index = IndexService::open(
-                store.index_path().to_path_buf(),
-                None,
-                Some(store.clone()),
-            )
-            .expect("open index");
+            let index =
+                IndexService::open(store.index_path().to_path_buf(), None, Some(store.clone()))
+                    .expect("open index");
             Self { root, store, index }
         }
 
@@ -1372,7 +1431,10 @@ mod tests {
         let notes = fx.store.list_notes().expect("list");
         assert_eq!(notes[0].id, id);
         assert_eq!(notes[0].annotation_count, 1);
-        assert_eq!(fx.store.list_annotations(&id).expect("annotations").len(), 1);
+        assert_eq!(
+            fx.store.list_annotations(&id).expect("annotations").len(),
+            1
+        );
         fx.index.shutdown();
     }
 
@@ -1387,7 +1449,12 @@ mod tests {
 
         fx.note("a.md", "冰雪改", "换成了冰雪经济");
         fx.delta(vec![fx.root.join("a.md")]);
-        assert!(fx.store.search_notes("养老金").expect("old search").is_empty());
+        assert!(
+            fx.store
+                .search_notes("养老金")
+                .expect("old search")
+                .is_empty()
+        );
         let hits = fx.store.search_notes("冰雪").expect("new search");
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].title, "冰雪改");
@@ -1395,7 +1462,12 @@ mod tests {
         fx.index
             .remove_wait(&fx.root, vec!["a.md".into()])
             .expect("remove index");
-        assert!(fx.store.search_notes("冰雪").expect("deleted search").is_empty());
+        assert!(
+            fx.store
+                .search_notes("冰雪")
+                .expect("deleted search")
+                .is_empty()
+        );
         fx.index.shutdown();
     }
 
@@ -1417,14 +1489,19 @@ mod tests {
         )
         .expect("write note");
         fx.rebuild();
-        assert_eq!(fx.store.list_notes().expect("list")[0].published, "2026-11-24");
+        assert_eq!(
+            fx.store.list_notes().expect("list")[0].published,
+            "2026-11-24"
+        );
 
         // Simulate an index created before `published` was backfilled: the
         // column exists, but every row is empty and the schema tag is old.
         {
             let conn = Connection::open(fx.store.index_path()).expect("open index");
-            conn.busy_timeout(Duration::from_secs(5)).expect("busy timeout");
-            conn.execute("UPDATE notes SET published = ''", []).expect("clear published");
+            conn.busy_timeout(Duration::from_secs(5))
+                .expect("busy timeout");
+            conn.execute("UPDATE notes SET published = ''", [])
+                .expect("clear published");
             conn.execute(
                 "UPDATE index_meta SET value = 'contentless-detail-none-v1' WHERE key = 'fts_schema'",
                 [],

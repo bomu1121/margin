@@ -121,7 +121,11 @@ fn front_flag(scalars: &std::collections::HashMap<String, String>, key: &str) ->
     scalars
         .get(key)
         .map(|value| {
-            let value = value.trim().trim_matches('"').trim_matches('\'').to_ascii_lowercase();
+            let value = value
+                .trim()
+                .trim_matches('"')
+                .trim_matches('\'')
+                .to_ascii_lowercase();
             matches!(value.as_str(), "true" | "1" | "yes" | "是")
         })
         .unwrap_or(false)
@@ -224,8 +228,18 @@ pub fn parse_file_at(path: &Path, root: &Path, mtime: i64) -> Option<ParsedNote>
         rel_path,
         title: title.trim().to_string(),
         up: up.trim().to_string(),
-        date: scalars.get("创建日期").cloned().unwrap_or_default().trim().to_string(),
-        published: scalars.get("发布日期").cloned().unwrap_or_default().trim().to_string(),
+        date: scalars
+            .get("创建日期")
+            .cloned()
+            .unwrap_or_default()
+            .trim()
+            .to_string(),
+        published: scalars
+            .get("发布日期")
+            .cloned()
+            .unwrap_or_default()
+            .trim()
+            .to_string(),
         domain,
         tags,
         people,
@@ -242,7 +256,13 @@ pub fn parse_file_at(path: &Path, root: &Path, mtime: i64) -> Option<ParsedNote>
     })
 }
 
-fn split_front_matter(content: &str) -> (std::collections::HashMap<String, String>, std::collections::HashMap<String, Vec<String>>, String) {
+fn split_front_matter(
+    content: &str,
+) -> (
+    std::collections::HashMap<String, String>,
+    std::collections::HashMap<String, Vec<String>>,
+    String,
+) {
     use std::collections::HashMap;
 
     let mut scalars = HashMap::new();
@@ -517,7 +537,10 @@ fn strip_html_tags(html: &str) -> String {
             let mut end = index;
             while end < chars.len() {
                 let stop = (end + close.len()).min(chars.len());
-                let window: String = chars[end..stop].iter().collect::<String>().to_ascii_lowercase();
+                let window: String = chars[end..stop]
+                    .iter()
+                    .collect::<String>()
+                    .to_ascii_lowercase();
                 if window == close {
                     break;
                 }
@@ -571,7 +594,8 @@ mod plain_text_tests {
 
     #[test]
     fn hidden_html_comments_are_not_text() {
-        let body = "正文。\n<!-- yebian-claims\n[{\"quote\":\"曹操\",\"kind\":\"待查\"}]\n-->\n结尾。\n";
+        let body =
+            "正文。\n<!-- yebian-claims\n[{\"quote\":\"曹操\",\"kind\":\"待查\"}]\n-->\n结尾。\n";
         let text = plain_text(body);
         assert!(text.contains("正文。"), "{text}");
         assert!(text.contains("结尾。"), "{text}");
@@ -625,14 +649,21 @@ pub fn ensure_id(path: &Path, id: &str) -> Result<bool, String> {
         return Ok(false);
     }
     let eol = if raw.contains("\r\n") { "\r\n" } else { "\n" };
-    let bom = if raw.starts_with('\u{feff}') { "\u{feff}" } else { "" };
+    let bom = if raw.starts_with('\u{feff}') {
+        "\u{feff}"
+    } else {
+        ""
+    };
     let without_bom = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
 
     let updated = if let Some(body) = without_bom.strip_prefix("---") {
         // Keep the opening delimiter byte-for-byte, insert the new key after it.
         let (head, tail) = body.split_once('\n').unwrap_or(("", body));
         if head.trim().is_empty() {
-            format!("{bom}---{}{eol}id: {id}{eol}{tail}", head.trim_end_matches('\r'))
+            format!(
+                "{bom}---{}{eol}id: {id}{eol}{tail}",
+                head.trim_end_matches('\r')
+            )
         } else {
             // Malformed front matter; fall back to prepending a full block.
             format!("{bom}---{eol}id: {id}{eol}---{eol}{eol}{without_bom}")
@@ -649,9 +680,7 @@ pub fn ensure_id(path: &Path, id: &str) -> Result<bool, String> {
 /// user's note. `rename` replaces the destination atomically on both platforms
 /// we ship (same volume).
 pub fn write_atomic(path: &Path, content: &str) -> Result<(), String> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| "文件没有父目录".to_string())?;
+    let parent = path.parent().ok_or_else(|| "文件没有父目录".to_string())?;
     let temp = parent.join(format!(
         ".yebian-{}.tmp",
         &Uuid::new_v4().simple().to_string()[..12]
@@ -672,7 +701,11 @@ pub fn write_id(path: &Path, id: &str) -> Result<bool, String> {
         return Ok(false);
     }
     let eol = if raw.contains("\r\n") { "\r\n" } else { "\n" };
-    let bom = if raw.starts_with('\u{feff}') { "\u{feff}" } else { "" };
+    let bom = if raw.starts_with('\u{feff}') {
+        "\u{feff}"
+    } else {
+        ""
+    };
     let content = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
 
     let updated = if let Some(rest) = content
@@ -695,11 +728,9 @@ pub fn write_id(path: &Path, id: &str) -> Result<bool, String> {
                     offset += line.len();
                 }
                 match found {
-                    Some((start, end)) => format!(
-                        "{bom}{}id: {id}{eol}{}",
-                        &content[..start],
-                        &content[end..]
-                    ),
+                    Some((start, end)) => {
+                        format!("{bom}{}id: {id}{eol}{}", &content[..start], &content[end..])
+                    }
                     None => format!(
                         "{bom}{}id: {id}{eol}{}",
                         &content[..body_start],
@@ -819,11 +850,20 @@ pub fn read_map_fields(path: &Path) -> Option<MapFields> {
         event: map_scalar(scalars.get("地图事件").map(String::as_str).unwrap_or("")),
         source: {
             let source = map_scalar(scalars.get("地图来源").map(String::as_str).unwrap_or(""));
-            if source.is_empty() { "manual".to_string() } else { source }
+            if source.is_empty() {
+                "manual".to_string()
+            } else {
+                source
+            }
         },
         confidence,
         reason: map_scalar(scalars.get("地图依据").map(String::as_str).unwrap_or("")),
-        content_hash: map_scalar(scalars.get("地图内容哈希").map(String::as_str).unwrap_or("")),
+        content_hash: map_scalar(
+            scalars
+                .get("地图内容哈希")
+                .map(String::as_str)
+                .unwrap_or(""),
+        ),
     })
 }
 
@@ -833,7 +873,11 @@ pub fn read_map_fields(path: &Path) -> Option<MapFields> {
 pub fn write_map_fields(path: &Path, fields: &MapFields) -> Result<(), String> {
     let raw = fs::read_to_string(path).map_err(|error| error.to_string())?;
     let eol = if raw.contains("\r\n") { "\r\n" } else { "\n" };
-    let bom = if raw.starts_with('\u{feff}') { "\u{feff}" } else { "" };
+    let bom = if raw.starts_with('\u{feff}') {
+        "\u{feff}"
+    } else {
+        ""
+    };
     let content = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
     let normalized = content.replace("\r\n", "\n");
 
@@ -884,7 +928,10 @@ pub fn write_map_fields(path: &Path, fields: &MapFields) -> Result<(), String> {
         let mut kept: Vec<&str> = yaml
             .lines()
             .filter(|line| {
-                let key = line.split_once(':').map(|(key, _)| key.trim()).unwrap_or("");
+                let key = line
+                    .split_once(':')
+                    .map(|(key, _)| key.trim())
+                    .unwrap_or("");
                 !MAP_FRONT_KEYS.contains(&key)
             })
             .collect();
@@ -924,13 +971,22 @@ mod tests {
 
     #[test]
     fn vault_key_treats_both_separators_as_one_vault() {
-        assert_eq!(vault_key("D:\\Develop\\yebian\\sample-vault"), "D:/Develop/yebian/sample-vault");
-        assert_eq!(vault_key("d:/Develop/yebian/sample-vault/"), "D:/Develop/yebian/sample-vault");
+        assert_eq!(
+            vault_key("D:\\Develop\\yebian\\sample-vault"),
+            "D:/Develop/yebian/sample-vault"
+        );
+        assert_eq!(
+            vault_key("d:/Develop/yebian/sample-vault/"),
+            "D:/Develop/yebian/sample-vault"
+        );
         assert_eq!(vault_key("D:\\"), "D:/");
     }
 
     fn note_file(front: &str) -> (std::path::PathBuf, std::path::PathBuf) {
-        let root = std::env::temp_dir().join(format!("yebian-vault-tags-{}", uuid::Uuid::new_v4().simple()));
+        let root = std::env::temp_dir().join(format!(
+            "yebian-vault-tags-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         std::fs::create_dir_all(&root).unwrap();
         let path = root.join("note.md");
         std::fs::write(&path, format!("---\n{front}\n---\n\n正文")).unwrap();
@@ -962,12 +1018,14 @@ mod tests {
 
     #[test]
     fn legacy_auto_tag_is_hidden_from_the_index() {
-        let (root, path) = note_file("标题: 测试
+        let (root, path) = note_file(
+            "标题: 测试
 来源: B站
 作者: 小丑朱迪
 tags:
   - \"自动制作\"
-");
+",
+        );
         let parsed = parse_file_at(&path, &root, 0).unwrap();
         assert!(!parsed.tags.iter().any(|tag| tag == "自动制作"));
         assert!(parsed.tags.iter().any(|tag| tag == "UP主/小丑朱迪"));
@@ -992,7 +1050,9 @@ tags:
 
     #[test]
     fn hidden_marker_is_detected_in_raw_markdown() {
-        assert!(content_is_hidden("---\n隐藏: true\n标题: 测试\n---\n\n正文"));
+        assert!(content_is_hidden(
+            "---\n隐藏: true\n标题: 测试\n---\n\n正文"
+        ));
         assert!(content_is_hidden("\u{feff}---\nhidden: \"是\"\n---\n"));
         assert!(content_is_hidden("---\nhidden: true\n---\n"));
         assert!(!content_is_hidden("---\n隐藏: false\n---\n"));

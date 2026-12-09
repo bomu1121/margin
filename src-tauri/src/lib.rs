@@ -2,20 +2,25 @@ mod artifact;
 mod audio;
 mod browser;
 mod db;
+mod deploy;
+mod favicon;
 mod gitpane;
+mod groupferry;
 mod image_lookup;
 mod indexer;
 mod links;
 mod map_context;
 mod mcp;
 mod metrics;
+mod ops;
 mod outbox;
+mod packrunner;
+mod plugin_signing;
 mod plugin_site;
-mod rag_api;
-mod research_chat;
 mod plugins;
 mod production;
-mod ops;
+mod rag_api;
+mod research_chat;
 mod sync;
 mod vault;
 mod weekpane;
@@ -33,11 +38,11 @@ use db::{
 use indexer::{IndexJob, IndexService, IndexStatus};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use std::sync::mpsc::Sender;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tokio_util::sync::CancellationToken;
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
+use tokio_util::sync::CancellationToken;
 
 static BOOT: OnceLock<Instant> = OnceLock::new();
 
@@ -49,8 +54,12 @@ struct AppState {
     sync: Arc<sync::SyncEngine>,
     whiteboard: Arc<whiteboard::WhiteboardStore>,
     plugins: Arc<plugins::PluginManager>,
+    packrunner: Arc<packrunner::PackRunner>,
+    deploy: Arc<deploy::DeployService>,
+    favicon: Arc<favicon::FaviconService>,
     gitpane: Arc<gitpane::GitPaneService>,
     weekpane: Arc<weekpane::WeekPaneService>,
+    groupferry: Arc<groupferry::GroupFerryService>,
     sites: Option<Arc<plugin_site::SiteServer>>,
     chat: Arc<research_chat::ResearchChatService>,
     vault: Mutex<Option<String>>,
@@ -191,13 +200,56 @@ fn plugin_storage_set(
     state.plugins.storage_set(&id, &key, &value)
 }
 
+#[tauri::command(async)]
+async fn plugin_favicon(
+    state: State<'_, AppState>,
+    id: String,
+    url: String,
+) -> Result<String, String> {
+    state.plugins.ensure_permission(&id, "favicon:read")?;
+    let service = state.favicon.clone();
+    service.fetch(&url).await
+}
+
+#[tauri::command(async)]
+async fn packrunner_rpc(
+    state: State<'_, AppState>,
+    method: String,
+    params: serde_json::Value,
+    request_id: Option<String>,
+) -> Result<serde_json::Value, String> {
+    state.packrunner.rpc(&method, params, request_id).await
+}
+
+#[tauri::command(async)]
+async fn deploy_rpc(
+    state: State<'_, AppState>,
+    method: String,
+    params: serde_json::Value,
+    request_id: Option<String>,
+) -> Result<serde_json::Value, String> {
+    state.deploy.rpc(&method, params, request_id).await
+}
+
+#[tauri::command]
+fn deploy_cancel(state: State<'_, AppState>, request_id: String) -> Result<bool, String> {
+    Ok(state.deploy.cancel(&request_id))
+}
+
+#[tauri::command]
+fn packrunner_cancel(state: State<'_, AppState>, request_id: String) -> Result<bool, String> {
+    Ok(state.packrunner.cancel(&request_id))
+}
+
 #[tauri::command]
 fn plugins_open_dir(state: State<'_, AppState>) -> Result<String, String> {
     state.plugins.open_dir()
 }
 
 #[tauri::command]
-fn plugins_install_examples(state: State<'_, AppState>) -> Result<Vec<plugins::PluginInfo>, String> {
+fn plugins_install_examples(
+    state: State<'_, AppState>,
+) -> Result<Vec<plugins::PluginInfo>, String> {
     state.plugins.install_examples()
 }
 
@@ -227,6 +279,19 @@ async fn plugins_install_registry_update(
     state.plugins.install_registry_update(&id).await
 }
 
+#[tauri::command(async)]
+async fn plugins_catalog(state: State<'_, AppState>) -> Result<plugins::PluginCatalog, String> {
+    state.plugins.fetch_catalog().await
+}
+
+#[tauri::command(async)]
+async fn plugins_install_catalog(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<plugins::PluginInstallResult, String> {
+    state.plugins.install_catalog(&id).await
+}
+
 #[tauri::command]
 fn plugins_rollback(state: State<'_, AppState>, id: String) -> Result<plugins::PluginInfo, String> {
     state.plugins.rollback(&id)
@@ -242,15 +307,33 @@ fn plugins_uninstall(
 }
 
 #[tauri::command]
-fn plugins_site_url(
-    state: State<'_, AppState>,
-    id: String,
-    local: String,
-) -> Option<String> {
+fn plugins_site_url(state: State<'_, AppState>, id: String, local: String) -> Option<String> {
     state
         .sites
         .as_ref()
         .and_then(|sites| sites.url_for(&id, &local))
+}
+
+#[tauri::command]
+fn plugin_audit_record(
+    state: State<'_, AppState>,
+    input: plugins::PluginAuditInput,
+) -> Result<(), String> {
+    state.plugins.record_audit(input)
+}
+
+#[tauri::command]
+fn plugin_audit_recent(
+    state: State<'_, AppState>,
+    plugin_id: Option<String>,
+    limit: Option<usize>,
+) -> Vec<plugins::PluginAuditEvent> {
+    state.plugins.audit_recent(plugin_id.as_deref(), limit)
+}
+
+#[tauri::command]
+fn plugin_audit_clear(state: State<'_, AppState>, plugin_id: Option<String>) {
+    state.plugins.clear_audit(plugin_id.as_deref());
 }
 
 #[tauri::command(async)]
@@ -353,6 +436,19 @@ async fn gitpane_rpc(
 }
 
 #[tauri::command(async)]
+async fn groupferry_rpc(
+    state: State<'_, AppState>,
+    method: String,
+    params: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    let service = state.groupferry.clone();
+    let params = params.unwrap_or_else(|| serde_json::json!({}));
+    tauri::async_runtime::spawn_blocking(move || service.rpc(&method, &params))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command(async)]
 async fn gitpane_pick_folder(app: AppHandle) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     let picked = app
@@ -384,8 +480,8 @@ async fn weekpane_rpc(
         let run_id = request_id
             .filter(|id| !id.trim().is_empty())
             .unwrap_or_else(|| format!("legacy-{}", uuid::Uuid::new_v4().simple()));
-        let input: weekpane::GenerateParams = serde_json::from_value(params)
-            .map_err(|error| format!("参数无效：{error}"))?;
+        let input: weekpane::GenerateParams =
+            serde_json::from_value(params).map_err(|error| format!("参数无效：{error}"))?;
         let token = state.weekpane.begin_run(&run_id)?;
         let progress_app = app.clone();
         let progress_run = run_id.clone();
@@ -454,7 +550,8 @@ async fn mcp_config_test(text: String) -> Vec<mcp::McpTestResult> {
 /// sidecars. It is metadata only; no note content is touched.
 fn ensure_vault_marker(root: &Path) {
     let marker = root.join(".yebian-vault");
-    let body = r#"{"schema":"yebian-vault-v2","outbox":".yebian/outbox","artifacts":".yebian/artifacts"}"#;
+    let body =
+        r#"{"schema":"yebian-vault-v2","outbox":".yebian/outbox","artifacts":".yebian/artifacts"}"#;
     if std::fs::read_to_string(&marker).ok().as_deref() == Some(body) {
         return;
     }
@@ -464,7 +561,11 @@ fn ensure_vault_marker(root: &Path) {
 }
 
 #[tauri::command(async)]
-fn set_vault(app: AppHandle, state: State<'_, AppState>, path: String) -> Result<IndexStats, String> {
+fn set_vault(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<IndexStats, String> {
     let path = vault::vault_key(&path);
     let path_buf = PathBuf::from(&path);
     if !path_buf.is_dir() {
@@ -526,10 +627,7 @@ fn common_page_delete(state: State<'_, AppState>, id: String) -> Result<(), Stri
 }
 
 #[tauri::command(async)]
-fn common_page_touch(
-    state: State<'_, AppState>,
-    id: String,
-) -> Result<Option<CommonPage>, String> {
+fn common_page_touch(state: State<'_, AppState>, id: String) -> Result<Option<CommonPage>, String> {
     state.store.touch_common_page(&id)
 }
 
@@ -627,7 +725,10 @@ fn search_notes(state: State<'_, AppState>, query: String) -> Result<Vec<NoteMet
 }
 
 #[tauri::command(async)]
-fn list_annotations(state: State<'_, AppState>, note_id: String) -> Result<Vec<Annotation>, String> {
+fn list_annotations(
+    state: State<'_, AppState>,
+    note_id: String,
+) -> Result<Vec<Annotation>, String> {
     state.store.list_annotations(&note_id)
 }
 
@@ -652,7 +753,9 @@ fn add_annotation(
             items,
             color.as_deref().unwrap_or("gold"),
         ),
-        None => state.store.add_annotation(&note_id, &block_id, &quote, &body, &kind),
+        None => state
+            .store
+            .add_annotation(&note_id, &block_id, &quote, &body, &kind),
     }
 }
 
@@ -722,7 +825,11 @@ fn create_note(
 }
 
 #[tauri::command(async)]
-fn create_folder(state: State<'_, AppState>, parent: String, name: String) -> Result<String, String> {
+fn create_folder(
+    state: State<'_, AppState>,
+    parent: String,
+    name: String,
+) -> Result<String, String> {
     let root = vault_root(&state)?;
     ops::create_folder(&root, &parent, &name)
 }
@@ -918,7 +1025,9 @@ fn spawn_auto_sync(engine: Arc<sync::SyncEngine>, store: Arc<Store>) {
             if !state.configured || !state.auto_enabled {
                 continue;
             }
-            let Ok(dirty) = engine.dirty_seq() else { continue };
+            let Ok(dirty) = engine.dirty_seq() else {
+                continue;
+            };
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|duration| duration.as_millis() as i64)
@@ -933,9 +1042,15 @@ fn spawn_auto_sync(engine: Arc<sync::SyncEngine>, store: Arc<Store>) {
             // known server answers, move to it and keep syncing without the
             // user re-entering anything.
             sync::health::heal_loopback(&engine);
-            let Ok(Some(vault)) = store.get_vault() else { continue };
-            let Ok((server, token)) = engine.credentials() else { continue };
-            let Ok(transport) = sync::HttpTransport::new(&server, &token) else { continue };
+            let Ok(Some(vault)) = store.get_vault() else {
+                continue;
+            };
+            let Ok((server, token)) = engine.credentials() else {
+                continue;
+            };
+            let Ok(transport) = sync::HttpTransport::new(&server, &token) else {
+                continue;
+            };
             if let Err(error) = engine.sync_once(&transport, Path::new(&vault)) {
                 log::warn!("auto sync failed: {error}");
                 next_attempt = std::time::Instant::now() + Duration::from_secs(30);
@@ -1013,15 +1128,15 @@ fn open_whiteboard_window(app: &AppHandle) -> Result<(), String> {
         WebviewUrl::App("whiteboard.html".into())
     };
     let window = WebviewWindowBuilder::new(app, "whiteboard", target)
-    .title("白板")
-    .inner_size(1040.0, 760.0)
-    .min_inner_size(360.0, 480.0)
-    .decorations(false)
-    .resizable(true)
-    .always_on_top(false)
-    .center()
-    .build()
-    .map_err(|error| error.to_string())?;
+        .title("白板")
+        .inner_size(1040.0, 760.0)
+        .min_inner_size(360.0, 480.0)
+        .decorations(false)
+        .resizable(true)
+        .always_on_top(false)
+        .center()
+        .build()
+        .map_err(|error| error.to_string())?;
     log::info!("whiteboard window created");
     if let Ok(url) = window.url() {
         log::info!("whiteboard url: {url}");
@@ -1050,7 +1165,9 @@ fn whiteboard_board(state: State<'_, AppState>) -> Result<whiteboard::Whiteboard
 }
 
 #[tauri::command]
-fn whiteboard_boards(state: State<'_, AppState>) -> Result<Vec<whiteboard::WhiteboardBoard>, String> {
+fn whiteboard_boards(
+    state: State<'_, AppState>,
+) -> Result<Vec<whiteboard::WhiteboardBoard>, String> {
     state.whiteboard.boards()
 }
 
@@ -1105,13 +1222,8 @@ async fn map_context(
         .path()
         .app_data_dir()
         .map_err(|error| error.to_string())?;
-    let mut context = map_context::resolve(
-        &data_dir,
-        &note,
-        ai.as_ref(),
-        cached_only.unwrap_or(false),
-    )
-    .await?;
+    let mut context =
+        map_context::resolve(&data_dir, &note, ai.as_ref(), cached_only.unwrap_or(false)).await?;
     if context.prompt_tokens + context.completion_tokens > 0 {
         let usage = production::Usage {
             prompt_tokens: context.prompt_tokens,
@@ -1220,7 +1332,10 @@ async fn whiteboard_image_investigate(
     request_id: String,
 ) -> Result<image_lookup::ImageInvestigation, String> {
     let root = vault_root(&state)?;
-    let item = state.whiteboard.item(&id)?.ok_or_else(|| "白板卡片不存在".to_string())?;
+    let item = state
+        .whiteboard
+        .item(&id)?
+        .ok_or_else(|| "白板卡片不存在".to_string())?;
     if item.kind != "image" || item.asset_path.trim().is_empty() {
         return Err("这张卡片不是图片".to_string());
     }
@@ -1257,24 +1372,17 @@ async fn whiteboard_image_investigate(
         })
     };
     let progress_app = app.clone();
-    image_lookup::investigate(
-        &ai,
-        search.as_ref(),
-        &bytes,
-        mime,
-        &mode,
-        move |step| {
-            let payload = serde_json::json!({
-                "requestId": request_id,
-                "step": step.step,
-                "status": step.status,
-                "detail": step.detail,
-                "count": step.count,
-                "ms": step.ms,
-            });
-            let _ = progress_app.emit_to("whiteboard", "image-investigation-progress", payload);
-        },
-    )
+    image_lookup::investigate(&ai, search.as_ref(), &bytes, mime, &mode, move |step| {
+        let payload = serde_json::json!({
+            "requestId": request_id,
+            "step": step.step,
+            "status": step.status,
+            "detail": step.detail,
+            "count": step.count,
+            "ms": step.ms,
+        });
+        let _ = progress_app.emit_to("whiteboard", "image-investigation-progress", payload);
+    })
     .await
 }
 
@@ -1303,7 +1411,10 @@ fn whiteboard_research(
         prompt.trim()
     };
     let material = whiteboard::research_material(&items);
-    let min_x = items.iter().map(|item| item.x).fold(f64::INFINITY, f64::min);
+    let min_x = items
+        .iter()
+        .map(|item| item.x)
+        .fold(f64::INFINITY, f64::min);
     let max_y = items.iter().map(|item| item.y + item.h).fold(0.0, f64::max);
     let board_id = if board_id.trim().is_empty() {
         whiteboard::DEFAULT_BOARD_ID.to_string()
@@ -1354,8 +1465,13 @@ fn whiteboard_research(
     };
     match state.production.start(Path::new(&root), request) {
         Ok(job) => {
-            let item = state.whiteboard.attach_job(&agent_item.id, &job.id, &agent_data)?;
-            Ok(whiteboard::ResearchStart { item, job_id: job.id })
+            let item = state
+                .whiteboard
+                .attach_job(&agent_item.id, &job.id, &agent_data)?;
+            Ok(whiteboard::ResearchStart {
+                item,
+                job_id: job.id,
+            })
         }
         Err(error) => {
             let failed = serde_json::json!({
@@ -1421,30 +1537,32 @@ fn start_watcher(
         .map_err(|error| error.to_string())?;
 
     let vault = vault.clone();
-    std::thread::spawn(move || loop {
-        let first = match rx.recv() {
-            Ok(path) => path,
-            Err(_) => break,
-        };
-        let mut paths = vec![first];
+    std::thread::spawn(move || {
         loop {
-            match rx.recv_timeout(Duration::from_millis(450)) {
-                Ok(path) => paths.push(path),
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+            let first = match rx.recv() {
+                Ok(path) => path,
+                Err(_) => break,
+            };
+            let mut paths = vec![first];
+            loop {
+                match rx.recv_timeout(Duration::from_millis(450)) {
+                    Ok(path) => paths.push(path),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                }
             }
-        }
-        paths.sort();
-        paths.dedup();
-        if sender
-            .send(IndexJob::Delta {
-                root: vault.clone(),
-                paths,
-                reply: None,
-            })
-            .is_err()
-        {
-            break;
+            paths.sort();
+            paths.dedup();
+            if sender
+                .send(IndexJob::Delta {
+                    root: vault.clone(),
+                    paths,
+                    reply: None,
+                })
+                .is_err()
+            {
+                break;
+            }
         }
     });
 
@@ -1460,7 +1578,14 @@ fn watch_path_is_indexable(root: &Path, path: &Path) -> bool {
     !rel.split('/').any(|part| {
         matches!(
             part,
-            ".trash" | ".yebian" | ".git" | ".obsidian" | "node_modules" | "target" | "Attachments" | "90-Templates"
+            ".trash"
+                | ".yebian"
+                | ".git"
+                | ".obsidian"
+                | "node_modules"
+                | "target"
+                | "Attachments"
+                | "90-Templates"
         )
     })
 }
@@ -1477,8 +1602,6 @@ fn find_sample_vault(app: &tauri::App) -> Option<String> {
         .map(|path| vault::display_path(&path))
 }
 
-
-
 #[tauri::command(async)]
 fn open_external_url(url: String) -> Result<(), String> {
     let lower = url.trim().to_ascii_lowercase();
@@ -1493,9 +1616,8 @@ fn open_external_url(url: String) -> Result<(), String> {
         // the API explorer itself is supposed to reach.
         use windows_sys::Win32::UI::Shell::ShellExecuteW;
 
-        let wide = |value: &str| -> Vec<u16> {
-            value.encode_utf16().chain(std::iter::once(0)).collect()
-        };
+        let wide =
+            |value: &str| -> Vec<u16> { value.encode_utf16().chain(std::iter::once(0)).collect() };
         let operation = wide("open");
         let target = wide(url.trim());
         let result = unsafe {
@@ -1510,16 +1632,25 @@ fn open_external_url(url: String) -> Result<(), String> {
         };
         // ShellExecuteW returns a value <= 32 on failure; the low codes are documented errors.
         if result as isize <= 32 {
-            return Err(format!("无法打开链接（ShellExecute 返回 {}）", result as isize));
+            return Err(format!(
+                "无法打开链接（ShellExecute 返回 {}）",
+                result as isize
+            ));
         }
     }
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("open").arg(url.trim()).spawn().map_err(|error| error.to_string())?;
+        std::process::Command::new("open")
+            .arg(url.trim())
+            .spawn()
+            .map_err(|error| error.to_string())?;
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        std::process::Command::new("xdg-open").arg(url.trim()).spawn().map_err(|error| error.to_string())?;
+        std::process::Command::new("xdg-open")
+            .arg(url.trim())
+            .spawn()
+            .map_err(|error| error.to_string())?;
     }
     Ok(())
 }
@@ -1536,7 +1667,10 @@ async fn production_models(
     base_url: String,
     api_key: String,
 ) -> Result<production::ModelList, String> {
-    state.production.models(&provider, &base_url, &api_key).await
+    state
+        .production
+        .models(&provider, &base_url, &api_key)
+        .await
 }
 
 #[tauri::command]
@@ -1555,7 +1689,10 @@ async fn production_balance(
     base_url: String,
     api_key: String,
 ) -> Result<production::BalanceResult, String> {
-    state.production.balance(&provider, &base_url, &api_key).await
+    state
+        .production
+        .balance(&provider, &base_url, &api_key)
+        .await
 }
 
 #[tauri::command]
@@ -1595,7 +1732,10 @@ async fn production_screen_ocr(
     path: String,
     model: Option<String>,
 ) -> Result<String, String> {
-    state.production.screen_ocr(Path::new(&path), model.as_deref()).await
+    state
+        .production
+        .screen_ocr(Path::new(&path), model.as_deref())
+        .await
 }
 
 #[tauri::command(async)]
@@ -1605,12 +1745,18 @@ fn production_list(state: State<'_, AppState>) -> Result<Vec<production::Job>, S
 }
 
 #[tauri::command(async)]
-fn production_get(state: State<'_, AppState>, id: String) -> Result<Option<production::JobDetail>, String> {
+fn production_get(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Option<production::JobDetail>, String> {
     state.production.detail(&id)
 }
 
 #[tauri::command(async)]
-fn production_run_graph(state: State<'_, AppState>, id: String) -> Result<production::RunGraph, String> {
+fn production_run_graph(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<production::RunGraph, String> {
     state.production.run_graph(&id)
 }
 
@@ -1636,11 +1782,17 @@ async fn production_test_model(
     model: String,
     api_key: String,
 ) -> Result<production::TestModelResult, String> {
-    state.production.test_model(&provider, &base_url, &model, &api_key).await
+    state
+        .production
+        .test_model(&provider, &base_url, &model, &api_key)
+        .await
 }
 
 #[tauri::command]
-fn production_versions(state: State<'_, AppState>, note_id: String) -> Result<Vec<production::VersionEntry>, String> {
+fn production_versions(
+    state: State<'_, AppState>,
+    note_id: String,
+) -> Result<Vec<production::VersionEntry>, String> {
     let root = vault_root(&state)?;
     state.production.versions(&root, &note_id)
 }
@@ -1695,9 +1847,15 @@ fn production_consolidate_versions(
 }
 
 #[tauri::command]
-fn production_version_content(state: State<'_, AppState>, note_id: String, version_id: String) -> Result<String, String> {
+fn production_version_content(
+    state: State<'_, AppState>,
+    note_id: String,
+    version_id: String,
+) -> Result<String, String> {
     let root = vault_root(&state)?;
-    state.production.version_content(&root, &note_id, &version_id)
+    state
+        .production
+        .version_content(&root, &note_id, &version_id)
 }
 
 #[tauri::command(async)]
@@ -1714,9 +1872,15 @@ fn production_version_annotate(
 }
 
 #[tauri::command(async)]
-fn production_restore_version(state: State<'_, AppState>, note_id: String, version_id: String) -> Result<String, String> {
+fn production_restore_version(
+    state: State<'_, AppState>,
+    note_id: String,
+    version_id: String,
+) -> Result<String, String> {
     let root = vault_root(&state)?;
-    state.production.restore_version(&root, &note_id, &version_id)
+    state
+        .production
+        .restore_version(&root, &note_id, &version_id)
 }
 
 #[tauri::command(async)]
@@ -1770,17 +1934,28 @@ fn production_retry_prompt(
     prompt: String,
 ) -> Result<production::Job, String> {
     let root = vault_root(&state)?;
-    state.production.retry_with_prompt(&root, &id, Some(&prompt))
+    state
+        .production
+        .retry_with_prompt(&root, &id, Some(&prompt))
 }
 
 #[tauri::command(async)]
-fn production_rename(state: State<'_, AppState>, id: String, title: String) -> Result<production::Job, String> {
+fn production_rename(
+    state: State<'_, AppState>,
+    id: String,
+    title: String,
+) -> Result<production::Job, String> {
     state.production.rename(&id, &title)
 }
 
 #[tauri::command(async)]
 fn production_delete(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    let root = state.vault.lock().ok().and_then(|vault| vault.clone()).map(std::path::PathBuf::from);
+    let root = state
+        .vault
+        .lock()
+        .ok()
+        .and_then(|vault| vault.clone())
+        .map(std::path::PathBuf::from);
     state.production.delete(root.as_deref(), &id)
 }
 
@@ -1829,7 +2004,9 @@ fn production_restore_prompt_version(
 }
 
 #[tauri::command]
-fn production_model_prices(state: State<'_, AppState>) -> Result<Vec<production::ModelPrice>, String> {
+fn production_model_prices(
+    state: State<'_, AppState>,
+) -> Result<Vec<production::ModelPrice>, String> {
     state.production.model_prices()
 }
 
@@ -1841,7 +2018,9 @@ fn production_set_model_price(
     input_cny: f64,
     output_cny: f64,
 ) -> Result<production::ModelPrice, String> {
-    state.production.set_model_price(&provider, &model, input_cny, output_cny)
+    state
+        .production
+        .set_model_price(&provider, &model, input_cny, output_cny)
 }
 
 #[tauri::command]
@@ -1854,7 +2033,9 @@ fn production_delete_model_price(
 }
 
 #[tauri::command]
-async fn production_bili_login_start(state: State<'_, AppState>) -> Result<production::BiliLoginStart, String> {
+async fn production_bili_login_start(
+    state: State<'_, AppState>,
+) -> Result<production::BiliLoginStart, String> {
     state.production.bili_login_start().await
 }
 
@@ -1877,7 +2058,9 @@ fn production_bili_account(state: State<'_, AppState>) -> Option<production::Bil
 }
 
 #[tauri::command]
-async fn production_bili_favorites(state: State<'_, AppState>) -> Result<Vec<production::BiliFolder>, String> {
+async fn production_bili_favorites(
+    state: State<'_, AppState>,
+) -> Result<Vec<production::BiliFolder>, String> {
     state.production.bili_favorites().await
 }
 
@@ -1895,17 +2078,23 @@ async fn production_bili_folder_videos(
     media_id: i64,
     page: Option<u32>,
 ) -> Result<production::BiliVideoPage, String> {
-    state.production.bili_folder_videos(media_id, page.unwrap_or(1)).await
+    state
+        .production
+        .bili_folder_videos(media_id, page.unwrap_or(1))
+        .await
 }
 
 #[tauri::command]
-async fn production_bili_watch_later(state: State<'_, AppState>) -> Result<Vec<production::BiliVideoRef>, String> {
+async fn production_bili_watch_later(
+    state: State<'_, AppState>,
+) -> Result<Vec<production::BiliVideoRef>, String> {
     state.production.bili_watch_later().await
 }
 
-
 #[tauri::command]
-async fn production_bili_history(state: State<'_, AppState>) -> Result<Vec<production::BiliVideoRef>, String> {
+async fn production_bili_history(
+    state: State<'_, AppState>,
+) -> Result<Vec<production::BiliVideoRef>, String> {
     state.production.bili_history().await
 }
 
@@ -1928,7 +2117,10 @@ fn production_subscriptions(
     state: State<'_, AppState>,
 ) -> Result<Vec<production::Subscription>, String> {
     let root = vault_root(&state)?;
-    state.production.store().list_subscriptions(&root.to_string_lossy())
+    state
+        .production
+        .store()
+        .list_subscriptions(&root.to_string_lossy())
 }
 
 #[tauri::command]
@@ -1971,12 +2163,12 @@ async fn production_subscription_save(
 }
 
 #[tauri::command(async)]
-fn production_subscription_delete(
-    state: State<'_, AppState>,
-    id: String,
-) -> Result<(), String> {
+fn production_subscription_delete(state: State<'_, AppState>, id: String) -> Result<(), String> {
     let root = vault_root(&state)?;
-    state.production.store().delete_subscription(&root.to_string_lossy(), &id)
+    state
+        .production
+        .store()
+        .delete_subscription(&root.to_string_lossy(), &id)
 }
 
 #[tauri::command(async)]
@@ -1993,7 +2185,10 @@ fn production_subscription_seen(
     if !sub.vault_path.is_empty() && sub.vault_path != root.to_string_lossy() {
         return Err("这个订阅属于另一个笔记库".into());
     }
-    state.production.store().recent_seen(&root.to_string_lossy(), sub.mid, 50)
+    state
+        .production
+        .store()
+        .recent_seen(&root.to_string_lossy(), sub.mid, 50)
 }
 
 #[tauri::command]
@@ -2014,9 +2209,7 @@ fn production_auto_settings(state: State<'_, AppState>) -> production::AutoSetti
 }
 
 #[tauri::command(async)]
-fn production_auto_health(
-    state: State<'_, AppState>,
-) -> Result<production::AutoHealth, String> {
+fn production_auto_health(state: State<'_, AppState>) -> Result<production::AutoHealth, String> {
     let root = vault_root(&state)?;
     state.production.auto_health(&root)
 }
@@ -2081,14 +2274,13 @@ fn production_all_note_citations(
     state: State<'_, AppState>,
     limit: Option<u32>,
 ) -> Result<Vec<production::NoteCitation>, String> {
-    state.production.all_note_citations(limit.unwrap_or(500) as usize)
+    state
+        .production
+        .all_note_citations(limit.unwrap_or(500) as usize)
 }
 
 #[tauri::command(async)]
-fn production_note_citation_delete(
-    state: State<'_, AppState>,
-    id: String,
-) -> Result<(), String> {
+fn production_note_citation_delete(state: State<'_, AppState>, id: String) -> Result<(), String> {
     state.production.delete_note_citation(&id)
 }
 
@@ -2107,7 +2299,9 @@ fn production_note_citation_set_original(
     text: String,
     url: Option<String>,
 ) -> Result<production::NoteCitation, String> {
-    state.production.set_note_citation_original(&id, &text, url.as_deref())
+    state
+        .production
+        .set_note_citation_original(&id, &text, url.as_deref())
 }
 
 #[tauri::command(async)]
@@ -2119,7 +2313,9 @@ async fn production_cite_fill_original(
 }
 
 #[tauri::command]
-async fn production_history_search(query: String) -> Result<production::SourceSearchResult, String> {
+async fn production_history_search(
+    query: String,
+) -> Result<production::SourceSearchResult, String> {
     Ok(production::source_search::search(&query).await)
 }
 
@@ -2148,7 +2344,12 @@ fn production_source(
     state
         .production
         .history()
-        .get_source_page(&id, query.as_deref().unwrap_or(""), limit.unwrap_or(50), offset.unwrap_or(0))?
+        .get_source_page(
+            &id,
+            query.as_deref().unwrap_or(""),
+            limit.unwrap_or(50),
+            offset.unwrap_or(0),
+        )?
         .ok_or_else(|| "史料不存在".to_string())
 }
 
@@ -2248,11 +2449,17 @@ fn production_events(
     query: Option<String>,
     limit: Option<usize>,
 ) -> Result<Vec<production::HistoryEvent>, String> {
-    state.production.history().list_events(query.as_deref().unwrap_or(""), limit.unwrap_or(100))
+    state
+        .production
+        .history()
+        .list_events(query.as_deref().unwrap_or(""), limit.unwrap_or(100))
 }
 
 #[tauri::command(async)]
-fn production_event(state: State<'_, AppState>, id: String) -> Result<production::EventDetail, String> {
+fn production_event(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<production::EventDetail, String> {
     state
         .production
         .history()
@@ -2274,7 +2481,10 @@ fn production_fact_event_set(
     fact_id: String,
     event_id: String,
 ) -> Result<(), String> {
-    state.production.history().set_fact_event(&fact_id, &event_id)
+    state
+        .production
+        .history()
+        .set_fact_event(&fact_id, &event_id)
 }
 
 #[tauri::command(async)]
@@ -2284,17 +2494,15 @@ fn production_fact_history_set(
     historical_status: String,
     claim_kind: Option<String>,
 ) -> Result<(), String> {
-    state
-        .production
-        .history()
-        .set_fact_history(&fact_id, &historical_status, claim_kind.as_deref().unwrap_or(""))
+    state.production.history().set_fact_history(
+        &fact_id,
+        &historical_status,
+        claim_kind.as_deref().unwrap_or(""),
+    )
 }
 
 #[tauri::command(async)]
-fn production_fact(
-    state: State<'_, AppState>,
-    id: String,
-) -> Result<production::Fact, String> {
+fn production_fact(state: State<'_, AppState>, id: String) -> Result<production::Fact, String> {
     state.production.get_fact_required(&id)
 }
 
@@ -2315,7 +2523,9 @@ async fn production_fact_history_ingest(
 ) -> Result<production::HistoryIngestReport, String> {
     let service = state.production.clone();
     drop(state);
-    service.ingest_fact_history(&id, force.unwrap_or(false)).await
+    service
+        .ingest_fact_history(&id, force.unwrap_or(false))
+        .await
 }
 
 #[tauri::command(async)]
@@ -2332,7 +2542,10 @@ fn production_history_candidate_search(
     query: String,
     limit: Option<usize>,
 ) -> Result<Vec<production::HistoryCandidate>, String> {
-    state.production.history().search_candidates(&query, limit.unwrap_or(20))
+    state
+        .production
+        .history()
+        .search_candidates(&query, limit.unwrap_or(20))
 }
 
 #[tauri::command(async)]
@@ -2341,10 +2554,10 @@ fn production_history_candidates_all(
     status: Option<String>,
     limit: Option<usize>,
 ) -> Result<Vec<production::HistoryCandidate>, String> {
-    state
-        .production
-        .history()
-        .list_candidates(status.as_deref().unwrap_or("candidate"), limit.unwrap_or(500))
+    state.production.history().list_candidates(
+        status.as_deref().unwrap_or("candidate"),
+        limit.unwrap_or(500),
+    )
 }
 
 #[tauri::command]
@@ -2433,7 +2646,9 @@ fn production_fact_conflict_resolve(
 }
 
 #[tauri::command(async)]
-fn production_fact_reviews(state: State<'_, AppState>) -> Result<Vec<production::FactReview>, String> {
+fn production_fact_reviews(
+    state: State<'_, AppState>,
+) -> Result<Vec<production::FactReview>, String> {
     state.production.fact_reviews()
 }
 
@@ -2444,7 +2659,9 @@ fn production_fact_review_set(
     status: String,
     note: Option<String>,
 ) -> Result<Option<production::FactReview>, String> {
-    state.production.set_fact_review(&fact_id, &status, note.as_deref().unwrap_or(""))
+    state
+        .production
+        .set_fact_review(&fact_id, &status, note.as_deref().unwrap_or(""))
 }
 
 #[tauri::command]
@@ -2463,7 +2680,9 @@ fn production_note_facts(
     note_id: String,
     run_id: Option<String>,
 ) -> Result<Vec<production::Fact>, String> {
-    state.production.facts_for_note(&note_id, run_id.as_deref().unwrap_or(""))
+    state
+        .production
+        .facts_for_note(&note_id, run_id.as_deref().unwrap_or(""))
 }
 
 #[tauri::command(async)]
@@ -2473,7 +2692,9 @@ fn production_data_usage(state: State<'_, AppState>) -> Result<serde_json::Value
 }
 
 #[tauri::command(async)]
-fn production_clear_temp(state: State<'_, AppState>) -> Result<production::ClearTempResult, String> {
+fn production_clear_temp(
+    state: State<'_, AppState>,
+) -> Result<production::ClearTempResult, String> {
     let root = vault_root(&state)?;
     state.production.clear_temp(&root)
 }
@@ -2705,7 +2926,20 @@ pub fn run() {
             );
             let gitpane = Arc::new(gitpane::GitPaneService::open(data_dir.join("gitpane")));
             let weekpane = Arc::new(weekpane::WeekPaneService::open(data_dir.join("weekpane")));
+            let groupferry = Arc::new(
+                groupferry::GroupFerryService::open(data_dir.join("groupferry"))
+                    .map_err(std::io::Error::other)?,
+            );
+            groupferry.start_http();
             let sites = plugin_site::SiteServer::start(data_dir.join("plugins")).ok();
+            let packrunner = Arc::new(packrunner::PackRunner::new(
+                data_dir.join("packrunner"),
+                Some(app.handle().clone()),
+            ));
+            let deploy = Arc::new(deploy::DeployService::new(
+                data_dir.join("deploy"),
+                Some(app.handle().clone()),
+            ));
             let chat = Arc::new(
                 research_chat::ResearchChatService::open(
                     &db_path,
@@ -2715,9 +2949,8 @@ pub fn run() {
                 )
                 .map_err(std::io::Error::other)?,
             );
-            let sync_engine = Arc::new(
-                sync::SyncEngine::open(&db_path).map_err(std::io::Error::other)?,
-            );
+            let sync_engine =
+                Arc::new(sync::SyncEngine::open(&db_path).map_err(std::io::Error::other)?);
             let metrics = Arc::new(metrics::ResourceMonitor::new());
             app.manage(AppState {
                 store: store.clone(),
@@ -2729,7 +2962,11 @@ pub fn run() {
                 plugins,
                 gitpane,
                 weekpane,
+                groupferry,
                 sites,
+                packrunner,
+                deploy,
+                favicon: Arc::new(favicon::FaviconService::new()),
                 chat,
                 vault: Mutex::new(vault_path.clone()),
                 watcher: Mutex::new(None),
@@ -2766,7 +3003,11 @@ pub fn run() {
             window::install_scale_guard(app.handle());
 
             let start_hidden = std::env::args().any(|arg| arg == "--hidden")
-                && app.state::<AppState>().production.auto_settings().close_to_tray;
+                && app
+                    .state::<AppState>()
+                    .production
+                    .auto_settings()
+                    .close_to_tray;
 
             // The window-state plugin restores geometry during its own setup;
             // re-check once more after the window has been shown.
@@ -2786,7 +3027,6 @@ pub fn run() {
 
             Ok(())
         })
-
         .invoke_handler(tauri::generate_handler![
             get_vault,
             chat_threads,
@@ -2802,14 +3042,24 @@ pub fn run() {
             plugins_source,
             plugin_storage_get,
             plugin_storage_set,
+            plugin_favicon,
+            packrunner_rpc,
+            packrunner_cancel,
+            deploy_rpc,
+            deploy_cancel,
             plugins_open_dir,
             plugins_install_examples,
             plugins_install_zip,
             plugins_check_updates,
             plugins_install_registry_update,
+            plugins_catalog,
+            plugins_install_catalog,
             plugins_rollback,
             plugins_uninstall,
             plugins_site_url,
+            plugin_audit_record,
+            plugin_audit_recent,
+            plugin_audit_clear,
             resource_snapshot,
             plugin_metrics_record,
             plugin_metrics_summary,
@@ -2823,6 +3073,7 @@ pub fn run() {
             weekpane_rpc,
             weekpane_pick_repo,
             weekpane_cancel,
+            groupferry_rpc,
             mcp_config_read,
             mcp_config_save,
             mcp_config_test,
@@ -2885,6 +3136,7 @@ pub fn run() {
             browser::browser_open,
             browser::browser_set_bounds,
             browser::browser_set_visible,
+            browser::browser_sync_common,
             browser::browser_navigate,
             browser::browser_reload,
             browser::browser_go,

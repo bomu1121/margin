@@ -2544,123 +2544,137 @@ impl ProductionService {
         let mut entries = Vec::new();
         for source_note_id in self.store.source_note_ids(root, note_id) {
             let is_current = source_note_id == note_id;
-            let outbox = root
-                .join(crate::artifact::OUTBOX_DIR)
-                .join(&source_note_id);
+            let outbox = root.join(crate::artifact::OUTBOX_DIR).join(&source_note_id);
             if let Ok(dirs) = std::fs::read_dir(&outbox) {
-              for entry in dirs.flatten() {
-                let Some(revision) = entry
-                    .file_name()
-                    .to_str()
-                    .and_then(|value| value.parse::<i64>().ok())
-                else {
-                    continue;
-                };
-                let note = entry.path().join("note.md");
-                if !entry.path().join("ACK").exists() {
-                    continue;
-                }
-                let Ok(body) = std::fs::read_to_string(&note) else {
-                    continue;
-                };
-                let mut created_at = note
-                    .metadata()
-                    .ok()
-                    .and_then(|meta| meta.modified().ok())
-                    .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|duration| duration.as_millis() as i64)
-                    .unwrap_or(0);
-                let mut reason = String::new();
-                if let Ok(raw) = std::fs::read_to_string(entry.path().join("artifact.json")) {
-                    if let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) {
-                        if let Some(text) =
-                            value.get("generatedAt").and_then(serde_json::Value::as_str)
-                        {
-                            if let Ok(date) = chrono::DateTime::parse_from_rfc3339(text) {
-                                created_at = date.timestamp_millis();
-                            }
-                        }
-                        reason = version_reason(&value);
+                for entry in dirs.flatten() {
+                    let Some(revision) = entry
+                        .file_name()
+                        .to_str()
+                        .and_then(|value| value.parse::<i64>().ok())
+                    else {
+                        continue;
+                    };
+                    let note = entry.path().join("note.md");
+                    if !entry.path().join("ACK").exists() {
+                        continue;
                     }
-                }
-                let id = if is_current {
-                    format!("gen:{revision}")
-                } else {
-                    format!("gen:{source_note_id}:{revision}")
-                };
-                entries.push(VersionEntry {
-                    note: notes.get(&id).cloned().unwrap_or_default(),
-                    id,
-                    kind: "generated".into(),
-                    label: if is_current { format!("生成 v{revision}") } else { format!("同源 v{revision}") },
-                    is_current,
-                    is_active: is_current && revision == active_revision,
-                    reason: if is_current {
-                        if reason.is_empty() { "生成稿".into() } else { reason }
-                    } else if reason.is_empty() {
-                        "同源旧笔记 · 生成稿".into()
+                    let Ok(body) = std::fs::read_to_string(&note) else {
+                        continue;
+                    };
+                    let mut created_at = note
+                        .metadata()
+                        .ok()
+                        .and_then(|meta| meta.modified().ok())
+                        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|duration| duration.as_millis() as i64)
+                        .unwrap_or(0);
+                    let mut reason = String::new();
+                    if let Ok(raw) = std::fs::read_to_string(entry.path().join("artifact.json")) {
+                        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) {
+                            if let Some(text) =
+                                value.get("generatedAt").and_then(serde_json::Value::as_str)
+                            {
+                                if let Ok(date) = chrono::DateTime::parse_from_rfc3339(text) {
+                                    created_at = date.timestamp_millis();
+                                }
+                            }
+                            reason = version_reason(&value);
+                        }
+                    }
+                    let id = if is_current {
+                        format!("gen:{revision}")
                     } else {
-                        format!("同源旧笔记 · {reason}")
-                    },
-                    revision: Some(revision),
-                    chars: body.chars().count(),
-                    bytes: note.metadata().map(|meta| meta.len()).unwrap_or(0),
-                    created_at,
-                });
-              }
+                        format!("gen:{source_note_id}:{revision}")
+                    };
+                    entries.push(VersionEntry {
+                        note: notes.get(&id).cloned().unwrap_or_default(),
+                        id,
+                        kind: "generated".into(),
+                        label: if is_current {
+                            format!("生成 v{revision}")
+                        } else {
+                            format!("同源 v{revision}")
+                        },
+                        is_current,
+                        is_active: is_current && revision == active_revision,
+                        reason: if is_current {
+                            if reason.is_empty() {
+                                "生成稿".into()
+                            } else {
+                                reason
+                            }
+                        } else if reason.is_empty() {
+                            "同源旧笔记 · 生成稿".into()
+                        } else {
+                            format!("同源旧笔记 · {reason}")
+                        },
+                        revision: Some(revision),
+                        chars: body.chars().count(),
+                        bytes: note.metadata().map(|meta| meta.len()).unwrap_or(0),
+                        created_at,
+                    });
+                }
             }
             let manual_dir = root.join(".yebian").join("versions").join(&source_note_id);
             if let Ok(files) = std::fs::read_dir(&manual_dir) {
-              for entry in files.flatten() {
-                let Some(name) = entry.file_name().to_str().map(str::to_string) else {
-                    continue;
-                };
-                if !name.starts_with("manual-") || !name.ends_with(".md") {
-                    continue;
+                for entry in files.flatten() {
+                    let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+                        continue;
+                    };
+                    if !name.starts_with("manual-") || !name.ends_with(".md") {
+                        continue;
+                    }
+                    let path = entry.path();
+                    let Ok(body) = std::fs::read_to_string(&path) else {
+                        continue;
+                    };
+                    let created_at = path
+                        .metadata()
+                        .ok()
+                        .and_then(|meta| meta.modified().ok())
+                        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|duration| duration.as_millis() as i64)
+                        .unwrap_or(0);
+                    let id = if is_current {
+                        format!("manual:{name}")
+                    } else {
+                        format!("manual:{source_note_id}:{name}")
+                    };
+                    let consolidated = name.starts_with("manual-consolidated-");
+                    entries.push(VersionEntry {
+                        note: notes.get(&id).cloned().unwrap_or_default(),
+                        id,
+                        kind: "manual".into(),
+                        label: if consolidated {
+                            if is_current {
+                                "旧稿备份".into()
+                            } else {
+                                "同源旧稿".into()
+                            }
+                        } else if is_current {
+                            "手改备份".into()
+                        } else {
+                            "同源备份".into()
+                        },
+                        is_current,
+                        is_active: false,
+                        reason: if consolidated {
+                            if is_current {
+                                "同源旧稿收敛".into()
+                            } else {
+                                "同源旧笔记 · 收敛备份".into()
+                            }
+                        } else if is_current {
+                            "覆盖或恢复前自动备份".into()
+                        } else {
+                            "同源旧笔记 · 覆盖或恢复前自动备份".into()
+                        },
+                        revision: None,
+                        chars: crate::outbox::body_only(&body).chars().count(),
+                        bytes: path.metadata().map(|meta| meta.len()).unwrap_or(0),
+                        created_at,
+                    });
                 }
-                let path = entry.path();
-                let Ok(body) = std::fs::read_to_string(&path) else {
-                    continue;
-                };
-                let created_at = path
-                    .metadata()
-                    .ok()
-                    .and_then(|meta| meta.modified().ok())
-                    .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|duration| duration.as_millis() as i64)
-                    .unwrap_or(0);
-                let id = if is_current {
-                    format!("manual:{name}")
-                } else {
-                    format!("manual:{source_note_id}:{name}")
-                };
-                let consolidated = name.starts_with("manual-consolidated-");
-                entries.push(VersionEntry {
-                    note: notes.get(&id).cloned().unwrap_or_default(),
-                    id,
-                    kind: "manual".into(),
-                    label: if consolidated {
-                        if is_current { "旧稿备份".into() } else { "同源旧稿".into() }
-                    } else if is_current {
-                        "手改备份".into()
-                    } else {
-                        "同源备份".into()
-                    },
-                    is_current,
-                    is_active: false,
-                    reason: if consolidated {
-                        if is_current { "同源旧稿收敛".into() } else { "同源旧笔记 · 收敛备份".into() }
-                    } else if is_current {
-                        "覆盖或恢复前自动备份".into()
-                    } else {
-                        "同源旧笔记 · 覆盖或恢复前自动备份".into()
-                    },
-                    revision: None,
-                    chars: crate::outbox::body_only(&body).chars().count(),
-                    bytes: path.metadata().map(|meta| meta.len()).unwrap_or(0),
-                    created_at,
-                });
-              }
             }
         }
         entries.sort_by(|a, b| {
@@ -2672,7 +2686,11 @@ impl ProductionService {
         Ok(entries)
     }
 
-    pub fn duplicate_notes(&self, root: &Path, note_id: &str) -> Result<Vec<DuplicateNote>, String> {
+    pub fn duplicate_notes(
+        &self,
+        root: &Path,
+        note_id: &str,
+    ) -> Result<Vec<DuplicateNote>, String> {
         duplicate_note_files(root, note_id)
     }
 
@@ -3208,7 +3226,9 @@ impl ProductionServiceHandle {
                                     if let Err(error) =
                                         self.index.remove_wait(&root, report.trashed.clone())
                                     {
-                                        log::warn!("index after publish consolidation failed: {error}");
+                                        log::warn!(
+                                            "index after publish consolidation failed: {error}"
+                                        );
                                     }
                                     for path in &report.trashed {
                                         let _ = self.store.log(
@@ -3614,7 +3634,11 @@ pub fn duplicate_note_files_at(
         let same_type = !canonical_type.is_empty() && file_type == canonical_type;
         let same_author = !canonical_author.is_empty() && file_author == canonical_author;
         if same_title || same_type || same_author {
-            let reason = if same_title { "同标题旧稿" } else { "同源旧稿" };
+            let reason = if same_title {
+                "同标题旧稿"
+            } else {
+                "同源旧稿"
+            };
             let file_id = front_id.unwrap_or_default();
             insert_duplicate(&mut found, root, &path, &file_id, reason);
         }
@@ -3708,10 +3732,16 @@ fn consolidate_note_duplicates_at(
     let mut report = VersionConsolidationReport::default();
     for duplicate in &duplicates {
         if blocked.iter().any(|id| id == &duplicate.note_id) {
-            report.skipped.push(format!("{}（有标注，未自动收敛）", duplicate.rel_path));
+            report
+                .skipped
+                .push(format!("{}（有标注，未自动收敛）", duplicate.rel_path));
             continue;
         }
-        let source = root.join(duplicate.rel_path.replace('/', std::path::MAIN_SEPARATOR_STR));
+        let source = root.join(
+            duplicate
+                .rel_path
+                .replace('/', std::path::MAIN_SEPARATOR_STR),
+        );
         let raw = match std::fs::read_to_string(&source) {
             Ok(raw) => raw,
             Err(error) => {
@@ -3745,11 +3775,9 @@ fn consolidate_note_duplicates_at(
                 report.merged += 1;
                 report.snapshots.push(version_id);
                 report.trashed.push(duplicate.rel_path.clone());
-                if let Err(error) = crate::artifact::set_artifact_status(
-                    root,
-                    &duplicate.rel_path,
-                    "archived",
-                ) {
+                if let Err(error) =
+                    crate::artifact::set_artifact_status(root, &duplicate.rel_path, "archived")
+                {
                     log::warn!("failed to archive artifact registry: {error}");
                 }
             }
@@ -3820,7 +3848,12 @@ fn restore_body_into_current(current: &str, version: &str) -> String {
     format!("{}{}", &current[..prefix_len], version_body)
 }
 
-fn write_version_note(root: &Path, note_id: &str, version_id: &str, note: &str) -> Result<(), String> {
+fn write_version_note(
+    root: &Path,
+    note_id: &str,
+    version_id: &str,
+    note: &str,
+) -> Result<(), String> {
     let mut notes = read_version_notes(root, note_id);
     let note: String = note.trim().chars().take(500).collect();
     if note.is_empty() {
@@ -3905,7 +3938,10 @@ mod tests {
 
         super::write_version_note(&dir, "yn-note", "gen:2", "  第三轮调整标题  ").unwrap();
         let notes = super::read_version_notes(&dir, "yn-note");
-        assert_eq!(notes.get("gen:2").map(String::as_str), Some("第三轮调整标题"));
+        assert_eq!(
+            notes.get("gen:2").map(String::as_str),
+            Some("第三轮调整标题")
+        );
 
         super::write_version_note(&dir, "yn-note", "gen:2", "   ").unwrap();
         assert!(!super::read_version_notes(&dir, "yn-note").contains_key("gen:2"));
@@ -3914,7 +3950,8 @@ mod tests {
 
     #[test]
     fn restoring_a_sibling_version_keeps_the_current_note_identity() {
-        let current = "---\nid: \"yn-current\"\n标题: \"现在的标题\"\n标签: \"当前\"\n---\n\n现在正文";
+        let current =
+            "---\nid: \"yn-current\"\n标题: \"现在的标题\"\n标签: \"当前\"\n---\n\n现在正文";
         let sibling = "---\nid: \"yn-old\"\n标题: \"旧标题\"\n标签: \"旧\"\n---\n\n旧正文";
         let merged = super::restore_body_into_current(current, sibling);
         assert!(merged.contains("id: \"yn-current\""));
@@ -3937,7 +3974,11 @@ mod tests {
         let old_id = "yn-old";
         let canonical_rel = "待整理/当前稿.md";
         let old_rel = "更新待审/旧测试稿.md";
-        std::fs::write(root.join(canonical_rel), "---\nid: \"yn-canonical\"\n---\n\n当前正文").unwrap();
+        std::fs::write(
+            root.join(canonical_rel),
+            "---\nid: \"yn-canonical\"\n---\n\n当前正文",
+        )
+        .unwrap();
         std::fs::write(root.join(old_rel), "---\nid: \"yn-old\"\n---\n\n旧测试正文").unwrap();
         let artifact = |note_id: &str, rel: &str, revision: i64| crate::artifact::StudioArtifact {
             artifact_id: note_id.into(),
@@ -3962,9 +4003,13 @@ mod tests {
             derived: false,
             error: None,
         };
-        for item in [artifact(canonical_id, canonical_rel, 2), artifact(old_id, old_rel, 1)] {
+        for item in [
+            artifact(canonical_id, canonical_rel, 2),
+            artifact(old_id, old_rel, 1),
+        ] {
             std::fs::write(
-                root.join(crate::artifact::REGISTRY_DIR).join(format!("{}.json", item.note_id)),
+                root.join(crate::artifact::REGISTRY_DIR)
+                    .join(format!("{}.json", item.note_id)),
                 serde_json::to_string(&item).unwrap(),
             )
             .unwrap();
@@ -3981,7 +4026,12 @@ mod tests {
         let snapshot = std::fs::read_dir(root.join(".yebian/versions").join(canonical_id))
             .unwrap()
             .flatten()
-            .find(|entry| entry.file_name().to_string_lossy().starts_with("manual-consolidated-"))
+            .find(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("manual-consolidated-")
+            })
             .expect("consolidated snapshot");
         let body = std::fs::read_to_string(snapshot.path()).unwrap();
         assert!(body.contains("旧测试正文"));
@@ -4022,9 +4072,13 @@ mod tests {
             derived: false,
             error: None,
         };
-        for item in [artifact(canonical_id, canonical_rel), artifact(old_id, old_rel)] {
+        for item in [
+            artifact(canonical_id, canonical_rel),
+            artifact(old_id, old_rel),
+        ] {
             std::fs::write(
-                root.join(crate::artifact::REGISTRY_DIR).join(format!("{}.json", item.note_id)),
+                root.join(crate::artifact::REGISTRY_DIR)
+                    .join(format!("{}.json", item.note_id)),
                 serde_json::to_string(&item).unwrap(),
             )
             .unwrap();
@@ -4050,8 +4104,16 @@ mod tests {
         let note_id = "yn-current";
         let canonical_rel = "待整理/当前稿.md";
         let copy_rel = "时事/旧复制稿.md";
-        std::fs::write(root.join(canonical_rel), "---\nid: \"yn-current\"\n---\n\n当前正文").unwrap();
-        std::fs::write(root.join(copy_rel), "---\nid: \"yn-current\"\n---\n\n旧复制正文").unwrap();
+        std::fs::write(
+            root.join(canonical_rel),
+            "---\nid: \"yn-current\"\n---\n\n当前正文",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join(copy_rel),
+            "---\nid: \"yn-current\"\n---\n\n旧复制正文",
+        )
+        .unwrap();
         let artifact = crate::artifact::StudioArtifact {
             artifact_id: note_id.into(),
             note_id: note_id.into(),
@@ -4071,7 +4133,8 @@ mod tests {
             error: None,
         };
         std::fs::write(
-            root.join(crate::artifact::REGISTRY_DIR).join(format!("{note_id}.json")),
+            root.join(crate::artifact::REGISTRY_DIR)
+                .join(format!("{note_id}.json")),
             serde_json::to_string(&artifact).unwrap(),
         )
         .unwrap();
@@ -4095,7 +4158,8 @@ mod tests {
         let stable_id = "yn-shared";
         let registry_rel = "待整理/当前稿.md";
         let open_rel = "时事/当前稿.md";
-        let body = |label: &str| format!("---\nid: \"{stable_id}\"\n标题: \"当前稿\"\n---\n\n{label}");
+        let body =
+            |label: &str| format!("---\nid: \"{stable_id}\"\n标题: \"当前稿\"\n---\n\n{label}");
         std::fs::write(root.join(registry_rel), body("旧稿")).unwrap();
         std::fs::write(root.join(open_rel), body("新稿")).unwrap();
         let artifact = crate::artifact::StudioArtifact {
@@ -4117,7 +4181,8 @@ mod tests {
             error: None,
         };
         std::fs::write(
-            root.join(crate::artifact::REGISTRY_DIR).join(format!("{stable_id}.json")),
+            root.join(crate::artifact::REGISTRY_DIR)
+                .join(format!("{stable_id}.json")),
             serde_json::to_string(&artifact).unwrap(),
         )
         .unwrap();
@@ -4126,8 +4191,7 @@ mod tests {
         // file. The exact path must recover the shared id and treat the open
         // copy as canonical, not list the open file as its own duplicate.
         let path_id = "c7973cab5bdf1ac4";
-        let duplicates =
-            super::duplicate_note_files_at(&root, path_id, Some(open_rel)).unwrap();
+        let duplicates = super::duplicate_note_files_at(&root, path_id, Some(open_rel)).unwrap();
         assert_eq!(duplicates.len(), 1);
         assert_eq!(duplicates[0].rel_path, registry_rel);
 
@@ -4138,13 +4202,15 @@ mod tests {
         assert!(!root.join(registry_rel).exists());
         let registry = crate::artifact::registry_for_note(&root, stable_id).unwrap();
         assert_eq!(registry.note_rel_path, open_rel);
-        assert!(std::fs::read_dir(root.join(".yebian/versions").join(stable_id))
-            .unwrap()
-            .flatten()
-            .any(|entry| entry
-                .file_name()
-                .to_string_lossy()
-                .starts_with("manual-consolidated-")));
+        assert!(
+            std::fs::read_dir(root.join(".yebian/versions").join(stable_id))
+                .unwrap()
+                .flatten()
+                .any(|entry| entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("manual-consolidated-"))
+        );
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -4193,9 +4259,13 @@ mod tests {
             derived: false,
             error: None,
         };
-        for item in [artifact(stable_id, canonical_rel), artifact(kept_id, kept_rel)] {
+        for item in [
+            artifact(stable_id, canonical_rel),
+            artifact(kept_id, kept_rel),
+        ] {
             std::fs::write(
-                root.join(crate::artifact::REGISTRY_DIR).join(format!("{}.json", item.note_id)),
+                root.join(crate::artifact::REGISTRY_DIR)
+                    .join(format!("{}.json", item.note_id)),
                 serde_json::to_string(&item).unwrap(),
             )
             .unwrap();
@@ -4248,7 +4318,8 @@ mod tests {
             error: None,
         };
         std::fs::write(
-            root.join(crate::artifact::REGISTRY_DIR).join(format!("{note_id}.json")),
+            root.join(crate::artifact::REGISTRY_DIR)
+                .join(format!("{note_id}.json")),
             serde_json::to_string(&artifact).unwrap(),
         )
         .unwrap();
@@ -4257,9 +4328,11 @@ mod tests {
         assert_eq!(canonical, "历史/当前稿.md");
         let duplicates = super::duplicate_note_files(&root, note_id).unwrap();
         assert_eq!(duplicates.len(), 3);
-        assert!(duplicates
-            .iter()
-            .all(|entry| entry.rel_path != "历史/当前稿.md"));
+        assert!(
+            duplicates
+                .iter()
+                .all(|entry| entry.rel_path != "历史/当前稿.md")
+        );
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -4273,8 +4346,16 @@ mod tests {
         std::fs::create_dir_all(root.join("开发测试")).unwrap();
         std::fs::create_dir_all(root.join(crate::artifact::REGISTRY_DIR)).unwrap();
         let note_id = "yn-current";
-        std::fs::write(root.join("待整理/当前稿.md"), "---\nid: \"yn-current\"\n---\n\n当前正文").unwrap();
-        std::fs::write(root.join("开发测试/无id开发稿.md"), "没有 front matter 的开发记录").unwrap();
+        std::fs::write(
+            root.join("待整理/当前稿.md"),
+            "---\nid: \"yn-current\"\n---\n\n当前正文",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("开发测试/无id开发稿.md"),
+            "没有 front matter 的开发记录",
+        )
+        .unwrap();
         let artifact = crate::artifact::StudioArtifact {
             artifact_id: note_id.into(),
             note_id: note_id.into(),
@@ -4294,7 +4375,8 @@ mod tests {
             error: None,
         };
         std::fs::write(
-            root.join(crate::artifact::REGISTRY_DIR).join(format!("{note_id}.json")),
+            root.join(crate::artifact::REGISTRY_DIR)
+                .join(format!("{note_id}.json")),
             serde_json::to_string(&artifact).unwrap(),
         )
         .unwrap();
@@ -4349,14 +4431,20 @@ mod tests {
 
         let report = super::consolidate_note_versions(&root, "yn-legacy", &[]).unwrap();
         assert_eq!(report.merged, 1);
-        let artifact = crate::artifact::registry_for_note(&root, "yn-legacy").expect("adopted artifact");
+        let artifact =
+            crate::artifact::registry_for_note(&root, "yn-legacy").expect("adopted artifact");
         assert_eq!(artifact.note_rel_path, canonical);
         assert_eq!(artifact.revision, 0);
         assert!(!root.join(copy).exists());
         let snapshots = std::fs::read_dir(root.join(".yebian/versions/yn-legacy"))
             .unwrap()
             .flatten()
-            .filter(|entry| entry.file_name().to_string_lossy().starts_with("manual-consolidated-"))
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("manual-consolidated-")
+            })
             .count();
         assert_eq!(snapshots, 1);
         let _ = std::fs::remove_dir_all(root);
@@ -4374,7 +4462,11 @@ mod tests {
         let note_id = "yn-current";
         let canonical_rel = "待整理/当前稿.md";
         let copy_rel = "历史/当前稿.md";
-        std::fs::write(root.join(canonical_rel), "---\nid: \"yn-current\"\n---\n\n当前正文").unwrap();
+        std::fs::write(
+            root.join(canonical_rel),
+            "---\nid: \"yn-current\"\n---\n\n当前正文",
+        )
+        .unwrap();
         std::fs::write(
             root.join(copy_rel),
             "---\nid: \"yn-legacy\"\n标题: \"当前稿\"\n原始链接: \"https://www.bilibili.com/video/BV1test\"\n---\n\n旧正文",
@@ -4404,7 +4496,8 @@ mod tests {
             error: None,
         };
         std::fs::write(
-            root.join(crate::artifact::REGISTRY_DIR).join(format!("{note_id}.json")),
+            root.join(crate::artifact::REGISTRY_DIR)
+                .join(format!("{note_id}.json")),
             serde_json::to_string(&artifact).unwrap(),
         )
         .unwrap();

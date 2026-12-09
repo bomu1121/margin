@@ -964,11 +964,7 @@ pub async fn fetch_bili_preview(input: &str) -> Result<BiliVideoPreview, String>
 /// Resolve the audio tracks for a video. The primary URL is followed by every
 /// CDN backup Bilibili returns: individual edges intermittently answer 403,
 /// and falling back is far cheaper than failing the whole job.
-pub async fn bili_audio_urls(
-    bvid: &str,
-    cid: i64,
-    cookies: &str,
-) -> Result<Vec<String>, String> {
+pub async fn bili_audio_urls(bvid: &str, cid: i64, cookies: &str) -> Result<Vec<String>, String> {
     let url = format!(
         "https://api.bilibili.com/x/player/playurl?bvid={}&cid={}&fnval=16&fourk=1&qn=64",
         urlencoding(bvid),
@@ -3067,7 +3063,9 @@ mod tests {
         assert!(retryable_ai_error(
             "AI 接口 500 Internal Server Error：Request failed"
         ));
-        assert!(retryable_ai_error("AI 接口 429 Too Many Requests：slow down"));
+        assert!(retryable_ai_error(
+            "AI 接口 429 Too Many Requests：slow down"
+        ));
         assert!(retryable_ai_error(
             "AI 请求失败：error sending request for url (https://api.example/v1/chat/completions)"
         ));

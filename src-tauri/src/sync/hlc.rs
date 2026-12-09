@@ -26,7 +26,11 @@ impl Hlc {
         if device.is_empty() {
             return None;
         }
-        Some(Self { ms, counter, device })
+        Some(Self {
+            ms,
+            counter,
+            device,
+        })
     }
 
     #[allow(dead_code)]
@@ -44,7 +48,10 @@ pub struct HlcClock {
 impl HlcClock {
     pub fn new(device: String, last: Option<&Hlc>) -> Self {
         let state = last.map(|h| (h.ms, h.counter)).unwrap_or((0, 0));
-        Self { device, state: Mutex::new(state) }
+        Self {
+            device,
+            state: Mutex::new(state),
+        }
     }
 
     pub fn device(&self) -> &str {
@@ -63,7 +70,11 @@ impl HlcClock {
             (guard.0, guard.1.saturating_add(1))
         };
         *guard = (ms, counter);
-        Hlc { ms, counter, device: self.device.clone() }
+        Hlc {
+            ms,
+            counter,
+            device: self.device.clone(),
+        }
     }
 
     /// Pull the local clock at least up to a remote event. A local edit made
@@ -78,7 +89,11 @@ impl HlcClock {
 
     pub fn last(&self) -> Hlc {
         let guard = self.state.lock().unwrap_or_else(|error| error.into_inner());
-        Hlc { ms: guard.0, counter: guard.1, device: self.device.clone() }
+        Hlc {
+            ms: guard.0,
+            counter: guard.1,
+            device: self.device.clone(),
+        }
     }
 }
 
@@ -88,9 +103,21 @@ mod tests {
 
     #[test]
     fn encode_round_trips_and_sorts_like_the_tuple() {
-        let a = Hlc { ms: 1000, counter: 0, device: "aaa".into() };
-        let b = Hlc { ms: 1000, counter: 1, device: "aaa".into() };
-        let c = Hlc { ms: 1000, counter: 1, device: "bbb".into() };
+        let a = Hlc {
+            ms: 1000,
+            counter: 0,
+            device: "aaa".into(),
+        };
+        let b = Hlc {
+            ms: 1000,
+            counter: 1,
+            device: "aaa".into(),
+        };
+        let c = Hlc {
+            ms: 1000,
+            counter: 1,
+            device: "bbb".into(),
+        };
         assert!(a.encode() < b.encode());
         assert!(b.encode() < c.encode());
         assert_eq!(Hlc::parse(&a.encode()).unwrap(), a);
@@ -102,9 +129,17 @@ mod tests {
         let first = clock.now();
         let second = clock.now();
         assert!(second.newer(&first));
-        clock.observe(&Hlc { ms: first.ms + 10_000, counter: 3, device: "other".into() });
+        clock.observe(&Hlc {
+            ms: first.ms + 10_000,
+            counter: 3,
+            device: "other".into(),
+        });
         let third = clock.now();
-        assert!(third.newer(&Hlc { ms: first.ms + 10_000, counter: 3, device: "other".into() }));
+        assert!(third.newer(&Hlc {
+            ms: first.ms + 10_000,
+            counter: 3,
+            device: "other".into()
+        }));
     }
 
     #[test]

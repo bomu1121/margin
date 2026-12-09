@@ -593,12 +593,7 @@ mod tests {
             .expect("capture screenshots");
         std::fs::create_dir_all(&out_dir).expect("create out dir");
         for shot in shots {
-            let name = format!(
-                "note-{}-{}-{}.png",
-                shot.index + 1,
-                shot.width,
-                shot.mode
-            );
+            let name = format!("note-{}-{}-{}.png", shot.index + 1, shot.width, shot.mode);
             std::fs::write(std::path::Path::new(&out_dir).join(name), shot.png)
                 .expect("write shot");
         }

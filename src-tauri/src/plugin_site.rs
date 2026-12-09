@@ -14,6 +14,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 
+use crate::plugins::{network_host, valid_network_host};
+
+/// Local assets stay reachable, remote code does not. `network:<host>` only
+/// widens data/image/media origins; scripts still have to ship inside the ZIP.
+const BASE_CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; manifest-src 'self'";
+
 pub struct SiteServer {
     addr: SocketAddr,
     root: PathBuf,
@@ -60,7 +66,9 @@ impl SiteServer {
 
     fn serve(&self, mut stream: TcpStream) -> Result<(), String> {
         let mut request = [0u8; 8192];
-        let read = stream.read(&mut request).map_err(|error| error.to_string())?;
+        let read = stream
+            .read(&mut request)
+            .map_err(|error| error.to_string())?;
         if read == 0 {
             return Ok(());
         }
@@ -79,11 +87,71 @@ impl SiteServer {
             return write_response(&mut stream, 404, "text/plain", b"not found");
         }
         let bytes = fs::read(&target).map_err(|error| error.to_string())?;
-        write_response(&mut stream, 200, content_type(&target), &bytes)
+        let plugin_id = relative.split('/').next().unwrap_or_default();
+        let csp = csp_for_plugin(&self.root, plugin_id);
+        write_response_with_csp(
+            &mut stream,
+            200,
+            content_type(&target),
+            &bytes,
+            Some(&csp),
+        )
     }
 }
 
-fn write_response(stream: &mut TcpStream, status: u16, mime: &str, body: &[u8]) -> Result<(), String> {
+fn csp_for_plugin(root: &Path, plugin_id: &str) -> String {
+    let mut connect = vec!["'self'".to_string(), "blob:".to_string()];
+    let mut images = vec!["'self'".to_string(), "data:".to_string(), "blob:".to_string()];
+    let mut media = vec!["'self'".to_string(), "data:".to_string(), "blob:".to_string()];
+    let manifest = root.join(plugin_id).join("plugin.json");
+    if let Ok(text) = fs::read_to_string(manifest) {
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
+            if let Some(permissions) = value.get("permissions").and_then(|item| item.as_array()) {
+                for permission in permissions.iter().filter_map(|item| item.as_str()) {
+                    let Some(host) = network_host(permission) else {
+                        continue;
+                    };
+                    if !valid_network_host(host) {
+                        continue;
+                    }
+                    if host == "*" {
+                        connect.push("*".into());
+                        images.push("https:".into());
+                        media.push("https:".into());
+                    } else {
+                        connect.push(format!("https://{host}"));
+                        connect.push(format!("wss://{host}"));
+                        images.push(format!("https://{host}"));
+                        media.push(format!("https://{host}"));
+                    }
+                }
+            }
+        }
+    }
+    format!(
+        "{BASE_CSP}; connect-src {}; img-src {}; media-src {}",
+        connect.join(" "),
+        images.join(" "),
+        media.join(" ")
+    )
+}
+
+fn write_response(
+    stream: &mut TcpStream,
+    status: u16,
+    mime: &str,
+    body: &[u8],
+) -> Result<(), String> {
+    write_response_with_csp(stream, status, mime, body, None)
+}
+
+fn write_response_with_csp(
+    stream: &mut TcpStream,
+    status: u16,
+    mime: &str,
+    body: &[u8],
+    csp: Option<&str>,
+) -> Result<(), String> {
     let reason = if status == 200 { "OK" } else { "Not Found" };
     // Vite emits content-hashed assets, but index.html keeps its URL. Reusing a
     // cached index long enough to outlive a plugin rebuild leaves the iframe on
@@ -93,9 +161,13 @@ fn write_response(stream: &mut TcpStream, status: u16, mime: &str, body: &[u8]) 
     } else {
         "public, max-age=300"
     };
+    let csp_header = csp
+        .filter(|value| !value.is_empty())
+        .map(|value| format!("Content-Security-Policy: {value}\r\n"))
+        .unwrap_or_default();
     let header = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nCache-Control: {cache}\r\nConnection: close\r\n\r\n",
-        body.len()
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nCache-Control: {cache}\r\n{csp_header}Connection: close\r\n\r\n",
+        body.len(),
     );
     stream
         .write_all(header.as_bytes())
@@ -104,7 +176,11 @@ fn write_response(stream: &mut TcpStream, status: u16, mime: &str, body: &[u8]) 
 }
 
 fn content_type(path: &Path) -> &'static str {
-    match path.extension().and_then(|value| value.to_str()).unwrap_or("") {
+    match path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+    {
         "html" => "text/html; charset=utf-8",
         "css" => "text/css; charset=utf-8",
         "js" | "mjs" => "text/javascript; charset=utf-8",
@@ -123,9 +199,9 @@ fn content_type(path: &Path) -> &'static str {
 fn safe_segment(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 128
-        && value
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-'))
+        && value.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-')
+        })
 }
 
 fn percent_decode(value: &str) -> String {
@@ -163,22 +239,58 @@ mod tests {
 
     #[test]
     fn serves_site_files_and_rejects_traversal() {
-        let root = std::env::temp_dir().join(format!("yebian-site-server-{}", uuid::Uuid::new_v4()));
+        let root =
+            std::env::temp_dir().join(format!("yebian-site-server-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(root.join("demo.plugin/site/css")).unwrap();
         fs::write(root.join("demo.plugin/site/index.html"), "<html>ok</html>").unwrap();
         fs::write(root.join("demo.plugin/site/css/app.css"), "body{}").unwrap();
+        fs::write(
+            root.join("demo.plugin/plugin.json"),
+            r#"{"permissions":["network:api.example.com"]}"#,
+        )
+        .unwrap();
         let server = SiteServer::start(root.clone()).unwrap();
         let base = server.url_for("demo.plugin", "index.html").unwrap();
         let body = get(&base);
         assert!(body.contains("<html>ok</html>"));
-        let css = get(&format!("{}css/app.css", base.trim_end_matches("index.html")));
+        let full = get_full(&base);
+        assert!(full.contains("Content-Security-Policy:"));
+        assert!(full.contains("https://api.example.com"));
+        assert!(full.contains("connect-src 'self' blob: https://api.example.com"));
+        let css = get(&format!(
+            "{}css/app.css",
+            base.trim_end_matches("index.html")
+        ));
         assert!(css.contains("body{}"));
         let traversal = format!("http://127.0.0.1:{}/../server.sqlite", server.addr.port());
         assert!(!get(&traversal).contains("sqlite"));
         let _ = fs::remove_dir_all(root);
     }
 
+    #[test]
+    fn csp_without_network_permission_allows_local_assets_only() {
+        let root =
+            std::env::temp_dir().join(format!("yebian-site-server-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(root.join("plain.plugin/site")).unwrap();
+        fs::write(root.join("plain.plugin/site/index.html"), "<html>plain</html>").unwrap();
+        let server = SiteServer::start(root.clone()).unwrap();
+        let base = server.url_for("plain.plugin", "index.html").unwrap();
+        let full = get_full(&base);
+        assert!(full.contains("connect-src 'self' blob:;"));
+        assert!(!full.contains("https:"));
+        assert!(!full.contains("https://"));
+        let _ = fs::remove_dir_all(root);
+    }
+
     fn get(url: &str) -> String {
+        get_full(url)
+            .split("\r\n\r\n")
+            .nth(1)
+            .unwrap_or("")
+            .to_string()
+    }
+
+    fn get_full(url: &str) -> String {
         let address = url
             .trim_start_matches("http://")
             .split('/')
@@ -191,6 +303,6 @@ mod tests {
             .unwrap();
         let mut response = String::new();
         stream.read_to_string(&mut response).unwrap();
-        response.split("\r\n\r\n").nth(1).unwrap_or("").to_string()
+        response
     }
 }

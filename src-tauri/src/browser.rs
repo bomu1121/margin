@@ -12,7 +12,27 @@ use tauri::{
 };
 use url::Url;
 
-const BROWSER_LABEL: &str = "note-browser";
+const DEFAULT_BROWSER_LABEL: &str = "note-browser";
+const COMMON_BROWSER_PREFIX: &str = "common-browser-";
+
+fn browser_label(value: Option<String>) -> Result<String, String> {
+    let label = value.unwrap_or_else(|| DEFAULT_BROWSER_LABEL.to_string());
+    if label == DEFAULT_BROWSER_LABEL {
+        return Ok(label);
+    }
+    let suffix = label
+        .strip_prefix(COMMON_BROWSER_PREFIX)
+        .ok_or_else(|| "不允许的浏览器标签名".to_string())?;
+    if suffix.is_empty()
+        || suffix.len() > 48
+        || !suffix
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    {
+        return Err("不允许的浏览器标签名".into());
+    }
+    Ok(label)
+}
 
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,9 +57,24 @@ impl BrowserBounds {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct BrowserPageEvent {
+    label: String,
     url: String,
     title: String,
     loading: bool,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BrowserTitleEvent {
+    label: String,
+    title: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BrowserNewWindowEvent {
+    label: String,
+    url: String,
 }
 
 fn normalize_url(value: &str) -> Result<Url, String> {
@@ -54,10 +89,11 @@ fn normalize_url(value: &str) -> Result<Url, String> {
     }
 }
 
-fn emit_page(app: &AppHandle, url: &Url, title: Option<&str>, loading: bool) {
+fn emit_page(app: &AppHandle, label: &str, url: &Url, title: Option<&str>, loading: bool) {
     let _ = app.emit(
         "browser-page",
         BrowserPageEvent {
+            label: label.to_string(),
             url: url.to_string(),
             title: title.unwrap_or_default().to_string(),
             loading,
@@ -83,11 +119,13 @@ pub async fn browser_open(
     url: String,
     bounds: BrowserBounds,
     visible: bool,
+    label: Option<String>,
 ) -> Result<(), String> {
+    let label = browser_label(label)?;
     let parsed = normalize_url(&url)?;
     let bounds = bounds.sane();
 
-    if let Some(webview) = app.get_webview(BROWSER_LABEL) {
+    if let Some(webview) = app.get_webview(&label) {
         webview
             .navigate(parsed)
             .map_err(|cause| format!("打开链接失败：{cause}"))?;
@@ -109,20 +147,34 @@ pub async fn browser_open(
         let app_for_page = app.clone();
         let app_for_title = app.clone();
         let app_for_window = app.clone();
-        let builder = WebviewBuilder::new(BROWSER_LABEL, WebviewUrl::External(parsed))
-            .on_page_load(move |_webview, payload| {
+        let label_for_new_window = label.clone();
+        let builder = WebviewBuilder::new(&label, WebviewUrl::External(parsed))
+            .on_page_load(move |webview, payload| {
                 emit_page(
                     &app_for_page,
+                    webview.label(),
                     payload.url(),
                     None,
                     payload.event() == tauri::webview::PageLoadEvent::Started,
                 );
             })
-            .on_document_title_changed(move |_webview, title| {
-                let _ = app_for_title.emit("browser-title", title);
+            .on_document_title_changed(move |webview, title| {
+                let _ = app_for_title.emit(
+                    "browser-title",
+                    BrowserTitleEvent {
+                        label: webview.label().to_string(),
+                        title,
+                    },
+                );
             })
             .on_new_window(move |url, _features| {
-                let _ = app_for_window.emit("browser-new-window", url.to_string());
+                let _ = app_for_window.emit(
+                    "browser-new-window",
+                    BrowserNewWindowEvent {
+                        label: label_for_new_window.clone(),
+                        url: url.to_string(),
+                    },
+                );
                 tauri::webview::NewWindowResponse::Deny
             })
             .on_navigation(|url| matches!(url.scheme(), "http" | "https"));
@@ -144,29 +196,83 @@ pub async fn browser_open(
 }
 
 #[tauri::command]
-pub fn browser_set_bounds(app: AppHandle, bounds: BrowserBounds) -> Result<(), String> {
-    let Some(webview) = app.get_webview(BROWSER_LABEL) else {
+pub fn browser_set_bounds(
+    app: AppHandle,
+    bounds: BrowserBounds,
+    label: Option<String>,
+) -> Result<(), String> {
+    let label = browser_label(label)?;
+    let Some(webview) = app.get_webview(&label) else {
         return Ok(());
     };
     apply_bounds(&webview, bounds)
 }
 
 #[tauri::command]
-pub fn browser_set_visible(app: AppHandle, visible: bool) -> Result<(), String> {
-    let Some(webview) = app.get_webview(BROWSER_LABEL) else {
+pub fn browser_set_visible(
+    app: AppHandle,
+    visible: bool,
+    label: Option<String>,
+) -> Result<(), String> {
+    let label = browser_label(label)?;
+    let Some(webview) = app.get_webview(&label) else {
         return Ok(());
     };
     if visible {
-        webview.show().map_err(|cause| format!("显示浏览器失败：{cause}"))
+        webview
+            .show()
+            .map_err(|cause| format!("显示浏览器失败：{cause}"))
     } else {
-        webview.hide().map_err(|cause| format!("隐藏浏览器失败：{cause}"))
+        webview
+            .hide()
+            .map_err(|cause| format!("隐藏浏览器失败：{cause}"))
     }
 }
 
+/// Keep at most one CommonPages browser visible.
+///
+/// The tabs live in a kept-alive Vue view, but each tab owns a native child
+/// WebView. If the main document reloads (Vite HMR) or a tab component is
+/// replaced, an older child can outlive the component that created it and keep
+/// painting over other routes. The Vue `active` flag only knows the current
+/// component instance, so reconcile every CommonPages child at the native
+/// layer: show the requested label, hide the rest.
 #[tauri::command]
-pub fn browser_navigate(app: AppHandle, url: String) -> Result<(), String> {
+pub fn browser_sync_common(app: AppHandle, active: Option<String>) -> Result<(), String> {
+    if let Some(label) = active.as_deref() {
+        browser_label(Some(label.to_string()))?;
+    }
+
+    let mut first_error = None;
+    for (label, webview) in app.webviews() {
+        if !label.starts_with(COMMON_BROWSER_PREFIX) {
+            continue;
+        }
+        let result = if active.as_deref() == Some(label.as_str()) {
+            webview
+                .show()
+                .map_err(|cause| format!("显示浏览器失败：{cause}"))
+        } else {
+            webview
+                .hide()
+                .map_err(|cause| format!("隐藏浏览器失败：{cause}"))
+        };
+        if let Err(cause) = result {
+            first_error.get_or_insert(cause);
+        }
+    }
+    first_error.map_or(Ok(()), Err)
+}
+
+#[tauri::command]
+pub fn browser_navigate(
+    app: AppHandle,
+    url: String,
+    label: Option<String>,
+) -> Result<(), String> {
+    let label = browser_label(label)?;
     let parsed = normalize_url(&url)?;
-    let Some(webview) = app.get_webview(BROWSER_LABEL) else {
+    let Some(webview) = app.get_webview(&label) else {
         return Err("内置浏览器还没有打开".into());
     };
     webview
@@ -175,8 +281,9 @@ pub fn browser_navigate(app: AppHandle, url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn browser_reload(app: AppHandle) -> Result<(), String> {
-    let Some(webview) = app.get_webview(BROWSER_LABEL) else {
+pub fn browser_reload(app: AppHandle, label: Option<String>) -> Result<(), String> {
+    let label = browser_label(label)?;
+    let Some(webview) = app.get_webview(&label) else {
         return Ok(());
     };
     webview
@@ -185,8 +292,9 @@ pub fn browser_reload(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn browser_go(app: AppHandle, delta: i32) -> Result<(), String> {
-    let Some(webview) = app.get_webview(BROWSER_LABEL) else {
+pub fn browser_go(app: AppHandle, delta: i32, label: Option<String>) -> Result<(), String> {
+    let label = browser_label(label)?;
+    let Some(webview) = app.get_webview(&label) else {
         return Ok(());
     };
     webview
@@ -195,15 +303,18 @@ pub fn browser_go(app: AppHandle, delta: i32) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn browser_url(app: AppHandle) -> Option<String> {
-    app.get_webview(BROWSER_LABEL)
+pub fn browser_url(app: AppHandle, label: Option<String>) -> Option<String> {
+    browser_label(label)
+        .ok()
+        .and_then(|label| app.get_webview(&label))
         .and_then(|webview| webview.url().ok())
         .map(|url| url.to_string())
 }
 
 #[tauri::command]
-pub fn browser_close(app: AppHandle) -> Result<(), String> {
-    let Some(webview) = app.get_webview(BROWSER_LABEL) else {
+pub fn browser_close(app: AppHandle, label: Option<String>) -> Result<(), String> {
+    let label = browser_label(label)?;
+    let Some(webview) = app.get_webview(&label) else {
         return Ok(());
     };
     webview

@@ -3,17 +3,17 @@
 //! contract, the local plugin directory and the per-device enabled/permission
 //! state. It never exposes Tauri IPC or the vault to plugin code.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use futures_util::{future::join_all, StreamExt};
+use futures_util::{StreamExt, future::join_all};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use serde_json::{json, Value};
 
 pub const API_VERSION: u32 = 2;
 pub const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
@@ -28,25 +28,54 @@ pub const MAX_STORAGE_KEY_BYTES: usize = 128;
 pub const MAX_STORAGE_VALUE_BYTES: usize = 256 * 1024;
 pub const MAX_STORAGE_TOTAL_BYTES: usize = 1024 * 1024;
 const MAX_REGISTRY_BYTES: usize = 64 * 1024;
+const MAX_CATALOG_BYTES: usize = 512 * 1024;
+const MAX_CATALOG_SIGNATURE_BYTES: usize = 8 * 1024;
 const MAX_CHECKSUM_BYTES: u64 = 4 * 1024;
 const REGISTRY_TIMEOUT_SECS: u64 = 8;
+const CATALOG_TIMEOUT_SECS: u64 = 8;
 const UPDATE_DOWNLOAD_TIMEOUT_SECS: u64 = 180;
 const MAX_UPDATE_ZIP_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_STORAGE_FILE_BYTES: u64 = 2 * 1024 * 1024;
+/// Official index used by the plugin market. Debug builds can override it with
+/// `WENSU_CATALOG_URL`; release builds always use this HTTPS address.
+///
+/// The GitHub raw host is the canonical source, but it is frequently reset on
+/// mainland networks. jsDelivr mirrors the same repository and serves the
+/// detached signature next to the index, so it is the default. The double
+/// signature check still decides whether the bytes are ours.
+const DEFAULT_CATALOG_URL: &str =
+    "https://cdn.jsdelivr.net/gh/bomu1121/wensu-plugins@main/catalog.json";
+const MAX_CATALOG_PLUGINS: usize = 500;
+const MAX_CATALOG_CATEGORIES: usize = 8;
+const MAX_CATALOG_KEYWORDS: usize = 10;
+const MAX_CATALOG_SCREENSHOTS: usize = 5;
 pub const ALLOWED_PERMISSIONS: &[&str] = &[
     "notes:read",
+    "notes:read:current",
+    "notes:read:all",
     "git:read",
     "git:write",
     "ai:use",
     "browser:open",
     "storage:readwrite",
+    "favicon:read",
     "resources:read",
     "resources:write",
+    "groupferry:read",
+    "groupferry:write",
+    "groupferry:runner",
+    "pack:read",
+    "pack:run",
+    "deploy:read",
+    "deploy:run",
 ];
+pub const MAX_PERMISSIONS: usize = 16;
 pub const MAX_ZIP_ENTRIES: usize = 2_000;
 pub const MAX_ZIP_TOTAL_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_ZIP_FILE_BYTES: u64 = 16 * 1024 * 1024;
 pub const MAX_CAPABILITIES: usize = 8;
+const AUDIT_HISTORY_LEN: usize = 200;
+const MAX_AUDIT_ERROR_CHARS: usize = 500;
 /// Host version used by `minAppVersion`. Kept in sync with tauri.conf.json.
 pub const HOST_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -60,7 +89,73 @@ pub const CAPABILITIES: &[(&str, &[&str])] = &[
     ("week.ai", &["git:read", "ai:use"]),
     ("resource.read", &["resources:read"]),
     ("resource.write", &["resources:write"]),
+    ("groupferry.read", &["groupferry:read"]),
+    ("groupferry.write", &["groupferry:write"]),
+    ("groupferry.runner", &["groupferry:runner"]),
+    ("pack.read", &["pack:read"]),
+    ("pack.run", &["pack:run"]),
+    ("deploy.read", &["deploy:read"]),
+    ("deploy.run", &["deploy:run"]),
 ];
+
+/// Exact permissions plus `network:<host>` entries. `network:*` is the only
+/// wildcard; host names are lowercase DNS names without scheme, port or path.
+pub fn is_allowed_permission(permission: &str) -> bool {
+    ALLOWED_PERMISSIONS.contains(&permission)
+        || network_host(permission).is_some_and(valid_network_host)
+}
+
+pub fn network_host(permission: &str) -> Option<&str> {
+    permission.strip_prefix("network:")
+}
+
+/// Rejects IP literals, localhost and single-label names. A wildcard must keep
+/// at least three labels (`*.example.com`), so `*.com` cannot open a whole TLD.
+pub fn valid_network_host(host: &str) -> bool {
+    if host == "*" {
+        return true;
+    }
+    if host.is_empty() || host.len() > 253 {
+        return false;
+    }
+    let wildcard = host.starts_with("*.");
+    let name = if wildcard { &host[2..] } else { host };
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|character| {
+                character.is_ascii_lowercase()
+                    || character.is_ascii_digit()
+                    || character == '.'
+                    || character == '-'
+            })
+    {
+        return false;
+    }
+    let labels: Vec<&str> = name.split('.').collect();
+    if labels.len() < 2 {
+        return false;
+    }
+    if labels.iter().any(|label| {
+        label.is_empty()
+            || label.len() > 63
+            || label.starts_with('-')
+            || label.ends_with('-')
+    }) {
+        return false;
+    }
+    let tld = labels.last().copied().unwrap_or("");
+    if tld.len() < 2
+        || tld.chars().all(|character| character.is_ascii_digit())
+        || labels
+            .iter()
+            .all(|label| label.chars().all(|character| character.is_ascii_digit()))
+    {
+        return false;
+    }
+    !matches!(tld, "local" | "internal" | "localhost")
+}
+
 const EXAMPLE_PLUGINS: &[(&str, &str, &str)] = &[(
     "jiangshan.atlas",
     include_str!("../plugins/examples/jiangshan-atlas/plugin.json"),
@@ -260,6 +355,14 @@ pub struct PluginInfo {
     /// Size of `.storage/<id>.json`, in bytes. Zero means no private storage.
     #[serde(default)]
     pub storage_bytes: u64,
+    /// How the current files were installed: builtin / zip / registry /
+    /// catalog / rollback. Empty means the state predates provenance tracking.
+    #[serde(default)]
+    pub install_source: String,
+    #[serde(default)]
+    pub signature_key_id: String,
+    #[serde(default)]
+    pub signature_verified: bool,
     pub error: String,
     pub path: String,
 }
@@ -294,6 +397,103 @@ pub struct PluginUpdateStatus {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PluginAuditInput {
+    pub plugin_id: String,
+    pub capability: String,
+    pub method: String,
+    pub duration_ms: u64,
+    pub ok: bool,
+    #[serde(default)]
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginAuditEvent {
+    pub timestamp: i64,
+    pub plugin_id: String,
+    pub capability: String,
+    pub method: String,
+    pub duration_ms: u64,
+    pub ok: bool,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginCatalog {
+    pub schema_version: u32,
+    pub generated_at: String,
+    /// Host version used by the market to label `minAppVersion` compatibility.
+    #[serde(default)]
+    pub host_version: String,
+    /// True only after the index signature has been verified (M4-02).
+    #[serde(default, skip_deserializing)]
+    pub verified: bool,
+    pub plugins: Vec<CatalogPlugin>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogPlugin {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub license: String,
+    #[serde(default)]
+    pub repository: String,
+    #[serde(default)]
+    pub categories: Vec<String>,
+    #[serde(default)]
+    pub keywords: Vec<String>,
+    pub latest: CatalogRelease,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogRelease {
+    pub version: String,
+    #[serde(default)]
+    pub min_app_version: String,
+    pub zip: String,
+    pub sha256: String,
+    #[serde(default)]
+    pub size: u64,
+    #[serde(default)]
+    pub published_at: String,
+    #[serde(default)]
+    pub permissions: Vec<String>,
+    #[serde(default)]
+    pub capabilities: Vec<String>,
+    #[serde(default)]
+    pub changelog: String,
+    #[serde(default)]
+    pub screenshots: Vec<String>,
+    #[serde(default)]
+    pub signature: Option<PluginSignature>,
+    /// Set by the host after checking the release signature payload. Never
+    /// accepted from the catalog itself.
+    #[serde(default, skip_deserializing)]
+    pub signature_verified: bool,
+    #[serde(default, skip_deserializing)]
+    pub signature_error: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginSignature {
+    pub key_id: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct PluginRegistryEntry {
     id: String,
     version: String,
@@ -311,6 +511,12 @@ struct PluginState {
     permissions: Vec<String>,
     #[serde(default)]
     settings: Value,
+    #[serde(default)]
+    install_source: String,
+    #[serde(default)]
+    signature_key_id: String,
+    #[serde(default)]
+    signature_verified: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -327,6 +533,9 @@ pub struct PluginManager {
     /// One in-flight registry update per plugin id. The lease is released on
     /// every exit path, including download/hash/install failures.
     updating: Mutex<BTreeSet<String>>,
+    /// In-memory capability audit ring. It intentionally does not persist:
+    /// the audit is a debugging aid, not user data or a security log.
+    audit: Mutex<VecDeque<PluginAuditEvent>>,
 }
 
 struct UpdateLease<'a> {
@@ -354,6 +563,74 @@ impl PluginManager {
             site_source: None,
             state: Mutex::new(state),
             updating: Mutex::new(BTreeSet::new()),
+            audit: Mutex::new(VecDeque::with_capacity(AUDIT_HISTORY_LEN)),
+        }
+    }
+
+    pub fn record_audit(&self, input: PluginAuditInput) -> Result<(), String> {
+        let plugin_id = input.plugin_id.trim();
+        if validate_id(plugin_id).is_err() {
+            return Err("插件 ID 无效".into());
+        }
+        let capability = input.capability.trim();
+        if capability.is_empty() || capability.chars().count() > 64 {
+            return Err("能力 ID 必须是 1–64 个字符".into());
+        }
+        let method = input.method.trim();
+        if method.is_empty() || method.chars().count() > 64 {
+            return Err("方法名必须是 1–64 个字符".into());
+        }
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_millis().min(i64::MAX as u128) as i64)
+            .unwrap_or(0);
+        let event = PluginAuditEvent {
+            timestamp,
+            plugin_id: plugin_id.to_string(),
+            capability: capability.to_string(),
+            method: method.to_string(),
+            duration_ms: input.duration_ms.min(3_600_000),
+            ok: input.ok,
+            error: input
+                .error
+                .trim()
+                .chars()
+                .take(MAX_AUDIT_ERROR_CHARS)
+                .collect(),
+        };
+        let mut audit = self.audit.lock().map_err(|error| error.to_string())?;
+        if audit.len() >= AUDIT_HISTORY_LEN {
+            audit.pop_front();
+        }
+        audit.push_back(event);
+        Ok(())
+    }
+
+    pub fn audit_recent(&self, plugin_id: Option<&str>, limit: Option<usize>) -> Vec<PluginAuditEvent> {
+        let plugin_id = plugin_id.map(str::trim).filter(|value| !value.is_empty());
+        let limit = limit.unwrap_or(50).clamp(1, AUDIT_HISTORY_LEN);
+        self.audit
+            .lock()
+            .map(|audit| {
+                audit
+                    .iter()
+                    .rev()
+                    .filter(|event| plugin_id.is_none_or(|id| event.plugin_id == id))
+                    .take(limit)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn clear_audit(&self, plugin_id: Option<&str>) {
+        let plugin_id = plugin_id.map(str::trim).filter(|value| !value.is_empty());
+        if let Ok(mut audit) = self.audit.lock() {
+            if let Some(id) = plugin_id {
+                audit.retain(|event| event.plugin_id != id);
+            } else {
+                audit.clear();
+            }
         }
     }
 
@@ -384,7 +661,11 @@ impl PluginManager {
     /// Invalid manifests stay in the list with an `error` so the manager can
     /// explain what failed instead of hiding the folder.
     pub fn scan(&self) -> Vec<PluginInfo> {
-        let state = self.state.lock().map(|guard| guard.clone()).unwrap_or_default();
+        let state = self
+            .state
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default();
         let mut out = Vec::new();
         let Ok(entries) = fs::read_dir(&self.root) else {
             return out;
@@ -394,7 +675,11 @@ impl PluginManager {
             if !dir.is_dir() {
                 continue;
             }
-            let dir_id = dir.file_name().and_then(|name| name.to_str()).unwrap_or("").to_string();
+            let dir_id = dir
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("")
+                .to_string();
             if dir_id.is_empty()
                 || dir_id == "assets"
                 || dir_id.starts_with('.')
@@ -403,6 +688,7 @@ impl PluginManager {
                 continue;
             }
             let manifest_path = dir.join("plugin.json");
+            let fallback_state = state.plugins.get(&dir_id).cloned().unwrap_or_default();
             let fallback = PluginInfo {
                 id: dir_id.clone(),
                 name: dir_id.clone(),
@@ -430,17 +716,25 @@ impl PluginManager {
                 previous_version: previous_plugin_version(&self.root, &dir_id),
                 size_bytes: path_size(&dir),
                 storage_bytes: self.storage_size(&dir_id),
+                install_source: fallback_state.install_source,
+                signature_key_id: fallback_state.signature_key_id,
+                signature_verified: fallback_state.signature_verified,
                 error: String::new(),
                 path: dir.to_string_lossy().to_string(),
             };
             let manifest_bytes = match fs::metadata(&manifest_path) {
-                Ok(meta) if meta.len() <= MAX_MANIFEST_BYTES => match fs::read_to_string(&manifest_path) {
-                    Ok(text) => text,
-                    Err(error) => {
-                        out.push(PluginInfo { error: format!("读取 plugin.json 失败：{error}"), ..fallback });
-                        continue;
+                Ok(meta) if meta.len() <= MAX_MANIFEST_BYTES => {
+                    match fs::read_to_string(&manifest_path) {
+                        Ok(text) => text,
+                        Err(error) => {
+                            out.push(PluginInfo {
+                                error: format!("读取 plugin.json 失败：{error}"),
+                                ..fallback
+                            });
+                            continue;
+                        }
                     }
-                },
+                }
                 Ok(meta) => {
                     out.push(PluginInfo {
                         error: format!("plugin.json 超过 {} KiB", MAX_MANIFEST_BYTES / 1024),
@@ -449,14 +743,20 @@ impl PluginManager {
                     continue;
                 }
                 Err(_) => {
-                    out.push(PluginInfo { error: "缺少 plugin.json".into(), ..fallback });
+                    out.push(PluginInfo {
+                        error: "缺少 plugin.json".into(),
+                        ..fallback
+                    });
                     continue;
                 }
             };
             let manifest: PluginManifest = match serde_json::from_str(&manifest_bytes) {
                 Ok(manifest) => manifest,
                 Err(error) => {
-                    out.push(PluginInfo { error: format!("plugin.json 解析失败：{error}"), ..fallback });
+                    out.push(PluginInfo {
+                        error: format!("plugin.json 解析失败：{error}"),
+                        ..fallback
+                    });
                     continue;
                 }
             };
@@ -480,6 +780,9 @@ impl PluginManager {
                 info.granted_permissions = granted;
                 info.needs_permission = saved.enabled && missing;
                 info.settings_values = normalize_settings(&manifest.settings, saved.settings);
+                info.install_source = saved.install_source;
+                info.signature_key_id = saved.signature_key_id;
+                info.signature_verified = saved.signature_verified;
             }
             out.push(info);
         }
@@ -495,7 +798,7 @@ impl PluginManager {
     ) -> Result<PluginInfo, String> {
         let manifest = self.load_manifest(id)?;
         for permission in &permissions {
-            if !ALLOWED_PERMISSIONS.contains(&permission.as_str()) {
+            if !is_allowed_permission(permission) {
                 return Err(format!("不支持的权限：{permission}"));
             }
             if !manifest.permissions.contains(permission) {
@@ -512,7 +815,11 @@ impl PluginManager {
         let mut state = self.state.lock().map_err(|_| "插件状态锁损坏")?;
         let entry = state.plugins.entry(id.to_string()).or_default();
         entry.enabled = enabled;
-        entry.permissions = if enabled { permissions } else { entry.permissions.clone() };
+        entry.permissions = if enabled {
+            permissions
+        } else {
+            entry.permissions.clone()
+        };
         save_state(&self.root, &state)?;
         drop(state);
         self.find_info(id)
@@ -527,6 +834,21 @@ impl PluginManager {
         save_state(&self.root, &state)?;
         drop(state);
         self.find_info(id)
+    }
+
+    fn set_install_provenance(
+        &self,
+        id: &str,
+        install_source: &str,
+        signature_key_id: &str,
+        signature_verified: bool,
+    ) -> Result<(), String> {
+        let mut state = self.state.lock().map_err(|_| "插件状态锁损坏")?;
+        let entry = state.plugins.entry(id.to_string()).or_default();
+        entry.install_source = install_source.to_string();
+        entry.signature_key_id = signature_key_id.to_string();
+        entry.signature_verified = signature_verified;
+        save_state(&self.root, &state)
     }
 
     pub fn source(&self, id: &str) -> Result<String, String> {
@@ -578,7 +900,8 @@ impl PluginManager {
     pub fn install_examples(&self) -> Result<Vec<PluginInfo>, String> {
         for (id, manifest, main) in EXAMPLE_PLUGINS {
             let dir = self.root.join(id);
-            let site_missing = *id == "jiangshan.atlas" && !dir.join("site").join("index.html").is_file();
+            let site_missing =
+                *id == "jiangshan.atlas" && !dir.join("site").join("index.html").is_file();
             if dir.exists() {
                 let existing = fs::read_to_string(dir.join("plugin.json"))
                     .ok()
@@ -602,6 +925,7 @@ impl PluginManager {
                     }
                 }
             }
+            self.set_install_provenance(id, "builtin", "", false)?;
         }
         Ok(self.scan())
     }
@@ -648,7 +972,23 @@ impl PluginManager {
         path: &Path,
         allow_downgrade: bool,
     ) -> Result<PluginInstallResult, String> {
-        if path.extension().and_then(|value| value.to_str()).map(|value| value.eq_ignore_ascii_case("zip")) != Some(true) {
+        self.install_zip_with_provenance(path, allow_downgrade, "manual-zip", "", false)
+    }
+
+    fn install_zip_with_provenance(
+        &self,
+        path: &Path,
+        allow_downgrade: bool,
+        install_source: &str,
+        signature_key_id: &str,
+        signature_verified: bool,
+    ) -> Result<PluginInstallResult, String> {
+        if path
+            .extension()
+            .and_then(|value| value.to_str())
+            .map(|value| value.eq_ignore_ascii_case("zip"))
+            != Some(true)
+        {
             return Err("请选择 .zip 插件包".into());
         }
         verify_zip_checksum(path)?;
@@ -694,7 +1034,11 @@ impl PluginManager {
             return Err("ZIP 是空的".into());
         }
         let root = zip_root_folder(&files)?;
-        if !root.is_empty() && !files.iter().any(|(_, name)| name == &format!("{root}/plugin.json")) {
+        if !root.is_empty()
+            && !files
+                .iter()
+                .any(|(_, name)| name == &format!("{root}/plugin.json"))
+        {
             return Err("ZIP 的顶层目录里没有 plugin.json".into());
         }
 
@@ -716,8 +1060,7 @@ impl PluginManager {
                 }
                 let target = staging.join(relative);
                 if let Some(parent) = target.parent() {
-                    fs::create_dir_all(parent)
-                        .map_err(|error| format!("创建目录失败：{error}"))?;
+                    fs::create_dir_all(parent).map_err(|error| format!("创建目录失败：{error}"))?;
                 }
                 let mut entry = archive
                     .by_index(*index)
@@ -731,7 +1074,10 @@ impl PluginManager {
             let manifest_text = fs::read_to_string(staging.join("plugin.json"))
                 .map_err(|_| "ZIP 缺少 plugin.json".to_string())?;
             if manifest_text.len() as u64 > MAX_MANIFEST_BYTES {
-                return Err(format!("plugin.json 超过 {} KiB", MAX_MANIFEST_BYTES / 1024));
+                return Err(format!(
+                    "plugin.json 超过 {} KiB",
+                    MAX_MANIFEST_BYTES / 1024
+                ));
             }
             let manifest: PluginManifest = serde_json::from_str(&manifest_text)
                 .map_err(|error| format!("plugin.json 解析失败：{error}"))?;
@@ -808,6 +1154,12 @@ impl PluginManager {
                 fs::rename(&staging, &target)
                     .map_err(|error| format!("安装插件目录失败：{error}"))?;
             }
+            self.set_install_provenance(
+                &manifest.id,
+                install_source,
+                signature_key_id,
+                signature_verified,
+            )?;
             Ok(PluginInstallResult {
                 plugin: self.find_info(&manifest.id)?,
                 replaced,
@@ -828,17 +1180,17 @@ impl PluginManager {
     /// hash, or disk failures leave the current version untouched. Enabled
     /// state, permissions, settings and `.previous-<id>` follow the same path
     /// as a manual ZIP update.
-    pub async fn install_registry_update(
-        &self,
-        id: &str,
-    ) -> Result<PluginInstallResult, String> {
+    pub async fn install_registry_update(&self, id: &str) -> Result<PluginInstallResult, String> {
         validate_id(id)?;
         let _lease = {
             let mut updating = self.updating.lock().map_err(|_| "插件更新锁损坏")?;
             if !updating.insert(id.to_string()) {
                 return Err("该插件正在更新，请等待当前任务结束".into());
             }
-            UpdateLease { updating: &self.updating, id: id.to_string() }
+            UpdateLease {
+                updating: &self.updating,
+                id: id.to_string(),
+            }
         };
         let info = self.find_info(id)?;
         if !info.error.is_empty() {
@@ -853,6 +1205,107 @@ impl PluginManager {
         let client = update_client()?;
         let entry = fetch_registry_entry(&client, &info).await?;
         self.install_registry_entry(&info, entry).await
+    }
+
+    /// Fetches and validates the unified plugin index. The index only supplies
+    /// display metadata and release pointers; it never installs anything.
+    pub async fn fetch_catalog(&self) -> Result<PluginCatalog, String> {
+        let url = catalog_url()?;
+        let client = catalog_client()?;
+        fetch_catalog_from(&client, &url).await
+    }
+
+    /// Installs or updates one plugin from the unified catalog. The whole
+    /// archive is downloaded and SHA256-verified before `install_zip` swaps the
+    /// plugin directory, so failures leave the current version and rollback
+    /// copy untouched.
+    pub async fn install_catalog(&self, id: &str) -> Result<PluginInstallResult, String> {
+        validate_id(id)?;
+        let _lease = {
+            let mut updating = self.updating.lock().map_err(|_| "插件更新锁损坏")?;
+            if !updating.insert(id.to_string()) {
+                return Err("该插件正在更新，请等待当前任务结束".into());
+            }
+            UpdateLease {
+                updating: &self.updating,
+                id: id.to_string(),
+            }
+        };
+        let catalog = self.fetch_catalog().await?;
+        let entry = catalog
+            .plugins
+            .into_iter()
+            .find(|plugin| plugin.id == id)
+            .ok_or_else(|| format!("插件索引里没有这个插件：{id}"))?;
+        self.install_catalog_release(id, entry.latest).await
+    }
+
+    async fn install_catalog_release(
+        &self,
+        id: &str,
+        release: CatalogRelease,
+    ) -> Result<PluginInstallResult, String> {
+        if !release.min_app_version.is_empty()
+            && version_cmp(HOST_VERSION, &release.min_app_version) < 0
+        {
+            return Err(format!(
+                "这个插件需要文溯 {} 或更高；当前 {}",
+                release.min_app_version, HOST_VERSION
+            ));
+        }
+        if let Some(current) = read_plugin_version(&self.root.join(id)) {
+            if version_cmp(&release.version, &current) <= 0 {
+                return Err(format!("当前已是 {current}，索引没有更高版本"));
+            }
+        }
+        let client = update_client()?;
+        let temp = self
+            .root
+            .join(format!(".catalog-{}.zip", uuid::Uuid::new_v4().simple()));
+        if let Err(error) =
+            download_verified_zip(&client, &release.zip, &release.sha256, &temp).await
+        {
+            let _ = fs::remove_file(&temp);
+            return Err(error);
+        }
+        let actual_size = fs::metadata(&temp).map(|meta| meta.len()).unwrap_or(0);
+        if release.size > 0 && actual_size != release.size {
+            let _ = fs::remove_file(&temp);
+            return Err(format!(
+                "插件包大小与索引不一致：期望 {} 字节，实际 {} 字节",
+                release.size, actual_size
+            ));
+        }
+        if let Err(error) = crate::plugin_signing::verify_release_signature(
+            id,
+            &release.version,
+            &release.sha256,
+            &release.min_app_version,
+            release.signature.as_ref(),
+        ) {
+            let _ = fs::remove_file(&temp);
+            return Err(error);
+        }
+        let signature_key_id = release
+            .signature
+            .as_ref()
+            .map(|signature| signature.key_id.as_str())
+            .unwrap_or_default();
+        let result = match read_zip_manifest_identity(&temp) {
+            Ok((zip_id, _)) if zip_id != id => {
+                Err(format!("插件包 ID/版本与索引不匹配：{zip_id} != {id}"))
+            }
+            Ok((_, zip_version)) if zip_version != release.version => Err(format!(
+                "插件包 ID/版本与索引不匹配：{zip_version} != {}",
+                release.version
+            )),
+            Ok(_) => {
+                self.install_zip_with_provenance(&temp, false, "catalog", signature_key_id, true)
+            }
+            Err(error) => Err(error),
+        };
+        let _ = fs::remove_file(&temp);
+        result
     }
 
     async fn install_registry_entry(
@@ -884,22 +1337,19 @@ impl PluginManager {
         let temp = self
             .root
             .join(format!(".update-{}.zip", uuid::Uuid::new_v4().simple()));
-        if let Err(error) =
-            download_verified_zip(&client, &entry.zip, &entry.sha256, &temp).await
-        {
+        if let Err(error) = download_verified_zip(&client, &entry.zip, &entry.sha256, &temp).await {
             let _ = fs::remove_file(&temp);
             return Err(error);
         }
         let result = match read_zip_manifest_identity(&temp) {
-            Ok((zip_id, _)) if zip_id != info.id => Err(format!(
-                "插件包 ID 与更新源不匹配：{zip_id} != {}",
-                info.id
-            )),
+            Ok((zip_id, _)) if zip_id != info.id => {
+                Err(format!("插件包 ID 与更新源不匹配：{zip_id} != {}", info.id))
+            }
             Ok((_, zip_version)) if zip_version != entry.version => Err(format!(
                 "插件包版本与更新源不匹配：{zip_version} != {}",
                 entry.version
             )),
-            Ok(_) => self.install_zip(&temp, false),
+            Ok(_) => self.install_zip_with_provenance(&temp, false, "registry", "", false),
             Err(error) => Err(error),
         };
         let _ = fs::remove_file(&temp);
@@ -942,6 +1392,7 @@ impl PluginManager {
         if fs::rename(&swap, &previous).is_err() {
             let _ = fs::remove_dir_all(&swap);
         }
+        self.set_install_provenance(id, "rollback", "", false)?;
         self.find_info(id)
     }
 
@@ -1006,7 +1457,8 @@ impl PluginManager {
         validate_id(id)?;
         let path = self.root.join(id).join("plugin.json");
         let text = fs::read_to_string(path).map_err(|_| "插件不存在".to_string())?;
-        let manifest: PluginManifest = serde_json::from_str(&text).map_err(|error| error.to_string())?;
+        let manifest: PluginManifest =
+            serde_json::from_str(&text).map_err(|error| error.to_string())?;
         let info = info_from_manifest(&manifest, &self.root.join(id));
         if !info.error.is_empty() {
             return Err(info.error);
@@ -1015,6 +1467,10 @@ impl PluginManager {
     }
 
     fn ensure_storage_access(&self, id: &str) -> Result<(), String> {
+        self.ensure_permission(id, "storage:readwrite")
+    }
+
+    pub fn ensure_permission(&self, id: &str, permission: &str) -> Result<(), String> {
         self.load_manifest(id)?;
         let info = self.find_info(id)?;
         if !info.error.is_empty() {
@@ -1026,9 +1482,9 @@ impl PluginManager {
         if !info
             .granted_permissions
             .iter()
-            .any(|permission| permission == "storage:readwrite")
+            .any(|granted| granted == permission)
         {
-            return Err("插件没有获得 storage:readwrite 权限".into());
+            return Err(format!("插件没有获得 {permission} 权限"));
         }
         Ok(())
     }
@@ -1056,7 +1512,8 @@ impl PluginManager {
         if meta.len() > MAX_STORAGE_FILE_BYTES {
             return Err("插件存储文件过大".into());
         }
-        let text = fs::read_to_string(&path).map_err(|error| format!("读取插件存储失败：{error}"))?;
+        let text =
+            fs::read_to_string(&path).map_err(|error| format!("读取插件存储失败：{error}"))?;
         let stored: BTreeMap<String, String> =
             serde_json::from_str(&text).map_err(|_| "插件存储文件损坏".to_string())?;
         for (key, value) in &stored {
@@ -1073,9 +1530,12 @@ impl PluginManager {
 
     fn write_storage(&self, id: &str, stored: &BTreeMap<String, String>) -> Result<(), String> {
         let path = self.storage_path(id)?;
-        let parent = path.parent().ok_or_else(|| "插件存储路径无效".to_string())?;
+        let parent = path
+            .parent()
+            .ok_or_else(|| "插件存储路径无效".to_string())?;
         fs::create_dir_all(parent).map_err(|error| format!("创建插件存储目录失败：{error}"))?;
-        let bytes = serde_json::to_vec(stored).map_err(|error| format!("序列化插件存储失败：{error}"))?;
+        let bytes =
+            serde_json::to_vec(stored).map_err(|error| format!("序列化插件存储失败：{error}"))?;
         if bytes.len() as u64 > MAX_STORAGE_FILE_BYTES {
             return Err("插件存储文件过大".into());
         }
@@ -1090,15 +1550,15 @@ impl PluginManager {
 }
 
 fn storage_bytes(stored: &BTreeMap<String, String>) -> usize {
-    stored.iter().map(|(key, value)| key.len() + value.len()).sum()
+    stored
+        .iter()
+        .map(|(key, value)| key.len() + value.len())
+        .sum()
 }
 
 fn validate_storage_key(key: &str) -> Result<(), String> {
     if key.is_empty() || key.len() > MAX_STORAGE_KEY_BYTES {
-        return Err(format!(
-            "存储 key 必须是 1–{} 字节",
-            MAX_STORAGE_KEY_BYTES
-        ));
+        return Err(format!("存储 key 必须是 1–{} 字节", MAX_STORAGE_KEY_BYTES));
     }
     Ok(())
 }
@@ -1148,6 +1608,9 @@ fn info_from_manifest(manifest: &PluginManifest, dir: &Path) -> PluginInfo {
         previous_version: String::new(),
         size_bytes: path_size(dir),
         storage_bytes: 0,
+        install_source: String::new(),
+        signature_key_id: String::new(),
+        signature_verified: false,
         error,
         path: dir.to_string_lossy().to_string(),
     }
@@ -1228,8 +1691,11 @@ fn validate_manifest(manifest: &PluginManifest) -> String {
     {
         return "main 必须是插件目录下的单个 .js 文件".into();
     }
+    if manifest.permissions.len() > MAX_PERMISSIONS {
+        return format!("permissions 最多 {MAX_PERMISSIONS} 项");
+    }
     for permission in &manifest.permissions {
-        if !ALLOWED_PERMISSIONS.contains(&permission.as_str()) {
+        if !is_allowed_permission(permission) {
             return format!("不支持的权限：{permission}");
         }
     }
@@ -1311,7 +1777,10 @@ fn validate_manifest(manifest: &PluginManifest) -> String {
         if !setting_keys.insert(setting.key.clone()) {
             return format!("setting key 重复：{}", setting.key);
         }
-        if !matches!(setting.kind.as_str(), "boolean" | "text" | "select" | "number") {
+        if !matches!(
+            setting.kind.as_str(),
+            "boolean" | "text" | "select" | "number"
+        ) {
             return format!("setting「{}」的 type 不支持：{}", setting.key, setting.kind);
         }
         if !setting.default.is_null() && !setting_type_matches(&setting.kind, &setting.default) {
@@ -1319,11 +1788,17 @@ fn validate_manifest(manifest: &PluginManifest) -> String {
         }
         if !setting.option_labels.is_empty() {
             if setting.kind != "select" {
-                return format!("setting「{}」只有 select 可以使用 optionLabels", setting.key);
+                return format!(
+                    "setting「{}」只有 select 可以使用 optionLabels",
+                    setting.key
+                );
             }
             for key in setting.option_labels.keys() {
                 if !setting.options.contains(key) {
-                    return format!("setting「{}」的 optionLabel 没有对应选项：{key}", setting.key);
+                    return format!(
+                        "setting「{}」的 optionLabel 没有对应选项：{key}",
+                        setting.key
+                    );
                 }
             }
         }
@@ -1349,12 +1824,18 @@ fn validate_manifest(manifest: &PluginManifest) -> String {
             );
         }
         if !valid_panel_url(&panel.url) {
-            return format!("panel「{}」的 url 必须是不带未知占位符的 https 地址", panel.id);
+            return format!(
+                "panel「{}」的 url 必须是不带未知占位符的 https 地址",
+                panel.id
+            );
         }
         if !panel.local.is_empty()
             && (panel.local.starts_with('/')
                 || panel.local.contains('\\')
-                || panel.local.split('/').any(|part| part == ".." || part == "."))
+                || panel
+                    .local
+                    .split('/')
+                    .any(|part| part == ".." || part == "."))
         {
             return format!("panel「{}」的 local 必须是 site/ 下的相对路径", panel.id);
         }
@@ -1459,7 +1940,10 @@ fn validate_settings(schema: &[PluginSetting], values: &Value) -> Result<(), Str
         }
         if setting.kind == "select"
             && !setting.options.is_empty()
-            && value.as_str().map(|text| setting.options.iter().any(|option| option == text)) != Some(true)
+            && value
+                .as_str()
+                .map(|text| setting.options.iter().any(|option| option == text))
+                != Some(true)
         {
             return Err(format!("设置「{key}」不在可选值里"));
         }
@@ -1502,7 +1986,9 @@ fn validate_id(id: &str) -> Result<(), String> {
     if !first.is_ascii_lowercase() && !first.is_ascii_digit() {
         return Err("插件 id 必须以小写字母或数字开头".into());
     }
-    if !chars.all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || matches!(ch, '.' | '_' | '-')) {
+    if !chars
+        .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || matches!(ch, '.' | '_' | '-'))
+    {
         return Err("插件 id 只能包含小写字母、数字、. _ -".into());
     }
     Ok(())
@@ -1518,7 +2004,10 @@ fn valid_key(value: &str) -> bool {
 
 fn valid_version(value: &str) -> bool {
     let parts: Vec<&str> = value.split('.').collect();
-    parts.len() == 3 && parts.iter().all(|part| !part.is_empty() && part.chars().all(|ch| ch.is_ascii_digit()))
+    parts.len() == 3
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && part.chars().all(|ch| ch.is_ascii_digit()))
 }
 
 fn valid_https_url(value: &str, max: usize) -> bool {
@@ -1563,15 +2052,16 @@ fn verify_zip_checksum(path: &Path) -> Result<(), String> {
     if !sidecar.exists() {
         return Ok(());
     }
-    let metadata = fs::metadata(&sidecar).map_err(|error| format!("读取 SHA256 文件失败：{error}"))?;
+    let metadata =
+        fs::metadata(&sidecar).map_err(|error| format!("读取 SHA256 文件失败：{error}"))?;
     if !metadata.is_file() {
         return Err("SHA256 校验路径不是普通文件".into());
     }
     if metadata.len() > MAX_CHECKSUM_BYTES {
         return Err(format!("SHA256 文件超过 {} KiB", MAX_CHECKSUM_BYTES / 1024));
     }
-    let text = fs::read_to_string(&sidecar)
-        .map_err(|error| format!("读取 SHA256 文件失败：{error}"))?;
+    let text =
+        fs::read_to_string(&sidecar).map_err(|error| format!("读取 SHA256 文件失败：{error}"))?;
     let expected = text
         .split_whitespace()
         .find(|token| valid_sha256(token))
@@ -1614,7 +2104,11 @@ fn validate_zip_entry(name: &str, is_dir: bool, mode: Option<u32>) -> Result<(),
     if name.contains('\\') {
         return Err(format!("ZIP 条目不能使用反斜杠：{name}"));
     }
-    let trimmed = if is_dir { name.trim_end_matches('/') } else { name };
+    let trimmed = if is_dir {
+        name.trim_end_matches('/')
+    } else {
+        name
+    };
     if trimmed.is_empty() {
         return Err("ZIP 条目名为空".into());
     }
@@ -1679,8 +2173,8 @@ async fn check_plugin_update(client: &reqwest::Client, info: &PluginInfo) -> Plu
     status.latest_version = entry.version.clone();
     status.update_available = version_cmp(&entry.version, &info.version) > 0;
     status.min_app_version = entry.min_app_version.clone();
-    status.compatible = entry.min_app_version.is_empty()
-        || version_cmp(HOST_VERSION, &entry.min_app_version) >= 0;
+    status.compatible =
+        entry.min_app_version.is_empty() || version_cmp(HOST_VERSION, &entry.min_app_version) >= 0;
     status.zip = entry.zip;
     status.sha256 = entry.sha256;
     status
@@ -1704,13 +2198,295 @@ async fn fetch_registry_entry(
     select_registry_entry(value, &info.id)
 }
 
+fn catalog_url() -> Result<String, String> {
+    let value = if cfg!(debug_assertions) {
+        std::env::var("WENSU_CATALOG_URL")
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| DEFAULT_CATALOG_URL.to_string())
+    } else {
+        DEFAULT_CATALOG_URL.to_string()
+    };
+    if valid_https_url(&value, 2000)
+        || (cfg!(debug_assertions)
+            && !value.chars().any(char::is_whitespace)
+            && reqwest::Url::parse(&value)
+                .ok()
+                .is_some_and(|url| is_loopback_http(&url) && url.port().is_some()))
+    {
+        Ok(value)
+    } else {
+        Err("插件索引地址必须是 https://".into())
+    }
+}
+
+fn catalog_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(CATALOG_TIMEOUT_SECS))
+        .user_agent(format!("Wensu/{}", HOST_VERSION))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.url().scheme() == "https"
+                || (cfg!(debug_assertions) && is_loopback_http(attempt.url()))
+            {
+                attempt.follow()
+            } else {
+                attempt.error(std::io::Error::new(
+                    std::io::ErrorKind::Other,
+                    "插件索引不允许重定向到非 HTTPS 地址",
+                ))
+            }
+        }))
+        .build()
+        .map_err(|error| format!("创建插件索引客户端失败：{error}"))
+}
+
+async fn fetch_catalog_from(client: &reqwest::Client, url: &str) -> Result<PluginCatalog, String> {
+    let response = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|error| format!("无法连接插件市场：{error}"))?;
+    if !response.status().is_success() {
+        return Err(format!("插件市场返回 HTTP {}", response.status().as_u16()));
+    }
+    let bytes = read_catalog_body(response).await?;
+    let signature = fetch_catalog_signature(client, url).await?;
+    let verified = match signature {
+        Some(signature) => {
+            crate::plugin_signing::verify_catalog_signature(&bytes, &signature)?;
+            true
+        }
+        None if cfg!(debug_assertions) => false,
+        None => {
+            return Err("插件索引缺少 catalog.json.sig；发布构建要求索引签名".into());
+        }
+    };
+    let mut catalog = parse_catalog_bytes(&bytes, verified)?;
+    catalog.host_version = HOST_VERSION.to_string();
+    Ok(catalog)
+}
+
+#[cfg(test)]
+fn parse_catalog(text: &str) -> Result<PluginCatalog, String> {
+    parse_catalog_bytes(text.as_bytes(), false)
+}
+
+fn parse_catalog_bytes(bytes: &[u8], verified: bool) -> Result<PluginCatalog, String> {
+    let text = std::str::from_utf8(bytes).map_err(|_| "插件索引不是 UTF-8 文本")?;
+    let mut catalog: PluginCatalog =
+        serde_json::from_str(text).map_err(|error| format!("插件索引格式错误：{error}"))?;
+    // The payload cannot vouch for itself; only the caller's signature check
+    // can set this flag.
+    catalog.verified = verified;
+    validate_catalog(&catalog)?;
+    for plugin in &mut catalog.plugins {
+        match crate::plugin_signing::verify_release_signature(
+            &plugin.id,
+            &plugin.latest.version,
+            &plugin.latest.sha256,
+            &plugin.latest.min_app_version,
+            plugin.latest.signature.as_ref(),
+        ) {
+            Ok(()) => {
+                plugin.latest.signature_verified = true;
+                plugin.latest.signature_error.clear();
+            }
+            Err(error) => {
+                plugin.latest.signature_verified = false;
+                plugin.latest.signature_error = error;
+            }
+        }
+    }
+    Ok(catalog)
+}
+
+async fn fetch_catalog_signature(
+    client: &reqwest::Client,
+    catalog_url: &str,
+) -> Result<Option<PluginSignature>, String> {
+    let signature_url = catalog_signature_url(catalog_url)?;
+    let response = client
+        .get(signature_url)
+        .send()
+        .await
+        .map_err(|error| format!("无法连接插件索引签名：{error}"))?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    if !response.status().is_success() {
+        return Err(format!(
+            "插件索引签名返回 HTTP {}",
+            response.status().as_u16()
+        ));
+    }
+    let bytes = read_limited_body(response, MAX_CATALOG_SIGNATURE_BYTES, "插件索引签名").await?;
+    let signature: PluginSignature =
+        serde_json::from_slice(&bytes).map_err(|error| format!("插件索引签名格式错误：{error}"))?;
+    if !valid_key(&signature.key_id) || signature.value.is_empty() || signature.value.len() > 2048 {
+        return Err("插件索引签名格式不合法".into());
+    }
+    Ok(Some(signature))
+}
+
+fn catalog_signature_url(catalog_url: &str) -> Result<String, String> {
+    let mut url =
+        reqwest::Url::parse(catalog_url).map_err(|error| format!("插件索引地址不合法：{error}"))?;
+    let path = format!("{}.sig", url.path());
+    url.set_path(&path);
+    Ok(url.to_string())
+}
+
+fn validate_catalog(catalog: &PluginCatalog) -> Result<(), String> {
+    if catalog.schema_version != 1 {
+        return Err(format!(
+            "插件索引格式错误：不支持 schemaVersion {}",
+            catalog.schema_version
+        ));
+    }
+    if catalog.plugins.len() > MAX_CATALOG_PLUGINS {
+        return Err(format!("插件索引最多 {MAX_CATALOG_PLUGINS} 个插件"));
+    }
+    if catalog.generated_at.chars().count() > 40 {
+        return Err("插件索引 generatedAt 不合法".into());
+    }
+    let mut seen = BTreeSet::new();
+    for plugin in &catalog.plugins {
+        if !seen.insert(plugin.id.clone()) {
+            return Err(format!("插件索引包含重复 id：{}", plugin.id));
+        }
+        validate_catalog_entry(plugin)?;
+    }
+    Ok(())
+}
+
+fn validate_catalog_entry(plugin: &CatalogPlugin) -> Result<(), String> {
+    validate_id(&plugin.id)?;
+    if plugin.name.trim().is_empty() || plugin.name.chars().count() > 60 {
+        return Err(format!("插件 {} 的 name 必须是 1–60 个字符", plugin.id));
+    }
+    if plugin.summary.chars().count() > 200 || plugin.description.chars().count() > 4000 {
+        return Err(format!("插件 {} 的描述过长", plugin.id));
+    }
+    if plugin.author.chars().count() > 80 || plugin.license.chars().count() > 40 {
+        return Err(format!("插件 {} 的作者或许可证过长", plugin.id));
+    }
+    if !plugin.repository.is_empty() && !valid_https_url(&plugin.repository, 500) {
+        return Err(format!(
+            "插件 {} 的 repository 必须是 https:// 地址",
+            plugin.id
+        ));
+    }
+    if plugin.categories.len() > MAX_CATALOG_CATEGORIES {
+        return Err(format!(
+            "插件 {} 的分类最多 {MAX_CATALOG_CATEGORIES} 个",
+            plugin.id
+        ));
+    }
+    for category in &plugin.categories {
+        if category.trim().is_empty() || category.chars().count() > 40 {
+            return Err(format!("插件 {} 的分类名不合法", plugin.id));
+        }
+    }
+    if plugin.keywords.len() > MAX_CATALOG_KEYWORDS {
+        return Err(format!(
+            "插件 {} 的关键词最多 {MAX_CATALOG_KEYWORDS} 个",
+            plugin.id
+        ));
+    }
+    for keyword in &plugin.keywords {
+        if keyword.trim().is_empty() || keyword.chars().count() > 40 {
+            return Err(format!("插件 {} 的关键词不合法", plugin.id));
+        }
+    }
+    let release = &plugin.latest;
+    if !valid_version(&release.version) {
+        return Err(format!("插件 {} 的版本必须是 x.y.z", plugin.id));
+    }
+    if !release.min_app_version.is_empty() && !valid_version(&release.min_app_version) {
+        return Err(format!("插件 {} 的 minAppVersion 必须是 x.y.z", plugin.id));
+    }
+    if !allowed_update_zip_url(&release.zip) {
+        return Err(format!("插件 {} 的 zip 必须是 https:// 地址", plugin.id));
+    }
+    if !valid_sha256(&release.sha256) {
+        return Err(format!("插件 {} 的 sha256 必须是 64 位十六进制", plugin.id));
+    }
+    if release.size == 0 || release.size > MAX_UPDATE_ZIP_BYTES {
+        return Err(format!("插件 {} 的 size 不合法", plugin.id));
+    }
+    if release.published_at.chars().count() > 40 || release.changelog.chars().count() > 4000 {
+        return Err(format!("插件 {} 的发布信息过长", plugin.id));
+    }
+    for permission in &release.permissions {
+        if !is_allowed_permission(permission) {
+            return Err(format!(
+                "插件 {} 声明了不支持的权限：{permission}",
+                plugin.id
+            ));
+        }
+    }
+    for capability in &release.capabilities {
+        if !CAPABILITIES.iter().any(|(name, _)| *name == capability) {
+            return Err(format!("插件 {} 声明了未知能力：{capability}", plugin.id));
+        }
+    }
+    if release.screenshots.len() > MAX_CATALOG_SCREENSHOTS {
+        return Err(format!(
+            "插件 {} 的截图最多 {MAX_CATALOG_SCREENSHOTS} 个",
+            plugin.id
+        ));
+    }
+    for screenshot in &release.screenshots {
+        if !valid_https_url(screenshot, 2000) {
+            return Err(format!("插件 {} 的截图必须是 https:// 地址", plugin.id));
+        }
+    }
+    if let Some(signature) = &release.signature {
+        if !valid_key(&signature.key_id)
+            || signature.value.is_empty()
+            || signature.value.len() > 2048
+        {
+            return Err(format!("插件 {} 的签名格式不合法", plugin.id));
+        }
+    }
+    Ok(())
+}
+
+async fn read_catalog_body(response: reqwest::Response) -> Result<Vec<u8>, String> {
+    read_limited_body(response, MAX_CATALOG_BYTES, "插件索引").await
+}
+
+async fn read_limited_body(
+    response: reqwest::Response,
+    max_bytes: usize,
+    label: &str,
+) -> Result<Vec<u8>, String> {
+    if response
+        .content_length()
+        .is_some_and(|length| length > max_bytes as u64)
+    {
+        return Err(format!("{label}超过 {} KiB", max_bytes / 1024));
+    }
+    let mut body = Vec::new();
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|error| format!("读取{label}失败：{error}"))?;
+        if body.len() + chunk.len() > max_bytes {
+            return Err(format!("{label}超过 {} KiB", max_bytes / 1024));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
 fn update_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .timeout(Duration::from_secs(UPDATE_DOWNLOAD_TIMEOUT_SECS))
         .user_agent(format!("Wensu/{}", HOST_VERSION))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.url().scheme() == "https"
-                || (cfg!(test) && is_loopback_http(attempt.url()))
+                || (cfg!(any(test, debug_assertions)) && is_loopback_http(attempt.url()))
             {
                 attempt.follow()
             } else {
@@ -1726,14 +2502,19 @@ fn update_client() -> Result<reqwest::Client, String> {
 
 fn is_loopback_http(url: &reqwest::Url) -> bool {
     url.scheme() == "http"
-        && matches!(url.host_str(), Some("127.0.0.1") | Some("localhost") | Some("::1"))
+        && matches!(
+            url.host_str(),
+            Some("127.0.0.1") | Some("localhost") | Some("::1")
+        )
 }
 
 fn allowed_update_zip_url(value: &str) -> bool {
     valid_https_url(value, 2000)
-        || (cfg!(test)
-            && value.starts_with("http://127.0.0.1:")
-            && !value.chars().any(char::is_whitespace))
+        || (cfg!(any(test, debug_assertions))
+            && !value.chars().any(char::is_whitespace)
+            && reqwest::Url::parse(value)
+                .ok()
+                .is_some_and(|url| is_loopback_http(&url) && url.port().is_some()))
 }
 
 /// Streams the archive to `destination`, hashing as it writes. A size cap is
@@ -1857,8 +2638,8 @@ fn read_zip_manifest_identity(path: &Path) -> Result<(String, String), String> {
             MAX_MANIFEST_BYTES / 1024
         ));
     }
-    let manifest: PluginManifest = serde_json::from_str(&text)
-        .map_err(|error| format!("plugin.json 解析失败：{error}"))?;
+    let manifest: PluginManifest =
+        serde_json::from_str(&text).map_err(|error| format!("plugin.json 解析失败：{error}"))?;
     Ok((manifest.id, manifest.version))
 }
 
@@ -2045,9 +2826,56 @@ mod tests {
     }
 
     fn temp_root() -> PathBuf {
-        let root = std::env::temp_dir().join(format!("yebian-plugins-{}", uuid::Uuid::new_v4().simple()));
+        let root =
+            std::env::temp_dir().join(format!("yebian-plugins-{}", uuid::Uuid::new_v4().simple()));
         fs::create_dir_all(&root).unwrap();
         root
+    }
+
+    #[test]
+    fn capability_audit_keeps_a_bounded_newest_first_ring() {
+        let root = temp_root();
+        let manager = PluginManager::open(root.clone());
+        for index in 0..(AUDIT_HISTORY_LEN + 5) {
+            manager
+                .record_audit(PluginAuditInput {
+                    plugin_id: if index % 2 == 0 {
+                        "test.audit-a".into()
+                    } else {
+                        "test.audit-b".into()
+                    },
+                    capability: "git.read".into(),
+                    method: format!("method-{index}"),
+                    duration_ms: index as u64,
+                    ok: index % 3 != 0,
+                    error: if index % 3 == 0 {
+                        "failed".into()
+                    } else {
+                        String::new()
+                    },
+                })
+                .unwrap();
+        }
+        let recent = manager.audit_recent(None, Some(AUDIT_HISTORY_LEN));
+        assert_eq!(recent.len(), AUDIT_HISTORY_LEN);
+        assert_eq!(recent[0].method, format!("method-{}", AUDIT_HISTORY_LEN + 4));
+        assert_eq!(
+            recent.last().map(|event| event.method.as_str()),
+            Some("method-5")
+        );
+        assert!(recent.iter().all(|event| event.capability == "git.read"));
+
+        let filtered = manager.audit_recent(Some("test.audit-a"), Some(3));
+        assert_eq!(filtered.len(), 3);
+        assert!(filtered.iter().all(|event| event.plugin_id == "test.audit-a"));
+        assert_eq!(filtered[0].method, format!("method-{}", AUDIT_HISTORY_LEN + 4));
+
+        manager.clear_audit(Some("test.audit-a"));
+        assert!(manager.audit_recent(Some("test.audit-a"), None).is_empty());
+        assert!(!manager.audit_recent(Some("test.audit-b"), None).is_empty());
+        manager.clear_audit(None);
+        assert!(manager.audit_recent(None, None).is_empty());
+        let _ = fs::remove_dir_all(root);
     }
 
     fn plugin(root: &Path, id: &str, permissions: &str) {
@@ -2068,7 +2896,11 @@ mod tests {
             ),
         )
         .unwrap();
-        fs::write(dir.join("main.js"), "margin.commands.run = async () => ({ message: 'ok' })").unwrap();
+        fs::write(
+            dir.join("main.js"),
+            "margin.commands.run = async () => ({ message: 'ok' })",
+        )
+        .unwrap();
     }
 
     #[test]
@@ -2080,9 +2912,16 @@ mod tests {
         assert_eq!(list.len(), 1);
         assert!(list[0].error.is_empty());
         assert!(manager.set_enabled("test.plugin", true, vec![]).is_err());
-        let enabled = manager.set_enabled("test.plugin", true, vec!["notes:read".into()]).unwrap();
+        let enabled = manager
+            .set_enabled("test.plugin", true, vec!["notes:read".into()])
+            .unwrap();
         assert!(enabled.enabled);
-        assert!(manager.source("test.plugin").unwrap().contains("margin.commands"));
+        assert!(
+            manager
+                .source("test.plugin")
+                .unwrap()
+                .contains("margin.commands")
+        );
         let _ = fs::remove_dir_all(root);
     }
 
@@ -2148,7 +2987,11 @@ mod tests {
     fn rejects_unsafe_metadata_links_and_paths() {
         let root = temp_root();
         let cases = [
-            ("test.http", r#""homepage":"http://example.com""#, "homepage"),
+            (
+                "test.http",
+                r#""homepage":"http://example.com""#,
+                "homepage",
+            ),
             ("test.icon", r#""icon":"../icon.svg""#, "icon"),
             ("test.shot", r#""screenshots":["/abs.png"]"#, "screenshot"),
         ];
@@ -2178,7 +3021,11 @@ mod tests {
         let root = temp_root();
         plugin(&root, "test.plugin", "\"notes:read\"");
         let manager = PluginManager::open(root.clone());
-        assert!(manager.set_enabled("test.plugin", true, vec!["net:all".into()]).is_err());
+        assert!(
+            manager
+                .set_enabled("test.plugin", true, vec!["net:all".into()])
+                .is_err()
+        );
 
         let dir = root.join("bad.plugin");
         fs::create_dir_all(&dir).unwrap();
@@ -2194,6 +3041,49 @@ mod tests {
     }
 
     #[test]
+    fn network_permissions_are_domain_scoped_and_reject_local_hosts() {
+        for allowed in [
+            "network:api.example.com",
+            "network:*.example.com",
+            "network:*",
+            "notes:read:current",
+            "notes:read:all",
+        ] {
+            assert!(is_allowed_permission(allowed), "{allowed}");
+        }
+        for rejected in [
+            "network:",
+            "network:localhost",
+            "network:127.0.0.1",
+            "network:*.com",
+            "network:Example.com",
+            "network:https://example.com",
+            "network:api.example.com:443",
+            "network:api.example.com/path",
+            "network:example.local",
+            "network:*.example.local",
+            "network:api..example.com",
+            "network:-api.example.com",
+            "net:all",
+        ] {
+            assert!(!is_allowed_permission(rejected), "{rejected}");
+        }
+
+        let root = temp_root();
+        plugin(&root, "test.network", "\"network:api.example.com\"");
+        let manager = PluginManager::open(root.clone());
+        let list = manager.scan();
+        assert!(list[0].error.is_empty(), "{}", list[0].error);
+        assert!(manager
+            .set_enabled("test.network", true, vec!["network:api.example.com".into()])
+            .is_ok());
+        assert!(manager
+            .set_enabled("test.network", true, vec!["network:localhost".into()])
+            .is_err());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn browser_open_permission_is_granted_explicitly() {
         let root = temp_root();
         plugin(&root, "test.browser", "\"browser:open\"");
@@ -2203,9 +3093,11 @@ mod tests {
         let enabled = manager
             .set_enabled("test.browser", true, vec!["browser:open".into()])
             .unwrap();
-        assert!(enabled
-            .granted_permissions
-            .contains(&"browser:open".to_string()));
+        assert!(
+            enabled
+                .granted_permissions
+                .contains(&"browser:open".to_string())
+        );
         let _ = fs::remove_dir_all(root);
     }
 
@@ -2218,14 +3110,27 @@ mod tests {
         manager
             .set_enabled("test.storage", true, vec!["storage:readwrite".into()])
             .unwrap();
-        assert_eq!(manager.storage_get("test.storage", "bookmarks.v1").unwrap(), None);
+        assert_eq!(
+            manager.storage_get("test.storage", "bookmarks.v1").unwrap(),
+            None
+        );
         manager
-            .storage_set("test.storage", "bookmarks.v1", r#"[{"url":"https://example.com"}]"#)
+            .storage_set(
+                "test.storage",
+                "bookmarks.v1",
+                r#"[{"url":"https://example.com"}]"#,
+            )
             .unwrap();
         assert!(manager.storage_set("test.storage", "", "x").is_err());
-        assert!(manager
-            .storage_set("test.storage", "too-large", &"x".repeat(MAX_STORAGE_VALUE_BYTES + 1))
-            .is_err());
+        assert!(
+            manager
+                .storage_set(
+                    "test.storage",
+                    "too-large",
+                    &"x".repeat(MAX_STORAGE_VALUE_BYTES + 1)
+                )
+                .is_err()
+        );
         let storage_file = root.join(".storage").join("test.storage.json");
         assert!(storage_file.is_file());
         let info = manager
@@ -2239,7 +3144,10 @@ mod tests {
 
         let reopened = PluginManager::open(root.clone());
         assert_eq!(
-            reopened.storage_get("test.storage", "bookmarks.v1").unwrap().as_deref(),
+            reopened
+                .storage_get("test.storage", "bookmarks.v1")
+                .unwrap()
+                .as_deref(),
             Some(r#"[{"url":"https://example.com"}]"#)
         );
         let _ = fs::remove_dir_all(root);
@@ -2263,9 +3171,19 @@ mod tests {
         let manager = PluginManager::open(root.clone());
         let info = manager.scan().pop().unwrap();
         assert_eq!(info.settings_values["includeCode"], json!(true));
-        assert!(manager.save_settings("test.settings", json!({"includeCode":"yes"})).is_err());
-        assert!(manager.save_settings("test.settings", json!({"unknown":true})).is_err());
-        let saved = manager.save_settings("test.settings", json!({"includeCode":false})).unwrap();
+        assert!(
+            manager
+                .save_settings("test.settings", json!({"includeCode":"yes"}))
+                .is_err()
+        );
+        assert!(
+            manager
+                .save_settings("test.settings", json!({"unknown":true}))
+                .is_err()
+        );
+        let saved = manager
+            .save_settings("test.settings", json!({"includeCode":false}))
+            .unwrap();
         assert_eq!(saved.settings_values["includeCode"], json!(false));
         let _ = fs::remove_dir_all(root);
     }
@@ -2284,7 +3202,11 @@ mod tests {
 }"#,
         )
         .unwrap();
-        fs::write(dir.join("main.js"), "margin.commands.open = () => ({ panel: { id: 'view', params: {} } })").unwrap();
+        fs::write(
+            dir.join("main.js"),
+            "margin.commands.open = () => ({ panel: { id: 'view', params: {} } })",
+        )
+        .unwrap();
         let manager = PluginManager::open(root.clone());
         let list = manager.scan();
         assert!(list[0].error.is_empty(), "{}", list[0].error);
@@ -2306,13 +3228,22 @@ mod tests {
 
     #[test]
     fn site_entry_stays_inside_the_plugin_site() {
-        let root = std::env::temp_dir().join(format!("yebian-plugin-site-{}", uuid::Uuid::new_v4()));
+        let root =
+            std::env::temp_dir().join(format!("yebian-plugin-site-{}", uuid::Uuid::new_v4()));
         let site = root.join("jiangshan.atlas").join("site");
         fs::create_dir_all(&site).unwrap();
         fs::write(site.join("index.html"), "<html></html>").unwrap();
         let manager = PluginManager::open(root.clone());
-        assert!(manager.site_entry("jiangshan.atlas", "index.html").is_some());
-        assert!(manager.site_entry("jiangshan.atlas", "../plugin.json").is_none());
+        assert!(
+            manager
+                .site_entry("jiangshan.atlas", "index.html")
+                .is_some()
+        );
+        assert!(
+            manager
+                .site_entry("jiangshan.atlas", "../plugin.json")
+                .is_none()
+        );
         assert!(manager.site_entry("jiangshan.atlas", "C:\\x").is_none());
         assert!(manager.site_entry("other", "index.html").is_none());
         let _ = fs::remove_dir_all(root);
@@ -2326,9 +3257,16 @@ mod tests {
         assert!(first.iter().any(|item| item.id == "jiangshan.atlas"));
         fs::write(root.join("jiangshan.atlas/main.js"), "custom").unwrap();
         fs::create_dir_all(root.join("jiangshan.atlas/site")).unwrap();
-        fs::write(root.join("jiangshan.atlas/site/index.html"), "<html></html>").unwrap();
+        fs::write(
+            root.join("jiangshan.atlas/site/index.html"),
+            "<html></html>",
+        )
+        .unwrap();
         manager.install_examples().unwrap();
-        assert_eq!(fs::read_to_string(root.join("jiangshan.atlas/main.js")).unwrap(), "custom");
+        assert_eq!(
+            fs::read_to_string(root.join("jiangshan.atlas/main.js")).unwrap(),
+            "custom"
+        );
         let _ = fs::remove_dir_all(root);
     }
 
@@ -2338,21 +3276,33 @@ mod tests {
         let manager = PluginManager::open(root.clone());
         manager.install_examples().unwrap();
         fs::create_dir_all(root.join("jiangshan.atlas/site")).unwrap();
-        fs::write(root.join("jiangshan.atlas/site/index.html"), "<html></html>").unwrap();
+        fs::write(
+            root.join("jiangshan.atlas/site/index.html"),
+            "<html></html>",
+        )
+        .unwrap();
         let manifest_path = root.join("jiangshan.atlas/plugin.json");
-        let mut manifest: Value = serde_json::from_str(&fs::read_to_string(&manifest_path).unwrap()).unwrap();
+        let mut manifest: Value =
+            serde_json::from_str(&fs::read_to_string(&manifest_path).unwrap()).unwrap();
         manifest["version"] = json!("0.9.0");
         fs::write(&manifest_path, serde_json::to_string(&manifest).unwrap()).unwrap();
         fs::write(root.join("jiangshan.atlas/main.js"), "old").unwrap();
         manager
-            .set_enabled("jiangshan.atlas", true, vec!["notes:read".into()])
+            .set_enabled("jiangshan.atlas", true, vec!["notes:read:current".into()])
             .unwrap();
 
         let list = manager.install_examples().unwrap();
-        let atlas = list.iter().find(|item| item.id == "jiangshan.atlas").unwrap();
+        let atlas = list
+            .iter()
+            .find(|item| item.id == "jiangshan.atlas")
+            .unwrap();
         assert_ne!(atlas.version, "0.9.0");
         assert!(atlas.enabled);
-        assert!(fs::read_to_string(root.join("jiangshan.atlas/main.js")).unwrap().contains("margin.commands"));
+        assert!(
+            fs::read_to_string(root.join("jiangshan.atlas/main.js"))
+                .unwrap()
+                .contains("margin.commands")
+        );
         let _ = fs::remove_dir_all(root);
     }
 
@@ -2381,7 +3331,10 @@ mod tests {
         let main = format!("margin.commands.run = async () => ({{ message: '{marker}' }})");
         write_zip(
             path,
-            &[("plugin.json", manifest.as_str()), ("main.js", main.as_str())],
+            &[
+                ("plugin.json", manifest.as_str()),
+                ("main.js", main.as_str()),
+            ],
         );
     }
 
@@ -2406,8 +3359,18 @@ mod tests {
     fn panel_capabilities_must_be_known_and_declare_permissions() {
         let root = temp_root();
         let cases = [
-            ("test.missing", r#"["git.read","git.write"]"#, r#"["git:read"]"#, "git.write"),
-            ("test.unknown", r#"["git.read","nope.read"]"#, r#"["git:read"]"#, "未知能力"),
+            (
+                "test.missing",
+                r#"["git.read","git.write"]"#,
+                r#"["git:read"]"#,
+                "git.write",
+            ),
+            (
+                "test.unknown",
+                r#"["git.read","nope.read"]"#,
+                r#"["git:read"]"#,
+                "未知能力",
+            ),
         ];
         for (id, capabilities, permissions, expected) in cases {
             let dir = root.join(id);
@@ -2463,7 +3426,10 @@ mod tests {
             &zip_path,
             &[
                 ("test.zip/plugin.json", manifest),
-                ("test.zip/main.js", "margin.commands.run = () => ({ message: 'v2' })"),
+                (
+                    "test.zip/main.js",
+                    "margin.commands.run = () => ({ message: 'v2' })",
+                ),
                 ("test.zip/site/index.html", "<html></html>"),
             ],
         );
@@ -2473,7 +3439,15 @@ mod tests {
         assert_eq!(result.previous_version, "1.0.0");
         assert!(result.replaced);
         assert!(result.plugin.enabled);
-        assert!(result.plugin.granted_permissions.contains(&"notes:read".to_string()));
+        assert_eq!(result.plugin.install_source, "manual-zip");
+        assert_eq!(result.plugin.signature_key_id, "");
+        assert!(!result.plugin.signature_verified);
+        assert!(
+            result
+                .plugin
+                .granted_permissions
+                .contains(&"notes:read".to_string())
+        );
         assert!(manager.source("test.zip").unwrap().contains("v2"));
         assert!(root.join("test.zip/site/index.html").is_file());
         let _ = fs::remove_dir_all(root);
@@ -2539,9 +3513,11 @@ mod tests {
         assert!(error.contains("SHA256 校验失败"), "{error}");
         let current = manager.scan().pop().unwrap();
         assert_eq!(current.version, "1.0.0");
-        assert!(fs::read_to_string(root.join("test.zip/main.js"))
-            .unwrap()
-            .contains("'ok'"));
+        assert!(
+            fs::read_to_string(root.join("test.zip/main.js"))
+                .unwrap()
+                .contains("'ok'")
+        );
         let _ = fs::remove_dir_all(root);
     }
 
@@ -2648,6 +3624,9 @@ mod tests {
         assert_eq!(rolled.version, "1.0.0");
         assert_eq!(rolled.previous_version, "2.0.0");
         assert!(rolled.enabled);
+        assert_eq!(rolled.install_source, "rollback");
+        assert_eq!(rolled.signature_key_id, "");
+        assert!(!rolled.signature_verified);
         assert_eq!(rolled.granted_permissions, vec!["notes:read"]);
         assert_eq!(rolled.settings_values["mode"], "x");
         assert!(manager.source("test.zip").unwrap().contains("'ok'"));
@@ -2727,7 +3706,9 @@ mod tests {
             manager
                 .set_enabled(id, true, vec!["storage:readwrite".into()])
                 .unwrap();
-            manager.storage_set(id, "settings", "{\"kept\":true}").unwrap();
+            manager
+                .storage_set(id, "settings", "{\"kept\":true}")
+                .unwrap();
         }
         let keep = root.join(".storage").join("test.storage-keep.json");
         let clear = root.join(".storage").join("test.storage-clear.json");
@@ -2764,9 +3745,11 @@ mod tests {
         let current = manager.scan().pop().unwrap();
         assert_eq!(current.version, "2.0.0");
         assert_eq!(current.previous_version, "1.0.0");
-        assert!(fs::read_to_string(root.join("test.zip/main.js"))
-            .unwrap()
-            .contains("'v2'"));
+        assert!(
+            fs::read_to_string(root.join("test.zip/main.js"))
+                .unwrap()
+                .contains("'v2'")
+        );
         assert!(root.join(".previous-test.zip/plugin.json").is_file());
         let _ = fs::remove_dir_all(root);
     }
@@ -2817,11 +3800,26 @@ mod tests {
         }
 
         let cases = [
-            (json!({"id":"other","version":"1.1.0","zip":"https://example.com/a.zip","sha256":"a".repeat(64)}), "不匹配"),
-            (json!({"id":"test.update","version":"1.1","zip":"https://example.com/a.zip","sha256":"a".repeat(64)}), "version"),
-            (json!({"id":"test.update","version":"1.1.0","zip":"http://example.com/a.zip","sha256":"a".repeat(64)}), "https"),
-            (json!({"id":"test.update","version":"1.1.0","zip":"https://example.com/a.zip","sha256":"abc"}), "sha256"),
-            (json!({"id":"test.update","version":"1.1.0","zip":"https://example.com/a.zip","sha256":"a".repeat(64),"minAppVersion":"next"}), "minAppVersion"),
+            (
+                json!({"id":"other","version":"1.1.0","zip":"https://example.com/a.zip","sha256":"a".repeat(64)}),
+                "不匹配",
+            ),
+            (
+                json!({"id":"test.update","version":"1.1","zip":"https://example.com/a.zip","sha256":"a".repeat(64)}),
+                "version",
+            ),
+            (
+                json!({"id":"test.update","version":"1.1.0","zip":"http://example.com/a.zip","sha256":"a".repeat(64)}),
+                "https",
+            ),
+            (
+                json!({"id":"test.update","version":"1.1.0","zip":"https://example.com/a.zip","sha256":"abc"}),
+                "sha256",
+            ),
+            (
+                json!({"id":"test.update","version":"1.1.0","zip":"https://example.com/a.zip","sha256":"a".repeat(64),"minAppVersion":"next"}),
+                "minAppVersion",
+            ),
         ];
         for (value, expected) in cases {
             let error = select_registry_entry(value, "test.update").unwrap_err();
@@ -2831,7 +3829,7 @@ mod tests {
 
     #[tokio::test]
     async fn update_check_reads_registry_and_reports_failures_per_plugin() {
-        use axum::{routing::get, Json, Router};
+        use axum::{Json, Router, routing::get};
 
         async fn latest() -> Json<Value> {
             Json(json!({
@@ -2904,7 +3902,7 @@ mod tests {
 
     #[tokio::test]
     async fn registry_update_downloads_verifies_and_preserves_user_state() {
-        use axum::{routing::get, Router};
+        use axum::{Router, routing::get};
 
         let root = temp_root();
         let id = "test.registry-update";
@@ -2929,9 +3927,7 @@ mod tests {
         manager
             .set_enabled(id, true, vec!["notes:read".into()])
             .unwrap();
-        manager
-            .save_settings(id, json!({"threshold": 7}))
-            .unwrap();
+        manager.save_settings(id, json!({"threshold": 7})).unwrap();
 
         let zip_path = root.join("v2.zip");
         write_registry_update_zip(&zip_path, id, "1.1.0", "v2");
@@ -2963,11 +3959,16 @@ mod tests {
         assert_eq!(result.previous_version, "1.0.0");
         assert_eq!(result.plugin.version, "1.1.0");
         assert!(result.plugin.enabled);
+        assert_eq!(result.plugin.install_source, "registry");
+        assert_eq!(result.plugin.signature_key_id, "");
+        assert!(!result.plugin.signature_verified);
         assert_eq!(result.plugin.granted_permissions, vec!["notes:read"]);
         assert_eq!(result.plugin.settings_values["threshold"], json!(7));
-        assert!(fs::read_to_string(root.join(id).join("main.js"))
-            .unwrap()
-            .contains("v2"));
+        assert!(
+            fs::read_to_string(root.join(id).join("main.js"))
+                .unwrap()
+                .contains("v2")
+        );
         assert_eq!(
             read_plugin_version(&previous_plugin_dir(&root, id)).unwrap(),
             "1.0.0"
@@ -2984,15 +3985,17 @@ mod tests {
         assert_eq!(rolled.version, "1.0.0");
         assert!(rolled.enabled);
         assert_eq!(rolled.settings_values["threshold"], json!(7));
-        assert!(fs::read_to_string(root.join(id).join("main.js"))
-            .unwrap()
-            .contains("v1"));
+        assert!(
+            fs::read_to_string(root.join(id).join("main.js"))
+                .unwrap()
+                .contains("v1")
+        );
         let _ = fs::remove_dir_all(root);
     }
 
     #[tokio::test]
     async fn registry_update_failures_leave_current_version_untouched() {
-        use axum::{http::StatusCode, routing::get, Router};
+        use axum::{Router, http::StatusCode, routing::get};
 
         let root = temp_root();
         let id = "test.registry-failure";
@@ -3026,10 +4029,7 @@ mod tests {
                     async move { bytes }
                 }),
             )
-            .route(
-                "/missing.zip",
-                get(|| async { StatusCode::NOT_FOUND }),
-            );
+            .route("/missing.zip", get(|| async { StatusCode::NOT_FOUND }));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move {
@@ -3074,20 +4074,18 @@ mod tests {
         let mismatched = manager
             .install_registry_entry(
                 &info,
-                make_entry(
-                    "1.2.0",
-                    sha,
-                    format!("http://{address}/update.zip"),
-                ),
+                make_entry("1.2.0", sha, format!("http://{address}/update.zip")),
             )
             .await
             .unwrap_err();
         assert!(mismatched.contains("版本与更新源不匹配"), "{mismatched}");
 
         assert_eq!(manager.find_info(id).unwrap().version, "1.0.0");
-        assert!(fs::read_to_string(root.join(id).join("main.js"))
-            .unwrap()
-            .contains("v1"));
+        assert!(
+            fs::read_to_string(root.join(id).join("main.js"))
+                .unwrap()
+                .contains("v1")
+        );
         assert!(!previous_plugin_dir(&root, id).exists());
         let leftovers: Vec<String> = fs::read_dir(&root)
             .unwrap()
@@ -3112,7 +4110,11 @@ mod tests {
             ),
         )
         .unwrap();
-        fs::write(dir.join("main.js"), "margin.commands.run = async () => ({})").unwrap();
+        fs::write(
+            dir.join("main.js"),
+            "margin.commands.run = async () => ({})",
+        )
+        .unwrap();
         let manager = PluginManager::open(root.clone());
         let info = manager.find_info(id).unwrap();
         let make_entry = |version: &str, min_app: &str, zip: &str| PluginRegistryEntry {
@@ -3151,6 +4153,448 @@ mod tests {
         assert!(insecure.contains("https"), "{insecure}");
 
         assert_eq!(manager.find_info(id).unwrap().version, "1.0.0");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    fn catalog_plugin_value(id: &str, version: &str, zip: &str, sha: &str, size: u64) -> Value {
+        json!({
+            "id": id,
+            "name": "索引插件",
+            "summary": "摘要",
+            "description": "描述",
+            "author": "yebian",
+            "license": "MIT",
+            "repository": "https://github.com/bomu1121/wensu-plugins",
+            "categories": ["developer"],
+            "keywords": ["test"],
+            "latest": {
+                "version": version,
+                "minAppVersion": "",
+                "zip": zip,
+                "sha256": sha,
+                "size": size,
+                "publishedAt": "2026-12-10T08:00:00Z",
+                "permissions": ["notes:read"],
+                "capabilities": [],
+                "changelog": "测试更新",
+                "screenshots": [],
+                "signature": null
+            }
+        })
+    }
+
+    fn catalog_text(plugins: Vec<Value>) -> String {
+        json!({
+            "schemaVersion": 1,
+            "generatedAt": "2026-12-10T09:00:00Z",
+            "plugins": plugins
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn catalog_rejects_duplicate_ids_and_unsupported_schema() {
+        let sha = "a".repeat(64);
+        let duplicate = catalog_text(vec![
+            catalog_plugin_value("test.dup", "1.0.0", "https://example.com/a.zip", &sha, 10),
+            catalog_plugin_value("test.dup", "1.0.1", "https://example.com/b.zip", &sha, 10),
+        ]);
+        assert!(parse_catalog(&duplicate).unwrap_err().contains("重复 id"));
+
+        let unsupported = json!({
+            "schemaVersion": 2,
+            "generatedAt": "2026-12-10T09:00:00Z",
+            "plugins": []
+        })
+        .to_string();
+        assert!(
+            parse_catalog(&unsupported)
+                .unwrap_err()
+                .contains("schemaVersion")
+        );
+    }
+
+    #[test]
+    fn catalog_rejects_unsafe_or_unknown_release_fields() {
+        let sha = "a".repeat(64);
+        let cases = [
+            ("permissions", json!(["root:everything"]), "不支持的权限"),
+            ("capabilities", json!(["nope.read"]), "未知能力"),
+            ("sha256", json!("abc"), "sha256"),
+            ("zip", json!("http://example.com/plugin.zip"), "https"),
+            ("repository", json!("http://example.com/repo"), "repository"),
+        ];
+        for (field, value, expected) in cases {
+            let mut plugin = catalog_plugin_value(
+                "test.bad",
+                "1.0.0",
+                "https://example.com/plugin.zip",
+                &sha,
+                10,
+            );
+            if matches!(field, "permissions" | "capabilities" | "sha256" | "zip") {
+                plugin["latest"][field] = value;
+            } else {
+                plugin[field] = value;
+            }
+            let error = parse_catalog(&catalog_text(vec![plugin])).unwrap_err();
+            assert!(error.contains(expected), "{field}: {error}");
+        }
+    }
+
+    #[tokio::test]
+    async fn catalog_fetch_parses_entries_and_never_trusts_self_reported_verification() {
+        use axum::{Router, routing::get};
+
+        let sha = "a".repeat(64);
+        let body = json!({
+            "schemaVersion": 1,
+            "generatedAt": "2026-12-10T09:00:00Z",
+            "verified": true,
+            "plugins": [{
+                "id": "test.market",
+                "name": "索引插件",
+                "latest": {
+                    "version": "1.2.3",
+                    "zip": "https://example.com/plugin.zip",
+                    "sha256": sha,
+                    "size": 42,
+                    "signatureVerified": true
+                }
+            }]
+        })
+        .to_string();
+        let app = Router::new().route(
+            "/catalog.json",
+            get(move || {
+                let body = body.clone();
+                async move { body }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let client = catalog_client().unwrap();
+        let catalog = fetch_catalog_from(&client, &format!("http://{address}/catalog.json"))
+            .await
+            .unwrap();
+        assert_eq!(catalog.schema_version, 1);
+        assert!(
+            !catalog.verified,
+            "self-reported verification must be ignored"
+        );
+        assert_eq!(catalog.host_version, HOST_VERSION);
+        assert_eq!(catalog.plugins[0].id, "test.market");
+        assert_eq!(catalog.plugins[0].latest.size, 42);
+        assert!(!catalog.plugins[0].latest.signature_verified);
+    }
+
+    #[tokio::test]
+    async fn catalog_fetch_verifies_index_and_release_signatures() {
+        use axum::{Router, routing::get};
+
+        let sha = "a".repeat(64);
+        let mut plugin = catalog_plugin_value(
+            "test.market",
+            "1.2.3",
+            "https://example.com/plugin.zip",
+            &sha,
+            42,
+        );
+        plugin["latest"]["signature"] = serde_json::to_value(
+            crate::plugin_signing::test_release_signature("test.market", "1.2.3", &sha, ""),
+        )
+        .unwrap();
+        let body = catalog_text(vec![plugin]);
+        let signature = crate::plugin_signing::test_catalog_signature(body.as_bytes());
+        let signature_body = serde_json::to_string(&signature).unwrap();
+        let app = Router::new()
+            .route(
+                "/catalog.json",
+                get(move || {
+                    let body = body.clone();
+                    async move { body }
+                }),
+            )
+            .route(
+                "/catalog.json.sig",
+                get(move || {
+                    let signature_body = signature_body.clone();
+                    async move { signature_body }
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let client = catalog_client().unwrap();
+        let catalog = fetch_catalog_from(&client, &format!("http://{address}/catalog.json"))
+            .await
+            .unwrap();
+        assert!(catalog.verified);
+        assert!(catalog.plugins[0].latest.signature_verified);
+        assert!(catalog.plugins[0].latest.signature_error.is_empty());
+    }
+
+    #[tokio::test]
+    async fn catalog_fetch_rejects_tampered_index_bytes() {
+        use axum::{Router, routing::get};
+
+        let body = catalog_text(Vec::new());
+        let signature = crate::plugin_signing::test_catalog_signature(body.as_bytes());
+        let signature_body = serde_json::to_string(&signature).unwrap();
+        let tampered_body = format!("{body}\n");
+        let app = Router::new()
+            .route(
+                "/catalog.json",
+                get(move || {
+                    let body = tampered_body.clone();
+                    async move { body }
+                }),
+            )
+            .route(
+                "/catalog.json.sig",
+                get(move || {
+                    let signature_body = signature_body.clone();
+                    async move { signature_body }
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let client = catalog_client().unwrap();
+        let error = fetch_catalog_from(&client, &format!("http://{address}/catalog.json"))
+            .await
+            .unwrap_err();
+        assert!(error.contains("索引签名无效"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn catalog_install_downloads_verifies_and_preserves_user_state() {
+        use axum::{Router, routing::get};
+
+        let root = temp_root();
+        let id = "test.catalog-update";
+        let dir = root.join(id);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("plugin.json"),
+            format!(
+                r#"{{"id":"{id}","name":"索引更新","version":"1.0.0","apiVersion":1,"main":"main.js",
+  "permissions":["notes:read"],
+  "settings":[{{"key":"threshold","label":"阈值","type":"number","default":3}}],
+  "commands":[{{"id":"run","title":"运行"}}]}}"#
+            ),
+        )
+        .unwrap();
+        fs::write(
+            dir.join("main.js"),
+            "margin.commands.run = async () => ({ message: 'v1' })",
+        )
+        .unwrap();
+        let manager = PluginManager::open(root.clone());
+        manager
+            .set_enabled(id, true, vec!["notes:read".into()])
+            .unwrap();
+        manager.save_settings(id, json!({"threshold": 7})).unwrap();
+
+        let zip_path = root.join("v2.zip");
+        write_registry_update_zip(&zip_path, id, "1.1.0", "v2");
+        let sha = file_sha256(&zip_path).unwrap();
+        let bytes = fs::read(&zip_path).unwrap();
+        let size = bytes.len() as u64;
+        let app = Router::new().route(
+            "/plugin.zip",
+            get(move || {
+                let bytes = bytes.clone();
+                async move { bytes }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let signature = crate::plugin_signing::test_release_signature(id, "1.1.0", &sha, "");
+        let release = CatalogRelease {
+            version: "1.1.0".into(),
+            min_app_version: String::new(),
+            zip: format!("http://{address}/plugin.zip"),
+            sha256: sha,
+            size,
+            published_at: String::new(),
+            permissions: vec!["notes:read".into()],
+            capabilities: Vec::new(),
+            changelog: String::new(),
+            screenshots: Vec::new(),
+            signature: Some(signature),
+            signature_verified: false,
+            signature_error: String::new(),
+        };
+        let result = manager.install_catalog_release(id, release).await.unwrap();
+        assert!(result.replaced);
+        assert_eq!(result.previous_version, "1.0.0");
+        assert_eq!(result.plugin.version, "1.1.0");
+        assert!(result.plugin.enabled);
+        assert_eq!(result.plugin.install_source, "catalog");
+        assert_eq!(result.plugin.signature_key_id, "test-rfc8032");
+        assert!(result.plugin.signature_verified);
+        assert_eq!(result.plugin.granted_permissions, vec!["notes:read"]);
+        assert_eq!(result.plugin.settings_values["threshold"], json!(7));
+        assert!(manager.source(id).unwrap().contains("v2"));
+        assert_eq!(
+            read_plugin_version(&previous_plugin_dir(&root, id)).unwrap(),
+            "1.0.0"
+        );
+        let leftovers: Vec<String> = fs::read_dir(&root)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .filter(|name| name.starts_with(".catalog-"))
+            .collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn catalog_install_rejects_unsigned_or_misbound_signatures_without_replacing() {
+        use axum::{Router, routing::get};
+
+        let root = temp_root();
+        let id = "test.catalog-signature";
+        plugin(&root, id, "\"notes:read\"");
+        let manager = PluginManager::open(root.clone());
+        let zip_path = root.join("v2.zip");
+        write_version_zip(&zip_path, id, "1.1.0", "v2", &["notes:read"]);
+        let sha = file_sha256(&zip_path).unwrap();
+        let bytes = fs::read(&zip_path).unwrap();
+        let size = bytes.len() as u64;
+        let app = Router::new().route(
+            "/plugin.zip",
+            get(move || {
+                let bytes = bytes.clone();
+                async move { bytes }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let make_release = |signature: Option<PluginSignature>| CatalogRelease {
+            version: "1.1.0".into(),
+            min_app_version: String::new(),
+            zip: format!("http://{address}/plugin.zip"),
+            sha256: sha.clone(),
+            size,
+            published_at: String::new(),
+            permissions: vec!["notes:read".into()],
+            capabilities: Vec::new(),
+            changelog: String::new(),
+            screenshots: Vec::new(),
+            signature,
+            signature_verified: false,
+            signature_error: String::new(),
+        };
+
+        let unsigned = manager
+            .install_catalog_release(id, make_release(None))
+            .await
+            .unwrap_err();
+        assert!(unsigned.contains("缺少发布者签名"), "{unsigned}");
+
+        let misbound = crate::plugin_signing::test_release_signature(id, "1.0.9", &sha, "");
+        let error = manager
+            .install_catalog_release(id, make_release(Some(misbound)))
+            .await
+            .unwrap_err();
+        assert!(error.contains("签名无效"), "{error}");
+
+        let mut unknown = crate::plugin_signing::test_release_signature(id, "1.1.0", &sha, "");
+        unknown.key_id = "not-trusted".into();
+        let error = manager
+            .install_catalog_release(id, make_release(Some(unknown)))
+            .await
+            .unwrap_err();
+        assert!(error.contains("未知密钥"), "{error}");
+
+        assert_eq!(manager.find_info(id).unwrap().version, "1.0.0");
+        assert!(
+            fs::read_to_string(root.join(id).join("main.js"))
+                .unwrap()
+                .contains("'ok'")
+        );
+        let leftovers: Vec<String> = fs::read_dir(&root)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .filter(|name| name.starts_with(".catalog-"))
+            .collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn catalog_install_rejects_size_mismatch_without_replacing() {
+        use axum::{Router, routing::get};
+
+        let root = temp_root();
+        let id = "test.catalog-size";
+        plugin(&root, id, "\"notes:read\"");
+        let manager = PluginManager::open(root.clone());
+        let zip_path = root.join("v2.zip");
+        write_version_zip(&zip_path, id, "2.0.0", "v2", &["notes:read"]);
+        let sha = file_sha256(&zip_path).unwrap();
+        let bytes = fs::read(&zip_path).unwrap();
+        let app = Router::new().route(
+            "/plugin.zip",
+            get(move || {
+                let bytes = bytes.clone();
+                async move { bytes }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let release = CatalogRelease {
+            version: "2.0.0".into(),
+            min_app_version: String::new(),
+            zip: format!("http://{address}/plugin.zip"),
+            sha256: sha,
+            size: 1,
+            published_at: String::new(),
+            permissions: vec!["notes:read".into()],
+            capabilities: Vec::new(),
+            changelog: String::new(),
+            screenshots: Vec::new(),
+            signature: None,
+            signature_verified: false,
+            signature_error: String::new(),
+        };
+        let error = manager
+            .install_catalog_release(id, release)
+            .await
+            .unwrap_err();
+        assert!(error.contains("大小与索引不一致"), "{error}");
+        assert_eq!(manager.find_info(id).unwrap().version, "1.0.0");
+        assert!(
+            fs::read_to_string(root.join(id).join("main.js"))
+                .unwrap()
+                .contains("'ok'")
+        );
         let _ = fs::remove_dir_all(root);
     }
 }

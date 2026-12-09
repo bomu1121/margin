@@ -343,7 +343,11 @@ struct GitOutput {
 impl GitOutput {
     fn error_text(&self) -> String {
         let text = String::from_utf8_lossy(&self.stderr).trim().to_string();
-        if text.is_empty() { "git 命令失败".into() } else { text.chars().take(2_400).collect() }
+        if text.is_empty() {
+            "git 命令失败".into()
+        } else {
+            text.chars().take(2_400).collect()
+        }
     }
 }
 
@@ -439,7 +443,13 @@ impl WeekPaneService {
         let mut reports = self
             .reports
             .lock()
-            .map(|store| store.reports.iter().map(ReportRecord::summary).collect::<Vec<_>>())
+            .map(|store| {
+                store
+                    .reports
+                    .iter()
+                    .map(ReportRecord::summary)
+                    .collect::<Vec<_>>()
+            })
             .unwrap_or_default();
         reports.sort_by(|left, right| {
             right
@@ -519,7 +529,12 @@ impl WeekPaneService {
             exclude_bots: input.exclude_bots,
             tone: input.tone.clone(),
             extra_context: input.extra_context.trim().to_string(),
-            excluded: input.excluded.iter().filter(|hash| is_hex_hash(hash)).cloned().collect(),
+            excluded: input
+                .excluded
+                .iter()
+                .filter(|hash| is_hex_hash(hash))
+                .cloned()
+                .collect(),
             scan: scan.clone(),
             result: result.clone(),
             markdown: String::new(),
@@ -529,7 +544,8 @@ impl WeekPaneService {
         let mut next = store.clone();
         next.reports.retain(|item| item.id != record.id);
         next.reports.insert(0, record);
-        next.reports.sort_by(|left, right| right.created_at.cmp(&left.created_at));
+        next.reports
+            .sort_by(|left, right| right.created_at.cmp(&left.created_at));
         next.reports.truncate(MAX_REPORTS);
         self.persist_reports(&next)?;
         *store = next;
@@ -538,7 +554,8 @@ impl WeekPaneService {
 
     fn persist_reports(&self, store: &ReportRegistry) -> Result<(), String> {
         let text = serde_json::to_string_pretty(store).map_err(|error| error.to_string())?;
-        fs::create_dir_all(&self.root).map_err(|error| format!("无法创建 WeekPane 目录：{error}"))?;
+        fs::create_dir_all(&self.root)
+            .map_err(|error| format!("无法创建 WeekPane 目录：{error}"))?;
         fs::write(self.root.join("reports.json"), text)
             .map_err(|error| format!("无法保存周报历史：{error}"))
     }
@@ -552,13 +569,17 @@ impl WeekPaneService {
         if !candidate.is_dir() {
             return Err("选择的路径不是目录".into());
         }
-        let canonical = fs::canonicalize(&candidate).map_err(|error| format!("无法读取目录：{error}"))?;
+        let canonical =
+            fs::canonicalize(&candidate).map_err(|error| format!("无法读取目录：{error}"))?;
         let root = self.git_top_level(&canonical).await?;
-        let inside = self.run_git(&root, &["rev-parse", "--is-inside-work-tree"], 15).await?;
+        let inside = self
+            .run_git(&root, &["rev-parse", "--is-inside-work-tree"], 15)
+            .await?;
         if !inside.success || String::from_utf8_lossy(&inside.stdout).trim() != "true" {
             return Err("这个目录不是 Git 工作区（裸仓库请使用工作副本）".into());
         }
-        let canonical_root = fs::canonicalize(&root).map_err(|error| format!("无法读取仓库根目录：{error}"))?;
+        let canonical_root =
+            fs::canonicalize(&root).map_err(|error| format!("无法读取仓库根目录：{error}"))?;
         let path = display_path(&canonical_root);
         let name = canonical_root
             .file_name()
@@ -566,14 +587,26 @@ impl WeekPaneService {
             .filter(|value| !value.is_empty())
             .unwrap_or("repo")
             .to_string();
-        let heads = self.run_git(&canonical_root, &["rev-parse", "HEAD"], 15).await?;
-        let head = if heads.success { String::from_utf8_lossy(&heads.stdout).trim().to_string() } else { String::new() };
+        let heads = self
+            .run_git(&canonical_root, &["rev-parse", "HEAD"], 15)
+            .await?;
+        let head = if heads.success {
+            String::from_utf8_lossy(&heads.stdout).trim().to_string()
+        } else {
+            String::new()
+        };
         let branch_out = self
             .run_git(&canonical_root, &["rev-parse", "--abbrev-ref", "HEAD"], 15)
             .await?;
         let branch = if branch_out.success {
-            let value = String::from_utf8_lossy(&branch_out.stdout).trim().to_string();
-            if value == "HEAD" { String::new() } else { value }
+            let value = String::from_utf8_lossy(&branch_out.stdout)
+                .trim()
+                .to_string();
+            if value == "HEAD" {
+                String::new()
+            } else {
+                value
+            }
         } else {
             String::new()
         };
@@ -581,7 +614,16 @@ impl WeekPaneService {
         let email = self.git_config(&canonical_root, "user.email").await;
         let branches = self.branches(&canonical_root).await?;
         let recent = self.touch_recent(&path, &name)?;
-        Ok(RepoInfo { path, name, branch, head, author, email, branches, recent })
+        Ok(RepoInfo {
+            path,
+            name,
+            branch,
+            head,
+            author,
+            email,
+            branches,
+            recent,
+        })
     }
 
     pub async fn scan(&self, input: ScanParams) -> Result<ScanResult, String> {
@@ -661,7 +703,9 @@ impl WeekPaneService {
     }
 
     async fn git_top_level(&self, path: &Path) -> Result<PathBuf, String> {
-        let output = self.run_git(path, &["rev-parse", "--show-toplevel"], 15).await?;
+        let output = self
+            .run_git(path, &["rev-parse", "--show-toplevel"], 15)
+            .await?;
         if !output.success {
             return Err(format!("不是一个 Git 仓库：{}", output.error_text()));
         }
@@ -734,17 +778,32 @@ impl WeekPaneService {
 
     fn touch_recent(&self, path: &str, name: &str) -> Result<Vec<RecentRepo>, String> {
         let mut state = self.state.lock().map_err(|_| "最近项目锁损坏")?;
-        state.repos.retain(|repo| !repo.path.eq_ignore_ascii_case(path));
-        state.repos.insert(0, RecentRepo { path: path.into(), name: name.into(), last_used: now_seconds() });
+        state
+            .repos
+            .retain(|repo| !repo.path.eq_ignore_ascii_case(path));
+        state.repos.insert(
+            0,
+            RecentRepo {
+                path: path.into(),
+                name: name.into(),
+                last_used: now_seconds(),
+            },
+        );
         state.repos.truncate(MAX_RECENT);
         let text = serde_json::to_string_pretty(&*state).map_err(|error| error.to_string())?;
-        fs::create_dir_all(&self.root).map_err(|error| format!("无法创建 WeekPane 目录：{error}"))?;
+        fs::create_dir_all(&self.root)
+            .map_err(|error| format!("无法创建 WeekPane 目录：{error}"))?;
         fs::write(self.root.join("recent.json"), text)
             .map_err(|error| format!("无法保存最近项目：{error}"))?;
         Ok(state.repos.clone())
     }
 
-    async fn run_git(&self, dir: &Path, args: &[&str], timeout_secs: u64) -> Result<GitOutput, String> {
+    async fn run_git(
+        &self,
+        dir: &Path,
+        args: &[&str],
+        timeout_secs: u64,
+    ) -> Result<GitOutput, String> {
         let mut command = Command::new("git");
         command
             .arg("-c")
@@ -762,18 +821,25 @@ impl WeekPaneService {
         let child = command
             .spawn()
             .map_err(|error| format!("无法启动 git，请确认已安装并加入 PATH：{error}"))?;
-        let output = match tokio::time::timeout(Duration::from_secs(timeout_secs), child.wait_with_output()).await {
-            Ok(Ok(output)) => output,
-            Ok(Err(error)) => return Err(format!("运行 git 失败：{error}")),
-            Err(_) => return Err(format!("git 命令超过 {timeout_secs} 秒，已终止")),
-        };
+        let output =
+            match tokio::time::timeout(Duration::from_secs(timeout_secs), child.wait_with_output())
+                .await
+            {
+                Ok(Ok(output)) => output,
+                Ok(Err(error)) => return Err(format!("运行 git 失败：{error}")),
+                Err(_) => return Err(format!("git 命令超过 {timeout_secs} 秒，已终止")),
+            };
         if output.stdout.len() + output.stderr.len() > MAX_OUTPUT_BYTES {
             return Err(format!(
                 "git 输出超过 {} MiB，请缩小时间范围或增加作者筛选",
                 MAX_OUTPUT_BYTES / 1024 / 1024
             ));
         }
-        Ok(GitOutput { success: output.status.success(), stdout: output.stdout, stderr: output.stderr })
+        Ok(GitOutput {
+            success: output.status.success(),
+            stdout: output.stdout,
+            stderr: output.stderr,
+        })
     }
 }
 
@@ -814,7 +880,10 @@ fn parse_scan_output(bytes: &[u8], exclude_bots: bool) -> ParsedScan {
             .unwrap_or(0);
         let source = clean_source(fields[5].trim());
         let parents = fields[6].split_whitespace().count();
-        let subject = fields[7].replace(['\u{1e}', '\u{1f}', '\u{1d}'], " ").trim().to_string();
+        let subject = fields[7]
+            .replace(['\u{1e}', '\u{1f}', '\u{1d}'], " ")
+            .trim()
+            .to_string();
         let (body, numstat) = fields[8]
             .split_once('\u{1d}')
             .map(|(body, rest)| (body, rest))
@@ -844,11 +913,13 @@ fn parse_scan_output(bytes: &[u8], exclude_bots: bool) -> ParsedScan {
                 files.push(columns[2].to_string());
             }
         }
-        let entry = authors.entry(email.to_lowercase()).or_insert_with(|| AuthorInfo {
-            name: author.clone(),
-            email: email.clone(),
-            commits: 0,
-        });
+        let entry = authors
+            .entry(email.to_lowercase())
+            .or_insert_with(|| AuthorInfo {
+                name: author.clone(),
+                email: email.clone(),
+                commits: 0,
+            });
         entry.commits += 1;
         commits.push(CommitEvidence {
             hash: hash.to_string(),
@@ -868,8 +939,17 @@ fn parse_scan_output(bytes: &[u8], exclude_bots: bool) -> ParsedScan {
         });
     }
     let mut authors: Vec<AuthorInfo> = authors.into_values().collect();
-    authors.sort_by(|left, right| right.commits.cmp(&left.commits).then_with(|| left.name.cmp(&right.name)));
-    ParsedScan { commits, authors, total }
+    authors.sort_by(|left, right| {
+        right
+            .commits
+            .cmp(&left.commits)
+            .then_with(|| left.name.cmp(&right.name))
+    });
+    ParsedScan {
+        commits,
+        authors,
+        total,
+    }
 }
 
 fn is_bot(author: &str, email: &str) -> bool {
@@ -907,7 +987,10 @@ fn normalize_rfc3339(value: &str, end_of_day: bool) -> Result<String, String> {
     } else {
         date.and_hms_opt(0, 0, 0).unwrap_or_default()
     };
-    let local = time.and_local_timezone(Local).single().unwrap_or_else(|| time.and_utc().with_timezone(&Local));
+    let local = time
+        .and_local_timezone(Local)
+        .single()
+        .unwrap_or_else(|| time.and_utc().with_timezone(&Local));
     Ok(local.to_rfc3339())
 }
 
@@ -920,7 +1003,10 @@ fn validate_report_id(raw: &str) -> Result<&str, String> {
     if id.is_empty() || id.chars().count() > MAX_REPORT_ID_CHARS {
         return Err("生成记录 id 无效".into());
     }
-    if !id.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_') {
+    if !id
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+    {
         return Err("生成记录 id 无效".into());
     }
     Ok(id)
@@ -988,7 +1074,12 @@ where
         })
         .collect();
     let valid_ids: BTreeSet<String> = evidence.iter().map(|item| item.id.clone()).collect();
-    let extra = input.extra_context.trim().chars().take(4_000).collect::<String>();
+    let extra = input
+        .extra_context
+        .trim()
+        .chars()
+        .take(4_000)
+        .collect::<String>();
     let tone = match input.tone.trim() {
         "detailed" => "详细",
         "concise" => "精简",
@@ -1057,13 +1148,17 @@ where
         if !result.warning.is_empty() {
             result.warning.push(' ');
         }
-        result.warning.push_str(&format!("周报已生成，但历史记录保存失败：{error}"));
+        result
+            .warning
+            .push_str(&format!("周报已生成，但历史记录保存失败：{error}"));
     }
     progress("done", 100, "周报已生成");
     Ok(result)
 }
 
-fn report_ai_config(production: &production::ProductionService) -> Result<clients::AiConfig, String> {
+fn report_ai_config(
+    production: &production::ProductionService,
+) -> Result<clients::AiConfig, String> {
     let settings = production.settings();
     let key = production.store().ai_key(&settings.ai_provider);
     if key.trim().is_empty() && !matches!(settings.ai_provider.as_str(), "ollama" | "lmstudio") {
@@ -1074,7 +1169,11 @@ fn report_ai_config(production: &production::ProductionService) -> Result<client
         protocol: settings.ai_protocol,
         base_url: settings.ai_base_url,
         model: settings.ai_model,
-        api_key: if key.trim().is_empty() { "local".into() } else { key },
+        api_key: if key.trim().is_empty() {
+            "local".into()
+        } else {
+            key
+        },
         retries: settings.retries.min(2),
     })
 }
@@ -1103,18 +1202,35 @@ fn build_report_prompt(
             .cloned()
             .collect::<Vec<_>>()
             .join(", ");
-        let body = commit.body.replace('\n', " ").chars().take(240).collect::<String>();
+        let body = commit
+            .body
+            .replace('\n', " ")
+            .chars()
+            .take(240)
+            .collect::<String>();
         let line = format!(
             "[{id}] {date} | {source} | {subject} | +{add}/-{del} | {author}{files}{body}\n",
             id = id,
             date = commit.iso,
-            source = if commit.source.is_empty() { "HEAD" } else { &commit.source },
+            source = if commit.source.is_empty() {
+                "HEAD"
+            } else {
+                &commit.source
+            },
             subject = commit.subject,
             add = commit.additions,
             del = commit.deletions,
             author = commit.author,
-            files = if files.is_empty() { String::new() } else { format!(" | {files}") },
-            body = if body.is_empty() { String::new() } else { format!(" | {body}") },
+            files = if files.is_empty() {
+                String::new()
+            } else {
+                format!(" | {files}")
+            },
+            body = if body.is_empty() {
+                String::new()
+            } else {
+                format!(" | {body}")
+            },
         );
         if used + line.chars().count() > MAX_PROMPT_CHARS {
             break;
@@ -1159,7 +1275,8 @@ fn build_report_prompt(
 
 fn parse_report(raw: &str, valid_ids: &BTreeSet<String>) -> Result<WeeklyReport, String> {
     let candidate = extract_json(raw).ok_or_else(|| "没有找到 JSON 对象".to_string())?;
-    let value: Value = serde_json::from_str(&candidate).map_err(|error| format!("JSON 无法解析：{error}"))?;
+    let value: Value =
+        serde_json::from_str(&candidate).map_err(|error| format!("JSON 无法解析：{error}"))?;
     let title = text_field(value.get("title"), 120).unwrap_or_else(|| "本周工作总结".into());
     let summary = text_field(value.get("summary"), 400).unwrap_or_default();
     let sections = parse_sections(value.get("sections"), valid_ids)?;
@@ -1168,10 +1285,19 @@ fn parse_report(raw: &str, valid_ids: &BTreeSet<String>) -> Result<WeeklyReport,
     }
     let risks = parse_items(value.get("risks"), valid_ids, true, 8);
     let next_steps = parse_items(value.get("nextSteps"), valid_ids, false, 8);
-    Ok(WeeklyReport { title, summary, sections, risks, next_steps })
+    Ok(WeeklyReport {
+        title,
+        summary,
+        sections,
+        risks,
+        next_steps,
+    })
 }
 
-fn parse_sections(value: Option<&Value>, valid_ids: &BTreeSet<String>) -> Result<Vec<ReportSection>, String> {
+fn parse_sections(
+    value: Option<&Value>,
+    valid_ids: &BTreeSet<String>,
+) -> Result<Vec<ReportSection>, String> {
     let Some(items) = value.and_then(Value::as_array) else {
         return Ok(Vec::new());
     };
@@ -1183,7 +1309,10 @@ fn parse_sections(value: Option<&Value>, valid_ids: &BTreeSet<String>) -> Result
         }
         let parsed = parse_items(candidate.get("items"), valid_ids, true, 12);
         if !parsed.is_empty() {
-            sections.push(ReportSection { heading, items: parsed });
+            sections.push(ReportSection {
+                heading,
+                items: parsed,
+            });
         }
     }
     Ok(sections)
@@ -1218,7 +1347,10 @@ fn parse_items(
         if require_evidence && evidence_ids.is_empty() {
             continue;
         }
-        result.push(ReportItem { summary, evidence_ids });
+        result.push(ReportItem {
+            summary,
+            evidence_ids,
+        });
     }
     result
 }
@@ -1256,13 +1388,22 @@ fn fallback_report(
         .iter()
         .map(|item| (item.hash.as_str(), item.id.as_str()))
         .collect();
-    let limit = if tone == "concise" { 10 } else if tone == "detailed" { 24 } else { 16 };
+    let limit = if tone == "concise" {
+        10
+    } else if tone == "detailed" {
+        24
+    } else {
+        16
+    };
     let items = selected
         .iter()
         .take(limit)
         .map(|commit| ReportItem {
             summary: clean_subject(&commit.subject),
-            evidence_ids: ids.get(commit.hash.as_str()).map(|id| vec![(*id).to_string()]).unwrap_or_default(),
+            evidence_ids: ids
+                .get(commit.hash.as_str())
+                .map(|id| vec![(*id).to_string()])
+                .unwrap_or_default(),
         })
         .collect::<Vec<_>>();
     let additions: u32 = selected.iter().map(|commit| commit.additions).sum();
@@ -1278,11 +1419,20 @@ fn fallback_report(
             additions,
             deletions
         ),
-        sections: vec![ReportSection { heading: "本周完成".into(), items }],
+        sections: vec![ReportSection {
+            heading: "本周完成".into(),
+            items,
+        }],
         risks: Vec::new(),
         next_steps: vec![
-            ReportItem { summary: "补充测试、验收结论和尚未体现在提交里的业务结果".into(), evidence_ids: vec![] },
-            ReportItem { summary: "把跨分支的遗留改动收口，确认下周优先处理项".into(), evidence_ids: vec![] },
+            ReportItem {
+                summary: "补充测试、验收结论和尚未体现在提交里的业务结果".into(),
+                evidence_ids: vec![],
+            },
+            ReportItem {
+                summary: "把跨分支的遗留改动收口，确认下周优先处理项".into(),
+                evidence_ids: vec![],
+            },
         ],
     }
 }
@@ -1294,7 +1444,17 @@ fn clean_subject(subject: &str) -> String {
         .filter(|(prefix, _)| {
             matches!(
                 prefix.trim().to_lowercase().as_str(),
-                "feat" | "fix" | "refactor" | "chore" | "docs" | "style" | "test" | "perf" | "ci" | "build" | "revert"
+                "feat"
+                    | "fix"
+                    | "refactor"
+                    | "chore"
+                    | "docs"
+                    | "style"
+                    | "test"
+                    | "perf"
+                    | "ci"
+                    | "build"
+                    | "revert"
             ) || prefix.trim().to_lowercase().starts_with("feat(")
                 || prefix.trim().to_lowercase().starts_with("fix(")
         })
@@ -1329,10 +1489,8 @@ mod tests {
 
     #[test]
     fn generation_runs_can_be_cancelled_by_id() {
-        let base = std::env::temp_dir().join(format!(
-            "yebian-weekpane-cancel-{}",
-            uuid::Uuid::new_v4()
-        ));
+        let base =
+            std::env::temp_dir().join(format!("yebian-weekpane-cancel-{}", uuid::Uuid::new_v4()));
         let service = WeekPaneService::open(base);
         let token = service.begin_run("panel:generate").unwrap();
         assert!(!token.is_cancelled());
@@ -1374,14 +1532,24 @@ mod tests {
 
     #[test]
     fn strips_windows_extended_path_prefix_for_display() {
-        assert_eq!(display_path(Path::new(r"\\?\D:\Develop\yebian")), r"D:\Develop\yebian");
-        assert_eq!(display_path(Path::new(r"\\?\UNC\server\share\repo")), r"\\server\share\repo");
-        assert_eq!(display_path(Path::new(r"D:\Develop\yebian")), r"D:\Develop\yebian");
+        assert_eq!(
+            display_path(Path::new(r"\\?\D:\Develop\yebian")),
+            r"D:\Develop\yebian"
+        );
+        assert_eq!(
+            display_path(Path::new(r"\\?\UNC\server\share\repo")),
+            r"\\server\share\repo"
+        );
+        assert_eq!(
+            display_path(Path::new(r"D:\Develop\yebian")),
+            r"D:\Develop\yebian"
+        );
     }
 
     #[test]
     fn persists_reports_and_markdown_drafts() {
-        let base = std::env::temp_dir().join(format!("yebian-weekpane-history-{}", uuid::Uuid::new_v4()));
+        let base =
+            std::env::temp_dir().join(format!("yebian-weekpane-history-{}", uuid::Uuid::new_v4()));
         let state = base.join("state");
         let scan = ScanResult {
             path: r"D:\Develop\demo".into(),
@@ -1445,7 +1613,9 @@ mod tests {
         };
 
         let service = WeekPaneService::open(state.clone());
-        let summary = service.save_report(&input, &scan, &result).expect("save report");
+        let summary = service
+            .save_report(&input, &scan, &result)
+            .expect("save report");
         assert_eq!(summary.id, "wr-test");
         assert_eq!(summary.commits, 1);
         assert!(state.join("reports.json").exists());
@@ -1482,7 +1652,9 @@ mod tests {
             let mut command = std::process::Command::new("git");
             command.args(args).current_dir(&repo);
             if let Some(value) = date {
-                command.env("GIT_AUTHOR_DATE", value).env("GIT_COMMITTER_DATE", value);
+                command
+                    .env("GIT_AUTHOR_DATE", value)
+                    .env("GIT_COMMITTER_DATE", value);
             }
             let output = command.output().expect("run git");
             assert!(
@@ -1499,13 +1671,26 @@ mod tests {
         run(&["config", "user.name", "WeekPane Test"], None);
         fs::write(repo.join("README.md"), "initial\n").expect("write initial");
         run(&["add", "README.md"], None);
-        run(&["commit", "-m", "feat: initial"], Some("2026-12-01T10:00:00+08:00"));
+        run(
+            &["commit", "-m", "feat: initial"],
+            Some("2026-12-01T10:00:00+08:00"),
+        );
         run(&["checkout", "-b", "feature/report"], None);
         fs::write(repo.join("report.txt"), "feature\n").expect("write feature");
         run(&["add", "report.txt"], None);
-        run(&["commit", "-m", "feat: report"], Some("2026-12-02T10:00:00+08:00"));
+        run(
+            &["commit", "-m", "feat: report"],
+            Some("2026-12-02T10:00:00+08:00"),
+        );
         let stash = run(
-            &["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "feat: stash-only draft"],
+            &[
+                "commit-tree",
+                "HEAD^{tree}",
+                "-p",
+                "HEAD",
+                "-m",
+                "feat: stash-only draft",
+            ],
             Some("2026-12-03T10:00:00+08:00"),
         );
         let stash_hash = String::from_utf8_lossy(&stash.stdout).trim().to_string();
@@ -1513,7 +1698,10 @@ mod tests {
         run(&["checkout", "main"], None);
         fs::write(repo.join("outside.txt"), "outside\n").expect("write outside");
         run(&["add", "outside.txt"], None);
-        run(&["commit", "-m", "feat: outside"], Some("2026-12-08T10:00:00+08:00"));
+        run(
+            &["commit", "-m", "feat: outside"],
+            Some("2026-12-08T10:00:00+08:00"),
+        );
 
         let service = WeekPaneService::open(base.join("state"));
         let result = service
@@ -1531,9 +1719,24 @@ mod tests {
         assert_eq!(result.commits.len(), 2);
         assert_eq!(result.scanned_branches, 2);
         assert!(result.commits.iter().any(|commit| commit.source == "main"));
-        assert!(result.commits.iter().any(|commit| commit.source == "feature/report"));
-        assert!(!result.commits.iter().any(|commit| commit.subject.contains("outside")));
-        assert!(!result.commits.iter().any(|commit| commit.subject.contains("stash-only")));
+        assert!(
+            result
+                .commits
+                .iter()
+                .any(|commit| commit.source == "feature/report")
+        );
+        assert!(
+            !result
+                .commits
+                .iter()
+                .any(|commit| commit.subject.contains("outside"))
+        );
+        assert!(
+            !result
+                .commits
+                .iter()
+                .any(|commit| commit.subject.contains("stash-only"))
+        );
         let _ = fs::remove_dir_all(&base);
     }
 }

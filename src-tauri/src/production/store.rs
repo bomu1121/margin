@@ -786,8 +786,8 @@ impl ProductionStore {
                     && artifact.source.as_ref().is_some_and(|source| {
                         super::same_source_url(&source.url, source_url_from_key(key))
                     });
-                let has_note =
-                    !artifact.note_rel_path.is_empty() && root.join(&artifact.note_rel_path).is_file();
+                let has_note = !artifact.note_rel_path.is_empty()
+                    && root.join(&artifact.note_rel_path).is_file();
                 (same_key || same_url) && has_note
             })
             .collect();
@@ -901,7 +901,9 @@ impl ProductionStore {
                             if existing_id.is_empty() || existing_id == note_id {
                                 continue;
                             }
-                            let Some(artifact) = registry.iter().find(|item| item.note_id == existing_id) else {
+                            let Some(artifact) =
+                                registry.iter().find(|item| item.note_id == existing_id)
+                            else {
                                 continue;
                             };
                             if artifact.note_rel_path.is_empty() {
@@ -922,8 +924,7 @@ impl ProductionStore {
             }
         }
 
-        let mut siblings: Vec<(i64, String)> =
-            found.into_iter().map(|(id, at)| (at, id)).collect();
+        let mut siblings: Vec<(i64, String)> = found.into_iter().map(|(id, at)| (at, id)).collect();
         siblings.sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
         let mut ids = vec![note_id.to_string()];
         ids.extend(siblings.into_iter().map(|(_, id)| id));
@@ -3712,7 +3713,10 @@ fn existing_note_in_vault(root: &Path, kind: &str, key: &str) -> Option<String> 
             .then_with(|| right.2.cmp(&left.2))
             .then_with(|| left.3.cmp(&right.3))
     });
-    candidates.into_iter().next().map(|(_, _, _, note_id)| note_id)
+    candidates
+        .into_iter()
+        .next()
+        .map(|(_, _, _, note_id)| note_id)
 }
 
 fn truncate(value: &str, limit: usize) -> String {

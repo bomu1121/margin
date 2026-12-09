@@ -19,7 +19,7 @@ use reqwest::header::{ACCEPT_LANGUAGE, ORIGIN, REFERER};
 use reqwest::multipart::{Form, Part};
 use scraper::{Html, Selector};
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use crate::production::clients::{self, AiConfig, SearchConfig, SearchHit, SearchUsage};
@@ -196,17 +196,32 @@ where
     let mut usage = ImageUsage::default();
 
     // 1. 视觉分析。它和反查可以并行，但后面的关键词检索需要它的结果。
-    progress(InvestigationProgress::new("vision", "running", "正在读图、摘文字、识别主体", 0, 0));
+    progress(InvestigationProgress::new(
+        "vision",
+        "running",
+        "正在读图、摘文字、识别主体",
+        0,
+        0,
+    ));
     let vision_started = Instant::now();
     let token = CancellationToken::new();
     let vision_user = if prepared.width > 0 && prepared.height > 0 {
-        format!("{VISION_USER}\n这张图的原始尺寸是 {}×{} 像素。", prepared.width, prepared.height)
+        format!(
+            "{VISION_USER}\n这张图的原始尺寸是 {}×{} 像素。",
+            prepared.width, prepared.height
+        )
     } else {
         VISION_USER.to_string()
     };
     let vision_result = tokio::time::timeout(
         Duration::from_secs(VISION_TIMEOUT),
-        clients::chat_vision(ai, VISION_SYSTEM, &vision_user, &[prepared.vision_data_url.clone()], &token),
+        clients::chat_vision(
+            ai,
+            VISION_SYSTEM,
+            &vision_user,
+            &[prepared.vision_data_url.clone()],
+            &token,
+        ),
     )
     .await;
     let (vision, vision_ms, vision_status) = match vision_result {
@@ -217,19 +232,62 @@ where
             let detail = if parsed.description.is_empty() {
                 "模型返回了内容，但没有解析出结构化描述".to_string()
             } else {
-                format!("{} 字描述 · {} 条文字 · {} 个实体", parsed.description.chars().count(), parsed.visible_text.len(), parsed.entities.len())
+                format!(
+                    "{} 字描述 · {} 条文字 · {} 个实体",
+                    parsed.description.chars().count(),
+                    parsed.visible_text.len(),
+                    parsed.entities.len()
+                )
             };
-            progress(InvestigationProgress::new("vision", "done", detail, 1, vision_started.elapsed().as_millis() as u64));
-            (parsed, vision_started.elapsed().as_millis() as u64, "ok".to_string())
+            progress(InvestigationProgress::new(
+                "vision",
+                "done",
+                detail,
+                1,
+                vision_started.elapsed().as_millis() as u64,
+            ));
+            (
+                parsed,
+                vision_started.elapsed().as_millis() as u64,
+                "ok".to_string(),
+            )
         }
         Ok(Err(error)) => {
-            progress(InvestigationProgress::new("vision", "failed", error.clone(), 0, vision_started.elapsed().as_millis() as u64));
-            (VisionAnalysis { description: String::new(), kind: "unknown".into(), ..VisionAnalysis::default() }, vision_started.elapsed().as_millis() as u64, "failed".to_string())
+            progress(InvestigationProgress::new(
+                "vision",
+                "failed",
+                error.clone(),
+                0,
+                vision_started.elapsed().as_millis() as u64,
+            ));
+            (
+                VisionAnalysis {
+                    description: String::new(),
+                    kind: "unknown".into(),
+                    ..VisionAnalysis::default()
+                },
+                vision_started.elapsed().as_millis() as u64,
+                "failed".to_string(),
+            )
         }
         Err(_) => {
             let detail = format!("读图超时（{}s）", VISION_TIMEOUT);
-            progress(InvestigationProgress::new("vision", "failed", detail.clone(), 0, vision_started.elapsed().as_millis() as u64));
-            (VisionAnalysis { description: String::new(), kind: "unknown".into(), ..VisionAnalysis::default() }, vision_started.elapsed().as_millis() as u64, "failed".to_string())
+            progress(InvestigationProgress::new(
+                "vision",
+                "failed",
+                detail.clone(),
+                0,
+                vision_started.elapsed().as_millis() as u64,
+            ));
+            (
+                VisionAnalysis {
+                    description: String::new(),
+                    kind: "unknown".into(),
+                    ..VisionAnalysis::default()
+                },
+                vision_started.elapsed().as_millis() as u64,
+                "failed".to_string(),
+            )
         }
     };
     providers.push(ProviderStatus {
@@ -238,61 +296,125 @@ where
         status: vision_status,
         count: if vision.description.is_empty() { 0 } else { 1 },
         ms: vision_ms,
-        error: if vision.description.is_empty() { "视觉模型没有返回可用描述".into() } else { String::new() },
+        error: if vision.description.is_empty() {
+            "视觉模型没有返回可用描述".into()
+        } else {
+            String::new()
+        },
     });
 
     // 2. 反查服务。360 识图拿同图/相似页面，trace.moe 拿动画场景。
-    progress(InvestigationProgress::new("reverse", "running", "360 识图 + trace.moe 正在反查（会先上传图片）", 0, 0));
+    progress(InvestigationProgress::new(
+        "reverse",
+        "running",
+        "360 识图 + trace.moe 正在反查（会先上传图片）",
+        0,
+        0,
+    ));
     let reverse_client = build_client(REVERSE_TIMEOUT);
     let reverse_data = prepared.upload_data_url.clone();
     let trace_bytes = prepared.upload_bytes.clone();
     let trace_mime = prepared.upload_mime.clone();
     let reverse_started = Instant::now();
-    let reverse_task = tokio::spawn(async move { search_360(&reverse_client, &reverse_data).await });
+    let reverse_task =
+        tokio::spawn(async move { search_360(&reverse_client, &reverse_data).await });
     let trace_client = build_client(REVERSE_TIMEOUT);
-    let trace_task = tokio::spawn(async move { search_trace_moe(&trace_client, &trace_bytes, &trace_mime).await });
-    let reverse_result = tokio::time::timeout(Duration::from_secs(REVERSE_TIMEOUT), reverse_task).await;
+    let trace_task =
+        tokio::spawn(
+            async move { search_trace_moe(&trace_client, &trace_bytes, &trace_mime).await },
+        );
+    let reverse_result =
+        tokio::time::timeout(Duration::from_secs(REVERSE_TIMEOUT), reverse_task).await;
     let trace_result = tokio::time::timeout(Duration::from_secs(REVERSE_TIMEOUT), trace_task).await;
     let reverse_ms = reverse_started.elapsed().as_millis() as u64;
     let (mut reverse, reverse_status, reverse_error) = match reverse_result {
         Ok(Ok(Ok(value))) => (value, "ok".to_string(), String::new()),
         Ok(Ok(Err(error))) => (Vec::new(), "failed".to_string(), error),
-        Ok(Err(error)) => (Vec::new(), "failed".to_string(), format!("360 识图任务失败：{error}")),
-        Err(_) => (Vec::new(), "failed".to_string(), format!("360 识图超时（{}s）", REVERSE_TIMEOUT)),
+        Ok(Err(error)) => (
+            Vec::new(),
+            "failed".to_string(),
+            format!("360 识图任务失败：{error}"),
+        ),
+        Err(_) => (
+            Vec::new(),
+            "failed".to_string(),
+            format!("360 识图超时（{}s）", REVERSE_TIMEOUT),
+        ),
     };
     let (mut anime, mut trace_status, mut trace_error) = match trace_result {
         Ok(Ok(Ok(value))) => (value, "ok".to_string(), String::new()),
         Ok(Ok(Err(error))) => (Vec::new(), "failed".to_string(), error),
-        Ok(Err(error)) => (Vec::new(), "failed".to_string(), format!("trace.moe 任务失败：{error}")),
-        Err(_) => (Vec::new(), "failed".to_string(), format!("trace.moe 超时（{}s）", REVERSE_TIMEOUT)),
+        Ok(Err(error)) => (
+            Vec::new(),
+            "failed".to_string(),
+            format!("trace.moe 任务失败：{error}"),
+        ),
+        Err(_) => (
+            Vec::new(),
+            "failed".to_string(),
+            format!("trace.moe 超时（{}s）", REVERSE_TIMEOUT),
+        ),
     };
     // trace.moe 匹配的是画面里的动画帧；社交/新闻截图里的动漫头像也会命中，不能当成截图出处。
     let trace_applicable = matches!(vision.kind.as_str(), "anime" | "meme")
         || (vision.kind == "screenshot" && vision.visible_text.is_empty());
     if !trace_applicable {
         if !anime.is_empty() {
-            trace_error = format!("图片类型是 {}，trace.moe 命中的是画面里的动画元素，不采用", vision.kind);
+            trace_error = format!(
+                "图片类型是 {}，trace.moe 命中的是画面里的动画元素，不采用",
+                vision.kind
+            );
         }
         anime.clear();
         trace_status = "skipped".to_string();
     }
     if reverse.is_empty() && reverse_status == "ok" {
-        providers.push(ProviderStatus { id: "360".into(), label: "360 识图".into(), status: "empty".into(), count: 0, ms: reverse_ms, error: "360 没有返回可用结果".into() });
+        providers.push(ProviderStatus {
+            id: "360".into(),
+            label: "360 识图".into(),
+            status: "empty".into(),
+            count: 0,
+            ms: reverse_ms,
+            error: "360 没有返回可用结果".into(),
+        });
     } else {
-        providers.push(ProviderStatus { id: "360".into(), label: "360 识图".into(), status: reverse_status, count: reverse.len(), ms: reverse_ms, error: reverse_error });
+        providers.push(ProviderStatus {
+            id: "360".into(),
+            label: "360 识图".into(),
+            status: reverse_status,
+            count: reverse.len(),
+            ms: reverse_ms,
+            error: reverse_error,
+        });
     }
     providers.push(ProviderStatus {
         id: "trace".into(),
         label: "trace.moe".into(),
-        status: if anime.is_empty() && trace_status == "ok" { "empty".into() } else { trace_status },
+        status: if anime.is_empty() && trace_status == "ok" {
+            "empty".into()
+        } else {
+            trace_status
+        },
         count: anime.len(),
         ms: reverse_ms,
-        error: if anime.is_empty() && trace_error.is_empty() { "没有相似度 ≥ 85% 的动画场景".into() } else { trace_error },
+        error: if anime.is_empty() && trace_error.is_empty() {
+            "没有相似度 ≥ 85% 的动画场景".into()
+        } else {
+            trace_error
+        },
     });
     progress(InvestigationProgress::new(
         "reverse",
-        if reverse.is_empty() && anime.is_empty() { "empty" } else { "done" },
-        format!("360 识图 {} 条 · trace.moe {} 条", reverse.len(), anime.len()),
+        if reverse.is_empty() && anime.is_empty() {
+            "empty"
+        } else {
+            "done"
+        },
+        format!(
+            "360 识图 {} 条 · trace.moe {} 条",
+            reverse.len(),
+            anime.len()
+        ),
         reverse.len() + anime.len(),
         reverse_ms,
     ));
@@ -314,7 +436,13 @@ where
     queries.truncate(MAX_SEARCH_QUERIES);
     if let Some(config) = search {
         if !queries.is_empty() {
-            progress(InvestigationProgress::new("search", "running", format!("用 {} 组词交叉检索", queries.len()), 0, 0));
+            progress(InvestigationProgress::new(
+                "search",
+                "running",
+                format!("用 {} 组词交叉检索", queries.len()),
+                0,
+                0,
+            ));
             let search_started = Instant::now();
             let mut usage_total = SearchUsage::default();
             let futures = queries.iter().map(|query| {
@@ -359,8 +487,16 @@ where
             };
             progress(InvestigationProgress::new(
                 "search",
-                if search_hits.is_empty() { "failed" } else { "done" },
-                if search_hits.is_empty() { search_error.clone() } else { format!("{} 条网页线索", search_hits.len()) },
+                if search_hits.is_empty() {
+                    "failed"
+                } else {
+                    "done"
+                },
+                if search_hits.is_empty() {
+                    search_error.clone()
+                } else {
+                    format!("{} 条网页线索", search_hits.len())
+                },
                 search_hits.len(),
                 search_ms,
             ));
@@ -380,7 +516,13 @@ where
     });
 
     // 4. 让模型汇总。缩略图也在同一段时间里抓，避免串行等待。
-    progress(InvestigationProgress::new("synthesis", "running", "正在把反查、检索和画面证据放在一起判断", 0, 0));
+    progress(InvestigationProgress::new(
+        "synthesis",
+        "running",
+        "正在把反查、检索和画面证据放在一起判断",
+        0,
+        0,
+    ));
     let synthesis_started = Instant::now();
     let user_prompt = synthesis_user_prompt(mode, &vision, &reverse, &anime, &search_hits);
     let synthesis_result = tokio::time::timeout(
@@ -396,12 +538,24 @@ where
             (parsed, "ok".to_string(), String::new())
         }
         Ok(Err(error)) => {
-            progress(InvestigationProgress::new("synthesis", "failed", error.clone(), 0, synthesis_started.elapsed().as_millis() as u64));
+            progress(InvestigationProgress::new(
+                "synthesis",
+                "failed",
+                error.clone(),
+                0,
+                synthesis_started.elapsed().as_millis() as u64,
+            ));
             (Synthesis::default(), "failed".to_string(), error)
         }
         Err(_) => {
             let detail = format!("汇总超时（{}s）", SYNTHESIS_TIMEOUT);
-            progress(InvestigationProgress::new("synthesis", "failed", detail.clone(), 0, synthesis_started.elapsed().as_millis() as u64));
+            progress(InvestigationProgress::new(
+                "synthesis",
+                "failed",
+                detail.clone(),
+                0,
+                synthesis_started.elapsed().as_millis() as u64,
+            ));
             (Synthesis::default(), "failed".to_string(), detail)
         }
     };
@@ -449,8 +603,16 @@ where
     usage.total_ms = started.elapsed().as_millis() as u64;
     progress(InvestigationProgress::new(
         "synthesis",
-        if synthesis_status == "ok" { "done" } else { "failed" },
-        if verdict == "not_found" { "没有找到可靠来源".to_string() } else { format!("{} 个来源候选 · {} 张相似图", sources.len(), similar.len()) },
+        if synthesis_status == "ok" {
+            "done"
+        } else {
+            "failed"
+        },
+        if verdict == "not_found" {
+            "没有找到可靠来源".to_string()
+        } else {
+            format!("{} 个来源候选 · {} 张相似图", sources.len(), similar.len())
+        },
         sources.len() + similar.len(),
         synthesis_ms,
     ));
@@ -459,7 +621,11 @@ where
         description: vision.description,
         visible_text: vision.visible_text,
         entities: vision.entities,
-        kind: if vision.kind.is_empty() { "unknown".into() } else { vision.kind },
+        kind: if vision.kind.is_empty() {
+            "unknown".into()
+        } else {
+            vision.kind
+        },
         verdict,
         summary,
         sources,
@@ -517,25 +683,46 @@ fn synthesis_user_prompt(
             "kind": vision.kind,
             "queries": vision.queries,
         }),
-        serde_json::to_string_pretty(&json!(reverse.iter().take(12).map(|hit| json!({
-            "title": hit.title,
-            "site": hit.site,
-            "url": hit.url,
-            "image_url": hit.image_url,
-        })).collect::<Vec<_>>())).unwrap_or_default(),
-        serde_json::to_string_pretty(&json!(anime.iter().take(6).map(|hit| json!({
-            "title": hit.title,
-            "site": hit.site,
-            "url": hit.url,
-            "episode": hit.episode,
-            "at": hit.at,
-            "similarity": hit.similarity,
-        })).collect::<Vec<_>>())).unwrap_or_default(),
-        serde_json::to_string_pretty(&json!(search.iter().take(18).map(|hit| json!({
-            "title": hit.title,
-            "url": hit.url,
-            "snippet": hit.content.chars().take(260).collect::<String>(),
-        })).collect::<Vec<_>>())).unwrap_or_default(),
+        serde_json::to_string_pretty(&json!(
+            reverse
+                .iter()
+                .take(12)
+                .map(|hit| json!({
+                    "title": hit.title,
+                    "site": hit.site,
+                    "url": hit.url,
+                    "image_url": hit.image_url,
+                }))
+                .collect::<Vec<_>>()
+        ))
+        .unwrap_or_default(),
+        serde_json::to_string_pretty(&json!(
+            anime
+                .iter()
+                .take(6)
+                .map(|hit| json!({
+                    "title": hit.title,
+                    "site": hit.site,
+                    "url": hit.url,
+                    "episode": hit.episode,
+                    "at": hit.at,
+                    "similarity": hit.similarity,
+                }))
+                .collect::<Vec<_>>()
+        ))
+        .unwrap_or_default(),
+        serde_json::to_string_pretty(&json!(
+            search
+                .iter()
+                .take(18)
+                .map(|hit| json!({
+                    "title": hit.title,
+                    "url": hit.url,
+                    "snippet": hit.content.chars().take(260).collect::<String>(),
+                }))
+                .collect::<Vec<_>>()
+        ))
+        .unwrap_or_default(),
     )
 }
 
@@ -549,12 +736,17 @@ fn prepare_image(bytes: &[u8], mime: &str) -> PreparedImage {
         width: 0,
         height: 0,
     };
-    let Ok(decoded) = image::load_from_memory(bytes) else { return fallback };
+    let Ok(decoded) = image::load_from_memory(bytes) else {
+        return fallback;
+    };
     let (width, height) = decoded.dimensions();
     let resized = resize_to_max(decoded, MAX_UPLOAD_EDGE);
     let rgb = flatten_alpha(resized);
     let mut out = Vec::new();
-    if JpegEncoder::new_with_quality(&mut out, 86).encode_image(&rgb).is_err() {
+    if JpegEncoder::new_with_quality(&mut out, 86)
+        .encode_image(&rgb)
+        .is_err()
+    {
         return fallback;
     }
     let data = data_url(&out, "image/jpeg");
@@ -587,13 +779,20 @@ fn flatten_alpha(image: DynamicImage) -> RgbImage {
     for (x, y, pixel) in rgba.enumerate_pixels() {
         let alpha = pixel[3] as u32;
         let blend = |channel: u8| ((channel as u32 * alpha + 255 * (255 - alpha)) / 255) as u8;
-        rgb.put_pixel(x, y, image::Rgb([blend(pixel[0]), blend(pixel[1]), blend(pixel[2])]));
+        rgb.put_pixel(
+            x,
+            y,
+            image::Rgb([blend(pixel[0]), blend(pixel[1]), blend(pixel[2])]),
+        );
     }
     rgb
 }
 
 fn data_url(bytes: &[u8], mime: &str) -> String {
-    format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
+    format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    )
 }
 
 fn build_client(timeout_secs: u64) -> reqwest::Client {
@@ -623,7 +822,10 @@ async fn search_360(client: &reqwest::Client, data_url: &str) -> Result<Vec<Reve
     if !response.status().is_success() {
         return Err(format!("360 上传返回 HTTP {}", response.status()));
     }
-    let html = response.text().await.map_err(|error| format!("360 返回读取失败：{error}"))?;
+    let html = response
+        .text()
+        .await
+        .map_err(|error| format!("360 返回读取失败：{error}"))?;
     let image_url = {
         let document = Html::parse_document(&html);
         let selector = Selector::parse("[data-imgurl]").map_err(|error| error.to_string())?;
@@ -646,7 +848,10 @@ async fn search_360(client: &reqwest::Client, data_url: &str) -> Result<Vec<Reve
     if !response.status().is_success() {
         return Err(format!("360 相似图返回 HTTP {}", response.status()));
     }
-    let value: Value = response.json().await.map_err(|error| format!("360 相似图 JSON 解析失败：{error}"))?;
+    let value: Value = response
+        .json()
+        .await
+        .map_err(|error| format!("360 相似图 JSON 解析失败：{error}"))?;
     let hits = parse_360_items(&value);
     if hits.is_empty() {
         return Err("360 没有返回相似图片".into());
@@ -657,9 +862,16 @@ async fn search_360(client: &reqwest::Client, data_url: &str) -> Result<Vec<Reve
 fn parse_360_items(value: &Value) -> Vec<ReverseHit> {
     let mut hits = Vec::new();
     let mut seen = HashSet::new();
-    let Some(items) = value.pointer("/data/result").and_then(Value::as_array) else { return hits };
+    let Some(items) = value.pointer("/data/result").and_then(Value::as_array) else {
+        return hits;
+    };
     for item in items {
-        let title = item.get("title").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let title = item
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
         let url = item
             .get("purl")
             .and_then(Value::as_str)
@@ -684,7 +896,11 @@ fn parse_360_items(value: &Value) -> Vec<ReverseHit> {
             .map(str::to_string)
             .unwrap_or_else(|| host_of(&url));
         hits.push(ReverseHit {
-            title: if title.is_empty() { site.clone() } else { title },
+            title: if title.is_empty() {
+                site.clone()
+            } else {
+                title
+            },
             site,
             url,
             image_url,
@@ -697,7 +913,11 @@ fn parse_360_items(value: &Value) -> Vec<ReverseHit> {
     hits
 }
 
-async fn search_trace_moe(client: &reqwest::Client, bytes: &[u8], mime: &str) -> Result<Vec<AnimeHit>, String> {
+async fn search_trace_moe(
+    client: &reqwest::Client,
+    bytes: &[u8],
+    mime: &str,
+) -> Result<Vec<AnimeHit>, String> {
     let part = Part::bytes(bytes.to_vec())
         .file_name("image.jpg")
         .mime_str(mime)
@@ -712,7 +932,10 @@ async fn search_trace_moe(client: &reqwest::Client, bytes: &[u8], mime: &str) ->
     if !response.status().is_success() {
         return Err(format!("trace.moe 返回 HTTP {}", response.status()));
     }
-    let value: Value = response.json().await.map_err(|error| format!("trace.moe JSON 解析失败：{error}"))?;
+    let value: Value = response
+        .json()
+        .await
+        .map_err(|error| format!("trace.moe JSON 解析失败：{error}"))?;
     let hits = parse_trace_items(&value);
     if hits.is_empty() {
         return Err("没有相似度 ≥ 85% 的动画场景".into());
@@ -722,9 +945,14 @@ async fn search_trace_moe(client: &reqwest::Client, bytes: &[u8], mime: &str) ->
 
 fn parse_trace_items(value: &Value) -> Vec<AnimeHit> {
     let mut hits = Vec::new();
-    let Some(items) = value.get("result").and_then(Value::as_array) else { return hits };
+    let Some(items) = value.get("result").and_then(Value::as_array) else {
+        return hits;
+    };
     for item in items {
-        let similarity = item.get("similarity").and_then(Value::as_f64).unwrap_or(0.0);
+        let similarity = item
+            .get("similarity")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
         if similarity < 0.85 {
             continue;
         }
@@ -732,26 +960,39 @@ fn parse_trace_items(value: &Value) -> Vec<AnimeHit> {
         let title = anilist
             .and_then(|value| value.get("title"))
             .and_then(|value| {
-                value.get("native").and_then(Value::as_str)
+                value
+                    .get("native")
+                    .and_then(Value::as_str)
                     .or_else(|| value.get("romaji").and_then(Value::as_str))
                     .or_else(|| value.get("english").and_then(Value::as_str))
             })
             .or_else(|| item.get("filename").and_then(Value::as_str))
             .unwrap_or("动画场景")
             .to_string();
-        let anilist_id = anilist.and_then(|value| value.get("id")).and_then(Value::as_i64);
+        let anilist_id = anilist
+            .and_then(|value| value.get("id"))
+            .and_then(Value::as_i64);
         let url = anilist_id
             .map(|id| format!("https://anilist.co/anime/{id}"))
             .unwrap_or_else(|| "https://trace.moe/".to_string());
         let episode = item
             .get("episode")
-            .and_then(|value| value.as_i64().map(|v| v.to_string()).or_else(|| value.as_str().map(str::to_string)))
+            .and_then(|value| {
+                value
+                    .as_i64()
+                    .map(|v| v.to_string())
+                    .or_else(|| value.as_str().map(str::to_string))
+            })
             .unwrap_or_default();
         let from = item.get("from").and_then(Value::as_f64).unwrap_or(0.0);
         let minutes = (from / 60.0).floor() as i64;
         let seconds = (from % 60.0).floor() as i64;
         let at = format!("{minutes:02}:{seconds:02}");
-        let image_url = item.get("image").and_then(Value::as_str).map(clean_url).unwrap_or_default();
+        let image_url = item
+            .get("image")
+            .and_then(Value::as_str)
+            .map(clean_url)
+            .unwrap_or_default();
         hits.push(AnimeHit {
             title,
             site: "trace.moe".into(),
@@ -777,7 +1018,11 @@ fn dedupe_search_hits(hits: Vec<SearchHit>) -> Vec<SearchHit> {
         if url.is_empty() || !seen.insert(url.clone()) {
             continue;
         }
-        out.push(SearchHit { title: hit.title, url, content: hit.content });
+        out.push(SearchHit {
+            title: hit.title,
+            url,
+            content: hit.content,
+        });
         if out.len() >= 20 {
             break;
         }
@@ -786,7 +1031,12 @@ fn dedupe_search_hits(hits: Vec<SearchHit>) -> Vec<SearchHit> {
 }
 
 async fn enrich_thumbnails(reverse: &mut [ReverseHit], anime: &mut [AnimeHit]) {
-    let reverse_urls: Vec<String> = reverse.iter().take(12).map(|hit| hit.image_url.clone()).filter(|url| !url.is_empty()).collect();
+    let reverse_urls: Vec<String> = reverse
+        .iter()
+        .take(12)
+        .map(|hit| hit.image_url.clone())
+        .filter(|url| !url.is_empty())
+        .collect();
     let reverse_futures = reverse_urls.iter().map(|url| async move {
         tokio::time::timeout(Duration::from_secs(8), web_fetch::fetch_image_data_url(url))
             .await
@@ -805,7 +1055,12 @@ async fn enrich_thumbnails(reverse: &mut [ReverseHit], anime: &mut [AnimeHit]) {
         }
         thumb_index += 1;
     }
-    let anime_urls: Vec<String> = anime.iter().take(3).map(|hit| hit.image_url.clone()).filter(|url| !url.is_empty()).collect();
+    let anime_urls: Vec<String> = anime
+        .iter()
+        .take(3)
+        .map(|hit| hit.image_url.clone())
+        .filter(|url| !url.is_empty())
+        .collect();
     let anime_futures = anime_urls.iter().map(|url| async move {
         tokio::time::timeout(Duration::from_secs(8), web_fetch::fetch_image_data_url(url))
             .await
@@ -828,12 +1083,16 @@ async fn enrich_thumbnails(reverse: &mut [ReverseHit], anime: &mut [AnimeHit]) {
 
 fn shrink_data_url(data: &str) -> Option<String> {
     let (_, encoded) = data.split_once(',')?;
-    let bytes = base64::engine::general_purpose::STANDARD.decode(encoded).ok()?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .ok()?;
     let image = image::load_from_memory(&bytes).ok()?;
     let image = resize_to_max(image, 320);
     let rgb = flatten_alpha(image);
     let mut out = Vec::new();
-    JpegEncoder::new_with_quality(&mut out, 78).encode_image(&rgb).ok()?;
+    JpegEncoder::new_with_quality(&mut out, 78)
+        .encode_image(&rgb)
+        .ok()?;
     Some(data_url(&out, "image/jpeg"))
 }
 
@@ -853,7 +1112,8 @@ fn merge_sources(
     for hit in search {
         allowed.insert(hit.url.clone());
     }
-    let mut thumbnails: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut thumbnails: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
     for hit in reverse {
         thumbnails.insert(hit.url.clone(), hit.thumbnail.clone());
     }
@@ -867,9 +1127,17 @@ fn merge_sources(
         if url.is_empty() || !allowed.contains(&url) || !seen.insert(url.clone()) {
             continue;
         }
-        let site = if source.site.trim().is_empty() { host_of(&url) } else { source.site.trim().to_string() };
+        let site = if source.site.trim().is_empty() {
+            host_of(&url)
+        } else {
+            source.site.trim().to_string()
+        };
         sources.push(SourceCandidate {
-            title: if source.title.trim().is_empty() { site.clone() } else { source.title.trim().to_string() },
+            title: if source.title.trim().is_empty() {
+                site.clone()
+            } else {
+                source.title.trim().to_string()
+            },
             url: url.clone(),
             site,
             confidence: normalize_confidence(&source.confidence),
@@ -882,14 +1150,22 @@ fn merge_sources(
         if sources.iter().any(|source| source.url == hit.url) {
             continue;
         }
-        let episode = if hit.episode.is_empty() { String::new() } else { format!(" · 第 {} 集", hit.episode) };
+        let episode = if hit.episode.is_empty() {
+            String::new()
+        } else {
+            format!(" · 第 {} 集", hit.episode)
+        };
         sources.push(SourceCandidate {
             title: hit.title.clone(),
             url: hit.url.clone(),
             site: hit.site.clone(),
             confidence: "high".into(),
             kind: "anime".into(),
-            evidence: format!("trace.moe 场景匹配 {:.0}%{episode} · {}", hit.similarity * 100.0, hit.at),
+            evidence: format!(
+                "trace.moe 场景匹配 {:.0}%{episode} · {}",
+                hit.similarity * 100.0,
+                hit.at
+            ),
             thumbnail: hit.thumbnail.clone(),
         });
     }
@@ -905,7 +1181,16 @@ fn build_similar(reverse: &[ReverseHit], anime: &[AnimeHit]) -> Vec<SimilarImage
             continue;
         }
         out.push(SimilarImage {
-            title: format!("{} · {}{}", hit.title, hit.at, if hit.episode.is_empty() { String::new() } else { format!(" · 第 {} 集", hit.episode) }),
+            title: format!(
+                "{} · {}{}",
+                hit.title,
+                hit.at,
+                if hit.episode.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · 第 {} 集", hit.episode)
+                }
+            ),
             url: hit.url.clone(),
             site: hit.site.clone(),
             image_url: hit.image_url.clone(),
@@ -944,7 +1229,10 @@ fn fallback_summary(
     }
     let mut parts = Vec::new();
     if !vision.description.is_empty() {
-        parts.push(format!("画面：{}", vision.description.chars().take(160).collect::<String>()));
+        parts.push(format!(
+            "画面：{}",
+            vision.description.chars().take(160).collect::<String>()
+        ));
     }
     if !reverse.is_empty() {
         parts.push(format!("360 识图返回 {} 个同图/相似页面", reverse.len()));
@@ -972,11 +1260,23 @@ fn clean_summary(value: &str) -> String {
         let lower = text.to_ascii_lowercase();
         let mut matched = false;
         for prefix in [
-            "结论：not_found，", "结论：not_found。", "结论：not_found",
-            "结论：likely，", "结论：likely。", "结论：likely",
-            "结论：found，", "结论：found。", "结论：found",
-            "结论：", "结论:",
-            "not_found:", "not_found：", "likely:", "likely：", "found:", "found：",
+            "结论：not_found，",
+            "结论：not_found。",
+            "结论：not_found",
+            "结论：likely，",
+            "结论：likely。",
+            "结论：likely",
+            "结论：found，",
+            "结论：found。",
+            "结论：found",
+            "结论：",
+            "结论:",
+            "not_found:",
+            "not_found：",
+            "likely:",
+            "likely：",
+            "found:",
+            "found：",
         ] {
             if lower.starts_with(prefix) {
                 text = &text[prefix.len()..];
@@ -1034,10 +1334,22 @@ fn parse_vision_analysis(content: &str) -> VisionAnalysis {
         };
     };
     VisionAnalysis {
-        description: value.get("description").and_then(Value::as_str).unwrap_or("").trim().chars().take(800).collect(),
+        description: value
+            .get("description")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .take(800)
+            .collect(),
         visible_text: string_list(value.get("visible_text"), 20, 240),
         entities: string_list(value.get("entities"), 20, 120),
-        kind: value.get("kind").and_then(Value::as_str).unwrap_or("unknown").trim().to_string(),
+        kind: value
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown")
+            .trim()
+            .to_string(),
         queries: string_list(value.get("queries"), 6, 120),
     }
 }
@@ -1063,11 +1375,34 @@ fn parse_synthesis(content: &str) -> Synthesis {
                         return None;
                     }
                     Some(SynthesisSource {
-                        title: item.get("title").and_then(Value::as_str).unwrap_or("").trim().to_string(),
-                        site: item.get("site").and_then(Value::as_str).unwrap_or("").trim().to_string(),
-                        confidence: item.get("confidence").and_then(Value::as_str).unwrap_or("medium").to_string(),
-                        kind: item.get("kind").and_then(Value::as_str).unwrap_or("reverse").to_string(),
-                        evidence: item.get("evidence").and_then(Value::as_str).unwrap_or("").trim().to_string(),
+                        title: item
+                            .get("title")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .trim()
+                            .to_string(),
+                        site: item
+                            .get("site")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .trim()
+                            .to_string(),
+                        confidence: item
+                            .get("confidence")
+                            .and_then(Value::as_str)
+                            .unwrap_or("medium")
+                            .to_string(),
+                        kind: item
+                            .get("kind")
+                            .and_then(Value::as_str)
+                            .unwrap_or("reverse")
+                            .to_string(),
+                        evidence: item
+                            .get("evidence")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .trim()
+                            .to_string(),
                         url,
                     })
                 })
@@ -1076,8 +1411,19 @@ fn parse_synthesis(content: &str) -> Synthesis {
         })
         .unwrap_or_default();
     Synthesis {
-        verdict: value.get("verdict").and_then(Value::as_str).unwrap_or("likely").to_string(),
-        summary: value.get("summary").and_then(Value::as_str).unwrap_or("").trim().chars().take(1600).collect(),
+        verdict: value
+            .get("verdict")
+            .and_then(Value::as_str)
+            .unwrap_or("likely")
+            .to_string(),
+        summary: value
+            .get("summary")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .take(1600)
+            .collect(),
         sources,
         next_queries: string_list(value.get("next_queries"), 6, 120),
     }
@@ -1174,7 +1520,10 @@ mod tests {
 
     #[test]
     fn summary_prefix_is_removed() {
-        assert_eq!(clean_summary("结论：not_found，没有找到来源"), "没有找到来源");
+        assert_eq!(
+            clean_summary("结论：not_found，没有找到来源"),
+            "没有找到来源"
+        );
         assert_eq!(clean_summary("likely：找到线索"), "找到线索");
         assert_eq!(clean_summary("正常结论：这张图..."), "正常结论：这张图...");
     }
@@ -1194,7 +1543,10 @@ mod tests {
             api_key: key,
             retries: 2,
         };
-        let search = SearchConfig { provider: "deepseek".into(), api_key: search_key };
+        let search = SearchConfig {
+            provider: "deepseek".into(),
+            api_key: search_key,
+        };
         let result = investigate(&ai, Some(&search), &bytes, "image/jpeg", "source", |_| {})
             .await
             .expect("investigate");

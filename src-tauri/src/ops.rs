@@ -70,8 +70,10 @@ pub fn sanitize_name(raw: &str) -> Result<String, String> {
         return Err("这个名字不可用".into());
     }
     if let Some(bad) = name.chars().find(|c| {
-        matches!(c, '/' | '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*' | '\0')
-            || c.is_control()
+        matches!(
+            c,
+            '/' | '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*' | '\0'
+        ) || c.is_control()
     }) {
         return Err(format!("名字里不能有 {bad}"));
     }
@@ -157,15 +159,17 @@ pub fn create_note(root: &Path, parent_rel: &str, title: &str) -> Result<Created
     let parent = resolve_rel(root, parent_rel)?;
     ensure_dir(&parent)?;
 
-    let raw_title = if title.trim().is_empty() { "未命名" } else { title.trim() };
+    let raw_title = if title.trim().is_empty() {
+        "未命名"
+    } else {
+        title.trim()
+    };
     let stem = sanitize_name(&raw_title.replace(['/', '\\'], "-"))?;
     let file_name = unique_name(&parent, &stem, ".md");
     let rel_path = join_rel(parent_rel.trim_matches('/'), &file_name);
     let id = Uuid::new_v4().to_string();
     let today = Local::now().format("%Y-%m-%d").to_string();
-    let content = format!(
-        "---\nid: {id}\n标题: {stem}\n创建日期: {today}\n---\n\n# {stem}\n\n",
-    );
+    let content = format!("---\nid: {id}\n标题: {stem}\n创建日期: {today}\n---\n\n# {stem}\n\n",);
 
     let abs = parent.join(&file_name);
     let mut file = fs::OpenOptions::new()
@@ -262,7 +266,10 @@ fn copy_entry_impl(
         return Err(error);
     }
 
-    Ok(CopyReport { rel_path: new_rel, files })
+    Ok(CopyReport {
+        rel_path: new_rel,
+        files,
+    })
 }
 
 /// Renames the last path segment, keeping the entry in place.
@@ -300,7 +307,11 @@ pub fn rename_entry(
             rewritten: Vec::new(),
         });
     }
-    if abs.parent().map(|parent| parent.join(&safe).exists()).unwrap_or(false) {
+    if abs
+        .parent()
+        .map(|parent| parent.join(&safe).exists())
+        .unwrap_or(false)
+    {
         return Err("这里已经有同名条目了".into());
     }
     perform_move(root, store, rel, &new_rel)
@@ -462,10 +473,11 @@ fn replace_front_id(text: &str, id: &str) -> Option<String> {
     replaced.then_some(out)
 }
 
-
 fn stem_of(rel: &str) -> &str {
     let name = rel.rsplit('/').next().unwrap_or(rel);
-    name.strip_suffix(".md").or_else(|| name.strip_suffix(".MD")).unwrap_or(name)
+    name.strip_suffix(".md")
+        .or_else(|| name.strip_suffix(".MD"))
+        .unwrap_or(name)
 }
 
 /// Keeps the displayed title in sync with the file name, but only when they
@@ -552,18 +564,16 @@ fn perform_move(
     // re-keyed by its new path and lose every annotation pointing at it.
     // Folders need this for every note inside, before the rename.
     if old_abs.is_file() && is_markdown(old_rel) {
-        let current = vault::front_id_of(
-            &fs::read_to_string(&old_abs).map_err(|error| error.to_string())?,
-        )
-        .unwrap_or_else(|| vault::note_id(old_rel));
+        let current =
+            vault::front_id_of(&fs::read_to_string(&old_abs).map_err(|error| error.to_string())?)
+                .unwrap_or_else(|| vault::note_id(old_rel));
         vault::ensure_id(&old_abs, &current)?;
     } else if old_abs.is_dir() {
         for path in vault::walk_notes(&old_abs) {
             let note_rel = vault::rel_path(&path, root);
-            let current = vault::front_id_of(
-                &fs::read_to_string(&path).map_err(|error| error.to_string())?,
-            )
-            .unwrap_or_else(|| vault::note_id(&note_rel));
+            let current =
+                vault::front_id_of(&fs::read_to_string(&path).map_err(|error| error.to_string())?)
+                    .unwrap_or_else(|| vault::note_id(&note_rel));
             vault::ensure_id(&path, &current)?;
         }
     }
@@ -605,7 +615,8 @@ fn perform_move(
     // Only after the rename succeeded: a failed rename must not leave links
     // pointing at a path that never came into existence.
     let moves = MoveSet::new(old_rel, new_rel);
-    let (rewritten, scanned, rewritten_paths) = rewrite_links(root, store, old_rel, &moves, &index)?;
+    let (rewritten, scanned, rewritten_paths) =
+        rewrite_links(root, store, old_rel, &moves, &index)?;
 
     let prefix = format!("{old_rel}/");
     let moved = old_notes
@@ -644,7 +655,6 @@ fn rewrite_links(
     moves: &MoveSet,
     index: &LinkIndex,
 ) -> Result<(usize, usize, Vec<String>), String> {
-
     // A link has to mention either the file name or a path segment; use that
     // to avoid reading the whole vault on large libraries.
     let name = moved_rel.rsplit('/').next().unwrap_or(moved_rel);
@@ -693,7 +703,10 @@ pub fn delete_entry(root: &Path, rel: &str) -> Result<DeletedEntry, String> {
         return Err("找不到这个条目".into());
     }
     let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
-    let batch = format!(".trash/{stamp}-{}", &Uuid::new_v4().simple().to_string()[..6]);
+    let batch = format!(
+        ".trash/{stamp}-{}",
+        &Uuid::new_v4().simple().to_string()[..6]
+    );
     let target = resolve_rel(root, &format!("{batch}/{rel}"))?;
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
@@ -797,9 +810,17 @@ mod integration {
         fs::write(fx.root.join("img/p.png"), b"png").unwrap();
         fx.store.index_vault(&fx.root, true).unwrap();
 
-        let b = fx.store.list_notes().unwrap().into_iter().find(|n| n.title == "乙").unwrap();
+        let b = fx
+            .store
+            .list_notes()
+            .unwrap()
+            .into_iter()
+            .find(|n| n.title == "乙")
+            .unwrap();
         let b_id = b.id.clone();
-        fx.store.add_annotation(&b_id, "blk", "引用", "注", "标记").unwrap();
+        fx.store
+            .add_annotation(&b_id, "blk", "引用", "注", "标记")
+            .unwrap();
 
         let report = rename_entry(&fx.root, &fx.store, "b.md", "乙二").unwrap();
         assert_eq!(report.rel_path, "乙二.md");
@@ -828,8 +849,15 @@ mod integration {
             ("丙.md", &note_body("丙", "正文")),
         ]);
         let before = fx.store.list_notes().unwrap();
-        let x_id = before.iter().find(|n| n.rel_path == "研究/AI/x.md").unwrap().id.clone();
-        fx.store.add_annotation(&x_id, "blk", "引用", "", "标记").unwrap();
+        let x_id = before
+            .iter()
+            .find(|n| n.rel_path == "研究/AI/x.md")
+            .unwrap()
+            .id
+            .clone();
+        fx.store
+            .add_annotation(&x_id, "blk", "引用", "", "标记")
+            .unwrap();
 
         create_folder(&fx.root, "", "归档").unwrap();
         let report = move_entry(&fx.root, &fx.store, "研究", "归档").unwrap();
@@ -838,7 +866,10 @@ mod integration {
 
         fx.store.index_vault(&fx.root, false).unwrap();
         let after = fx.store.list_notes().unwrap();
-        let moved = after.iter().find(|n| n.rel_path == "归档/研究/AI/x.md").unwrap();
+        let moved = after
+            .iter()
+            .find(|n| n.rel_path == "归档/研究/AI/x.md")
+            .unwrap();
         assert_eq!(moved.id, x_id, "folder move must keep note identity");
 
         // Relative link inside the moved folder now points at a target whose
@@ -867,7 +898,9 @@ mod integration {
         let fx = fixture(&[("旧名字.md", &note_body("要保留标注的笔记", "正文"))]);
         let before = fx.store.list_notes().unwrap();
         let id = before[0].id.clone();
-        fx.store.add_annotation(&id, "blk", "引用", "", "标记").unwrap();
+        fx.store
+            .add_annotation(&id, "blk", "引用", "", "标记")
+            .unwrap();
 
         // Simulate Explorer: the app never sees a write, only the new path.
         fs::rename(fx.root.join("旧名字.md"), fx.root.join("新名字.md")).unwrap();
@@ -876,7 +909,10 @@ mod integration {
         let after = fx.store.list_notes().unwrap();
         assert_eq!(after.len(), 1);
         assert_eq!(after[0].rel_path, "新名字.md");
-        assert_eq!(after[0].id, id, "content fingerprint re-attached the old id");
+        assert_eq!(
+            after[0].id, id,
+            "content fingerprint re-attached the old id"
+        );
         assert_eq!(fx.store.list_annotations(&id).unwrap().len(), 1);
 
         let content = fs::read_to_string(fx.root.join("新名字.md")).unwrap();
@@ -989,9 +1025,10 @@ mod title_sync {
 
     #[test]
     fn rename_keeps_a_deliberate_long_title() {
-        let (root, store) = fixture(&[
-            ("短名.md", "---\n标题: 一个很长很长的标题\n---\n\n# 一个很长很长的标题\n\n正文\n"),
-        ]);
+        let (root, store) = fixture(&[(
+            "短名.md",
+            "---\n标题: 一个很长很长的标题\n---\n\n# 一个很长很长的标题\n\n正文\n",
+        )]);
         rename_entry(&root, &store, "短名.md", "新短名").unwrap();
         let text = fs::read_to_string(root.join("新短名.md")).unwrap();
         assert!(text.contains("标题: 一个很长很长的标题"), "{text}");

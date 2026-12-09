@@ -102,7 +102,11 @@ impl ResourceMonitor {
     /// finishes inside the cache window still gets a real before/after delta.
     pub fn snapshot(&self, force: bool) -> Result<ResourceSnapshot, String> {
         let mut inner = self.inner.lock().map_err(|_| "resources lock poisoned")?;
-        let MonitorInner { system, last, history } = &mut *inner;
+        let MonitorInner {
+            system,
+            last,
+            history,
+        } = &mut *inner;
         if !force {
             if let Some(cached) = last.as_ref() {
                 if cached.at.elapsed() < Duration::from_millis(SNAPSHOT_CACHE_MS) {
@@ -221,7 +225,10 @@ impl ResourceMonitor {
             history.pop_front();
         }
         history.push_back(point);
-        *last = Some(CachedSample { at: now, snapshot: snapshot.clone() });
+        *last = Some(CachedSample {
+            at: now,
+            snapshot: snapshot.clone(),
+        });
         Ok(snapshot)
     }
 }
@@ -303,7 +310,11 @@ fn role_for(pid: Pid, app_pid: Pid, name: &str, cmd: &str) -> String {
 }
 
 fn finite(value: f32) -> f32 {
-    if value.is_finite() { value.max(0.0) } else { 0.0 }
+    if value.is_finite() {
+        value.max(0.0)
+    } else {
+        0.0
+    }
 }
 
 #[cfg(windows)]
@@ -312,9 +323,7 @@ fn process_memory(pid: u32) -> Option<(u64, u64)> {
     use windows_sys::Win32::System::ProcessStatus::{
         GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX,
     };
-    use windows_sys::Win32::System::Threading::{
-        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-    };
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
@@ -344,7 +353,12 @@ mod tests {
     #[test]
     fn role_classifies_webview_children() {
         assert_eq!(
-            role_for(Pid::from_u32(1), Pid::from_u32(1), "yebian.exe", "yebian.exe"),
+            role_for(
+                Pid::from_u32(1),
+                Pid::from_u32(1),
+                "yebian.exe",
+                "yebian.exe"
+            ),
             "app"
         );
         assert_eq!(
@@ -375,16 +389,16 @@ mod tests {
             "webview-utility"
         );
         assert_eq!(
-            role_for(
-                Pid::from_u32(5),
-                Pid::from_u32(1),
-                "msedgewebview2.exe",
-                "",
-            ),
+            role_for(Pid::from_u32(5), Pid::from_u32(1), "msedgewebview2.exe", "",),
             "webview"
         );
         assert_eq!(
-            role_for(Pid::from_u32(6), Pid::from_u32(1), "helper.exe", "helper.exe"),
+            role_for(
+                Pid::from_u32(6),
+                Pid::from_u32(1),
+                "helper.exe",
+                "helper.exe"
+            ),
             "helper"
         );
     }

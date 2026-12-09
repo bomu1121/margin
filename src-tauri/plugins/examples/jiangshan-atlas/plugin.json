@@ -1,7 +1,7 @@
 {
   "id": "jiangshan.atlas",
   "name": "江山时序",
-  "version": "1.0.14",
+  "version": "1.0.15",
   "apiVersion": 2,
   "description": "把当前历史笔记的年份、地点和事件放到中国历史舆图上；只有年份时打开该年全图，支持正文地名可点。",
   "author": "DeanChensj",
@@ -19,7 +19,7 @@
     "显示项可调：时间轴、地点资料卡、图例、年份徽标都能开关"
   ],
   "main": "main.js",
-  "permissions": ["notes:read"],
+  "permissions": ["notes:read:current"],
   "settings": [
     {
       "key": "lang",

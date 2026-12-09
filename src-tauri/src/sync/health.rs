@@ -57,7 +57,10 @@ pub fn probe(url: &str, timeout: Duration) -> ServerProbe {
         return result;
     }
     let started = Instant::now();
-    let client = match reqwest::blocking::Client::builder().timeout(timeout).build() {
+    let client = match reqwest::blocking::Client::builder()
+        .timeout(timeout)
+        .build()
+    {
         Ok(client) => client,
         Err(error) => {
             result.error = error.to_string();
@@ -80,8 +83,15 @@ pub fn probe(url: &str, timeout: Duration) -> ServerProbe {
 
 fn describe(url: &str) -> ServerProbe {
     let parsed = reqwest::Url::parse(url).ok();
-    let host = parsed.as_ref().and_then(|value| value.host_str()).unwrap_or("").to_ascii_lowercase();
-    let port = parsed.as_ref().and_then(|value| value.port_or_known_default()).unwrap_or(0);
+    let host = parsed
+        .as_ref()
+        .and_then(|value| value.host_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let port = parsed
+        .as_ref()
+        .and_then(|value| value.port_or_known_default())
+        .unwrap_or(0);
     let loopback = is_loopback_host(&host);
     ServerProbe {
         url: url.to_string(),
@@ -95,7 +105,11 @@ fn describe(url: &str) -> ServerProbe {
 pub fn is_loopback(url: &str) -> bool {
     reqwest::Url::parse(url)
         .ok()
-        .and_then(|value| value.host_str().map(|host| is_loopback_host(&host.to_ascii_lowercase())))
+        .and_then(|value| {
+            value
+                .host_str()
+                .map(|host| is_loopback_host(&host.to_ascii_lowercase()))
+        })
         .unwrap_or(false)
 }
 
@@ -113,7 +127,10 @@ fn classify(host: &str, loopback: bool) -> &'static str {
     if host.ends_with(".ts.net") {
         return "tailscale";
     }
-    let octets: Vec<u8> = host.split('.').filter_map(|part| part.parse().ok()).collect();
+    let octets: Vec<u8> = host
+        .split('.')
+        .filter_map(|part| part.parse().ok())
+        .collect();
     if octets.len() == 4 {
         if octets[0] == 100 && (64..=127).contains(&octets[1]) {
             return "tailscale";
@@ -148,7 +165,11 @@ pub fn diagnose(engine: &SyncEngine) -> Result<HealthReport, String> {
             candidates.push(probe(candidate, CANDIDATE_TIMEOUT));
         }
     }
-    let recommended = candidates.iter().find(|item| item.ok).map(|item| item.url.clone()).unwrap_or_default();
+    let recommended = candidates
+        .iter()
+        .find(|item| item.ok)
+        .map(|item| item.url.clone())
+        .unwrap_or_default();
     let hint = hint_for(state.configured, &current, &recommended);
     Ok(HealthReport {
         configured: state.configured,
@@ -167,7 +188,8 @@ fn hint_for(configured: bool, current: &ServerProbe, recommended: &str) -> Strin
         return "还没配置同步。填写服务器地址、笔记库 ID 和 Token 后保存。".to_string();
     }
     if current.ok && current.loopback {
-        return "本机端口可达（可能走了隧道）。这个地址在另一台电脑上指向它自己，不能照抄。".to_string();
+        return "本机端口可达（可能走了隧道）。这个地址在另一台电脑上指向它自己，不能照抄。"
+            .to_string();
     }
     if current.ok {
         return "服务器可达。".to_string();
@@ -205,7 +227,11 @@ fn heal(engine: &SyncEngine, candidates: &[&str]) -> Option<String> {
         if engine.configure(candidate, "", &state.vault_id).is_err() {
             return None;
         }
-        log::warn!("sync address moved from {} to {}: old address unreachable", state.server_url, candidate);
+        log::warn!(
+            "sync address moved from {} to {}: old address unreachable",
+            state.server_url,
+            candidate
+        );
         return Some((*candidate).to_string());
     }
     None
@@ -260,7 +286,8 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|value| value.as_nanos())
             .unwrap_or(0);
-        let dir = std::env::temp_dir().join(format!("yb-sync-health-{}-{stamp}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("yb-sync-health-{}-{stamp}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("temp dir");
         let engine = SyncEngine::open(&dir.join("yebian.sqlite")).expect("engine");
         engine
@@ -334,7 +361,10 @@ mod tests {
     #[test]
     fn tailscale_and_public_hosts_are_classified() {
         assert_eq!(describe("http://100.101.102.103:8787").kind, "tailscale");
-        assert_eq!(describe("http://server.tailnet.ts.net:8787").kind, "tailscale");
+        assert_eq!(
+            describe("http://server.tailnet.ts.net:8787").kind,
+            "tailscale"
+        );
         assert_eq!(describe("https://sync.example.com").kind, "public");
         assert_eq!(describe("not a url").kind, "invalid");
     }

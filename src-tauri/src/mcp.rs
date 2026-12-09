@@ -763,7 +763,11 @@ mod tests {
             .call("mcp__stub__slow", json!({"duration": 5_000}), &token)
             .await;
         assert!(result.contains("已取消"), "{result}");
-        assert!(started.elapsed() < Duration::from_secs(2), "elapsed={:?}", started.elapsed());
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "elapsed={:?}",
+            started.elapsed()
+        );
     }
 
     #[test]

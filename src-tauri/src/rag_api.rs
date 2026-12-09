@@ -63,7 +63,9 @@ fn client() -> Result<&'static reqwest::Client, String> {
         .build()
         .map_err(|error| error.to_string())?;
     let _ = CLIENT.set(built);
-    CLIENT.get().ok_or_else(|| "无法初始化检索 API 客户端".to_string())
+    CLIENT
+        .get()
+        .ok_or_else(|| "无法初始化检索 API 客户端".to_string())
 }
 
 fn endpoint(base: &str, path: &str) -> String {
@@ -181,11 +183,11 @@ pub async fn rerank(
 
 #[cfg(test)]
 mod tests {
-    use super::{embed_texts, endpoint, rerank, RetrievalApiConfig};
+    use super::{RetrievalApiConfig, embed_texts, endpoint, rerank};
+    use axum::Router;
     use axum::extract::Json;
     use axum::routing::post;
-    use axum::Router;
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
     use tokio_util::sync::CancellationToken;
 
     #[test]
@@ -253,24 +255,15 @@ mod tests {
             rerank_model: "test-reranker".into(),
         };
         let token = CancellationToken::new();
-        let vectors = embed_texts(
-            &config,
-            &["第一段".into(), "第二段".into()],
-            &token,
-        )
-        .await
-        .unwrap();
+        let vectors = embed_texts(&config, &["第一段".into(), "第二段".into()], &token)
+            .await
+            .unwrap();
         assert_eq!(vectors.len(), 2);
         assert_eq!(vectors[1], vec![1.0, 1.0]);
 
-        let ranked = rerank(
-            &config,
-            "测试",
-            &["第一段".into(), "第二段".into()],
-            &token,
-        )
-        .await
-        .unwrap();
+        let ranked = rerank(&config, "测试", &["第一段".into(), "第二段".into()], &token)
+            .await
+            .unwrap();
         assert_eq!(ranked[0].0, 1);
         assert!(ranked[0].1 > ranked[1].1);
     }

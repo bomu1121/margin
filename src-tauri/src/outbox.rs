@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::artifact::{
-    registry_for_note, ArtifactFile, ArtifactSource, StudioArtifact, OUTBOX_DIR, REGISTRY_DIR,
-    STUDIO_FOLDER,
+    ArtifactFile, ArtifactSource, OUTBOX_DIR, REGISTRY_DIR, STUDIO_FOLDER, StudioArtifact,
+    registry_for_note,
 };
 use crate::vault;
 
@@ -34,14 +34,22 @@ pub fn drain(root: &Path) -> OutboxReport {
         return report;
     };
     for artifact_entry in artifacts.filter_map(Result::ok) {
-        if !artifact_entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
+        if !artifact_entry
+            .file_type()
+            .map(|kind| kind.is_dir())
+            .unwrap_or(false)
+        {
             continue;
         }
         let Ok(revisions) = fs::read_dir(artifact_entry.path()) else {
             continue;
         };
         for revision_entry in revisions.filter_map(Result::ok) {
-            if !revision_entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
+            if !revision_entry
+                .file_type()
+                .map(|kind| kind.is_dir())
+                .unwrap_or(false)
+            {
                 continue;
             }
             let package = revision_entry.path();
@@ -59,7 +67,9 @@ pub fn drain(root: &Path) -> OutboxReport {
                     report.notes.push(note);
                 }
                 Ok(None) => report.skipped += 1,
-                Err(error) => report.errors.push(format!("{}: {error}", package.display())),
+                Err(error) => report
+                    .errors
+                    .push(format!("{}: {error}", package.display())),
             }
         }
     }
@@ -149,7 +159,10 @@ fn publish_package(root: &Path, package: &Path) -> Result<Option<String>, String
 }
 
 pub(crate) fn snapshot_note(root: &Path, target: &Path, note_id: &str) -> Result<(), String> {
-    let dir = root.join(".yebian").join("versions").join(safe_component(note_id));
+    let dir = root
+        .join(".yebian")
+        .join("versions")
+        .join(safe_component(note_id));
     fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
     let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S-%3f").to_string();
     fs::copy(target, dir.join(format!("manual-{stamp}.md"))).map_err(|error| error.to_string())?;
@@ -207,7 +220,9 @@ fn target_path(root: &Path, file: &ArtifactFile) -> Result<PathBuf, String> {
     if !path.exists() {
         return Ok(path);
     }
-    if vault::front_id_of(&fs::read_to_string(&path).unwrap_or_default()).as_deref() == Some(file.note_id.as_str()) {
+    if vault::front_id_of(&fs::read_to_string(&path).unwrap_or_default()).as_deref()
+        == Some(file.note_id.as_str())
+    {
         return Ok(path);
     }
     for suffix in 2..=99 {
@@ -215,16 +230,24 @@ fn target_path(root: &Path, file: &ArtifactFile) -> Result<PathBuf, String> {
         if !path.exists() {
             return Ok(path);
         }
-        if vault::front_id_of(&fs::read_to_string(&path).unwrap_or_default()).as_deref() == Some(file.note_id.as_str()) {
+        if vault::front_id_of(&fs::read_to_string(&path).unwrap_or_default()).as_deref()
+            == Some(file.note_id.as_str())
+        {
             return Ok(path);
         }
     }
-    Err(format!("同名笔记已排到「{stem} (99).md」，请先整理 {STUDIO_FOLDER}/"))
+    Err(format!(
+        "同名笔记已排到「{stem} (99).md」，请先整理 {STUDIO_FOLDER}/"
+    ))
 }
 
 pub(crate) fn generated_note(root: &Path, note_id: &str, revision: i64) -> Result<String, String> {
-    let package = root.join(OUTBOX_DIR).join(note_id).join(revision.to_string());
-    let manifest = fs::read_to_string(package.join("artifact.json")).map_err(|error| error.to_string())?;
+    let package = root
+        .join(OUTBOX_DIR)
+        .join(note_id)
+        .join(revision.to_string());
+    let manifest =
+        fs::read_to_string(package.join("artifact.json")).map_err(|error| error.to_string())?;
     let file: ArtifactFile = serde_json::from_str(&manifest).map_err(|error| error.to_string())?;
     let body = fs::read_to_string(package.join("note.md")).map_err(|error| error.to_string())?;
     Ok(render_note(&file, &body))
@@ -247,7 +270,11 @@ fn render_note(file: &ArtifactFile, raw_body: &str) -> String {
         .get(..10)
         .filter(|value| value.len() == 10)
         .unwrap_or("");
-    let mut lines = vec!["---".to_string(), format!("id: {}", yaml(&file.note_id)), format!("标题: {}", yaml(&title))];
+    let mut lines = vec![
+        "---".to_string(),
+        format!("id: {}", yaml(&file.note_id)),
+        format!("标题: {}", yaml(&title)),
+    ];
     lines.push(format!("类型: {}", yaml(note_type)));
     if !file.note_mode.trim().is_empty() && file.note_mode.trim() != "analysis" {
         let label = if file.note_mode.trim() == "operation" {
@@ -278,7 +305,12 @@ fn render_note(file: &ArtifactFile, raw_body: &str) -> String {
     let tags: Vec<&String> = file
         .tags
         .iter()
-        .filter(|tag| tag.as_str() != "自动制作" && !tag.starts_with("来源/") && !tag.starts_with("UP主") && !tag.starts_with("UP："))
+        .filter(|tag| {
+            tag.as_str() != "自动制作"
+                && !tag.starts_with("来源/")
+                && !tag.starts_with("UP主")
+                && !tag.starts_with("UP：")
+        })
         .collect();
     if !tags.is_empty() {
         lines.push("tags:".into());
@@ -322,8 +354,11 @@ pub(crate) fn write_registry(root: &Path, artifact: &StudioArtifact) -> Result<(
 
 fn write_ack(package: &Path, note: &str, revision: i64) -> Result<(), String> {
     let payload = serde_json::json!({ "note": note, "revision": revision, "publishedAt": chrono::Utc::now().to_rfc3339() });
-    fs::write(package.join("ACK"), serde_json::to_string_pretty(&payload).map_err(|error| error.to_string())?)
-        .map_err(|error| error.to_string())
+    fs::write(
+        package.join("ACK"),
+        serde_json::to_string_pretty(&payload).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())
 }
 
 fn title_of(file: &ArtifactFile) -> String {
@@ -372,7 +407,13 @@ fn safe_file_stem(value: &str) -> String {
 fn safe_component(value: &str) -> String {
     let cleaned: String = value
         .chars()
-        .map(|ch| if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || ch == '.' { ch } else { '_' })
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || ch == '.' {
+                ch
+            } else {
+                '_'
+            }
+        })
         .collect();
     if cleaned.is_empty() {
         "artifact".into()
@@ -394,8 +435,18 @@ pub(crate) fn latest_generated(root: &Path, note_id: &str) -> Option<(i64, Strin
     let entries = fs::read_dir(dir).ok()?;
     let mut latest: Option<(i64, PathBuf)> = None;
     for entry in entries.flatten() {
-        let Some(revision) = entry.file_name().to_str().and_then(|value| value.parse::<i64>().ok()) else { continue };
-        if latest.as_ref().map(|(current, _)| revision > *current).unwrap_or(true) {
+        let Some(revision) = entry
+            .file_name()
+            .to_str()
+            .and_then(|value| value.parse::<i64>().ok())
+        else {
+            continue;
+        };
+        if latest
+            .as_ref()
+            .map(|(current, _)| revision > *current)
+            .unwrap_or(true)
+        {
             latest = Some((revision, entry.path()));
         }
     }
@@ -409,7 +460,10 @@ fn strip_front_matter(markdown: &str) -> &str {
     if !normalized.starts_with("---\n") && !normalized.starts_with("---\r\n") {
         return normalized;
     }
-    let rest = normalized.strip_prefix("---\n").or_else(|| normalized.strip_prefix("---\r\n")).unwrap_or(normalized);
+    let rest = normalized
+        .strip_prefix("---\n")
+        .or_else(|| normalized.strip_prefix("---\r\n"))
+        .unwrap_or(normalized);
     if let Some(end) = rest.find("\n---") {
         let after = &rest[end + 4..];
         after.trim_start_matches(['\r', '\n'])
@@ -423,7 +477,10 @@ mod tests {
     use super::*;
 
     fn package(root: &Path, note_id: &str, title: &str, body: &str, revision: i64) -> PathBuf {
-        let dir = root.join(OUTBOX_DIR).join(note_id).join(revision.to_string());
+        let dir = root
+            .join(OUTBOX_DIR)
+            .join(note_id)
+            .join(revision.to_string());
         fs::create_dir_all(&dir).unwrap();
         fs::write(
             dir.join("artifact.json"),
@@ -451,7 +508,8 @@ mod tests {
 
     #[test]
     fn drains_ready_package_and_acks_only_once() {
-        let root = std::env::temp_dir().join(format!("yebian-outbox-{}", uuid::Uuid::new_v4().simple()));
+        let root =
+            std::env::temp_dir().join(format!("yebian-outbox-{}", uuid::Uuid::new_v4().simple()));
         fs::create_dir_all(&root).unwrap();
         let dir = package(&root, "note-1", "测试笔记", "正文", 1);
         let first = drain(&root);
@@ -481,26 +539,37 @@ mod tests {
 
     #[test]
     fn reads_latest_generated_revision_and_body_only() {
-        let root = std::env::temp_dir().join(format!("yebian-outbox-latest-{}", uuid::Uuid::new_v4().simple()));
+        let root = std::env::temp_dir().join(format!(
+            "yebian-outbox-latest-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         fs::create_dir_all(&root).unwrap();
         package(&root, "note-latest", "最新", "第一版", 1);
         package(&root, "note-latest", "最新", "第二版", 3);
         let (revision, body) = latest_generated(&root, "note-latest").unwrap();
         assert_eq!(revision, 3);
         assert!(body.contains("第二版"));
-        assert_eq!(body_only("---
+        assert_eq!(
+            body_only(
+                "---
 id: x
 ---
 
 正文
-"), "正文
-");
+"
+            ),
+            "正文
+"
+        );
         let _ = fs::remove_dir_all(root);
     }
 
     #[test]
     fn renders_a_generated_revision_for_restore() {
-        let root = std::env::temp_dir().join(format!("yebian-outbox-version-{}", uuid::Uuid::new_v4().simple()));
+        let root = std::env::temp_dir().join(format!(
+            "yebian-outbox-version-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         fs::create_dir_all(&root).unwrap();
         package(&root, "note-version", "旧版", "旧版正文", 1);
         let note = generated_note(&root, "note-version", 1).unwrap();
@@ -512,7 +581,10 @@ id: x
 
     #[test]
     fn overwrite_publish_saves_a_manual_snapshot() {
-        let root = std::env::temp_dir().join(format!("yebian-outbox-snapshot-{}", uuid::Uuid::new_v4().simple()));
+        let root = std::env::temp_dir().join(format!(
+            "yebian-outbox-snapshot-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         fs::create_dir_all(&root).unwrap();
         package(&root, "note-snap", "快照", "第一版", 1);
         drain(&root);
@@ -520,11 +592,21 @@ id: x
         fs::write(&note_path, "手改后的正文").unwrap();
         let dir = package(&root, "note-snap", "快照", "第二版", 2);
         let manifest = fs::read_to_string(dir.join("artifact.json")).unwrap();
-        fs::write(dir.join("artifact.json"), manifest.replace("\"schema\"", "\"conflictAction\": \"overwrite\", \"schema\"")).unwrap();
+        fs::write(
+            dir.join("artifact.json"),
+            manifest.replace(
+                "\"schema\"",
+                "\"conflictAction\": \"overwrite\", \"schema\"",
+            ),
+        )
+        .unwrap();
         let report = drain(&root);
         assert_eq!(report.published, 1, "{report:?}");
         let versions = root.join(".yebian").join("versions").join("note-snap");
-        let files = fs::read_dir(&versions).unwrap().flatten().collect::<Vec<_>>();
+        let files = fs::read_dir(&versions)
+            .unwrap()
+            .flatten()
+            .collect::<Vec<_>>();
         assert_eq!(files.len(), 1);
         let snapshot = fs::read_to_string(files[0].path()).unwrap();
         assert!(snapshot.contains("手改后的正文"));
@@ -534,7 +616,10 @@ id: x
 
     #[test]
     fn moved_note_is_found_by_front_matter_id() {
-        let root = std::env::temp_dir().join(format!("yebian-outbox-moved-{}", uuid::Uuid::new_v4().simple()));
+        let root = std::env::temp_dir().join(format!(
+            "yebian-outbox-moved-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         fs::create_dir_all(&root).unwrap();
         package(&root, "note-moved", "搬家笔记", "第一版", 1);
         assert_eq!(drain(&root).published, 1);
@@ -604,20 +689,28 @@ id: x
         .unwrap();
         let report = drain(&root);
         assert_eq!(report.published, 1, "{report:?}");
-        assert!(fs::read_to_string(root.join("时事/当前稿.md"))
-            .unwrap()
-            .contains("第二版"));
-        assert!(!fs::read_to_string(root.join("待整理/旧版.md"))
-            .unwrap()
-            .contains("第二版"));
-        let updated = fs::read_to_string(root.join(REGISTRY_DIR).join(format!("{note_id}.json"))).unwrap();
+        assert!(
+            fs::read_to_string(root.join("时事/当前稿.md"))
+                .unwrap()
+                .contains("第二版")
+        );
+        assert!(
+            !fs::read_to_string(root.join("待整理/旧版.md"))
+                .unwrap()
+                .contains("第二版")
+        );
+        let updated =
+            fs::read_to_string(root.join(REGISTRY_DIR).join(format!("{note_id}.json"))).unwrap();
         assert!(updated.contains("\"noteRelPath\": \"时事/当前稿.md\""));
         let _ = fs::remove_dir_all(root);
     }
 
     #[test]
     fn rerun_keeps_note_and_writes_revision_two() {
-        let root = std::env::temp_dir().join(format!("yebian-outbox-rerun-{}", uuid::Uuid::new_v4().simple()));
+        let root = std::env::temp_dir().join(format!(
+            "yebian-outbox-rerun-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         fs::create_dir_all(&root).unwrap();
         package(&root, "note-2", "重跑笔记", "第一版", 1);
         drain(&root);

@@ -22,7 +22,9 @@ impl Device {
         let db = dir.join("yebian.sqlite");
         init_db(&db);
         let engine = SyncEngine::open(&db).unwrap();
-        engine.configure("http://sync.test", "token", "vault-1").unwrap();
+        engine
+            .configure("http://sync.test", "token", "vault-1")
+            .unwrap();
         Self { db, vault, engine }
     }
 
@@ -32,7 +34,9 @@ impl Device {
 
     fn annotations(&self) -> Vec<(String, String)> {
         let conn = Connection::open(&self.db).unwrap();
-        let mut statement = conn.prepare("SELECT id, body FROM annotations ORDER BY id").unwrap();
+        let mut statement = conn
+            .prepare("SELECT id, body FROM annotations ORDER BY id")
+            .unwrap();
         let rows = statement
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
             .unwrap()
@@ -69,7 +73,9 @@ impl Device {
 
     fn facts(&self) -> Vec<(String, String)> {
         let conn = Connection::open(&self.db).unwrap();
-        let mut statement = conn.prepare("SELECT id, text FROM facts ORDER BY id").unwrap();
+        let mut statement = conn
+            .prepare("SELECT id, text FROM facts ORDER BY id")
+            .unwrap();
         let rows = statement
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
             .unwrap()
@@ -80,13 +86,18 @@ impl Device {
 
     fn fact_body(&self, id: &str) -> Option<String> {
         let conn = Connection::open(&self.db).unwrap();
-        conn.query_row("SELECT text FROM facts WHERE id = ?1", [id], |row| row.get(0)).ok()
+        conn.query_row("SELECT text FROM facts WHERE id = ?1", [id], |row| {
+            row.get(0)
+        })
+        .ok()
     }
 
     fn conflicts(&self) -> Vec<(String, String, String)> {
         let conn = Connection::open(&self.db).unwrap();
         let mut statement = conn
-            .prepare("SELECT entity, local_json, remote_json FROM sync_conflicts ORDER BY created_at")
+            .prepare(
+                "SELECT entity, local_json, remote_json FROM sync_conflicts ORDER BY created_at",
+            )
             .unwrap();
         let rows = statement
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
@@ -98,8 +109,10 @@ impl Device {
 
     fn setting(&self, key: &str) -> Option<String> {
         let conn = Connection::open(&self.db).unwrap();
-        conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| row.get(0))
-            .ok()
+        conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| {
+            row.get(0)
+        })
+        .ok()
     }
 
     fn subscription(&self, id: &str) -> Option<(String, String)> {
@@ -212,19 +225,25 @@ fn add_chat_message(db: &Path, id: &str, thread_id: &str, content: &str, created
 
 fn delete_chat_thread(db: &Path, id: &str) {
     let conn = Connection::open(db).unwrap();
-    conn.execute("DELETE FROM chat_messages WHERE thread_id = ?1", [id]).unwrap();
-    conn.execute("DELETE FROM chat_threads WHERE id = ?1", [id]).unwrap();
+    conn.execute("DELETE FROM chat_messages WHERE thread_id = ?1", [id])
+        .unwrap();
+    conn.execute("DELETE FROM chat_threads WHERE id = ?1", [id])
+        .unwrap();
 }
 
 fn update_annotation(db: &Path, id: &str, body: &str) {
     let conn = Connection::open(db).unwrap();
-    conn.execute("UPDATE annotations SET body = ?1 WHERE id = ?2", rusqlite::params![body, id])
-        .unwrap();
+    conn.execute(
+        "UPDATE annotations SET body = ?1 WHERE id = ?2",
+        rusqlite::params![body, id],
+    )
+    .unwrap();
 }
 
 fn delete_annotation(db: &Path, id: &str) {
     let conn = Connection::open(db).unwrap();
-    conn.execute("DELETE FROM annotations WHERE id = ?1", [id]).unwrap();
+    conn.execute("DELETE FROM annotations WHERE id = ?1", [id])
+        .unwrap();
 }
 
 fn set_setting(db: &Path, key: &str, value: &str) {
@@ -248,20 +267,27 @@ fn add_fact(db: &Path, id: &str, text: &str, normalized: &str, updated_at: i64) 
 }
 
 fn now_ms() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as i64
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
 }
 
 fn set_mtime(path: &Path, ms: i64) {
     use std::fs::FileTimes;
     let modified = UNIX_EPOCH + Duration::from_millis(ms.max(0) as u64);
     let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
-    file.set_times(FileTimes::new().set_modified(modified)).unwrap();
+    file.set_times(FileTimes::new().set_modified(modified))
+        .unwrap();
 }
 
 fn conflict_files(vault: &Path) -> Vec<(String, String)> {
     let root = vault.join(".yebian").join("conflicts");
     let mut out = Vec::new();
-    for entry in walkdir::WalkDir::new(&root).into_iter().filter_map(Result::ok) {
+    for entry in walkdir::WalkDir::new(&root)
+        .into_iter()
+        .filter_map(Result::ok)
+    {
         if !entry.file_type().is_file() {
             continue;
         }
@@ -313,7 +339,10 @@ fn records_converge_after_offline_edits_on_both_sides() {
     b.sync(&transport);
     assert_eq!(a.annotations(), b.annotations());
     let winner = &a.annotations()[0].1;
-    assert!(winner == "A edit" || winner == "B edit", "unexpected winner {winner}");
+    assert!(
+        winner == "A edit" || winner == "B edit",
+        "unexpected winner {winner}"
+    );
 
     // Delete on one side, edit on the other: converge without losing the row.
     delete_annotation(&a.db, "a2");
@@ -353,9 +382,15 @@ fn chat_threads_and_messages_converge_and_delete() {
     a.sync(&transport);
     b.sync(&transport);
     assert!(a.chat_threads().is_empty(), "local thread should be gone");
-    assert!(a.chat_messages().is_empty(), "local messages should be gone");
+    assert!(
+        a.chat_messages().is_empty(),
+        "local messages should be gone"
+    );
     assert!(b.chat_threads().is_empty(), "remote thread should be gone");
-    assert!(b.chat_messages().is_empty(), "remote messages should be gone");
+    assert!(
+        b.chat_messages().is_empty(),
+        "remote messages should be gone"
+    );
 }
 
 #[test]
@@ -403,9 +438,18 @@ fn device_local_setting_shadow_does_not_delete_other_devices_value() {
     a.sync(&transport);
     b.sync(&transport);
 
-    assert_eq!(a.setting("production.ffmpeg_path").as_deref(), Some("Z:/broken/ffmpeg.exe"));
-    assert_eq!(b.setting("production.ffmpeg_path").as_deref(), Some("C:/working/ffmpeg.exe"));
-    assert!(b.conflicts().is_empty(), "device-local setting must not create a conflict");
+    assert_eq!(
+        a.setting("production.ffmpeg_path").as_deref(),
+        Some("Z:/broken/ffmpeg.exe")
+    );
+    assert_eq!(
+        b.setting("production.ffmpeg_path").as_deref(),
+        Some("C:/working/ffmpeg.exe")
+    );
+    assert!(
+        b.conflicts().is_empty(),
+        "device-local setting must not create a conflict"
+    );
 }
 
 #[test]
@@ -484,8 +528,14 @@ fn device_identity_and_cursor_survive_reopen() {
 fn configuring_twice_keeps_one_vault() {
     let root = temp_root("configure");
     let device = Device::new(&root, "a");
-    device.engine.configure("http://one.test/", "t1", "v1").unwrap();
-    device.engine.configure("http://two.test", "t2", "v2").unwrap();
+    device
+        .engine
+        .configure("http://one.test/", "t1", "v1")
+        .unwrap();
+    device
+        .engine
+        .configure("http://two.test", "t2", "v2")
+        .unwrap();
     let state = device.engine.state().unwrap();
     assert_eq!(state.server_url, "http://two.test");
     assert_eq!(state.vault_id, "v2");
@@ -504,15 +554,24 @@ fn two_devices_converge_over_real_http() {
         .unwrap();
     let server_root = temp_root("http-server");
     let store = Arc::new(
-        ServerStore::open(&server_root.join("server.sqlite"), &server_root.join("blobs")).unwrap(),
+        ServerStore::open(
+            &server_root.join("server.sqlite"),
+            &server_root.join("blobs"),
+        )
+        .unwrap(),
     );
     let (vault_id, token) = store.create_vault("test").unwrap();
-    let listener = runtime.block_on(async {
-        tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap()
-    });
+    let listener =
+        runtime.block_on(async { tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap() });
     let address = listener.local_addr().unwrap();
     runtime.spawn(async move {
-        let state = AppState { store, admin_token: String::new() };
+        let state = AppState {
+            store,
+            admin_token: String::new(),
+            relay: std::sync::Arc::new(
+                yebian_sync_server::groupferry_relay::GroupFerryRelay::default(),
+            ),
+        };
         let _ = axum::serve(listener, yebian_sync_server::router(state)).await;
     });
 
@@ -528,12 +587,18 @@ fn two_devices_converge_over_real_http() {
     add_annotation(&a.db, "h1", "over http");
     a.engine.sync_once(&transport_a, &a.vault).unwrap();
     b.engine.sync_once(&transport_b, &b.vault).unwrap();
-    assert_eq!(b.annotations(), vec![("h1".to_string(), "over http".to_string())]);
+    assert_eq!(
+        b.annotations(),
+        vec![("h1".to_string(), "over http".to_string())]
+    );
 
     std::fs::write(a.vault.join("http.md"), "# http\n").unwrap();
     a.engine.sync_once(&transport_a, &a.vault).unwrap();
     b.engine.sync_once(&transport_b, &b.vault).unwrap();
-    assert_eq!(std::fs::read_to_string(b.vault.join("http.md")).unwrap(), "# http\n");
+    assert_eq!(
+        std::fs::read_to_string(b.vault.join("http.md")).unwrap(),
+        "# http\n"
+    );
 }
 
 #[test]
@@ -543,7 +608,10 @@ fn local_writes_bump_the_dirty_counter() {
     let before = a.engine.dirty_seq().unwrap();
     add_annotation(&a.db, "d1", "auto sync trigger");
     let after = a.engine.dirty_seq().unwrap();
-    assert!(after > before, "expected a trigger bump: {before} -> {after}");
+    assert!(
+        after > before,
+        "expected a trigger bump: {before} -> {after}"
+    );
 
     set_setting(&a.db, "production.retries", "4");
     let after_setting = a.engine.dirty_seq().unwrap();
@@ -566,8 +634,14 @@ fn first_sync_keeps_newer_local_row_and_archives_remote() {
     assert_eq!(b.fact_body("f1").as_deref(), Some("from B"));
     let conflicts = b.conflicts();
     assert_eq!(conflicts.len(), 1);
-    assert!(conflicts[0].1.contains("from B"), "local version should be archived");
-    assert!(conflicts[0].2.contains("from A"), "remote version should be archived");
+    assert!(
+        conflicts[0].1.contains("from B"),
+        "local version should be archived"
+    );
+    assert!(
+        conflicts[0].2.contains("from A"),
+        "remote version should be archived"
+    );
 
     // The same conflict must not be recorded again on the next cycle.
     b.sync(&transport);
@@ -615,13 +689,28 @@ fn first_sync_unions_rows_and_files_from_both_sides() {
     let report = b.sync(&transport);
     assert_eq!(report.conflicts, 0);
 
-    assert_eq!(b.facts(), vec![("f1".into(), "from A".into()), ("f2".into(), "from B".into())]);
-    assert_eq!(std::fs::read_to_string(b.vault.join("a.md")).unwrap(), "# from A\n");
-    assert_eq!(std::fs::read_to_string(b.vault.join("b.md")).unwrap(), "# from B\n");
+    assert_eq!(
+        b.facts(),
+        vec![
+            ("f1".into(), "from A".into()),
+            ("f2".into(), "from B".into())
+        ]
+    );
+    assert_eq!(
+        std::fs::read_to_string(b.vault.join("a.md")).unwrap(),
+        "# from A\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(b.vault.join("b.md")).unwrap(),
+        "# from B\n"
+    );
 
     a.sync(&transport);
     assert_eq!(a.facts(), b.facts());
-    assert_eq!(std::fs::read_to_string(a.vault.join("b.md")).unwrap(), "# from B\n");
+    assert_eq!(
+        std::fs::read_to_string(a.vault.join("b.md")).unwrap(),
+        "# from B\n"
+    );
 }
 
 #[test]
@@ -642,13 +731,21 @@ fn first_sync_file_conflicts_keep_the_newer_mtime_and_archive_the_loser() {
     set_mtime(&b.vault.join("notes/x.md"), now_ms() + 60_000);
     let report = b.sync(&transport);
     assert_eq!(report.conflicts, 1);
-    assert_eq!(std::fs::read_to_string(b.vault.join("notes/x.md")).unwrap(), "B version");
-    assert!(conflict_files(&b.vault)
-        .iter()
-        .any(|(rel, content)| rel.ends_with("notes/x.md") && content == "A version"));
+    assert_eq!(
+        std::fs::read_to_string(b.vault.join("notes/x.md")).unwrap(),
+        "B version"
+    );
+    assert!(
+        conflict_files(&b.vault)
+            .iter()
+            .any(|(rel, content)| rel.ends_with("notes/x.md") && content == "A version")
+    );
 
     a.sync(&transport);
-    assert_eq!(std::fs::read_to_string(a.vault.join("notes/x.md")).unwrap(), "B version");
+    assert_eq!(
+        std::fs::read_to_string(a.vault.join("notes/x.md")).unwrap(),
+        "B version"
+    );
 
     // A fresh device with an older local file loses to the server version; its
     // own bytes are preserved in .yebian/conflicts/.
@@ -660,17 +757,25 @@ fn first_sync_file_conflicts_keep_the_newer_mtime_and_archive_the_loser() {
     set_mtime(&c.vault.join("notes/y.md"), now_ms() - 600_000);
     let report = c.sync(&transport);
     assert_eq!(report.conflicts, 1);
-    assert_eq!(std::fs::read_to_string(c.vault.join("notes/y.md")).unwrap(), "A second");
-    assert!(conflict_files(&c.vault)
-        .iter()
-        .any(|(rel, content)| rel.ends_with("notes/y.md") && content == "C second"));
+    assert_eq!(
+        std::fs::read_to_string(c.vault.join("notes/y.md")).unwrap(),
+        "A second"
+    );
+    assert!(
+        conflict_files(&c.vault)
+            .iter()
+            .any(|(rel, content)| rel.ends_with("notes/y.md") && content == "C second")
+    );
 }
 
 #[test]
 fn empty_token_on_save_keeps_the_stored_one() {
     let root = temp_root("token");
     let device = Device::new(&root, "a");
-    device.engine.configure("http://new.test", "", "vault-1").unwrap();
+    device
+        .engine
+        .configure("http://new.test", "", "vault-1")
+        .unwrap();
     let (url, token) = device.engine.credentials().unwrap();
     assert_eq!(url, "http://new.test");
     assert_eq!(token, "token");

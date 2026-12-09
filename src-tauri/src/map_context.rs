@@ -161,20 +161,24 @@ fn content_hash(note: &NoteDetail) -> String {
 
 fn is_historical(note: &NoteDetail) -> bool {
     let meta = &note.meta;
-    meta.tags.iter().any(|tag| tag == "领域/历史")
-        || !meta.periods.is_empty()
+    meta.tags.iter().any(|tag| tag == "领域/历史") || !meta.periods.is_empty()
 }
 
 fn parse_context(content: &str) -> Result<MapContext, String> {
     let raw = clients::strip_fence(content);
-    let start = raw.find('{').ok_or_else(|| "模型没有返回 JSON".to_string())?;
-    let end = raw.rfind('}').ok_or_else(|| "模型没有返回完整 JSON".to_string())?;
-    let value: serde_json::Value =
-        serde_json::from_str(&raw[start..=end]).map_err(|error| format!("模型 JSON 无法解析：{error}"))?;
+    let start = raw
+        .find('{')
+        .ok_or_else(|| "模型没有返回 JSON".to_string())?;
+    let end = raw
+        .rfind('}')
+        .ok_or_else(|| "模型没有返回完整 JSON".to_string())?;
+    let value: serde_json::Value = serde_json::from_str(&raw[start..=end])
+        .map_err(|error| format!("模型 JSON 无法解析：{error}"))?;
     let year_text = match value.get("year") {
-        Some(serde_json::Value::Number(number)) => {
-            number.as_i64().map(|year| year.to_string()).unwrap_or_default()
-        }
+        Some(serde_json::Value::Number(number)) => number
+            .as_i64()
+            .map(|year| year.to_string())
+            .unwrap_or_default(),
         Some(serde_json::Value::String(text)) => text.trim().to_string(),
         Some(serde_json::Value::Array(items)) => items
             .iter()
@@ -184,7 +188,11 @@ fn parse_context(content: &str) -> Result<MapContext, String> {
             .join(","),
         _ => String::new(),
     };
-    let year_text = if year_text == "0" { String::new() } else { year_text };
+    let year_text = if year_text == "0" {
+        String::new()
+    } else {
+        year_text
+    };
     let years = if year_text.is_empty() {
         Vec::new()
     } else {
@@ -333,7 +341,12 @@ pub async fn resolve(
 }
 
 fn clean_field(value: &str, max: usize) -> String {
-    value.replace(['\r', '\n'], " ").trim().chars().take(max).collect()
+    value
+        .replace(['\r', '\n'], " ")
+        .trim()
+        .chars()
+        .take(max)
+        .collect()
 }
 
 /// Persist a reviewed context into the note front matter. This is deliberately
@@ -433,11 +446,13 @@ mod tests {
         assert_eq!(context.place, "昆阳");
         assert_eq!(context.confidence, 1.0);
         assert!(parse_context(r#"{"year":9999}"#).is_err());
-        assert_eq!(parse_context(r#"{"year":0,"place":""}"#).unwrap().year, None);
-        let route = parse_context(
-            r#"{"year":"1079,1080,1094","place":"湖州,黄州,惠州","confidence":0.8}"#,
-        )
-        .unwrap();
+        assert_eq!(
+            parse_context(r#"{"year":0,"place":""}"#).unwrap().year,
+            None
+        );
+        let route =
+            parse_context(r#"{"year":"1079,1080,1094","place":"湖州,黄州,惠州","confidence":0.8}"#)
+                .unwrap();
         assert_eq!(route.year, Some(1079));
         assert_eq!(route.year_text, "1079,1080,1094");
         assert_eq!(route.place, "湖州,黄州,惠州");
@@ -538,25 +553,29 @@ mod tests {
     #[test]
     fn save_note_validates_year_and_requires_an_anchor() {
         let (root, detail) = note_on_disk("validate");
-        assert!(save_note(
-            &detail,
-            MapContextInput {
-                year: Some(9999),
-                place: "昆阳".into(),
-                ..Default::default()
-            }
-        )
-        .is_err());
+        assert!(
+            save_note(
+                &detail,
+                MapContextInput {
+                    year: Some(9999),
+                    place: "昆阳".into(),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
         assert!(save_note(&detail, MapContextInput::default()).is_err());
-        assert!(save_note(
-            &detail,
-            MapContextInput {
-                year: None,
-                place: "昆阳".into(),
-                ..Default::default()
-            }
-        )
-        .is_err());
+        assert!(
+            save_note(
+                &detail,
+                MapContextInput {
+                    year: None,
+                    place: "昆阳".into(),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
 
         let saved = save_note(
             &detail,

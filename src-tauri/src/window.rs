@@ -39,8 +39,8 @@ pub fn clamp_main_window(app: &AppHandle) {
     // A genuine window is never smaller than this, and no real display pair
     // legitimately needs a window twice as large as the biggest monitor.
     let too_small = size.width < 800 || size.height < 560;
-    let too_large = size.width > max_width.saturating_mul(2)
-        || size.height > max_height.saturating_mul(2);
+    let too_large =
+        size.width > max_width.saturating_mul(2) || size.height > max_height.saturating_mul(2);
 
     if too_small || too_large {
         log::warn!(
@@ -50,7 +50,10 @@ pub fn clamp_main_window(app: &AppHandle) {
             max_width,
             max_height
         );
-        let _ = window.set_size(Size::Logical(LogicalSize::new(DEFAULT_WIDTH, DEFAULT_HEIGHT)));
+        let _ = window.set_size(Size::Logical(LogicalSize::new(
+            DEFAULT_WIDTH,
+            DEFAULT_HEIGHT,
+        )));
         let _ = window.center();
         return;
     }

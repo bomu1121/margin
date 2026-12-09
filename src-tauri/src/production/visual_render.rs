@@ -898,12 +898,14 @@ mod tests {
             },
         ];
         let html = render_spec(&metrics);
-        assert!(html.contains(
-            "ybv-metric-number\">33</span><span class=\"ybv-metric-unit\">%</span>"
-        ));
-        assert!(html.contains(
-            "ybv-metric-number\">42</span><span class=\"ybv-metric-unit\">秒/篇</span>"
-        ));
+        assert!(
+            html.contains("ybv-metric-number\">33</span><span class=\"ybv-metric-unit\">%</span>")
+        );
+        assert!(
+            html.contains(
+                "ybv-metric-number\">42</span><span class=\"ybv-metric-unit\">秒/篇</span>"
+            )
+        );
         assert_eq!(html.matches("ybv-metric-unit\">%</span>").count(), 1);
     }
 
@@ -932,9 +934,11 @@ mod tests {
         assert!(html.contains(
             "ybv-metric-number\">327</span><span class=\"ybv-metric-unit\">亿欧元</span>"
         ));
-        assert!(html.contains(
-            "ybv-metric-number\">50.6</span><span class=\"ybv-metric-unit\">k</span>"
-        ));
+        assert!(
+            html.contains(
+                "ybv-metric-number\">50.6</span><span class=\"ybv-metric-unit\">k</span>"
+            )
+        );
         assert!(html.contains("ybv-metric-number\">¥0.08</span></div>"));
     }
 

@@ -12,15 +12,15 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use rusqlite::types::Value as SqlValue;
-use rusqlite::{params_from_iter, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params_from_iter};
 use serde::Serialize;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::hlc::{Hlc, HlcClock};
-use super::registry::{syncable_setting, TableKind, TableSpec, SYNCED_TABLES, VAULT_PLACEHOLDER};
-use super::transport::{Op, Transport, OP_DELETE, OP_UPSERT};
+use super::registry::{SYNCED_TABLES, TableKind, TableSpec, VAULT_PLACEHOLDER, syncable_setting};
+use super::transport::{OP_DELETE, OP_UPSERT, Op, Transport};
 
 const PULL_BATCH: usize = 200;
 const MAX_PULL_BATCHES: usize = 500;
@@ -95,7 +95,10 @@ impl SyncEngine {
         let conn = open_db(db_path)?;
         ensure_schema(&conn)?;
         cleanup_device_local_shadows(&conn)?;
-        Ok(Self { db_path: db_path.to_path_buf(), running: std::sync::atomic::AtomicBool::new(false) })
+        Ok(Self {
+            db_path: db_path.to_path_buf(),
+            running: std::sync::atomic::AtomicBool::new(false),
+        })
     }
 
     pub fn state(&self) -> Result<SyncState, String> {
@@ -152,7 +155,11 @@ impl SyncEngine {
             "UPDATE sync_state SET server_url = ?1,
                token = CASE WHEN ?2 = '' THEN token ELSE ?2 END,
                vault_id = ?3, last_error = '', auto_enabled = 1 WHERE id = 1",
-            rusqlite::params![server_url.trim().trim_end_matches('/'), token.trim(), vault_id.trim()],
+            rusqlite::params![
+                server_url.trim().trim_end_matches('/'),
+                token.trim(),
+                vault_id.trim()
+            ],
         )
         .map_err(|error| error.to_string())?;
         bump_dirty(&conn)?;
@@ -176,8 +183,10 @@ impl SyncEngine {
     /// background worker compares it to know whether a local push is due.
     pub fn dirty_seq(&self) -> Result<i64, String> {
         let conn = open_db(&self.db_path)?;
-        conn.query_row("SELECT seq FROM sync_dirty WHERE id = 1", [], |row| row.get(0))
-            .map_err(|error| error.to_string())
+        conn.query_row("SELECT seq FROM sync_dirty WHERE id = 1", [], |row| {
+            row.get(0)
+        })
+        .map_err(|error| error.to_string())
     }
 
     pub fn bump_dirty(&self) -> Result<(), String> {
@@ -199,7 +208,10 @@ impl SyncEngine {
 
     pub fn mark_error(&self, message: &str) {
         if let Ok(conn) = open_db(&self.db_path) {
-            let _ = conn.execute("UPDATE sync_state SET last_error = ?1 WHERE id = 1", [message]);
+            let _ = conn.execute(
+                "UPDATE sync_state SET last_error = ?1 WHERE id = 1",
+                [message],
+            );
         }
     }
 
@@ -222,7 +234,11 @@ impl SyncEngine {
         result
     }
 
-    fn sync_inner<T: Transport>(&self, transport: &T, vault_root: &Path) -> Result<SyncReport, String> {
+    fn sync_inner<T: Transport>(
+        &self,
+        transport: &T,
+        vault_root: &Path,
+    ) -> Result<SyncReport, String> {
         let conn = open_db(&self.db_path)?;
         let state = self.state()?;
         if !state.configured {
@@ -275,7 +291,14 @@ impl SyncEngine {
         if !all_ops.is_empty() {
             transport.push_ops(&state.vault_id, &all_ops)?;
             for entry in &pending {
-                put_shadow(&conn, &entry.entity, &entry.pk, &entry.row_hash, &entry.op.hlc, entry.deleted)?;
+                put_shadow(
+                    &conn,
+                    &entry.entity,
+                    &entry.pk,
+                    &entry.row_hash,
+                    &entry.op.hlc,
+                    entry.deleted,
+                )?;
             }
             report.pushed = all_ops.len();
         }
@@ -283,7 +306,9 @@ impl SyncEngine {
         // 4. Pull and apply remote ops. After a first-sync merge this is the
         //    normal LWW pass; it also catches ops that arrived while pushing.
         let cursor: i64 = conn
-            .query_row("SELECT cursor FROM sync_state WHERE id = 1", [], |row| row.get(0))
+            .query_row("SELECT cursor FROM sync_state WHERE id = 1", [], |row| {
+                row.get(0)
+            })
             .map_err(|error| error.to_string())?;
         pull_remote(
             &conn,
@@ -347,12 +372,12 @@ fn pull_remote<T: Transport>(
                 clock.observe(&hlc);
             }
             let outcome = match first_sync {
-                FirstSync::Yes => {
-                    apply_remote_first(conn, transport, vault_id, vault_path, vault_root, &remote.op)
-                }
-                FirstSync::No => {
-                    apply_remote(conn, transport, vault_id, vault_path, vault_root, &remote.op)
-                }
+                FirstSync::Yes => apply_remote_first(
+                    conn, transport, vault_id, vault_path, vault_root, &remote.op,
+                ),
+                FirstSync::No => apply_remote(
+                    conn, transport, vault_id, vault_path, vault_root, &remote.op,
+                ),
             }
             .map_err(|error| format!("应用远端变更失败: {error}"))?;
             if outcome.applied {
@@ -457,7 +482,11 @@ fn ensure_schema(conn: &Connection) -> Result<(), String> {
     )
     .map_err(|error| error.to_string())?;
     let empty: i64 = conn
-        .query_row("SELECT COUNT(*) FROM sync_state WHERE device_id = ''", [], |row| row.get(0))
+        .query_row(
+            "SELECT COUNT(*) FROM sync_state WHERE device_id = ''",
+            [],
+            |row| row.get(0),
+        )
         .map_err(|error| error.to_string())?;
     if empty > 0 {
         conn.execute(
@@ -481,7 +510,8 @@ fn ensure_schema(conn: &Connection) -> Result<(), String> {
                  BEGIN UPDATE sync_dirty SET seq = seq + 1 WHERE id = 1; END;",
                 spec.table
             );
-            conn.execute_batch(&sql).map_err(|error| error.to_string())?;
+            conn.execute_batch(&sql)
+                .map_err(|error| error.to_string())?;
         }
     }
     Ok(())
@@ -495,9 +525,15 @@ fn bump_dirty(conn: &Connection) -> Result<(), String> {
 
 fn load_last_hlc(conn: &Connection) -> Result<Option<Hlc>, String> {
     let value: String = conn
-        .query_row("SELECT last_hlc FROM sync_state WHERE id = 1", [], |row| row.get(0))
+        .query_row("SELECT last_hlc FROM sync_state WHERE id = 1", [], |row| {
+            row.get(0)
+        })
         .map_err(|error| error.to_string())?;
-    Ok(if value.is_empty() { None } else { Hlc::parse(&value) })
+    Ok(if value.is_empty() {
+        None
+    } else {
+        Hlc::parse(&value)
+    })
 }
 
 fn hash_json(value: &Value) -> String {
@@ -574,8 +610,12 @@ fn build_record_ops(
             continue;
         }
         let hlc = clock.now().encode();
-        let Some(table) = key.0.strip_prefix("table:") else { continue };
-        let Some(spec) = spec_for(table) else { continue };
+        let Some(table) = key.0.strip_prefix("table:") else {
+            continue;
+        };
+        let Some(spec) = spec_for(table) else {
+            continue;
+        };
         // A setting can become device-local after it was already synced (the
         // ffmpeg path did). Its stale shadow row must not turn into a delete op
         // that wipes the other machine's working local path.
@@ -612,7 +652,10 @@ fn read_table(
     }
     let sql = format!("SELECT * FROM \"{}\"", spec.table);
     let mut statement = conn.prepare(&sql).map_err(|error| error.to_string())?;
-    let columns: Vec<String> = statement.column_names().map(|name| name.to_string()).collect();
+    let columns: Vec<String> = statement
+        .column_names()
+        .map(|name| name.to_string())
+        .collect();
     let mut rows = statement.query([]).map_err(|error| error.to_string())?;
     let mut out = Vec::new();
     while let Some(row) = rows.next().map_err(|error| error.to_string())? {
@@ -627,7 +670,10 @@ fn read_table(
             }
         }
         if spec.kind == TableKind::VaultScoped {
-            let scope = object.get("vault_path").and_then(Value::as_str).unwrap_or("");
+            let scope = object
+                .get("vault_path")
+                .and_then(Value::as_str)
+                .unwrap_or("");
             if !scope.is_empty() && scope != vault_path {
                 continue;
             }
@@ -636,28 +682,37 @@ fn read_table(
         let row = Value::Object(object);
         let pk = primary_key(spec, &row)?;
         let hash = hash_json(&row);
-        out.push(Snapshot { entity: entity_for(spec.table), pk, row, hash });
+        out.push(Snapshot {
+            entity: entity_for(spec.table),
+            pk,
+            row,
+            hash,
+        });
     }
     Ok(out)
 }
 
 fn read_value(row: &rusqlite::Row<'_>, index: usize) -> Result<Value, String> {
     use rusqlite::types::ValueRef;
-    Ok(match row.get_ref(index).map_err(|error| error.to_string())? {
-        ValueRef::Null => Value::Null,
-        ValueRef::Integer(value) => Value::Number(value.into()),
-        ValueRef::Real(value) => serde_json::Number::from_f64(value)
-            .map(Value::Number)
-            .unwrap_or(Value::Null),
-        ValueRef::Text(bytes) => Value::String(String::from_utf8_lossy(bytes).into_owned()),
-        ValueRef::Blob(bytes) => Value::String(format!("$blob:{}", hex::encode(bytes))),
-    })
+    Ok(
+        match row.get_ref(index).map_err(|error| error.to_string())? {
+            ValueRef::Null => Value::Null,
+            ValueRef::Integer(value) => Value::Number(value.into()),
+            ValueRef::Real(value) => serde_json::Number::from_f64(value)
+                .map(Value::Number)
+                .unwrap_or(Value::Null),
+            ValueRef::Text(bytes) => Value::String(String::from_utf8_lossy(bytes).into_owned()),
+            ValueRef::Blob(bytes) => Value::String(format!("$blob:{}", hex::encode(bytes))),
+        },
+    )
 }
 
 fn primary_key(spec: &TableSpec, row: &Value) -> Result<String, String> {
     let mut parts = Vec::with_capacity(spec.pk.len());
     for column in spec.pk {
-        let value = row.get(*column).ok_or_else(|| format!("缺主键列 {column}"))?;
+        let value = row
+            .get(*column)
+            .ok_or_else(|| format!("缺主键列 {column}"))?;
         parts.push(value_to_key(value));
     }
     Ok(parts.join("\u{1f}"))
@@ -744,7 +799,8 @@ fn put_shadow(
     row_hash: &str,
     hlc: &str,
     deleted: bool,
-) -> Result<(), String> {    conn.execute(
+) -> Result<(), String> {
+    conn.execute(
         "INSERT INTO sync_shadow(entity, pk, row_hash, hlc, deleted) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT(entity, pk) DO UPDATE SET row_hash = excluded.row_hash,
            hlc = excluded.hlc, deleted = excluded.deleted",
@@ -773,20 +829,36 @@ fn apply_remote<T: Transport>(
         return apply_file(conn, transport, vault_id, vault_root, op);
     }
     let Some(spec) = spec_by_entity(&op.entity) else {
-        return Ok(ApplyOutcome { applied: false, conflict: false, blob_downloaded: false });
+        return Ok(ApplyOutcome {
+            applied: false,
+            conflict: false,
+            blob_downloaded: false,
+        });
     };
     if !table_exists(conn, spec.table)? {
-        return Ok(ApplyOutcome { applied: false, conflict: false, blob_downloaded: false });
+        return Ok(ApplyOutcome {
+            applied: false,
+            conflict: false,
+            blob_downloaded: false,
+        });
     }
     // Never let a remote op delete or overwrite a device-local setting or a
     // credential. Older clients may still have queued ops for these keys.
     if spec.kind == TableKind::Settings && !syncable_setting(&op.pk) {
-        return Ok(ApplyOutcome { applied: false, conflict: false, blob_downloaded: false });
+        return Ok(ApplyOutcome {
+            applied: false,
+            conflict: false,
+            blob_downloaded: false,
+        });
     }
     let shadow = get_shadow(conn, &op.entity, &op.pk)?;
     if let Some(shadow) = &shadow {
         if shadow.hlc >= op.hlc {
-            return Ok(ApplyOutcome { applied: false, conflict: false, blob_downloaded: false });
+            return Ok(ApplyOutcome {
+                applied: false,
+                conflict: false,
+                blob_downloaded: false,
+            });
         }
     }
     let current = read_row_by_pk(conn, spec, &op.pk, vault_path)?;
@@ -800,11 +872,19 @@ fn apply_remote<T: Transport>(
         };
         if local_changed {
             record_conflict(conn, op, current.as_ref(), "")?;
-            return Ok(ApplyOutcome { applied: false, conflict: true, blob_downloaded: false });
+            return Ok(ApplyOutcome {
+                applied: false,
+                conflict: true,
+                blob_downloaded: false,
+            });
         }
         delete_row(conn, spec, &op.pk, vault_path)?;
         put_shadow(conn, &op.entity, &op.pk, "", &op.hlc, true)?;
-        return Ok(ApplyOutcome { applied: true, conflict: false, blob_downloaded: false });
+        return Ok(ApplyOutcome {
+            applied: true,
+            conflict: false,
+            blob_downloaded: false,
+        });
     }
 
     // Shadow hashes must use the same normalised row that `read_table` hashes;
@@ -819,11 +899,19 @@ fn apply_remote<T: Transport>(
     };
     if local_changed {
         record_conflict(conn, op, current.as_ref(), "")?;
-        return Ok(ApplyOutcome { applied: false, conflict: true, blob_downloaded: false });
+        return Ok(ApplyOutcome {
+            applied: false,
+            conflict: true,
+            blob_downloaded: false,
+        });
     }
     upsert_row(conn, spec, &payload)?;
     put_shadow(conn, &op.entity, &op.pk, &remote_hash, &op.hlc, false)?;
-    Ok(ApplyOutcome { applied: true, conflict: false, blob_downloaded: false })
+    Ok(ApplyOutcome {
+        applied: true,
+        conflict: false,
+        blob_downloaded: false,
+    })
 }
 
 /// First-sync merge for a record row: union by primary key, then pick a winner
@@ -858,22 +946,39 @@ fn apply_remote_first<T: Transport>(
     if op.is_delete() {
         let Some(local) = current.as_ref() else {
             put_shadow(conn, &op.entity, &op.pk, "", &op.hlc, true)?;
-            return Ok(ApplyOutcome { applied: true, ..Default::default() });
+            return Ok(ApplyOutcome {
+                applied: true,
+                ..Default::default()
+            });
         };
         // A row this pass already materialised from an earlier remote op is
         // not a local edit: apply the delete instead of archiving a conflict.
-        if shadow.as_ref().is_some_and(|shadow| {
-            !shadow.deleted && shadow.row_hash == hash_json(local)
-        }) {
+        if shadow
+            .as_ref()
+            .is_some_and(|shadow| !shadow.deleted && shadow.row_hash == hash_json(local))
+        {
             delete_row(conn, spec, &op.pk, vault_path)?;
             put_shadow(conn, &op.entity, &op.pk, "", &op.hlc, true)?;
-            return Ok(ApplyOutcome { applied: true, ..Default::default() });
+            return Ok(ApplyOutcome {
+                applied: true,
+                ..Default::default()
+            });
         }
         // The server deleted a row this device still has: keep the local row,
         // archive the delete, and let the push phase resurrect it.
-        record_conflict_values(conn, &op.entity, &op.pk, Some(local), Some(&Value::Null), "")?;
+        record_conflict_values(
+            conn,
+            &op.entity,
+            &op.pk,
+            Some(local),
+            Some(&Value::Null),
+            "",
+        )?;
         put_shadow(conn, &op.entity, &op.pk, "", &op.hlc, true)?;
-        return Ok(ApplyOutcome { conflict: true, ..Default::default() });
+        return Ok(ApplyOutcome {
+            conflict: true,
+            ..Default::default()
+        });
     }
 
     let remote_hash = hash_json(&op.payload);
@@ -881,19 +986,31 @@ fn apply_remote_first<T: Transport>(
     let Some(local) = current.as_ref() else {
         upsert_row(conn, spec, &payload)?;
         put_shadow(conn, &op.entity, &op.pk, &remote_hash, &op.hlc, false)?;
-        return Ok(ApplyOutcome { applied: true, ..Default::default() });
+        return Ok(ApplyOutcome {
+            applied: true,
+            ..Default::default()
+        });
     };
     let local_hash = hash_json(local);
     if local_hash == remote_hash {
         put_shadow(conn, &op.entity, &op.pk, &remote_hash, &op.hlc, false)?;
-        return Ok(ApplyOutcome { applied: true, ..Default::default() });
+        return Ok(ApplyOutcome {
+            applied: true,
+            ..Default::default()
+        });
     }
     // Same rule as above: content produced by an earlier remote op in this
     // first-sync pass is not a conflicting local edit.
-    if shadow.as_ref().is_some_and(|shadow| !shadow.deleted && shadow.row_hash == local_hash) {
+    if shadow
+        .as_ref()
+        .is_some_and(|shadow| !shadow.deleted && shadow.row_hash == local_hash)
+    {
         upsert_row(conn, spec, &payload)?;
         put_shadow(conn, &op.entity, &op.pk, &remote_hash, &op.hlc, false)?;
-        return Ok(ApplyOutcome { applied: true, ..Default::default() });
+        return Ok(ApplyOutcome {
+            applied: true,
+            ..Default::default()
+        });
     }
 
     // Both sides hold this key with different content. Archive the loser either
@@ -903,11 +1020,18 @@ fn apply_remote_first<T: Transport>(
         // Shadow the remote hash so the push phase sees the local row as a
         // change and re-publishes it with a fresh HLC.
         put_shadow(conn, &op.entity, &op.pk, &remote_hash, &op.hlc, false)?;
-        Ok(ApplyOutcome { conflict: true, ..Default::default() })
+        Ok(ApplyOutcome {
+            conflict: true,
+            ..Default::default()
+        })
     } else {
         upsert_row(conn, spec, &payload)?;
         put_shadow(conn, &op.entity, &op.pk, &remote_hash, &op.hlc, false)?;
-        Ok(ApplyOutcome { applied: true, conflict: true, ..Default::default() })
+        Ok(ApplyOutcome {
+            applied: true,
+            conflict: true,
+            ..Default::default()
+        })
     }
 }
 
@@ -957,10 +1081,17 @@ fn read_row_by_pk(
     let sql = format!(
         "SELECT * FROM \"{}\" WHERE {}",
         spec.table,
-        spec.pk.iter().map(|column| format!("\"{column}\" = ?")).collect::<Vec<_>>().join(" AND ")
+        spec.pk
+            .iter()
+            .map(|column| format!("\"{column}\" = ?"))
+            .collect::<Vec<_>>()
+            .join(" AND ")
     );
     let mut statement = conn.prepare(&sql).map_err(|error| error.to_string())?;
-    let columns: Vec<String> = statement.column_names().map(|name| name.to_string()).collect();
+    let columns: Vec<String> = statement
+        .column_names()
+        .map(|name| name.to_string())
+        .collect();
     let mut rows = statement
         .query(params_from_iter(parts.iter()))
         .map_err(|error| error.to_string())?;
@@ -1029,7 +1160,12 @@ fn upsert_row(conn: &Connection, spec: &TableSpec, payload: &Value) -> Result<()
         return Ok(());
     }
     let placeholders = vec!["?"; columns.len()].join(", ");
-    let conflict = spec.pk.iter().map(|column| quote_ident(column)).collect::<Vec<_>>().join(", ");
+    let conflict = spec
+        .pk
+        .iter()
+        .map(|column| quote_ident(column))
+        .collect::<Vec<_>>()
+        .join(", ");
     // A plain INSERT OR REPLACE would delete dependent rows and can trip
     // unrelated UNIQUE columns; an upsert keeps the row identity stable.
     let tail = if update_columns.is_empty() {
@@ -1071,7 +1207,11 @@ fn delete_row(
     let sql = format!(
         "DELETE FROM \"{}\" WHERE {}",
         spec.table,
-        spec.pk.iter().map(|column| format!("\"{column}\" = ?")).collect::<Vec<_>>().join(" AND ")
+        spec.pk
+            .iter()
+            .map(|column| format!("\"{column}\" = ?"))
+            .collect::<Vec<_>>()
+            .join(" AND ")
     );
     conn.execute(&sql, params_from_iter(parts.iter()))
         .map_err(|error| format!("删除 {} 失败: {error}", spec.table))?;
@@ -1112,7 +1252,14 @@ fn record_conflict(
     local: Option<&Value>,
     remote_blob: &str,
 ) -> Result<(), String> {
-    record_conflict_values(conn, &op.entity, &op.pk, local, Some(&op.payload), remote_blob)
+    record_conflict_values(
+        conn,
+        &op.entity,
+        &op.pk,
+        local,
+        Some(&op.payload),
+        remote_blob,
+    )
 }
 
 fn record_conflict_values(
@@ -1144,7 +1291,14 @@ fn record_conflict_values(
 // Files
 // ---------------------------------------------------------------------------
 
-const SKIP_DIRS: &[&str] = &[".obsidian", ".trash", ".yebian", ".git", "node_modules", "target"];
+const SKIP_DIRS: &[&str] = &[
+    ".obsidian",
+    ".trash",
+    ".yebian",
+    ".git",
+    "node_modules",
+    "target",
+];
 
 struct FileEntry {
     rel: String,
@@ -1186,18 +1340,29 @@ fn walk_vault(root: &Path) -> Result<Vec<FileEntry>, String> {
         if name.starts_with('.') {
             continue;
         }
-        let extension = path.extension().and_then(|value| value.to_str()).unwrap_or("");
-        let Ok(relative) = path.strip_prefix(root) else { continue };
+        let extension = path
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or("");
+        let Ok(relative) = path.strip_prefix(root) else {
+            continue;
+        };
         let rel = relative.to_string_lossy().replace('\\', "/");
         if !syncable_file(&rel, extension) {
             continue;
         }
-        let Ok(metadata) = entry.metadata() else { continue };
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
         if metadata.len() > MAX_FILE_BYTES {
             continue;
         }
         let bytes = fs::read(path).map_err(|error| format!("读取 {rel} 失败: {error}"))?;
-        out.push(FileEntry { rel, hash: hash_bytes(&bytes), size: metadata.len() });
+        out.push(FileEntry {
+            rel,
+            hash: hash_bytes(&bytes),
+            size: metadata.len(),
+        });
     }
     out.sort_by(|left, right| left.rel.cmp(&right.rel));
     Ok(out)
@@ -1226,7 +1391,11 @@ fn build_file_ops(
             continue;
         }
         let uploaded = conn
-            .query_row("SELECT 1 FROM sync_blobs WHERE hash = ?1", [&entry.hash], |_| Ok(()))
+            .query_row(
+                "SELECT 1 FROM sync_blobs WHERE hash = ?1",
+                [&entry.hash],
+                |_| Ok(()),
+            )
             .optional()
             .map_err(|error| error.to_string())?
             .is_some();
@@ -1298,7 +1467,11 @@ fn apply_file<T: Transport>(
     let shadow = get_shadow(conn, FILE_ENTITY, rel)?;
     if let Some(shadow) = &shadow {
         if shadow.hlc >= op.hlc {
-            return Ok(ApplyOutcome { applied: false, conflict: false, blob_downloaded: false });
+            return Ok(ApplyOutcome {
+                applied: false,
+                conflict: false,
+                blob_downloaded: false,
+            });
         }
     }
     let local_bytes = if target.is_file() {
@@ -1316,13 +1489,21 @@ fn apply_file<T: Transport>(
         };
         if local_changed {
             record_conflict(conn, op, None, "")?;
-            return Ok(ApplyOutcome { applied: false, conflict: true, blob_downloaded: false });
+            return Ok(ApplyOutcome {
+                applied: false,
+                conflict: true,
+                blob_downloaded: false,
+            });
         }
         if target.is_file() {
             fs::remove_file(&target).map_err(|error| error.to_string())?;
         }
         put_shadow(conn, FILE_ENTITY, rel, "", &op.hlc, true)?;
-        return Ok(ApplyOutcome { applied: true, conflict: false, blob_downloaded: false });
+        return Ok(ApplyOutcome {
+            applied: true,
+            conflict: false,
+            blob_downloaded: false,
+        });
     }
 
     let hash = op
@@ -1338,7 +1519,11 @@ fn apply_file<T: Transport>(
     };
     if local_changed {
         record_conflict(conn, op, None, &hash)?;
-        return Ok(ApplyOutcome { applied: false, conflict: true, blob_downloaded: false });
+        return Ok(ApplyOutcome {
+            applied: false,
+            conflict: true,
+            blob_downloaded: false,
+        });
     }
 
     // A hidden note is user intent, not an ordinary old body. A device that
@@ -1359,7 +1544,11 @@ fn apply_file<T: Transport>(
         if !remote_hidden {
             record_conflict(conn, op, None, &hash)?;
             put_shadow(conn, FILE_ENTITY, rel, &hash, &op.hlc, false)?;
-            return Ok(ApplyOutcome { applied: false, conflict: true, blob_downloaded: true });
+            return Ok(ApplyOutcome {
+                applied: false,
+                conflict: true,
+                blob_downloaded: true,
+            });
         }
         downloaded = Some(bytes);
     }
@@ -1375,10 +1564,18 @@ fn apply_file<T: Transport>(
         fs::write(&temporary, &bytes).map_err(|error| error.to_string())?;
         fs::rename(&temporary, &target).map_err(|error| error.to_string())?;
         put_shadow(conn, FILE_ENTITY, rel, &hash, &op.hlc, false)?;
-        return Ok(ApplyOutcome { applied: true, conflict: false, blob_downloaded: true });
+        return Ok(ApplyOutcome {
+            applied: true,
+            conflict: false,
+            blob_downloaded: true,
+        });
     }
     put_shadow(conn, FILE_ENTITY, rel, &hash, &op.hlc, false)?;
-    Ok(ApplyOutcome { applied: true, conflict: false, blob_downloaded: false })
+    Ok(ApplyOutcome {
+        applied: true,
+        conflict: false,
+        blob_downloaded: false,
+    })
 }
 
 /// First-sync merge for a vault file. Local mtime is compared with the remote
@@ -1413,26 +1610,39 @@ fn apply_file_first<T: Transport>(
     let local_hash = local_bytes.as_ref().map(|bytes| hash_bytes(bytes));
     // Content produced by an earlier remote op in this first-sync pass is not
     // a conflicting local edit.
-    let from_sync = shadow
-        .as_ref()
-        .is_some_and(|shadow| !shadow.deleted && Some(shadow.row_hash.as_str()) == local_hash.as_deref());
+    let from_sync = shadow.as_ref().is_some_and(|shadow| {
+        !shadow.deleted && Some(shadow.row_hash.as_str()) == local_hash.as_deref()
+    });
 
     if op.is_delete() {
         let Some(local_hash) = local_hash else {
             put_shadow(conn, FILE_ENTITY, rel, "", &op.hlc, true)?;
-            return Ok(ApplyOutcome { applied: true, ..Default::default() });
+            return Ok(ApplyOutcome {
+                applied: true,
+                ..Default::default()
+            });
         };
         if from_sync {
             if target.is_file() {
                 fs::remove_file(&target).map_err(|error| error.to_string())?;
             }
             put_shadow(conn, FILE_ENTITY, rel, "", &op.hlc, true)?;
-            return Ok(ApplyOutcome { applied: true, ..Default::default() });
+            return Ok(ApplyOutcome {
+                applied: true,
+                ..Default::default()
+            });
         }
-        let meta = file_meta(&local_hash, local_bytes.as_ref().map(Vec::len).unwrap_or(0), file_mtime_ms(&target));
+        let meta = file_meta(
+            &local_hash,
+            local_bytes.as_ref().map(Vec::len).unwrap_or(0),
+            file_mtime_ms(&target),
+        );
         record_conflict_values(conn, FILE_ENTITY, rel, Some(&meta), Some(&Value::Null), "")?;
         put_shadow(conn, FILE_ENTITY, rel, "", &op.hlc, true)?;
-        return Ok(ApplyOutcome { conflict: true, ..Default::default() });
+        return Ok(ApplyOutcome {
+            conflict: true,
+            ..Default::default()
+        });
     }
 
     let hash = op
@@ -1444,7 +1654,11 @@ fn apply_file_first<T: Transport>(
     let Some(local_hash) = local_hash else {
         write_remote_file(transport, vault_id, root, &path, &hash)?;
         put_shadow(conn, FILE_ENTITY, rel, &hash, &op.hlc, false)?;
-        return Ok(ApplyOutcome { applied: true, blob_downloaded: true, ..Default::default() });
+        return Ok(ApplyOutcome {
+            applied: true,
+            blob_downloaded: true,
+            ..Default::default()
+        });
     };
 
     // First sync follows the same rule: a hidden local note is not a stale
@@ -1474,22 +1688,44 @@ fn apply_file_first<T: Transport>(
             )?;
             archive_conflict_file(root, &path, &remote_bytes)?;
             put_shadow(conn, FILE_ENTITY, rel, &hash, &op.hlc, false)?;
-            return Ok(ApplyOutcome { conflict: true, blob_downloaded: true, ..Default::default() });
+            return Ok(ApplyOutcome {
+                conflict: true,
+                blob_downloaded: true,
+                ..Default::default()
+            });
         }
     }
 
     if local_hash == hash {
         put_shadow(conn, FILE_ENTITY, rel, &hash, &op.hlc, false)?;
-        return Ok(ApplyOutcome { applied: true, ..Default::default() });
+        return Ok(ApplyOutcome {
+            applied: true,
+            ..Default::default()
+        });
     }
     if from_sync {
         write_remote_file(transport, vault_id, root, &path, &hash)?;
         put_shadow(conn, FILE_ENTITY, rel, &hash, &op.hlc, false)?;
-        return Ok(ApplyOutcome { applied: true, blob_downloaded: true, ..Default::default() });
+        return Ok(ApplyOutcome {
+            applied: true,
+            blob_downloaded: true,
+            ..Default::default()
+        });
     }
 
-    let local_meta = file_meta(&local_hash, local_bytes.as_ref().map(Vec::len).unwrap_or(0), file_mtime_ms(&target));
-    record_conflict_values(conn, FILE_ENTITY, rel, Some(&local_meta), Some(&op.payload), &hash)?;
+    let local_meta = file_meta(
+        &local_hash,
+        local_bytes.as_ref().map(Vec::len).unwrap_or(0),
+        file_mtime_ms(&target),
+    );
+    record_conflict_values(
+        conn,
+        FILE_ENTITY,
+        rel,
+        Some(&local_meta),
+        Some(&op.payload),
+        &hash,
+    )?;
     let remote_ms = Hlc::parse(&op.hlc).map(|hlc| hlc.ms).unwrap_or(0);
     let local_wins = file_mtime_ms(&target).unwrap_or(0) > remote_ms;
     if local_wins {
@@ -1498,12 +1734,21 @@ fn apply_file_first<T: Transport>(
         let remote_bytes = download_blob(transport, vault_id, &hash)?;
         archive_conflict_file(root, &path, &remote_bytes)?;
         put_shadow(conn, FILE_ENTITY, rel, &hash, &op.hlc, false)?;
-        Ok(ApplyOutcome { conflict: true, blob_downloaded: true, ..Default::default() })
+        Ok(ApplyOutcome {
+            conflict: true,
+            blob_downloaded: true,
+            ..Default::default()
+        })
     } else {
         archive_conflict_file(root, &path, local_bytes.as_deref().unwrap_or_default())?;
         write_remote_file(transport, vault_id, root, &path, &hash)?;
         put_shadow(conn, FILE_ENTITY, rel, &hash, &op.hlc, false)?;
-        Ok(ApplyOutcome { applied: true, conflict: true, blob_downloaded: true, ..Default::default() })
+        Ok(ApplyOutcome {
+            applied: true,
+            conflict: true,
+            blob_downloaded: true,
+            ..Default::default()
+        })
     }
 }
 
@@ -1533,7 +1778,11 @@ fn archive_conflict_file(root: &Path, path: &Path, bytes: &[u8]) -> Result<(), S
     fs::write(&target, bytes).map_err(|error| format!("写入冲突副本失败: {error}"))
 }
 
-fn download_blob<T: Transport>(transport: &T, vault_id: &str, hash: &str) -> Result<Vec<u8>, String> {
+fn download_blob<T: Transport>(
+    transport: &T,
+    vault_id: &str,
+    hash: &str,
+) -> Result<Vec<u8>, String> {
     let bytes = transport.get_blob(vault_id, hash)?;
     if hash_bytes(&bytes) != hash {
         return Err(format!("blob {hash} 校验失败"));
@@ -1626,17 +1875,29 @@ mod hidden_file_tests {
     }
 
     fn fixture(label: &str, local: &str) -> Fixture {
-        let root = std::env::temp_dir()
-            .join(format!("yebian-sync-{label}-{}", Uuid::new_v4()));
+        let root = std::env::temp_dir().join(format!("yebian-sync-{label}-{}", Uuid::new_v4()));
         let vault = root.join("vault");
         fs::create_dir_all(vault.join("历史")).unwrap();
         let rel = "历史/旧笔记.md".to_string();
         fs::write(vault.join(&rel), local).unwrap();
         let conn = open_db(&root.join("app.sqlite")).unwrap();
         ensure_schema(&conn).unwrap();
-        put_shadow(&conn, FILE_ENTITY, &rel, &hash_bytes(local.as_bytes()), LOCAL_HLC, false)
-            .unwrap();
-        Fixture { root, vault, conn, transport: MemoryTransport::new(), rel }
+        put_shadow(
+            &conn,
+            FILE_ENTITY,
+            &rel,
+            &hash_bytes(local.as_bytes()),
+            LOCAL_HLC,
+            false,
+        )
+        .unwrap();
+        Fixture {
+            root,
+            vault,
+            conn,
+            transport: MemoryTransport::new(),
+            rel,
+        }
     }
 
     fn file_op(rel: &str, hash: &str, size: usize, hlc: &str) -> Op {
@@ -1654,14 +1915,26 @@ mod hidden_file_tests {
 
     #[test]
     fn stale_remote_copy_cannot_unhide_a_local_note() {
-        let fixture = fixture("hidden-guard", "---\n隐藏: true\n标题: 旧笔记\n---\n\n正文\n");
+        let fixture = fixture(
+            "hidden-guard",
+            "---\n隐藏: true\n标题: 旧笔记\n---\n\n正文\n",
+        );
         let remote = "---\n标题: 旧笔记\n---\n\n正文\n";
         let hash = hash_bytes(remote.as_bytes());
-        fixture.transport.put_blob("vault", &hash, remote.as_bytes()).unwrap();
+        fixture
+            .transport
+            .put_blob("vault", &hash, remote.as_bytes())
+            .unwrap();
         let op = file_op(&fixture.rel, &hash, remote.len(), REMOTE_HLC);
 
-        let outcome =
-            apply_file(&fixture.conn, &fixture.transport, "vault", &fixture.vault, &op).unwrap();
+        let outcome = apply_file(
+            &fixture.conn,
+            &fixture.transport,
+            "vault",
+            &fixture.vault,
+            &op,
+        )
+        .unwrap();
         assert!(!outcome.applied);
         assert!(outcome.conflict);
         assert!(outcome.blob_downloaded);
@@ -1669,7 +1942,9 @@ mod hidden_file_tests {
         assert!(on_disk.contains("隐藏: true"));
         assert!(on_disk.contains("正文"));
 
-        let shadow = get_shadow(&fixture.conn, FILE_ENTITY, &fixture.rel).unwrap().unwrap();
+        let shadow = get_shadow(&fixture.conn, FILE_ENTITY, &fixture.rel)
+            .unwrap()
+            .unwrap();
         assert_eq!(shadow.row_hash, hash);
         assert_eq!(shadow.hlc, REMOTE_HLC);
         let conflicts: i64 = fixture
@@ -1679,8 +1954,14 @@ mod hidden_file_tests {
         assert_eq!(conflicts, 1);
 
         // The same op is not re-applied or re-recorded once the shadow moved.
-        let again =
-            apply_file(&fixture.conn, &fixture.transport, "vault", &fixture.vault, &op).unwrap();
+        let again = apply_file(
+            &fixture.conn,
+            &fixture.transport,
+            "vault",
+            &fixture.vault,
+            &op,
+        )
+        .unwrap();
         assert!(!again.applied);
         assert!(!again.conflict);
         let conflicts: i64 = fixture
@@ -1701,12 +1982,20 @@ mod hidden_file_tests {
         );
         let remote = "---\n标题: 旧笔记\n---\n\n正文\n";
         let hash = hash_bytes(remote.as_bytes());
-        fixture.transport.put_blob("vault", &hash, remote.as_bytes()).unwrap();
+        fixture
+            .transport
+            .put_blob("vault", &hash, remote.as_bytes())
+            .unwrap();
         let op = file_op(&fixture.rel, &hash, remote.len(), REMOTE_HLC);
 
-        let outcome =
-            apply_file_first(&fixture.conn, &fixture.transport, "vault", &fixture.vault, &op)
-                .unwrap();
+        let outcome = apply_file_first(
+            &fixture.conn,
+            &fixture.transport,
+            "vault",
+            &fixture.vault,
+            &op,
+        )
+        .unwrap();
         assert!(outcome.conflict);
         assert!(outcome.blob_downloaded);
         let on_disk = fs::read_to_string(fixture.vault.join(&fixture.rel)).unwrap();
@@ -1724,14 +2013,26 @@ mod hidden_file_tests {
         );
         let remote = "---\n隐藏: true\n标题: 旧笔记\n---\n\n新正文\n";
         let hash = hash_bytes(remote.as_bytes());
-        fixture.transport.put_blob("vault", &hash, remote.as_bytes()).unwrap();
+        fixture
+            .transport
+            .put_blob("vault", &hash, remote.as_bytes())
+            .unwrap();
         let op = file_op(&fixture.rel, &hash, remote.len(), REMOTE_HLC);
 
-        let outcome =
-            apply_file(&fixture.conn, &fixture.transport, "vault", &fixture.vault, &op).unwrap();
+        let outcome = apply_file(
+            &fixture.conn,
+            &fixture.transport,
+            "vault",
+            &fixture.vault,
+            &op,
+        )
+        .unwrap();
         assert!(outcome.applied);
         assert!(!outcome.conflict);
-        assert_eq!(fs::read_to_string(fixture.vault.join(&fixture.rel)).unwrap(), remote);
+        assert_eq!(
+            fs::read_to_string(fixture.vault.join(&fixture.rel)).unwrap(),
+            remote
+        );
 
         drop(fixture.conn);
         let _ = fs::remove_dir_all(fixture.root);

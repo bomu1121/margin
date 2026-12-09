@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Instant;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -309,8 +309,10 @@ fn ensure_column(
     if exists {
         return Ok(());
     }
-    conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {definition}"))
-        .map_err(err)
+    conn.execute_batch(&format!(
+        "ALTER TABLE {table} ADD COLUMN {column} {definition}"
+    ))
+    .map_err(err)
 }
 
 impl Store {
@@ -428,9 +430,24 @@ impl Store {
             ",
         )
         .map_err(err)?;
-        ensure_column(&user, "annotations", "color", "TEXT NOT NULL DEFAULT 'gold'")?;
-        ensure_column(&user, "annotations", "segments_json", "TEXT NOT NULL DEFAULT '[]'")?;
-        ensure_column(&user, "plugin_metrics", "renderer_cpu_ms", "INTEGER NOT NULL DEFAULT 0")?;
+        ensure_column(
+            &user,
+            "annotations",
+            "color",
+            "TEXT NOT NULL DEFAULT 'gold'",
+        )?;
+        ensure_column(
+            &user,
+            "annotations",
+            "segments_json",
+            "TEXT NOT NULL DEFAULT '[]'",
+        )?;
+        ensure_column(
+            &user,
+            "plugin_metrics",
+            "renderer_cpu_ms",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
         ensure_column(
             &user,
             "plugin_metrics",
@@ -517,7 +534,9 @@ impl Store {
                 .prepare("SELECT rel_path, mtime FROM notes")
                 .map_err(err)?;
             let rows = stmt
-                .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))
+                .query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+                })
                 .map_err(err)?;
             for row in rows {
                 let (rel_path, mtime) = row.map_err(err)?;
@@ -590,12 +609,17 @@ impl Store {
         let mut used_ids: HashSet<String> = {
             let mut stmt = tx.prepare("SELECT id, rel_path FROM notes").map_err(err)?;
             let rows = stmt
-                .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+                .query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })
                 .map_err(err)?;
             let mut out = HashSet::new();
             for row in rows {
                 let (id, rel) = row.map_err(err)?;
-                if seen.contains(&rel) && !parsed_rels.contains(&rel) && !unindexed_rels.contains(&rel) {
+                if seen.contains(&rel)
+                    && !parsed_rels.contains(&rel)
+                    && !unindexed_rels.contains(&rel)
+                {
                     out.insert(id);
                 }
             }
@@ -621,7 +645,10 @@ impl Store {
                 .optional()
                 .map_err(err)?;
             if let Some((id, body)) = row {
-                orphan_hashes.entry(vault::body_hash(&body)).or_default().push(id);
+                orphan_hashes
+                    .entry(vault::body_hash(&body))
+                    .or_default()
+                    .push(id);
             }
         }
 
@@ -771,7 +798,9 @@ impl Store {
         for needle in needles {
             let escaped = needle.replace('%', "").replace('_', "");
             let rows = stmt
-                .query_map(params![format!("%{escaped}%")], |row| row.get::<_, String>(0))
+                .query_map(params![format!("%{escaped}%")], |row| {
+                    row.get::<_, String>(0)
+                })
                 .map_err(err)?;
             for row in rows {
                 out.insert(row.map_err(err)?);
@@ -801,9 +830,15 @@ impl Store {
             return Ok(None);
         };
         let body: String = conn
-            .query_row("SELECT body FROM notes WHERE id = ?1", params![id], |row| row.get(0))
+            .query_row("SELECT body FROM notes WHERE id = ?1", params![id], |row| {
+                row.get(0)
+            })
             .map_err(err)?;
-        Ok(Some(NoteDetail { meta, body, artifact: None }))
+        Ok(Some(NoteDetail {
+            meta,
+            body,
+            artifact: None,
+        }))
     }
 
     pub fn search_notes(&self, query: &str) -> Result<Vec<NoteMeta>, String> {
@@ -845,7 +880,11 @@ impl Store {
                 .map_err(err)?;
             let rows = stmt
                 .query_map(params![like], |row| {
-                    Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?))
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
                 })
                 .map_err(err)?;
             // The fallback scans raw files; HTML visual blocks contain CSS
@@ -939,7 +978,11 @@ impl Store {
         let guard = self.conn.lock().map_err(lock_err)?;
         let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
         let exists: Option<String> = conn
-            .query_row("SELECT id FROM notes WHERE id = ?1", params![note_id], |row| row.get(0))
+            .query_row(
+                "SELECT id FROM notes WHERE id = ?1",
+                params![note_id],
+                |row| row.get(0),
+            )
             .optional()
             .map_err(err)?;
         if exists.is_none() {
@@ -952,8 +995,16 @@ impl Store {
             segments: segments.clone(),
             quote: quote.to_string(),
             body: body.to_string(),
-            kind: if kind.is_empty() { "标记".into() } else { kind.to_string() },
-            color: if color.is_empty() { "gold".into() } else { color.to_string() },
+            kind: if kind.is_empty() {
+                "标记".into()
+            } else {
+                kind.to_string()
+            },
+            color: if color.is_empty() {
+                "gold".into()
+            } else {
+                color.to_string()
+            },
             created_at: chrono::Utc::now().timestamp_millis(),
         };
         conn.execute(
@@ -1002,8 +1053,11 @@ impl Store {
                 )
                 .optional()
                 .map_err(err)?;
-            let Some((old_block, segments_json)) = row else { continue };
-            let mut segments: Vec<AnnotationSegment> = serde_json::from_str(&segments_json).unwrap_or_default();
+            let Some((old_block, segments_json)) = row else {
+                continue;
+            };
+            let mut segments: Vec<AnnotationSegment> =
+                serde_json::from_str(&segments_json).unwrap_or_default();
             for segment in &mut segments {
                 if segment.block_id == old_block {
                     segment.block_id = block_id.to_string();
@@ -1020,10 +1074,19 @@ impl Store {
         Ok(updated)
     }
 
-    pub fn update_annotation(&self, id: &str, body: &str, color: &str) -> Result<Annotation, String> {
+    pub fn update_annotation(
+        &self,
+        id: &str,
+        body: &str,
+        color: &str,
+    ) -> Result<Annotation, String> {
         let guard = self.conn.lock().map_err(lock_err)?;
         let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
-        let color = if color.trim().is_empty() { "gold" } else { color.trim() };
+        let color = if color.trim().is_empty() {
+            "gold"
+        } else {
+            color.trim()
+        };
         let updated = conn
             .execute(
                 "UPDATE user.annotations SET body = ?2, color = ?3 WHERE id = ?1",
@@ -1068,17 +1131,24 @@ impl Store {
     pub fn mark_note_seen(&self, note_id: &str) -> Result<(), String> {
         let guard = self.conn.lock().map_err(lock_err)?;
         let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
-        conn.execute("DELETE FROM user.note_new WHERE note_id = ?1", params![note_id])
-            .map_err(err)?;
+        conn.execute(
+            "DELETE FROM user.note_new WHERE note_id = ?1",
+            params![note_id],
+        )
+        .map_err(err)?;
         Ok(())
     }
 
     pub fn get_setting(&self, key: &str) -> Result<Option<String>, String> {
         let guard = self.conn.lock().map_err(lock_err)?;
         let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
-        conn.query_row("SELECT value FROM user.settings WHERE key = ?1", params![key], |row| row.get(0))
-            .optional()
-            .map_err(err)
+        conn.query_row(
+            "SELECT value FROM user.settings WHERE key = ?1",
+            params![key],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(err)
     }
 
     pub fn set_setting(&self, key: &str, value: &str) -> Result<(), String> {
@@ -1132,7 +1202,11 @@ impl Store {
             return Err("标题不能超过 200 个字符".into());
         }
         let group_name = input.group_name.trim();
-        let group_name = if group_name.is_empty() { "默认" } else { group_name };
+        let group_name = if group_name.is_empty() {
+            "默认"
+        } else {
+            group_name
+        };
         if group_name.chars().count() > 60 {
             return Err("分组名不能超过 60 个字符".into());
         }
@@ -1205,7 +1279,11 @@ impl Store {
         let guard = self.conn.lock().map_err(lock_err)?;
         let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
         let mut changed = 0usize;
-        for table in ["production_jobs", "production_subscriptions", "production_seen_videos"] {
+        for table in [
+            "production_jobs",
+            "production_subscriptions",
+            "production_seen_videos",
+        ] {
             let exists: bool = conn
                 .query_row(
                     "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
@@ -1248,7 +1326,9 @@ impl Store {
             .query_row("SELECT COUNT(*) FROM notes", [], |row| row.get(0))
             .map_err(err)?;
         let annotations: i64 = conn
-            .query_row("SELECT COUNT(*) FROM user.annotations", [], |row| row.get(0))
+            .query_row("SELECT COUNT(*) FROM user.annotations", [], |row| {
+                row.get(0)
+            })
             .map_err(err)?;
         Ok(AppStats {
             notes: notes.max(0) as usize,
@@ -1265,7 +1345,9 @@ impl Store {
         }
         let note_id = clipped(input.note_id.trim(), 128);
         let error = clipped(input.error.trim(), 4000);
-        let worker_heap = input.worker_heap_bytes.and_then(|value| i64::try_from(value).ok());
+        let worker_heap = input
+            .worker_heap_bytes
+            .and_then(|value| i64::try_from(value).ok());
         let cutoff = input.started_at.saturating_sub(90 * 24 * 60 * 60 * 1000);
 
         let guard = self.conn.lock().map_err(lock_err)?;
@@ -1316,15 +1398,17 @@ impl Store {
         since: Option<i64>,
         limit: Option<usize>,
     ) -> Result<Vec<PluginMetricSummary>, String> {
-        let cutoff = since.unwrap_or_else(|| {
-            chrono::Utc::now().timestamp_millis() - 30 * 24 * 60 * 60 * 1000
-        });
+        let cutoff = since
+            .unwrap_or_else(|| chrono::Utc::now().timestamp_millis() - 30 * 24 * 60 * 60 * 1000);
         let limit = limit.unwrap_or(5000).clamp(1, 20_000);
         let records = self.plugin_metrics_since(cutoff, limit)?;
         let mut grouped: std::collections::BTreeMap<String, Vec<PluginMetricRecord>> =
             std::collections::BTreeMap::new();
         for record in records {
-            grouped.entry(record.plugin_id.clone()).or_default().push(record);
+            grouped
+                .entry(record.plugin_id.clone())
+                .or_default()
+                .push(record);
         }
 
         let mut out = Vec::with_capacity(grouped.len());
@@ -1338,13 +1422,22 @@ impl Store {
                 .find(|record| !record.ok)
                 .map(|record| record.error.clone())
                 .unwrap_or_default();
-            let mut wall = records.iter().map(|record| record.wall_ms).collect::<Vec<_>>();
+            let mut wall = records
+                .iter()
+                .map(|record| record.wall_ms)
+                .collect::<Vec<_>>();
             let mut boot = records
                 .iter()
                 .map(|record| record.worker_boot_ms)
                 .collect::<Vec<_>>();
-            let mut run = records.iter().map(|record| record.run_ms).collect::<Vec<_>>();
-            let mut cpu = records.iter().map(|record| record.cpu_ms).collect::<Vec<_>>();
+            let mut run = records
+                .iter()
+                .map(|record| record.run_ms)
+                .collect::<Vec<_>>();
+            let mut cpu = records
+                .iter()
+                .map(|record| record.cpu_ms)
+                .collect::<Vec<_>>();
             let mut renderer_cpu = records
                 .iter()
                 .map(|record| record.renderer_cpu_ms)
@@ -1404,7 +1497,10 @@ impl Store {
         Ok(out)
     }
 
-    pub fn plugin_metrics_recent(&self, limit: Option<usize>) -> Result<Vec<PluginMetricRecord>, String> {
+    pub fn plugin_metrics_recent(
+        &self,
+        limit: Option<usize>,
+    ) -> Result<Vec<PluginMetricRecord>, String> {
         let limit = limit.unwrap_or(80).clamp(1, 500);
         let guard = self.conn.lock().map_err(lock_err)?;
         let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
@@ -1428,8 +1524,10 @@ impl Store {
     pub fn clear_plugin_metrics(&self) -> Result<(), String> {
         let guard = self.conn.lock().map_err(lock_err)?;
         let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
-        conn.execute("DELETE FROM user.plugin_metrics", []).map_err(err)?;
-        conn.execute("DELETE FROM user.plugin_panel_metrics", []).map_err(err)?;
+        conn.execute("DELETE FROM user.plugin_metrics", [])
+            .map_err(err)?;
+        conn.execute("DELETE FROM user.plugin_panel_metrics", [])
+            .map_err(err)?;
         Ok(())
     }
 
@@ -1480,13 +1578,14 @@ impl Store {
         since: Option<i64>,
         limit: Option<usize>,
     ) -> Result<Vec<PluginPanelMetricSummary>, String> {
-        let cutoff = since.unwrap_or_else(|| {
-            chrono::Utc::now().timestamp_millis() - 30 * 24 * 60 * 60 * 1000
-        });
+        let cutoff = since
+            .unwrap_or_else(|| chrono::Utc::now().timestamp_millis() - 30 * 24 * 60 * 60 * 1000);
         let limit = limit.unwrap_or(5000).clamp(1, 20_000);
         let records = self.plugin_panel_metrics_since(cutoff, limit)?;
-        let mut grouped: std::collections::BTreeMap<(String, String), Vec<PluginPanelMetricRecord>> =
-            std::collections::BTreeMap::new();
+        let mut grouped: std::collections::BTreeMap<
+            (String, String),
+            Vec<PluginPanelMetricRecord>,
+        > = std::collections::BTreeMap::new();
         for record in records {
             grouped
                 .entry((record.plugin_id.clone(), record.panel_id.clone()))
@@ -1501,7 +1600,10 @@ impl Store {
             let total_cpu_ms: u64 = records.iter().map(|record| record.cpu_ms).sum();
             let total_renderer_cpu_ms: u64 =
                 records.iter().map(|record| record.renderer_cpu_ms).sum();
-            let mut load = records.iter().map(|record| record.load_ms).collect::<Vec<_>>();
+            let mut load = records
+                .iter()
+                .map(|record| record.load_ms)
+                .collect::<Vec<_>>();
             let mut duration = records
                 .iter()
                 .map(|record| record.duration_ms)
@@ -1535,8 +1637,8 @@ impl Store {
                     .iter()
                     .map(|record| {
                         let duration = record.duration_ms.max(1);
-                        ((pick(record) as u128 * 60_000) / duration as u128)
-                            .min(u64::MAX as u128) as u64
+                        ((pick(record) as u128 * 60_000) / duration as u128).min(u64::MAX as u128)
+                            as u64
                     })
                     .collect::<Vec<_>>();
                 rates.sort_unstable();
@@ -1621,7 +1723,11 @@ impl Store {
         rows.collect::<Result<Vec<_>, _>>().map_err(err)
     }
 
-    fn plugin_metrics_since(&self, cutoff: i64, limit: usize) -> Result<Vec<PluginMetricRecord>, String> {
+    fn plugin_metrics_since(
+        &self,
+        cutoff: i64,
+        limit: usize,
+    ) -> Result<Vec<PluginMetricRecord>, String> {
         let guard = self.conn.lock().map_err(lock_err)?;
         let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
         let mut statement = conn
@@ -1666,7 +1772,9 @@ fn metric_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PluginMetricReco
         write_bytes: row.get::<_, i64>(14)?.max(0) as u64,
         memory_delta_bytes: row.get(15)?,
         renderer_memory_delta_bytes: row.get(16)?,
-        worker_heap_bytes: row.get::<_, Option<i64>>(17)?.and_then(|value| u64::try_from(value).ok()),
+        worker_heap_bytes: row
+            .get::<_, Option<i64>>(17)?
+            .and_then(|value| u64::try_from(value).ok()),
         result_bytes: row.get::<_, i64>(18)?.max(0) as u64,
         error: row.get(19)?,
     })
@@ -1738,7 +1846,11 @@ mod plugin_metrics_tests {
                     renderer_memory_delta_bytes: 512,
                     worker_heap_bytes: Some(2048),
                     result_bytes: 16,
-                    error: if index == 1 { "boom".into() } else { String::new() },
+                    error: if index == 1 {
+                        "boom".into()
+                    } else {
+                        String::new()
+                    },
                 })
                 .unwrap();
         }
@@ -1811,9 +1923,14 @@ mod plugin_metrics_tests {
                 error: String::new(),
             })
             .unwrap();
-        let panels = store.plugin_panel_metrics_summary(Some(now - 1), None).unwrap();
+        let panels = store
+            .plugin_panel_metrics_summary(Some(now - 1), None)
+            .unwrap();
         assert_eq!(panels.len(), 2);
-        let demo = panels.iter().find(|panel| panel.panel_id == "panel").unwrap();
+        let demo = panels
+            .iter()
+            .find(|panel| panel.panel_id == "panel")
+            .unwrap();
         assert_eq!(demo.sessions, 2);
         assert_eq!(demo.rated_sessions, 1);
         assert_eq!(demo.cpu_per_min_ms, 3_000);
@@ -1837,7 +1954,10 @@ mod plugin_metrics_tests {
     }
 }
 
-pub(crate) fn open_index_database(index_path: &Path, user_path: &Path) -> Result<Connection, String> {
+pub(crate) fn open_index_database(
+    index_path: &Path,
+    user_path: &Path,
+) -> Result<Connection, String> {
     let conn = Connection::open(index_path).map_err(err)?;
     let fts_existed: bool = conn
         .query_row(
@@ -1914,7 +2034,11 @@ pub(crate) fn open_index_database(index_path: &Path, user_path: &Path) -> Result
 
 fn delete_note_row(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<(), String> {
     let rowid: Option<i64> = tx
-        .query_row("SELECT rowid FROM notes WHERE id = ?1", params![id], |row| row.get(0))
+        .query_row(
+            "SELECT rowid FROM notes WHERE id = ?1",
+            params![id],
+            |row| row.get(0),
+        )
         .optional()
         .map_err(err)?;
     if let Some(rowid) = rowid {
@@ -2014,7 +2138,9 @@ fn fts_rowids(conn: &Connection, query: &str) -> Result<Vec<i64>, String> {
              LIMIT 40",
         )
         .map_err(err)?;
-    let rows = stmt.query_map(params![query], |row| row.get::<_, i64>(0)).map_err(err)?;
+    let rows = stmt
+        .query_map(params![query], |row| row.get::<_, i64>(0))
+        .map_err(err)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(err)
 }
 
@@ -2201,18 +2327,19 @@ mod bench {
             hits = store.search_notes(query).expect("search").len();
             samples.push(started.elapsed().as_micros());
         }
-        (percentile(&mut samples, 50), percentile(&mut samples, 95), hits)
+        (
+            percentile(&mut samples, 50),
+            percentile(&mut samples, 95),
+            hits,
+        )
     }
 
     #[test]
     #[ignore = "run explicitly: cargo test --release bench_index -- --ignored --nocapture"]
     fn bench_index_search() {
         for count in [1_000usize, 10_000] {
-            let root = std::env::temp_dir().join(format!(
-                "yebian-bench-{}-{}",
-                count,
-                std::process::id()
-            ));
+            let root =
+                std::env::temp_dir().join(format!("yebian-bench-{}-{}", count, std::process::id()));
             let _ = fs::remove_dir_all(&root);
             fs::create_dir_all(&root).expect("create corpus");
 
@@ -2233,7 +2360,10 @@ mod bench {
             let notes = store.list_notes().expect("list");
             let list_ms = list_started.elapsed().as_millis();
 
-            let note_id = notes.first().map(|note| note.id.clone()).unwrap_or_default();
+            let note_id = notes
+                .first()
+                .map(|note| note.id.clone())
+                .unwrap_or_default();
             let open_started = Instant::now();
             let detail = store.get_note(&note_id).expect("get note");
             let open_ms = open_started.elapsed().as_micros();
@@ -2279,7 +2409,8 @@ mod tests {
 
     #[test]
     fn common_pages_round_trip_order_touch_and_delete() {
-        let dir = std::env::temp_dir().join(format!("yebian-common-{}", uuid::Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yebian-common-{}", uuid::Uuid::new_v4().simple()));
         fs::create_dir_all(&dir).unwrap();
         let store = Store::open(&dir.join("yebian.sqlite")).unwrap();
 
@@ -2328,15 +2459,17 @@ mod tests {
         assert_eq!(updated.title, "资料库");
         assert_eq!(updated.sort_order, 5);
 
-        assert!(store
-            .save_common_page(&CommonPageInput {
-                id: None,
-                url: "file:///tmp/private.html".into(),
-                title: "本地文件".into(),
-                group_name: String::new(),
-                sort_order: None,
-            })
-            .is_err());
+        assert!(
+            store
+                .save_common_page(&CommonPageInput {
+                    id: None,
+                    url: "file:///tmp/private.html".into(),
+                    title: "本地文件".into(),
+                    group_name: String::new(),
+                    sort_order: None,
+                })
+                .is_err()
+        );
 
         store.delete_common_page(&first.id).unwrap();
         assert_eq!(store.list_common_pages().unwrap().len(), 1);
@@ -2345,7 +2478,8 @@ mod tests {
 
     #[test]
     fn relocates_annotations_only_within_their_note() {
-        let dir = std::env::temp_dir().join(format!("yebian-relocate-{}", uuid::Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yebian-relocate-{}", uuid::Uuid::new_v4().simple()));
         fs::create_dir_all(&dir).unwrap();
         fs::write(
             dir.join("note.md"),
@@ -2354,23 +2488,43 @@ mod tests {
         .unwrap();
         let store = Store::open(&dir.join("yebian.sqlite")).unwrap();
         store.index_vault(&dir, false).unwrap();
-        let note = store.list_notes().unwrap().into_iter().find(|item| item.title == "标注重定位").unwrap();
+        let note = store
+            .list_notes()
+            .unwrap()
+            .into_iter()
+            .find(|item| item.title == "标注重定位")
+            .unwrap();
         let annotation = store
-            .add_annotation(&note.id, "old-block", "这是一段需要重新定位的正文。", "", "标记")
+            .add_annotation(
+                &note.id,
+                "old-block",
+                "这是一段需要重新定位的正文。",
+                "",
+                "标记",
+            )
             .unwrap();
         let updated = store
             .relocate_annotations(
                 &note.id,
-                &[AnnotationRelocation { id: annotation.id.clone(), block_id: "new-block".into() }],
+                &[AnnotationRelocation {
+                    id: annotation.id.clone(),
+                    block_id: "new-block".into(),
+                }],
             )
             .unwrap();
         assert_eq!(updated, 1);
-        assert_eq!(store.list_annotations(&note.id).unwrap()[0].block_id, "new-block");
+        assert_eq!(
+            store.list_annotations(&note.id).unwrap()[0].block_id,
+            "new-block"
+        );
         assert_eq!(
             store
                 .relocate_annotations(
                     "some-other-note",
-                    &[AnnotationRelocation { id: annotation.id, block_id: "wrong".into() }],
+                    &[AnnotationRelocation {
+                        id: annotation.id,
+                        block_id: "wrong".into()
+                    }],
                 )
                 .unwrap(),
             0
@@ -2380,7 +2534,8 @@ mod tests {
 
     #[test]
     fn annotation_segments_color_and_relocation_round_trip() {
-        let dir = std::env::temp_dir().join(format!("yebian-segments-{}", uuid::Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yebian-segments-{}", uuid::Uuid::new_v4().simple()));
         fs::create_dir_all(&dir).unwrap();
         fs::write(
             dir.join("note.md"),
@@ -2399,14 +2554,27 @@ mod tests {
         .unwrap();
         let store = Store::open(&dir.join("yebian.sqlite")).unwrap();
         store.index_vault(&dir, false).unwrap();
-        let note = store.list_notes().unwrap().into_iter().find(|item| item.title == "片段标注").unwrap();
+        let note = store
+            .list_notes()
+            .unwrap()
+            .into_iter()
+            .find(|item| item.title == "片段标注")
+            .unwrap();
         let segments = vec![AnnotationSegment {
             block_id: "old-block".into(),
             start: 6,
             end: 12,
         }];
         let annotation = store
-            .add_annotation_with_segments(&note.id, "old-block", "需要精确标注", "区间", "存疑", segments.clone(), "blue")
+            .add_annotation_with_segments(
+                &note.id,
+                "old-block",
+                "需要精确标注",
+                "区间",
+                "存疑",
+                segments.clone(),
+                "blue",
+            )
             .unwrap();
         assert_eq!(annotation.segments, segments);
         assert_eq!(annotation.color, "blue");
@@ -2416,7 +2584,10 @@ mod tests {
         store
             .relocate_annotations(
                 &note.id,
-                &[AnnotationRelocation { id: annotation.id, block_id: "new-block".into() }],
+                &[AnnotationRelocation {
+                    id: annotation.id,
+                    block_id: "new-block".into(),
+                }],
             )
             .unwrap();
         let moved = store.list_annotations(&note.id).unwrap();
@@ -2427,7 +2598,10 @@ mod tests {
 
     #[test]
     fn updating_an_annotation_changes_body_and_color() {
-        let dir = std::env::temp_dir().join(format!("yebian-anno-update-{}", uuid::Uuid::new_v4().simple()));
+        let dir = std::env::temp_dir().join(format!(
+            "yebian-anno-update-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         fs::create_dir_all(&dir).unwrap();
         fs::write(
             dir.join("note.md"),
@@ -2436,7 +2610,12 @@ mod tests {
         .unwrap();
         let store = Store::open(&dir.join("yebian.sqlite")).unwrap();
         store.index_vault(&dir, false).unwrap();
-        let note = store.list_notes().unwrap().into_iter().find(|item| item.title == "标注更新").unwrap();
+        let note = store
+            .list_notes()
+            .unwrap()
+            .into_iter()
+            .find(|item| item.title == "标注更新")
+            .unwrap();
         let annotation = store
             .add_annotation(&note.id, "block", "这句话需要写批注。", "", "标记")
             .unwrap();
@@ -2455,7 +2634,8 @@ mod tests {
 
     #[test]
     fn hiding_a_note_removes_its_existing_index_row() {
-        let dir = std::env::temp_dir().join(format!("yebian-hidden-{}", uuid::Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yebian-hidden-{}", uuid::Uuid::new_v4().simple()));
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("note.md");
         fs::write(

@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -159,7 +159,9 @@ pub struct WhiteboardStore {
 
 impl WhiteboardStore {
     pub fn open(db_path: &Path) -> Result<Self, String> {
-        let store = Self { db_path: db_path.to_path_buf() };
+        let store = Self {
+            db_path: db_path.to_path_buf(),
+        };
         store.ensure_schema()?;
         Ok(store)
     }
@@ -240,7 +242,8 @@ impl WhiteboardStore {
                 })
             })
             .map_err(|error| error.to_string())?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|error| error.to_string())
     }
 
     pub fn board(&self) -> Result<WhiteboardBoard, String> {
@@ -285,7 +288,8 @@ impl WhiteboardStore {
             params![id, name, now, now],
         )
         .map_err(|error| error.to_string())?;
-        self.board_by_id(&id)?.ok_or_else(|| "白板创建后读不回来".to_string())
+        self.board_by_id(&id)?
+            .ok_or_else(|| "白板创建后读不回来".to_string())
     }
 
     pub fn rename_board(&self, id: &str, name: &str) -> Result<WhiteboardBoard, String> {
@@ -304,7 +308,8 @@ impl WhiteboardStore {
         if changed == 0 {
             return Err("白板不存在".to_string());
         }
-        self.board_by_id(id)?.ok_or_else(|| "白板不存在".to_string())
+        self.board_by_id(id)?
+            .ok_or_else(|| "白板不存在".to_string())
     }
 
     /// Deletes a board and its cards in one transaction. The last board is
@@ -313,7 +318,9 @@ impl WhiteboardStore {
         self.ensure_schema()?;
         let mut conn = self.conn()?;
         let total: i64 = conn
-            .query_row("SELECT COUNT(*) FROM whiteboard_boards", [], |row| row.get(0))
+            .query_row("SELECT COUNT(*) FROM whiteboard_boards", [], |row| {
+                row.get(0)
+            })
             .map_err(|error| error.to_string())?;
         if total <= 1 {
             return Err("至少保留一个白板".to_string());
@@ -330,7 +337,11 @@ impl WhiteboardStore {
 
     pub fn items(&self, board_id: &str) -> Result<Vec<WhiteboardItem>, String> {
         let conn = self.conn()?;
-        let board_id = if board_id.trim().is_empty() { DEFAULT_BOARD_ID } else { board_id.trim() };
+        let board_id = if board_id.trim().is_empty() {
+            DEFAULT_BOARD_ID
+        } else {
+            board_id.trim()
+        };
         let mut statement = conn
             .prepare(
                 "SELECT id, board_id, kind, x, y, w, h, z, text, title, url, asset_path,
@@ -341,7 +352,8 @@ impl WhiteboardStore {
         let rows = statement
             .query_map([board_id], read_item)
             .map_err(|error| error.to_string())?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|error| error.to_string())
     }
 
     pub fn item(&self, id: &str) -> Result<Option<WhiteboardItem>, String> {
@@ -363,7 +375,11 @@ impl WhiteboardStore {
             return Err(format!("未知的白板卡片类型：{kind}"));
         }
         let conn = self.conn()?;
-        let board_id = if input.board_id.trim().is_empty() { DEFAULT_BOARD_ID } else { input.board_id.trim() };
+        let board_id = if input.board_id.trim().is_empty() {
+            DEFAULT_BOARD_ID
+        } else {
+            input.board_id.trim()
+        };
         self.ensure_board(&conn, board_id)?;
         let id = if input.id.trim().is_empty() {
             format!("wi_{}", Uuid::new_v4().simple())
@@ -371,7 +387,11 @@ impl WhiteboardStore {
             input.id.trim().to_string()
         };
         let created_at: Option<i64> = conn
-            .query_row("SELECT created_at FROM whiteboard_items WHERE id = ?1", [&id], |row| row.get(0))
+            .query_row(
+                "SELECT created_at FROM whiteboard_items WHERE id = ?1",
+                [&id],
+                |row| row.get(0),
+            )
             .optional()
             .map_err(|error| error.to_string())?;
         let now = now_ms();
@@ -434,7 +454,8 @@ impl WhiteboardStore {
             ],
         )
         .map_err(|error| error.to_string())?;
-        self.item(&id)?.ok_or_else(|| "白板卡片保存后读不回来".to_string())
+        self.item(&id)?
+            .ok_or_else(|| "白板卡片保存后读不回来".to_string())
     }
 
     fn ensure_board(&self, conn: &Connection, board_id: &str) -> Result<(), String> {
@@ -442,7 +463,16 @@ impl WhiteboardStore {
         conn.execute(
             "INSERT OR IGNORE INTO whiteboard_boards(id, name, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4)",
-            params![board_id, if board_id == DEFAULT_BOARD_ID { "我的白板" } else { "白板" }, now, now],
+            params![
+                board_id,
+                if board_id == DEFAULT_BOARD_ID {
+                    "我的白板"
+                } else {
+                    "白板"
+                },
+                now,
+                now
+            ],
         )
         .map_err(|error| error.to_string())?;
         Ok(())
@@ -456,7 +486,12 @@ impl WhiteboardStore {
         Ok(changed > 0)
     }
 
-    pub fn attach_job(&self, id: &str, job_id: &str, data_json: &str) -> Result<WhiteboardItem, String> {
+    pub fn attach_job(
+        &self,
+        id: &str,
+        job_id: &str,
+        data_json: &str,
+    ) -> Result<WhiteboardItem, String> {
         let conn = self.conn()?;
         conn.execute(
             "UPDATE whiteboard_items SET job_id = ?1, data_json = ?2, updated_at = ?3 WHERE id = ?4",
@@ -522,7 +557,8 @@ pub fn import_image(vault: &Path, source: &str) -> Result<ImportedImage, String>
         .and_then(|value| value.to_str())
         .and_then(image_extension)
         .ok_or_else(|| "只支持 png / jpg / webp / gif 图片".to_string())?;
-    let metadata = std::fs::metadata(source_path).map_err(|error| format!("读取图片失败：{error}"))?;
+    let metadata =
+        std::fs::metadata(source_path).map_err(|error| format!("读取图片失败：{error}"))?;
     if metadata.len() as usize > MAX_IMAGE_BYTES {
         return Err(format!("图片超过 {} MB", MAX_IMAGE_BYTES / 1024 / 1024));
     }
@@ -531,7 +567,8 @@ pub fn import_image(vault: &Path, source: &str) -> Result<ImportedImage, String>
 }
 
 pub fn save_image_base64(vault: &Path, value: &str, ext: &str) -> Result<ImportedImage, String> {
-    let ext = image_extension(ext).ok_or_else(|| "只支持 png / jpg / webp / gif 图片".to_string())?;
+    let ext =
+        image_extension(ext).ok_or_else(|| "只支持 png / jpg / webp / gif 图片".to_string())?;
     let encoded = value.rsplit(',').next().unwrap_or(value).trim();
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(encoded)
@@ -569,7 +606,10 @@ fn safe_asset_path(relative: &str) -> Result<PathBuf, String> {
         return Err("图片路径不在白板素材目录".to_string());
     }
     let path = Path::new(&normalized);
-    if path.components().any(|component| !matches!(component, Component::Normal(_) | Component::CurDir)) {
+    if path
+        .components()
+        .any(|component| !matches!(component, Component::Normal(_) | Component::CurDir))
+    {
         return Err("图片路径不合法".to_string());
     }
     let ext = path
@@ -584,12 +624,16 @@ fn safe_asset_path(relative: &str) -> Result<PathBuf, String> {
 pub fn asset_bytes(vault: &Path, relative: &str) -> Result<(Vec<u8>, &'static str), String> {
     let safe = safe_asset_path(relative)?;
     let full = vault.join(&safe);
-    let metadata = std::fs::metadata(&full).map_err(|error| format!("图片还没有同步到本机：{error}"))?;
+    let metadata =
+        std::fs::metadata(&full).map_err(|error| format!("图片还没有同步到本机：{error}"))?;
     if metadata.len() as usize > MAX_IMAGE_BYTES {
         return Err(format!("图片超过 {} MB", MAX_IMAGE_BYTES / 1024 / 1024));
     }
     let bytes = std::fs::read(&full).map_err(|error| format!("读取图片失败：{error}"))?;
-    let ext = safe.extension().and_then(|value| value.to_str()).unwrap_or("jpg");
+    let ext = safe
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("jpg");
     Ok((bytes, mime_for(ext)))
 }
 
@@ -608,7 +652,11 @@ pub async fn link_preview(url: &str) -> LinkPreview {
         .to_string();
     let fallback = LinkPreview {
         url: url.trim().to_string(),
-        title: if domain.is_empty() { "链接".to_string() } else { domain.clone() },
+        title: if domain.is_empty() {
+            "链接".to_string()
+        } else {
+            domain.clone()
+        },
         domain: domain.clone(),
         description: String::new(),
     };
@@ -617,7 +665,9 @@ pub async fn link_preview(url: &str) -> LinkPreview {
         crate::production::web_fetch::fetch(url.trim()),
     )
     .await;
-    let Ok(Ok(page)) = fetched else { return fallback };
+    let Ok(Ok(page)) = fetched else {
+        return fallback;
+    };
     let title = page.title.trim();
     let description = page
         .text
@@ -630,7 +680,11 @@ pub async fn link_preview(url: &str) -> LinkPreview {
     LinkPreview {
         url: page.url,
         title: if title.is_empty() {
-            if domain.is_empty() { "链接".to_string() } else { domain.clone() }
+            if domain.is_empty() {
+                "链接".to_string()
+            } else {
+                domain.clone()
+            }
         } else {
             title.chars().take(160).collect()
         },
@@ -786,7 +840,11 @@ mod tests {
         assert!(saved.path.starts_with("whiteboard/assets/"));
         let again = write_image(&vault, png, "png").unwrap();
         assert_eq!(saved.path, again.path);
-        assert!(asset_data(&vault, &saved.path).unwrap().starts_with("data:image/png;base64,"));
+        assert!(
+            asset_data(&vault, &saved.path)
+                .unwrap()
+                .starts_with("data:image/png;base64,")
+        );
         assert!(asset_data(&vault, "../secret.png").is_err());
         assert!(asset_data(&vault, "Attachments/a.png").is_err());
         let _ = std::fs::remove_dir_all(dir);

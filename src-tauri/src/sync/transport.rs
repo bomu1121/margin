@@ -68,14 +68,21 @@ impl HttpTransport {
             .timeout(std::time::Duration::from_secs(60))
             .build()
             .map_err(|error| error.to_string())?;
-        Ok(Self { client, base: base.trim_end_matches('/').to_string(), token: token.to_string() })
+        Ok(Self {
+            client,
+            base: base.trim_end_matches('/').to_string(),
+            token: token.to_string(),
+        })
     }
 
     fn url(&self, vault: &str, tail: &str) -> String {
         format!("{}/v1/vaults/{}/{}", self.base, urlencode(vault), tail)
     }
 
-    fn auth(&self, request: reqwest::blocking::RequestBuilder) -> reqwest::blocking::RequestBuilder {
+    fn auth(
+        &self,
+        request: reqwest::blocking::RequestBuilder,
+    ) -> reqwest::blocking::RequestBuilder {
         request.bearer_auth(&self.token)
     }
 }
@@ -126,19 +133,30 @@ impl Transport for HttpTransport {
             .iter()
             .map(|entry| {
                 let seq = entry.get("seq").and_then(Value::as_i64).unwrap_or(0);
-                let op: Op = serde_json::from_value(entry.get("op").cloned().unwrap_or(Value::Null))
-                    .map_err(|error| format!("bad remote op: {error}"))?;
+                let op: Op =
+                    serde_json::from_value(entry.get("op").cloned().unwrap_or(Value::Null))
+                        .map_err(|error| format!("bad remote op: {error}"))?;
                 Ok(RemoteOp { seq, op })
             })
             .collect::<Result<Vec<_>, String>>()?;
         let next = body.get("cursor").and_then(Value::as_i64).unwrap_or(cursor);
-        let has_more = body.get("has_more").and_then(Value::as_bool).unwrap_or(false);
-        Ok(PullBatch { ops, cursor: next, has_more })
+        let has_more = body
+            .get("has_more")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        Ok(PullBatch {
+            ops,
+            cursor: next,
+            has_more,
+        })
     }
 
     fn put_blob(&self, vault_id: &str, hash: &str, bytes: &[u8]) -> Result<(), String> {
         let response = self
-            .auth(self.client.put(self.url(vault_id, &format!("blobs/{hash}"))))
+            .auth(
+                self.client
+                    .put(self.url(vault_id, &format!("blobs/{hash}"))),
+            )
             .header("content-type", "application/octet-stream")
             .body(bytes.to_vec())
             .send()
@@ -151,13 +169,19 @@ impl Transport for HttpTransport {
 
     fn get_blob(&self, vault_id: &str, hash: &str) -> Result<Vec<u8>, String> {
         let response = self
-            .auth(self.client.get(self.url(vault_id, &format!("blobs/{hash}"))))
+            .auth(
+                self.client
+                    .get(self.url(vault_id, &format!("blobs/{hash}"))),
+            )
             .send()
             .map_err(|error| error.to_string())?;
         if !response.status().is_success() {
             return Err(format!("blob download failed: HTTP {}", response.status()));
         }
-        response.bytes().map(|bytes| bytes.to_vec()).map_err(|error| error.to_string())
+        response
+            .bytes()
+            .map(|bytes| bytes.to_vec())
+            .map_err(|error| error.to_string())
     }
 }
 
@@ -180,7 +204,12 @@ struct MemoryState {
 #[cfg(test)]
 impl MemoryTransport {
     pub fn new() -> Self {
-        Self { state: std::sync::Mutex::new(MemoryState { next_seq: 1, ..Default::default() }) }
+        Self {
+            state: std::sync::Mutex::new(MemoryState {
+                next_seq: 1,
+                ..Default::default()
+            }),
+        }
     }
 }
 
@@ -191,7 +220,10 @@ impl Transport for MemoryTransport {
         for op in ops {
             if state.seen.insert(op.op_id.clone()) {
                 let seq = state.next_seq;
-                state.ops.push(RemoteOp { seq, op: op.clone() });
+                state.ops.push(RemoteOp {
+                    seq,
+                    op: op.clone(),
+                });
                 state.next_seq += 1;
             }
         }
@@ -200,13 +232,21 @@ impl Transport for MemoryTransport {
 
     fn pull_ops(&self, _vault_id: &str, cursor: i64, limit: usize) -> Result<PullBatch, String> {
         let state = self.state.lock().map_err(|error| error.to_string())?;
-        let mut selected: Vec<RemoteOp> =
-            state.ops.iter().filter(|entry| entry.seq > cursor).cloned().collect();
+        let mut selected: Vec<RemoteOp> = state
+            .ops
+            .iter()
+            .filter(|entry| entry.seq > cursor)
+            .cloned()
+            .collect();
         selected.sort_by_key(|entry| entry.seq);
         let has_more = selected.len() > limit;
         selected.truncate(limit);
         let next = selected.last().map(|entry| entry.seq).unwrap_or(cursor);
-        Ok(PullBatch { ops: selected, cursor: next, has_more })
+        Ok(PullBatch {
+            ops: selected,
+            cursor: next,
+            has_more,
+        })
     }
 
     fn put_blob(&self, _vault_id: &str, hash: &str, bytes: &[u8]) -> Result<(), String> {
@@ -217,6 +257,10 @@ impl Transport for MemoryTransport {
 
     fn get_blob(&self, _vault_id: &str, hash: &str) -> Result<Vec<u8>, String> {
         let state = self.state.lock().map_err(|error| error.to_string())?;
-        state.blobs.get(hash).cloned().ok_or_else(|| format!("blob {hash} not found"))
+        state
+            .blobs
+            .get(hash)
+            .cloned()
+            .ok_or_else(|| format!("blob {hash} not found"))
     }
 }

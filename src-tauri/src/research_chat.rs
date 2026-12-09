@@ -12,18 +12,16 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
 use tokio_util::sync::CancellationToken;
 
 use crate::db::{NoteMeta, Store};
-use crate::production::clients::{
-    self, AiConfig, ChatMessage, ToolCall, ToolSpec,
-};
 use crate::production::ProductionService;
+use crate::production::clients::{self, AiConfig, ChatMessage, ToolCall, ToolSpec};
 use crate::rag_api::{self, RetrievalApiConfig};
 
 const MAX_QUERIES: usize = 4;
@@ -260,15 +258,17 @@ impl ResearchChatService {
         )
         .map_err(|error| error.to_string())?;
         drop(conn);
-        self.thread(&id)?
-            .ok_or_else(|| "新建对话失败".to_string())
+        self.thread(&id)?.ok_or_else(|| "新建对话失败".to_string())
     }
 
     pub fn delete_thread(&self, id: &str) -> Result<(), String> {
         let mut conn = self.conn.lock().map_err(|_| "对话库锁失败".to_string())?;
         let tx = conn.transaction().map_err(|error| error.to_string())?;
-        tx.execute("DELETE FROM chat_messages WHERE thread_id = ?1", params![id])
-            .map_err(|error| error.to_string())?;
+        tx.execute(
+            "DELETE FROM chat_messages WHERE thread_id = ?1",
+            params![id],
+        )
+        .map_err(|error| error.to_string())?;
         tx.execute("DELETE FROM chat_threads WHERE id = ?1", params![id])
             .map_err(|error| error.to_string())?;
         tx.commit().map_err(|error| error.to_string())?;
@@ -550,7 +550,8 @@ impl ResearchChatService {
         let thread = if thread_id.trim().is_empty() {
             self.create_thread(&note_id, scope)?
         } else {
-            self.thread(&thread_id)?.ok_or_else(|| "对话不存在".to_string())?
+            self.thread(&thread_id)?
+                .ok_or_else(|| "对话不存在".to_string())?
         };
         let history = self
             .get_thread(&thread.id)?
@@ -786,7 +787,10 @@ impl ResearchChatService {
             if item.role == "user" {
                 messages.push(ChatMessage::user(item.content.clone()));
             } else if item.role == "assistant" {
-                messages.push(ChatMessage::assistant(Some(item.content.clone()), Vec::new()));
+                messages.push(ChatMessage::assistant(
+                    Some(item.content.clone()),
+                    Vec::new(),
+                ));
             }
         }
         messages.push(ChatMessage::user(format!(
@@ -851,12 +855,7 @@ impl ResearchChatService {
                 response.tool_calls.clone(),
             ));
             for call in response.tool_calls {
-                let observation = self.execute_tool(
-                    &call,
-                    &corpus,
-                    &mut evidence,
-                    &mut next,
-                );
+                let observation = self.execute_tool(&call, &corpus, &mut evidence, &mut next);
                 self.step(
                     request_id,
                     thread_id,
@@ -880,15 +879,8 @@ impl ResearchChatService {
                 "检索已经结束。现在只基于上面的证据直接回答，不要再调用任何工具；\
                  每个事实判断必须带对应的 [S#] 引用。",
             ));
-            match clients::chat_tools_no_call(
-                ai,
-                &messages,
-                &tools,
-                Some(0.2),
-                Some(8000),
-                token,
-            )
-            .await
+            match clients::chat_tools_no_call(ai, &messages, &tools, Some(0.2), Some(8000), token)
+                .await
             {
                 Ok(response) => {
                     usage.prompt_tokens += response.prompt_tokens;
@@ -932,7 +924,11 @@ impl ResearchChatService {
         }
         if invalid > 0 {
             let extra = format!("有 {invalid} 个引用没有找到对应笔记，已标记为 [?]");
-            warning = if warning.is_empty() { extra } else { format!("{warning}；{extra}") };
+            warning = if warning.is_empty() {
+                extra
+            } else {
+                format!("{warning}；{extra}")
+            };
         } else if used.is_empty() {
             let extra = "这次回答没有引用笔记证据；请把问题问得更具体，或换一个范围";
             warning = if warning.is_empty() {
@@ -949,10 +945,8 @@ impl ResearchChatService {
             "整理回答",
             &format!("引用 {} 段", used.len()),
         );
-        let grounded = invalid == 0
-            && !evidence.is_empty()
-            && !answer.trim().is_empty()
-            && !used.is_empty();
+        let grounded =
+            invalid == 0 && !evidence.is_empty() && !answer.trim().is_empty() && !used.is_empty();
         Ok(ChatAskResult {
             thread: self
                 .thread(thread_id)?
@@ -1073,7 +1067,12 @@ tags、people、events（从问题中提取，不要编造）、intent（fact / 
         } else {
             chunks.iter().map(|chunk| chunk.len as f64).sum::<f64>() / chunks.len() as f64
         };
-        Ok(Corpus { chunks, df, avg_len, note_scope })
+        Ok(Corpus {
+            chunks,
+            df,
+            avg_len,
+            note_scope,
+        })
     }
 
     fn execute_tool(
@@ -1101,11 +1100,7 @@ tags、people、events（从问题中提取，不要编造）、intent（fact / 
                 let mut items = Vec::new();
                 for (index, _) in hits {
                     let chunk = &corpus.chunks[index];
-                    let id = insert_evidence(
-                        evidence,
-                        next,
-                        citation_from_chunk(chunk),
-                    );
+                    let id = insert_evidence(evidence, next, citation_from_chunk(chunk));
                     items.push(json!({
                         "id": id,
                         "noteId": chunk.note_id,
@@ -1126,7 +1121,12 @@ tags、people、events（从问题中提取，不要编造）、intent（fact / 
                     .trim();
                 let mut items = Vec::new();
                 let mut text = Vec::new();
-                for chunk in corpus.chunks.iter().filter(|chunk| chunk.note_id == note_id).take(6) {
+                for chunk in corpus
+                    .chunks
+                    .iter()
+                    .filter(|chunk| chunk.note_id == note_id)
+                    .take(6)
+                {
                     let id = insert_evidence(evidence, next, citation_from_chunk(chunk));
                     items.push(json!({
                         "id": id,
@@ -1155,10 +1155,7 @@ tags、people、events（从问题中提取，不要编造）、intent（fact / 
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .trim();
-                let source = corpus
-                    .chunks
-                    .iter()
-                    .find(|chunk| chunk.note_id == note_id);
+                let source = corpus.chunks.iter().find(|chunk| chunk.note_id == note_id);
                 let Some(source) = source else {
                     return "找不到这篇笔记".into();
                 };
@@ -1244,7 +1241,11 @@ tags、people、events（从问题中提取，不要编造）、intent（fact / 
         usage: ChatUsage,
         reason: &str,
     ) -> Result<ChatAskResult, String> {
-        let range = if scope == "note" { "这篇笔记" } else { "笔记库" };
+        let range = if scope == "note" {
+            "这篇笔记"
+        } else {
+            "笔记库"
+        };
         let answer = format!(
             "我在{range}里没有找到与「{}」直接相关的内容（{reason}）。可以换成具体的人名、事件或关键词，或把范围切到「全库」。",
             truncate_chars(question, 60)
@@ -1347,7 +1348,15 @@ tags、people、events（从问题中提取，不要编造）、intent（fact / 
         conn.execute(
             "INSERT INTO chat_messages (id, thread_id, role, content, citations, trace, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![id, thread_id, role, content, citations_json, trace_json, now],
+            params![
+                id,
+                thread_id,
+                role,
+                content,
+                citations_json,
+                trace_json,
+                now
+            ],
         )
         .map_err(|error| error.to_string())?;
         Ok(ChatMessageRecord {
@@ -1515,15 +1524,8 @@ fn retrieve(
     current_note: &str,
     note_scope: bool,
 ) -> Vec<ChatCitation> {
-    let selected = retrieve_candidates(
-        corpus,
-        plan,
-        question,
-        current_note,
-        note_scope,
-        None,
-        None,
-    );
+    let selected =
+        retrieve_candidates(corpus, plan, question, current_note, note_scope, None, None);
     citations_from_indices(corpus, selected, MAX_EVIDENCE, note_scope)
 }
 
@@ -1763,7 +1765,11 @@ impl Corpus {
             .filter(|term| unique.insert(term.clone()))
             .collect();
         let query_norm = normalize_phrase(query);
-        let min_terms = if self.note_scope || terms.len() == 1 { 1 } else { 2 };
+        let min_terms = if self.note_scope || terms.len() == 1 {
+            1
+        } else {
+            2
+        };
         let total = self.chunks.len().max(1) as f64;
         let k1 = 1.2;
         let b = 0.75;
@@ -1813,16 +1819,31 @@ impl Corpus {
                 if chunk.title.to_lowercase().contains(needle) {
                     score += 0.6;
                 }
-                if chunk.tags.iter().any(|value| value.to_lowercase().contains(needle)) {
+                if chunk
+                    .tags
+                    .iter()
+                    .any(|value| value.to_lowercase().contains(needle))
+                {
                     score += 0.35;
                 }
-                if chunk.people.iter().any(|value| value.to_lowercase().contains(needle))
-                    || chunk.events.iter().any(|value| value.to_lowercase().contains(needle))
+                if chunk
+                    .people
+                    .iter()
+                    .any(|value| value.to_lowercase().contains(needle))
+                    || chunk
+                        .events
+                        .iter()
+                        .any(|value| value.to_lowercase().contains(needle))
                 {
                     score += 0.45;
                 }
             }
-            for filter in plan.tags.iter().chain(plan.people.iter()).chain(plan.events.iter()) {
+            for filter in plan
+                .tags
+                .iter()
+                .chain(plan.people.iter())
+                .chain(plan.events.iter())
+            {
                 if metadata_contains(&chunk.tags, filter)
                     || metadata_contains(&chunk.people, filter)
                     || metadata_contains(&chunk.events, filter)
@@ -1868,9 +1889,10 @@ fn insert_evidence(
     next: &mut usize,
     mut citation: ChatCitation,
 ) -> String {
-    if let Some((id, _)) = evidence.iter().find(|(_, value)| {
-        value.note_id == citation.note_id && value.quote == citation.quote
-    }) {
+    if let Some((id, _)) = evidence
+        .iter()
+        .find(|(_, value)| value.note_id == citation.note_id && value.quote == citation.quote)
+    {
         return id.clone();
     }
     let id = format!("S{}", *next);
@@ -1928,7 +1950,9 @@ fn validate_citations(
 }
 
 fn citation_number(id: &str) -> usize {
-    id.trim_start_matches('S').parse::<usize>().unwrap_or(usize::MAX)
+    id.trim_start_matches('S')
+        .parse::<usize>()
+        .unwrap_or(usize::MAX)
 }
 
 fn truncate_chars(value: &str, max: usize) -> String {
@@ -1963,18 +1987,71 @@ fn tokenize(text: &str) -> Vec<String> {
     let mut ascii = String::new();
     let mut cjk: Vec<char> = Vec::new();
     let stop_bigrams: HashSet<&'static str> = [
-        "什么", "哪些", "怎么", "为何", "如何", "是否", "这个", "那个", "一篇", "笔记",
-        "文章", "内容", "提到", "关于", "我们", "你们", "他们", "可以", "能否", "为什",
-        "么样", "怎样", "一下", "有没", "没有", "是不", "不是", "以及", "还是", "就是",
-        "这个", "这些", "那些", "其中", "因为", "所以", "如果", "但是", "然后", "一个",
-        "库里", "里面", "有没有", "讨论", "段落", "主要", "结论", "相关", "作者", "说的",
-        "说了", "哪些", "一下", "这篇", "那篇", "本文", "全文", "问题", "回答",
+        "什么",
+        "哪些",
+        "怎么",
+        "为何",
+        "如何",
+        "是否",
+        "这个",
+        "那个",
+        "一篇",
+        "笔记",
+        "文章",
+        "内容",
+        "提到",
+        "关于",
+        "我们",
+        "你们",
+        "他们",
+        "可以",
+        "能否",
+        "为什",
+        "么样",
+        "怎样",
+        "一下",
+        "有没",
+        "没有",
+        "是不",
+        "不是",
+        "以及",
+        "还是",
+        "就是",
+        "这个",
+        "这些",
+        "那些",
+        "其中",
+        "因为",
+        "所以",
+        "如果",
+        "但是",
+        "然后",
+        "一个",
+        "库里",
+        "里面",
+        "有没有",
+        "讨论",
+        "段落",
+        "主要",
+        "结论",
+        "相关",
+        "作者",
+        "说的",
+        "说了",
+        "哪些",
+        "一下",
+        "这篇",
+        "那篇",
+        "本文",
+        "全文",
+        "问题",
+        "回答",
     ]
     .into_iter()
     .collect();
     let stop_ascii: HashSet<&'static str> = [
-        "the", "and", "of", "to", "in", "is", "a", "an", "for", "what", "how", "which",
-        "note", "notes", "about", "with", "this", "that", "are", "was", "were", "can",
+        "the", "and", "of", "to", "in", "is", "a", "an", "for", "what", "how", "which", "note",
+        "notes", "about", "with", "this", "that", "are", "was", "were", "can",
     ]
     .into_iter()
     .collect();
@@ -2137,9 +2214,17 @@ mod tests {
     fn chunks_skip_frontmatter_and_html_fences() {
         let body = "---\n标题: 测试\n---\n\n# 第一节\n\n这是第一节的正文。\n\n```html\n<div>视觉块</div>\n```\n\n第二节没有标题。";
         let chunks = chunk_markdown(body);
-        assert!(chunks.iter().any(|(section, text)| section == "第一节" && text.contains("第一节的正文")));
+        assert!(
+            chunks
+                .iter()
+                .any(|(section, text)| section == "第一节" && text.contains("第一节的正文"))
+        );
         assert!(chunks.iter().all(|(_, text)| !text.contains("视觉块")));
-        assert!(chunks.iter().any(|(_, text)| text.contains("第二节没有标题")));
+        assert!(
+            chunks
+                .iter()
+                .any(|(_, text)| text.contains("第二节没有标题"))
+        );
     }
 
     #[test]

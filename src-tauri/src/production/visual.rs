@@ -231,10 +231,7 @@ pub async fn apply(
         } else {
             "视觉方案锚点不在正文中，已跳过"
         };
-        return Ok(VisualOutcome::skipped(
-            &cleaned,
-            reason,
-        ));
+        return Ok(VisualOutcome::skipped(&cleaned, reason));
     }
     log(&format!("视觉导演：计划 {} 张图", plan.visuals.len()));
 
@@ -292,13 +289,8 @@ pub async fn apply(
     let mut judge_report: Option<JudgeReport> = None;
     let mut judge_warning = String::new();
     let mut judge_rounds = 0usize;
-    let mut best_review: Option<(
-        f64,
-        VisualPlan,
-        Vec<String>,
-        Vec<VisualCheck>,
-        JudgeReport,
-    )> = None;
+    let mut best_review: Option<(f64, VisualPlan, Vec<String>, Vec<VisualCheck>, JudgeReport)> =
+        None;
     match visual_judge::configure(store, cache_dir).await {
         Ok((config, judge_cost)) => {
             log(&format!("审美评审：{}", config.model));
@@ -422,9 +414,7 @@ pub async fn apply(
                     }
                 }
             }
-            let current_score = judge_report
-                .as_ref()
-                .map(visual_judge::review_score);
+            let current_score = judge_report.as_ref().map(visual_judge::review_score);
             if let Some((best_score, best_plan, best_rendered, best_checks, best_report)) =
                 best_review.take()
             {
@@ -851,8 +841,10 @@ fn normalize_spec(mut spec: VisualSpec) -> Option<VisualSpec> {
                         tone: item.tone.clone(),
                     })
                     .collect();
-                let labels: BTreeSet<&str> =
-                    candidate.iter().map(|column| column.label.as_str()).collect();
+                let labels: BTreeSet<&str> = candidate
+                    .iter()
+                    .map(|column| column.label.as_str())
+                    .collect();
                 if candidate.len() >= 2 && labels.len() == candidate.len() {
                     spec.columns = candidate;
                 }

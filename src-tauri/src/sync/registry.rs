@@ -25,45 +25,161 @@ pub struct TableSpec {
 pub const VAULT_PLACEHOLDER: &str = "__VAULT__";
 
 pub const SYNCED_TABLES: &[TableSpec] = &[
-    TableSpec { table: "annotations", pk: &["id"], kind: TableKind::Plain },
-    TableSpec { table: "chat_threads", pk: &["id"], kind: TableKind::Plain },
-    TableSpec { table: "chat_messages", pk: &["id"], kind: TableKind::Plain },
-    TableSpec { table: "settings", pk: &["key"], kind: TableKind::Settings },
-    TableSpec { table: "facts", pk: &["id"], kind: TableKind::Plain },
-    TableSpec { table: "note_new", pk: &["note_id"], kind: TableKind::Plain },
-    TableSpec { table: "note_fact_mentions", pk: &["id"], kind: TableKind::Plain },
-    TableSpec { table: "fact_sources", pk: &["id"], kind: TableKind::Plain },
-    TableSpec { table: "fact_evidence", pk: &["id"], kind: TableKind::Plain },
-    TableSpec { table: "fact_checks", pk: &["id"], kind: TableKind::Plain },
-    TableSpec { table: "fact_relations", pk: &["id"], kind: TableKind::Plain },
-    TableSpec { table: "fact_merges", pk: &["id"], kind: TableKind::Plain },
-    TableSpec { table: "fact_splits", pk: &["id"], kind: TableKind::Plain },
-    TableSpec { table: "fact_conflict_resolutions", pk: &["id"], kind: TableKind::Plain },
-    TableSpec { table: "fact_reviews", pk: &["fact_id"], kind: TableKind::Plain },
-    TableSpec { table: "fact_meta", pk: &["key"], kind: TableKind::Plain },
-    TableSpec { table: "history_events", pk: &["id"], kind: TableKind::Plain },
-    TableSpec { table: "sources", pk: &["id"], kind: TableKind::Plain },
+    TableSpec {
+        table: "annotations",
+        pk: &["id"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "chat_threads",
+        pk: &["id"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "chat_messages",
+        pk: &["id"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "settings",
+        pk: &["key"],
+        kind: TableKind::Settings,
+    },
+    TableSpec {
+        table: "facts",
+        pk: &["id"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "note_new",
+        pk: &["note_id"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "note_fact_mentions",
+        pk: &["id"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "fact_sources",
+        pk: &["id"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "fact_evidence",
+        pk: &["id"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "fact_checks",
+        pk: &["id"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "fact_relations",
+        pk: &["id"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "fact_merges",
+        pk: &["id"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "fact_splits",
+        pk: &["id"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "fact_conflict_resolutions",
+        pk: &["id"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "fact_reviews",
+        pk: &["fact_id"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "fact_meta",
+        pk: &["key"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "history_events",
+        pk: &["id"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "sources",
+        pk: &["id"],
+        kind: TableKind::Plain,
+    },
     // Local full-text passages are a derived, re-importable corpus. Syncing
     // hundreds of thousands of rows builds multi-hundred-MB payloads and
     // exhausts memory before the request leaves the device.
-    TableSpec { table: "citations", pk: &["id"], kind: TableKind::Plain },
-    TableSpec { table: "history_meta", pk: &["key"], kind: TableKind::Plain },
-    TableSpec { table: "history_search_candidates", pk: &["id"], kind: TableKind::Plain },
-    TableSpec { table: "production_jobs", pk: &["id"], kind: TableKind::VaultScoped },
-    TableSpec { table: "production_prompts", pk: &["id"], kind: TableKind::Plain },
-    TableSpec { table: "production_prompt_versions", pk: &["prompt_id", "version"], kind: TableKind::Plain },
-    TableSpec { table: "production_model_prices", pk: &["provider", "model"], kind: TableKind::Plain },
-    TableSpec { table: "production_subscriptions", pk: &["id"], kind: TableKind::VaultScoped },
+    TableSpec {
+        table: "citations",
+        pk: &["id"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "history_meta",
+        pk: &["key"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "history_search_candidates",
+        pk: &["id"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "production_jobs",
+        pk: &["id"],
+        kind: TableKind::VaultScoped,
+    },
+    TableSpec {
+        table: "production_prompts",
+        pk: &["id"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "production_prompt_versions",
+        pk: &["prompt_id", "version"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "production_model_prices",
+        pk: &["provider", "model"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "production_subscriptions",
+        pk: &["id"],
+        kind: TableKind::VaultScoped,
+    },
     // One-off AI calls (map localization) are part of the shared monthly
     // budget; syncing the ledger keeps both devices on the same spend number.
-    TableSpec { table: "production_usage_events", pk: &["id"], kind: TableKind::Plain },
+    TableSpec {
+        table: "production_usage_events",
+        pk: &["id"],
+        kind: TableKind::Plain,
+    },
     TableSpec {
         table: "production_seen_videos",
         pk: &["vault_path", "mid", "bvid"],
         kind: TableKind::VaultScoped,
     },
-    TableSpec { table: "whiteboard_boards", pk: &["id"], kind: TableKind::Plain },
-    TableSpec { table: "whiteboard_items", pk: &["id"], kind: TableKind::Plain },
+    TableSpec {
+        table: "whiteboard_boards",
+        pk: &["id"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "whiteboard_items",
+        pk: &["id"],
+        kind: TableKind::Plain,
+    },
 ];
 
 /// Settings that describe this machine, not the user's content, stay local.
@@ -87,8 +203,16 @@ pub fn syncable_setting(key: &str) -> bool {
     if DEVICE_LOCAL.contains(&key.as_str()) {
         return false;
     }
-    const SECRET_MARKERS: &[&str] =
-        &["api_key", "apikey", "cookie", "account", "token", "secret", "password", "credential"];
+    const SECRET_MARKERS: &[&str] = &[
+        "api_key",
+        "apikey",
+        "cookie",
+        "account",
+        "token",
+        "secret",
+        "password",
+        "credential",
+    ];
     !SECRET_MARKERS.iter().any(|marker| key.contains(marker))
 }
 
@@ -121,14 +245,26 @@ mod tests {
 
     #[test]
     fn local_corpus_passages_are_not_synced() {
-        assert!(SYNCED_TABLES.iter().all(|spec| spec.table != "source_passages"));
+        assert!(
+            SYNCED_TABLES
+                .iter()
+                .all(|spec| spec.table != "source_passages")
+        );
         assert!(SYNCED_TABLES.iter().any(|spec| spec.table == "sources"));
     }
 
     #[test]
     fn whiteboard_tables_are_synced() {
-        assert!(SYNCED_TABLES.iter().any(|spec| spec.table == "whiteboard_boards"));
-        assert!(SYNCED_TABLES.iter().any(|spec| spec.table == "whiteboard_items"));
+        assert!(
+            SYNCED_TABLES
+                .iter()
+                .any(|spec| spec.table == "whiteboard_boards")
+        );
+        assert!(
+            SYNCED_TABLES
+                .iter()
+                .any(|spec| spec.table == "whiteboard_items")
+        );
     }
 
     #[test]

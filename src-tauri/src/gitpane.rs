@@ -349,13 +349,8 @@ impl GitPaneService {
             "fetch" => {
                 let input: FetchParams = decode(params)?;
                 encode(
-                    self.fetch(
-                        &input.id,
-                        input.remote.as_deref(),
-                        input.prune,
-                        input.all,
-                    )
-                    .await,
+                    self.fetch(&input.id, input.remote.as_deref(), input.prune, input.all)
+                        .await,
                 )
             }
             "pull" => {
@@ -374,9 +369,7 @@ impl GitPaneService {
                     (Some(remote), Some(branch)) => {
                         encode(self.pull_from(&input.id, remote, branch).await)
                     }
-                    (None, None) => {
-                        encode(self.pull_upstream_with(&input.id, input.rebase).await)
-                    }
+                    (None, None) => encode(self.pull_upstream_with(&input.id, input.rebase).await),
                     _ => Err("远端和分支需要同时指定".into()),
                 }
             }
@@ -1003,7 +996,11 @@ mod tests {
         let raw = b"refs/heads/main\tmain\torigin/main\t*\nrefs/remotes/origin/HEAD\torigin\t\t \nrefs/remotes/origin/main\torigin/main\t\t \n";
         let branches = parse_branch_output(raw);
         assert_eq!(branches.len(), 2);
-        assert!(branches.iter().all(|branch| !branch.full.ends_with("/HEAD")));
+        assert!(
+            branches
+                .iter()
+                .all(|branch| !branch.full.ends_with("/HEAD"))
+        );
         assert!(!branches.iter().any(|branch| branch.name == "origin"));
     }
 
@@ -1101,9 +1098,11 @@ mod tests {
         let service = GitPaneService::open(base.clone());
         let result = service.pull_upstream("repo").await.expect("pull upstream");
         assert!(result.ok, "pull failed: {}", result.output);
-        assert!(fs::read_to_string(work.join("README.md"))
-            .expect("work file")
-            .contains("remote update"));
+        assert!(
+            fs::read_to_string(work.join("README.md"))
+                .expect("work file")
+                .contains("remote update")
+        );
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -1237,7 +1236,10 @@ mod tests {
             .await
             .expect("stash push");
         assert!(stash.ok, "stash failed: {}", stash.output);
-        assert_eq!(fs::read_to_string(work.join("a.txt")).unwrap().trim(), "one");
+        assert_eq!(
+            fs::read_to_string(work.join("a.txt")).unwrap().trim(),
+            "one"
+        );
 
         let pop = service
             .git_action(&GitActionParams {
@@ -1249,7 +1251,10 @@ mod tests {
             .await
             .expect("stash pop");
         assert!(pop.ok, "stash pop failed: {}", pop.output);
-        assert_eq!(fs::read_to_string(work.join("a.txt")).unwrap().trim(), "two");
+        assert_eq!(
+            fs::read_to_string(work.join("a.txt")).unwrap().trim(),
+            "two"
+        );
 
         let branch = service
             .git_action(&GitActionParams {
@@ -1261,12 +1266,14 @@ mod tests {
             .await
             .expect("branch create");
         assert!(branch.ok, "branch failed: {}", branch.output);
-        assert!(service
-            .branches("repo")
-            .await
-            .expect("branches")
-            .iter()
-            .any(|item| item.name == "feature/from-menu"));
+        assert!(
+            service
+                .branches("repo")
+                .await
+                .expect("branches")
+                .iter()
+                .any(|item| item.name == "feature/from-menu")
+        );
 
         let rejected = service
             .git_action(&GitActionParams {
@@ -1487,10 +1494,7 @@ impl GitPaneService {
         if !size.success {
             return None;
         }
-        let bytes: u64 = String::from_utf8_lossy(&size.stdout)
-            .trim()
-            .parse()
-            .ok()?;
+        let bytes: u64 = String::from_utf8_lossy(&size.stdout).trim().parse().ok()?;
         if bytes > MAX_TEXT_BYTES {
             return None;
         }
@@ -1805,9 +1809,7 @@ impl GitPaneService {
         }
         args.push("-m");
         args.push(message);
-        let output = self
-            .run_git(Path::new(&repo.path), &args, 120)
-            .await?;
+        let output = self.run_git(Path::new(&repo.path), &args, 120).await?;
         Ok(ActionResult {
             ok: output.success,
             output: output.combined_text(),
@@ -2065,12 +2067,24 @@ impl GitPaneService {
         let root = Path::new(&repo.path);
         match input.op.as_str() {
             "push" => {
-                self.push_action(&repo, input.force, input.remote.as_deref(), input.name.as_deref(), false)
-                    .await
+                self.push_action(
+                    &repo,
+                    input.force,
+                    input.remote.as_deref(),
+                    input.name.as_deref(),
+                    false,
+                )
+                .await
             }
             "publish" => {
-                self.push_action(&repo, false, input.remote.as_deref(), input.name.as_deref(), true)
-                    .await
+                self.push_action(
+                    &repo,
+                    false,
+                    input.remote.as_deref(),
+                    input.name.as_deref(),
+                    true,
+                )
+                .await
             }
             "sync" => {
                 let pulled = self.pull_upstream_with(&input.id, input.rebase).await?;
@@ -2086,20 +2100,38 @@ impl GitPaneService {
             }
             "checkout" => {
                 let target = required_ref(input.name.as_deref(), "分支或提交")?;
-                self.act(&repo, &["checkout", &target], 120, &format!("已签出 {target}"))
-                    .await
+                self.act(
+                    &repo,
+                    &["checkout", &target],
+                    120,
+                    &format!("已签出 {target}"),
+                )
+                .await
             }
             "merge" => {
                 let target = required_ref(input.name.as_deref(), "分支")?;
-                self.act(&repo, &["merge", "--no-edit", &target], 180, &format!("已合并 {target}"))
-                    .await
+                self.act(
+                    &repo,
+                    &["merge", "--no-edit", &target],
+                    180,
+                    &format!("已合并 {target}"),
+                )
+                .await
             }
             "rebase" => {
                 let target = required_ref(input.name.as_deref(), "分支")?;
-                self.act(&repo, &["rebase", &target], 240, &format!("已变基到 {target}"))
+                self.act(
+                    &repo,
+                    &["rebase", &target],
+                    240,
+                    &format!("已变基到 {target}"),
+                )
+                .await
+            }
+            "rebaseAbort" => {
+                self.act(&repo, &["rebase", "--abort"], 60, "已中止变基")
                     .await
             }
-            "rebaseAbort" => self.act(&repo, &["rebase", "--abort"], 60, "已中止变基").await,
             "undoCommit" => {
                 let parent = self
                     .run_git(root, &["rev-parse", "--verify", "--quiet", "HEAD~1"], 15)
@@ -2107,26 +2139,44 @@ impl GitPaneService {
                 if !parent.success {
                     return Err("还没有可以撤消的提交".into());
                 }
-                self.act(&repo, &["reset", "--soft", "HEAD~1"], 60, "已撤消上次提交，改动仍在工作区")
-                    .await
+                self.act(
+                    &repo,
+                    &["reset", "--soft", "HEAD~1"],
+                    60,
+                    "已撤消上次提交，改动仍在工作区",
+                )
+                .await
             }
             "discardAll" => {
                 let has_head = self.has_head(root).await?;
                 if has_head {
-                    let reset = self.act(&repo, &["reset", "--hard", "HEAD"], 60, "已放弃所有改动").await?;
+                    let reset = self
+                        .act(&repo, &["reset", "--hard", "HEAD"], 60, "已放弃所有改动")
+                        .await?;
                     if !reset.ok {
                         return Ok(reset);
                     }
                 }
-                self.act(&repo, &["clean", "-fd"], 120, "已放弃所有改动").await
+                self.act(&repo, &["clean", "-fd"], 120, "已放弃所有改动")
+                    .await
             }
             "branchCreate" => {
                 let name = required_ref(input.name.as_deref(), "分支名")?;
-                match input.target.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
+                match input
+                    .target
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                {
                     Some(start) => {
                         ensure_git_arg(start, "起始引用")?;
-                        self.act(&repo, &["branch", &name, start], 60, &format!("已创建分支 {name}"))
-                            .await
+                        self.act(
+                            &repo,
+                            &["branch", &name, start],
+                            60,
+                            &format!("已创建分支 {name}"),
+                        )
+                        .await
                     }
                     None => {
                         self.act(&repo, &["branch", &name], 60, &format!("已创建分支 {name}"))
@@ -2137,13 +2187,23 @@ impl GitPaneService {
             "branchRename" => {
                 let old = required_ref(input.name.as_deref(), "分支名")?;
                 let new = required_ref(input.target.as_deref(), "新分支名")?;
-                self.act(&repo, &["branch", "-m", &old, &new], 60, &format!("已重命名为 {new}"))
-                    .await
+                self.act(
+                    &repo,
+                    &["branch", "-m", &old, &new],
+                    60,
+                    &format!("已重命名为 {new}"),
+                )
+                .await
             }
             "branchDelete" => {
                 let name = required_ref(input.name.as_deref(), "分支名")?;
-                self.act(&repo, &["branch", "-d", &name], 60, &format!("已删除分支 {name}"))
-                    .await
+                self.act(
+                    &repo,
+                    &["branch", "-d", &name],
+                    60,
+                    &format!("已删除分支 {name}"),
+                )
+                .await
             }
             "branchDeleteRemote" => {
                 let (remote, branch) = self.split_remote_ref(&repo, input).await?;
@@ -2157,18 +2217,36 @@ impl GitPaneService {
             }
             "tagCreate" => {
                 let name = required_ref(input.name.as_deref(), "标记名")?;
-                match input.message.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
+                match input
+                    .message
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                {
                     Some(message) => {
-                        self.act(&repo, &["tag", "-a", &name, "-m", message], 60, &format!("已创建标记 {name}"))
+                        self.act(
+                            &repo,
+                            &["tag", "-a", &name, "-m", message],
+                            60,
+                            &format!("已创建标记 {name}"),
+                        )
+                        .await
+                    }
+                    None => {
+                        self.act(&repo, &["tag", &name], 60, &format!("已创建标记 {name}"))
                             .await
                     }
-                    None => self.act(&repo, &["tag", &name], 60, &format!("已创建标记 {name}")).await,
                 }
             }
             "tagDelete" => {
                 let name = required_ref(input.name.as_deref(), "标记名")?;
-                self.act(&repo, &["tag", "-d", &name], 60, &format!("已删除标记 {name}"))
-                    .await
+                self.act(
+                    &repo,
+                    &["tag", "-d", &name],
+                    60,
+                    &format!("已删除标记 {name}"),
+                )
+                .await
             }
             "tagDeleteRemote" => {
                 let (remote, name) = self.split_remote_ref(&repo, input).await?;
@@ -2182,19 +2260,34 @@ impl GitPaneService {
             }
             "tagPush" => {
                 let remote = self.default_remote(&repo, input.remote.as_deref()).await?;
-                self.act(&repo, &["push", &remote, "--tags"], 240, &format!("已推送标记到 {remote}"))
-                    .await
+                self.act(
+                    &repo,
+                    &["push", &remote, "--tags"],
+                    240,
+                    &format!("已推送标记到 {remote}"),
+                )
+                .await
             }
             "remoteAdd" => {
                 let name = required_arg(input.name.as_deref(), "远端名")?;
                 let url = required_arg(input.target.as_deref(), "远端地址")?;
-                self.act(&repo, &["remote", "add", &name, &url], 60, &format!("已添加远端 {name}"))
-                    .await
+                self.act(
+                    &repo,
+                    &["remote", "add", &name, &url],
+                    60,
+                    &format!("已添加远端 {name}"),
+                )
+                .await
             }
             "remoteRemove" => {
                 let name = required_arg(input.name.as_deref(), "远端名")?;
-                self.act(&repo, &["remote", "remove", &name], 60, &format!("已删除远端 {name}"))
-                    .await
+                self.act(
+                    &repo,
+                    &["remote", "remove", &name],
+                    60,
+                    &format!("已删除远端 {name}"),
+                )
+                .await
             }
             "remoteList" => self.act(&repo, &["remote", "-v"], 30, "没有配置远端").await,
             "stashPush" => {
@@ -2209,37 +2302,62 @@ impl GitPaneService {
             }
             "stashApply" => {
                 let target = stash_ref(input.index)?;
-                self.act(&repo, &["stash", "apply", &target], 120, "已应用储藏").await
+                self.act(&repo, &["stash", "apply", &target], 120, "已应用储藏")
+                    .await
             }
             "stashPop" => {
                 let target = stash_ref(input.index)?;
-                self.act(&repo, &["stash", "pop", &target], 120, "已弹出储藏").await
+                self.act(&repo, &["stash", "pop", &target], 120, "已弹出储藏")
+                    .await
             }
             "stashDrop" => {
                 let target = stash_ref(input.index)?;
-                self.act(&repo, &["stash", "drop", &target], 60, "已删除储藏").await
+                self.act(&repo, &["stash", "drop", &target], 60, "已删除储藏")
+                    .await
             }
-            "stashDropAll" => self.act(&repo, &["stash", "clear"], 60, "已删除所有储藏").await,
+            "stashDropAll" => {
+                self.act(&repo, &["stash", "clear"], 60, "已删除所有储藏")
+                    .await
+            }
             "stashList" => self.act(&repo, &["stash", "list"], 30, "没有储藏").await,
             "stashShow" => {
                 let target = stash_ref(input.index)?;
-                self.act(&repo, &["stash", "show", "--stat", &target], 30, "储藏为空").await
+                self.act(&repo, &["stash", "show", "--stat", &target], 30, "储藏为空")
+                    .await
             }
             "tagList" => self.act(&repo, &["tag", "--list"], 30, "没有标记").await,
             "worktreeCreate" => {
                 let path = required_arg(input.name.as_deref(), "工作树路径")?;
                 ensure_path_arg(&path)?;
                 let target = required_arg(input.target.as_deref(), "分支或提交")?;
-                self.act(&repo, &["worktree", "add", &path, &target], 180, &format!("已创建工作树 {path}"))
-                    .await
+                self.act(
+                    &repo,
+                    &["worktree", "add", &path, &target],
+                    180,
+                    &format!("已创建工作树 {path}"),
+                )
+                .await
             }
             "worktreeDelete" => {
                 let path = required_arg(input.name.as_deref(), "工作树路径")?;
                 ensure_path_arg(&path)?;
-                self.act(&repo, &["worktree", "remove", &path], 120, &format!("已删除工作树 {path}"))
-                    .await
+                self.act(
+                    &repo,
+                    &["worktree", "remove", &path],
+                    120,
+                    &format!("已删除工作树 {path}"),
+                )
+                .await
             }
-            "worktreeList" => self.act(&repo, &["worktree", "list", "--porcelain"], 30, "没有工作树").await,
+            "worktreeList" => {
+                self.act(
+                    &repo,
+                    &["worktree", "list", "--porcelain"],
+                    30,
+                    "没有工作树",
+                )
+                .await
+            }
             other => Err(format!("不支持的 Git 操作：{other}")),
         }
     }
@@ -2270,7 +2388,11 @@ impl GitPaneService {
         })
     }
 
-    async fn default_remote(&self, repo: &RepoEntry, requested: Option<&str>) -> Result<String, String> {
+    async fn default_remote(
+        &self,
+        repo: &RepoEntry,
+        requested: Option<&str>,
+    ) -> Result<String, String> {
         let remotes = self.remote_names(Path::new(&repo.path)).await?;
         if let Some(name) = requested.map(str::trim).filter(|value| !value.is_empty()) {
             if !remotes.iter().any(|item| item == name) {

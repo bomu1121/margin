@@ -62,7 +62,11 @@ impl LinkIndex {
             index.exact.insert(lower, path.clone());
             if path.to_lowercase().ends_with(".md") {
                 if let Some(stem) = file_stem(&path) {
-                    index.by_stem.entry(stem.to_lowercase()).or_default().push(path);
+                    index
+                        .by_stem
+                        .entry(stem.to_lowercase())
+                        .or_default()
+                        .push(path);
                 }
             }
         }
@@ -234,7 +238,12 @@ fn render(
             let claimed_by_others = index
                 .by_stem
                 .get(&stem.to_lowercase())
-                .map(|paths| paths.iter().filter(|path| path.as_str() != old_target).count())
+                .map(|paths| {
+                    paths
+                        .iter()
+                        .filter(|path| path.as_str() != old_target)
+                        .count()
+                })
                 .unwrap_or(0);
             let name = if had_path {
                 strip_md(new_target).to_string()
@@ -258,11 +267,16 @@ fn render(
 }
 
 fn strip_md(path: &str) -> &str {
-    path.strip_suffix(".md").or_else(|| path.strip_suffix(".MD")).unwrap_or(path)
+    path.strip_suffix(".md")
+        .or_else(|| path.strip_suffix(".MD"))
+        .unwrap_or(path)
 }
 
 fn file_stem(path: &str) -> Option<&str> {
-    path.rsplit('/').next()?.rsplit_once('.').map(|(stem, _)| stem)
+    path.rsplit('/')
+        .next()?
+        .rsplit_once('.')
+        .map(|(stem, _)| stem)
 }
 
 fn parent_dir(path: &str) -> &str {
@@ -303,7 +317,10 @@ fn normalize_rel(path: &str) -> Option<String> {
 }
 
 fn relative_path(from_dir: &str, target: &str) -> String {
-    let from: Vec<&str> = from_dir.split('/').filter(|part| !part.is_empty()).collect();
+    let from: Vec<&str> = from_dir
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .collect();
     let to: Vec<&str> = target.split('/').filter(|part| !part.is_empty()).collect();
     let mut shared = 0usize;
     while shared < from.len() && shared < to.len() && from[shared] == to[shared] {
@@ -357,7 +374,11 @@ fn fence_marker(trimmed: &str) -> Option<(u8, usize)> {
         return None;
     }
     let count = bytes.iter().take_while(|byte| **byte == marker).count();
-    if count >= 3 { Some((marker, count)) } else { None }
+    if count >= 3 {
+        Some((marker, count))
+    } else {
+        None
+    }
 }
 
 fn scan_line(line: &str, line_start: usize, out: &mut Vec<Link>) {
@@ -524,7 +545,8 @@ mod tests {
 
     #[test]
     fn scans_markdown_links_and_images() {
-        let links = scan_links("[文字](../研究/AI/推理并行.md) ![图](assets/a.png) [外链](https://x.y)");
+        let links =
+            scan_links("[文字](../研究/AI/推理并行.md) ![图](assets/a.png) [外链](https://x.y)");
         assert_eq!(links.len(), 2);
         assert_eq!(links[0].target, "../研究/AI/推理并行.md");
         assert!(links[1].bang);
@@ -556,7 +578,10 @@ mod tests {
         let moves = MoveSet::new("研究", "归档/研究");
         let (out, changed) =
             rewrite_document(text, "研究/笔记.md", "归档/研究/笔记.md", &moves, &idx);
-        assert_eq!(changed, 0, "relative path is still correct, nothing to rewrite");
+        assert_eq!(
+            changed, 0,
+            "relative path is still correct, nothing to rewrite"
+        );
         assert_eq!(out, "[融合](AI/算子融合.md)");
     }
 
@@ -588,9 +613,7 @@ mod tests {
 
     #[test]
     fn ambiguous_bare_link_is_left_alone() {
-        let idx = LinkIndex::build(
-            ["a/同名.md", "b/同名.md"].iter().map(|p| p.to_string()),
-        );
+        let idx = LinkIndex::build(["a/同名.md", "b/同名.md"].iter().map(|p| p.to_string()));
         let moves = MoveSet::new("a/同名.md", "a/改名.md");
         let (out, changed) = rewrite_document("[[同名]]", "root.md", "root.md", &moves, &idx);
         assert_eq!(changed, 0, "cannot tell which 同名 is meant");

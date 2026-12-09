@@ -1946,35 +1946,35 @@ async fn resolve_source(
                     "cid": page.cid,
                     "index": index,
                 }))?;
-                let mut item =
-                    if let Some(item) = cached_source_item(store, &job.id, &key, &input_hash)? {
-                        item
+                let mut item = if let Some(item) =
+                    cached_source_item(store, &job.id, &key, &input_hash)?
+                {
+                    item
+                } else {
+                    let audio = temp.join(format!("bili-{index}.m4s"));
+                    download_source_audio(&preview.bvid, page.cid, &audio, &cookies, token).await?;
+                    let page_title = if preview.pages.len() > 1 {
+                        format!("{} · {}", preview.title, page.part)
                     } else {
-                        let audio = temp.join(format!("bili-{index}.m4s"));
-                        download_source_audio(&preview.bvid, page.cid, &audio, &cookies, token)
-                            .await?;
-                        let page_title = if preview.pages.len() > 1 {
-                            format!("{} · {}", preview.title, page.part)
-                        } else {
-                            preview.title.clone()
-                        };
-                        let item = Item {
-                            text: String::new(),
-                            audio: Some(audio),
-                            title: page_title,
-                            author: subscription_author
-                                .clone()
-                                .unwrap_or_else(|| preview.author.clone()),
-                            url: format!(
-                                "https://www.bilibili.com/video/{}?p={}",
-                                preview.bvid, page.page
-                            ),
-                            pubdate: preview.pubdate,
-                            duration: page.duration,
-                        };
-                        save_source_item(store, &job.id, &key, &input_hash, &item)?;
-                        item
+                        preview.title.clone()
                     };
+                    let item = Item {
+                        text: String::new(),
+                        audio: Some(audio),
+                        title: page_title,
+                        author: subscription_author
+                            .clone()
+                            .unwrap_or_else(|| preview.author.clone()),
+                        url: format!(
+                            "https://www.bilibili.com/video/{}?p={}",
+                            preview.bvid, page.page
+                        ),
+                        pubdate: preview.pubdate,
+                        duration: page.duration,
+                    };
+                    save_source_item(store, &job.id, &key, &input_hash, &item)?;
+                    item
+                };
                 if let Some(author) = &subscription_author {
                     item.author = author.clone();
                 }
@@ -2017,25 +2017,25 @@ async fn resolve_source(
                     "cid": page.cid,
                     "index": index,
                 }))?;
-                let item =
-                    if let Some(item) = cached_source_item(store, &job.id, &key, &input_hash)? {
-                        item
-                    } else {
-                        let audio = temp.join(format!("favorite-{index}.m4s"));
-                        download_source_audio(&preview.bvid, page.cid, &audio, &cookies, token)
-                            .await?;
-                        let item = Item {
-                            text: String::new(),
-                            audio: Some(audio),
-                            title: preview.title.clone(),
-                            author: preview.author.clone(),
-                            url: format!("https://www.bilibili.com/video/{}", preview.bvid),
-                            pubdate: preview.pubdate,
-                            duration: page.duration,
-                        };
-                        save_source_item(store, &job.id, &key, &input_hash, &item)?;
-                        item
+                let item = if let Some(item) =
+                    cached_source_item(store, &job.id, &key, &input_hash)?
+                {
+                    item
+                } else {
+                    let audio = temp.join(format!("favorite-{index}.m4s"));
+                    download_source_audio(&preview.bvid, page.cid, &audio, &cookies, token).await?;
+                    let item = Item {
+                        text: String::new(),
+                        audio: Some(audio),
+                        title: preview.title.clone(),
+                        author: preview.author.clone(),
+                        url: format!("https://www.bilibili.com/video/{}", preview.bvid),
+                        pubdate: preview.pubdate,
+                        duration: page.duration,
                     };
+                    save_source_item(store, &job.id, &key, &input_hash, &item)?;
+                    item
+                };
                 if let Some(target) = job.source.videos.get_mut(index) {
                     target.title = item.title.clone();
                     target.author = item.author.clone();
