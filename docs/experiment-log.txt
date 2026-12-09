@@ -7317,3 +7317,11 @@ pm run install:local，宿主 iframe 改为 http://127.0.0.1:58717/groupferry.pa
 - **实现**：主窗口配置改为 `dragDropEnabled: false`，把拖放交还 WebView2；白板窗口由 `WebviewWindowBuilder` 单独创建，不受影响，仍使用 `onDragDropEvent`。`src/main.ts` 增加全局文件拖放兜底：`dragover/drop` 遇到 `Files` 时 `preventDefault`，防止未处理的文件拖放把整个 WebView 导航到本地路径。GroupFerry 删除旧的 CSS `::after` 单行提示，改为带图标和说明的 `.file-drop-overlay`，拖入时显示「松手，收进这一趟」。
 - **验证**：真实 OLE 拖放（资源管理器 → 群渡 iframe）成功加入 PNG，素材行出现、右侧变成「这一趟已成形」；同一文件拖到普通笔记页后 URL 保持 `#/note/...` 不变；`npm run build` 通过（main 948.38kB / gzip 307.39kB，CSS 492.50kB / gzip 75.65kB）；群渡 `npm run verify` 通过，`install:local` 后刷新 iframe 复核空态与拖放浮层。插件仓库提交 `56fb184` 已推送。
 - **边界**：只验 dev WebView2；未 bump 插件版本，未重打 Release / 市场索引；真实发送未执行。
+
+
+2026-12-10 — P463 群渡群聊栏默认展开
+
+- **问题**：群渡打开时左侧群聊栏有时是收起的。`readSidebar()` 先判断 `window.innerWidth <= 820`，再读 localStorage 的折叠标记；插件 iframe 在宿主展开面板时会经历一帧很小的初始宽度，被误判成窄屏，随后又把 `collapsed` 写进 localStorage，导致之后每次打开都保持收起。
+- **实现**：侧栏初始状态固定为展开，不再持久化折叠状态；保留用户调整的侧栏宽度。窗口从宽变窄跨过 820px 时仍自动收起，Ctrl+B 和按钮仍可在当前会话内切换。
+- **验证**：`npm run verify` 通过；`install:local` 后把旧 `groupferry.shell.sidebar` 置为 `collapsed` 再重载，侧栏仍展开，三个群可见；截图 `shots/gf-sidebar-default.png`（本地验收，不提交）。插件仓库提交 `cfd9e7c` 已推送。
+- **边界**：只验 dev WebView2；未 bump 版本，未重打 Release / 市场索引；真实发送未执行。
