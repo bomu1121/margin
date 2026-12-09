@@ -13,7 +13,8 @@
 
 - **索引签名密钥轮换（2026-12-09，P455）**：`wensu-plugins-2026` 私钥生成在公司机器，本机全盘搜索只有公钥和签名结果，索引因此无法刷新。新增 `wensu-plugins-2027`（私钥在 `D:\Develop\wensu-keys`，不进仓库），宿主 `PRODUCTION_KEYS` 同时信任 2027 与 2026：新索引用 2027 签，历史 release 继续用 2026 验。新增 `tools/enrich-catalog.mjs`，以已发布索引为基线只合并展示字段，release 块（version/zip/sha256/signature/size/publishedAt）逐字节不变，因此旧包不需要重签。
   - **验证**：`plugin_signing` **7/7**（新增「信任环同时含 2027/2026 且公钥均为 32 字节」）；raw 与 jsDelivr 拉回的 `catalog.json` 字节一致且用 2027 验签通过；jsDelivr 已 purge，两处生成的 `generatedAt` 都是 `2026-12-09T14:58:09.304Z`；用 2026 公钥复核已发布的 commonpages 0.2.0 ZIP，release 签名仍通过。
-  - **边界**：旧构建（只信任 2026）会拒绝新索引，需要用本轮重新构建的宿主；commonpages 0.4.0 / groupferry 0.3.0 仍需 GitHub Release 才能进市场。当前 dev 进程是改动前启动的，新密钥要重启 dev 才生效。
+  - **市场版本提示**：已安装版本高于市场时原先只显示「已安装」，既掩盖索引落后，也让按钮可以降级安装。现在 `resolveCatalogState()` 增加 `ahead` 状态（「本地 vX · 市场 vY」）并禁用降级；`npm run test:plugins` 覆盖 12 个纯函数用例。
+  - **边界**：旧构建（只信任 2026）会拒绝新索引，需要用本轮重新构建的宿主；commonpages 0.4.0 / groupferry 0.3.0 仍需 GitHub Release 才能进市场。dev 已在 22:57 自动重建并实测市场：5 条、分类筛选、更新时间与两种签名都正常。
 
 - **插件市场元数据与索引漂移（2026-12-09，P454）**：市场条目此前没有分类、关键词和更新时间，分类筛选永远为空；详情页也从不展示 `publishedAt`。现在五个插件仓库都补了 `catalog.meta.json`（摘要、分类、关键词，取自现有清单与功能说明），`tools/build-catalog.mjs` 已能把它们写进索引；市场详情新增「更新时间」和「分类 / 关键词」。新增 `npm run catalog:check`（`tools/check-catalog-freshness.mjs`），对比线上 `catalog.json` 与本地清单/registry，输出漂移。
   - **验证**：`node tools/build-catalog.mjs --repos D:\Develop --allow-unsigned` 生成的预览索引四个插件都带分类；`npm run build` 通过（main **947.67kB / gzip 306.90kB**，CSS **492.50kB / gzip 75.65kB**）；`npm run catalog:check` 当前输出 5/5 个插件需要刷新，具体为 commonpages 本地 0.4.0 / 市场 0.2.0（registry 仍是 0.2.0）、groupferry 本地 0.3.0 / 市场 0.1.0（无 `dist/registry.json`）、weekpane registry 0.2.0 与清单 0.2.1 不一致，且线上索引全部没有分类。
