@@ -22,7 +22,8 @@
     "sdk:check": "node tools/sync-plugin-sdk.mjs --check",
     "create:plugin": "node plugin-sdk/create-wensu-plugin/bin.mjs",
     "sdk:test:mock": "node plugin-sdk/test/mock-smoke.mjs",
-    "catalog:check": "node tools/check-catalog-freshness.mjs --repos .."
+    "catalog:check": "node tools/check-catalog-freshness.mjs --repos ..",
+    "catalog:enrich": "node tools/enrich-catalog.mjs --catalog ../wensu-plugins/catalog.json --repos .."
   },
   "dependencies": {
     "@fontsource/bricolage-grotesque": "^5.3.0",
