@@ -25,4 +25,16 @@ import { initAppearance } from './stores/appearance'
 
 initAppearance()
 
+// The main window disables Tauri's native drag-drop handler so HTML5 file
+// drops reach plugin iframes. Keep unhandled file drops from navigating the
+// whole webview to a local file path.
+const carriesFiles = (event: DragEvent) =>
+  Array.from(event.dataTransfer?.types || []).includes('Files')
+window.addEventListener('dragover', (event) => {
+  if (carriesFiles(event)) event.preventDefault()
+})
+window.addEventListener('drop', (event) => {
+  if (carriesFiles(event)) event.preventDefault()
+})
+
 createApp(App).use(router).mount('#app')
