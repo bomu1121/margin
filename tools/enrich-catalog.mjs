@@ -93,7 +93,10 @@ async function main() {
     return next;
   });
 
-  const out = { ...catalog, plugins };
+  // Only bump the timestamp when something actually changed, so a no-op run
+  // stays byte-identical and does not force a pointless catalog re-sign.
+  const generatedAt = changes.length ? new Date().toISOString() : catalog.generatedAt;
+  const out = { ...catalog, generatedAt, plugins };
   if (args.check) {
     console.log(`[enrich] ${changes.length} 个插件有元数据更新`);
     for (const change of changes) console.log(`[enrich]   ${change.id}: ${change.fields.join(", ")}`);

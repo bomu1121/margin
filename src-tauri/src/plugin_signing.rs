@@ -13,14 +13,24 @@ struct TrustedKey {
 
 /// Only public keys belong here. Release private keys live outside the
 /// repository (password manager / CI secret) and are never bundled.
-static PRODUCTION_KEYS: [TrustedKey; 1] = [TrustedKey {
-    key_id: "wensu-plugins-2026",
-    public_key_base64: "wilcW20891IsAmBi7R19zQwTzh4FoaL3T1VIy6MEUK8=",
-    revoked: false,
-}];
+static PRODUCTION_KEYS: [TrustedKey; 2] = [
+    // Rotated in P455 because the 2026 private key was generated on another
+    // machine and is not available here. The old key stays trusted so every
+    // release already published with it still verifies.
+    TrustedKey {
+        key_id: "wensu-plugins-2027",
+        public_key_base64: "ma5GurhQKgbB2wg3+ccxnqixipiDlPVZ/7SjxWeIL6o=",
+        revoked: false,
+    },
+    TrustedKey {
+        key_id: "wensu-plugins-2026",
+        public_key_base64: "wilcW20891IsAmBi7R19zQwTzh4FoaL3T1VIy6MEUK8=",
+        revoked: false,
+    },
+];
 
 #[cfg(test)]
-static TEST_KEYS: [TrustedKey; 3] = [
+static TEST_KEYS: [TrustedKey; 4] = [
     TrustedKey {
         key_id: "test-rfc8032",
         public_key_base64: "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
@@ -30,6 +40,11 @@ static TEST_KEYS: [TrustedKey; 3] = [
         key_id: "test-revoked",
         public_key_base64: "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
         revoked: true,
+    },
+    TrustedKey {
+        key_id: "wensu-plugins-2027",
+        public_key_base64: "ma5GurhQKgbB2wg3+ccxnqixipiDlPVZ/7SjxWeIL6o=",
+        revoked: false,
     },
     TrustedKey {
         key_id: "wensu-plugins-2026",
@@ -246,6 +261,19 @@ mod tests {
         let mut short = test_signature_with_seed(TEST_SEED, "test-rfc8032", &payload());
         short.value = STANDARD.encode([0u8; 63]);
         assert!(verify(&short).unwrap_err().contains("长度"));
+    }
+
+    #[test]
+    fn production_ring_trusts_both_release_keys() {
+        // A rotation must never leave the ring without the key that signed the
+        // live index, and every trusted entry must decode to a real 32-byte key.
+        let ids: Vec<&str> = PRODUCTION_KEYS.iter().map(|key| key.key_id).collect();
+        assert_eq!(ids, vec!["wensu-plugins-2027", "wensu-plugins-2026"]);
+        for key in PRODUCTION_KEYS.iter() {
+            assert!(!key.revoked, "{} must stay usable", key.key_id);
+            let bytes = STANDARD.decode(key.public_key_base64).expect("base64 key");
+            assert_eq!(bytes.len(), 32, "{} must be 32 bytes", key.key_id);
+        }
     }
 
     #[test]
