@@ -94,6 +94,7 @@
 
 - 窗口无边框，最小化/最大化/关闭由标题栏右侧自绘按钮承担；`tauri.conf.json` 与运行时都关闭原生 decoration。
 - 标题栏拖动不使用 `data-tauri-drag-region` 或 `-webkit-app-region`：WebView2 下这两者会吞指针事件。实现用 pointer capture + 4px 阈值 + `requestAnimationFrame` 合并位置更新，再调用 `setPosition(LogicalPosition)`。
+- 拖动起点不能用 `window.screenX/screenY`：Tauri `setPosition` 移动原生窗口后，WebView2 报告的 screen 坐标会停在旧值（实测原生 x 从 380 移到 150/450，页面一直报 283），首帧会把窗口拉回旧起点。现在越过 4px 阈值时用 `outerPosition()` + `scaleFactor()` 读取原生窗口位置作为基线，再按指针 screen 位移跟手。
 - 最大化状态下首次拖动：先 `unmaximize`，等两帧让 WebView2 报告还原后的窗口框，再按抓取点的横向比例重算位置；随后继续跟手。双击标题栏仍切换最大化/还原，拖动结束后 300ms 内抑制误触双击。
 - 命令面板默认聚焦输入框；`↑/↓`、`Tab`、`Home/End` 选择，`Enter` 执行，`Esc` 关闭并恢复原焦点。行高亮由 `pointermove` 触发，而不是 `mouseenter`，避免结果重排时静止鼠标抢占键盘选中项。
 
@@ -121,15 +122,15 @@
 - `node --no-warnings tools/verify-shell.mjs`：43/43（含空 `#/note` 返回同一篇、面包屑恢复、窄屏覆盖层、`manual-sidebar-toggle-wins`、命令面板回车执行与结果重排后的键盘高亮，以及折叠渐隐、16px 分隔条热区、tooltip 收展稳定性和旧新建入口移除）。
 - `node --experimental-sqlite --no-warnings tools/verify-sidebar.mjs`：20/20。
 - `node --no-warnings tools/verify-context-menu.mjs`：PASS。
-- 原生窗口实测：最大化后拖动标题栏，窗口还原并继续移动；合成事件位移 40/30px，窗口实际位移 40/30px；双击最大化/还原通过。
-- `npm run build`：main 798.36 kB / gzip 265.89 kB；CSS 416.46 kB / gzip 63.80 kB。
+- 原生窗口拖动（P464，2026-12-10，150% 缩放 / dpr 1.5）：`pointerdown` 后 0 位移；左拖 10 logical px 后原生 x 380 → 365（−15 physical）；连续两次拖动累计 30 logical px 后 x 320（−45 physical）；最大化拖动先还原到 2667×1406 physical 原尺寸再继续移动。
+- `npm run build`：main 948.76 kB / gzip 307.58 kB；CSS 492.50 kB / gzip 75.65 kB。
 - `cargo test --lib`：412 passed / 0 failed / 12 ignored。
 
 ### 7.8 边界
 
 - 未重打安装包；所有截图来自 dev WebView2 + CDP Emulation。
-- 未在 125%/150% 系统缩放、真实触屏、多显示器跨屏拖动下验收。
-- 最大化拖动只在单显示器、100% 缩放下实测；多显示器/高 DPI 的还原位置仍需要真机复测。
+- 已在 150% 单显示器、dpr 1.5 下复测；125%、真实触屏、多显示器跨屏拖动仍未验收。
+- 最大化拖动已在单显示器 150% 下复测；多显示器/混合 DPI 的还原位置仍需要真机复测。
 - Codex 的 React 组件源码不可直接还原；只从 `app.asar` 读取真实 CSS 变量，按几何与视觉语言重写，不复制其专有业务代码。
 - 窄屏策略是“文件树保持 + 右侧页边覆盖”，不是移动端全屏导航；两侧同时存在时由用户主动关闭或切换。
 - HTML 交互稿是模拟数据，不调用 Tauri IPC。

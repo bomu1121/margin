@@ -5,6 +5,8 @@
 > **2026-12-10 更新**：群渡中继已在本机重新配置并生成配对，远端 `10_1_0_5` 执行端已更新到新房间并上线；「从微信同步」端到端跑通，识别 3 个群（下方 P448 的①已完成，以本条为准）。真实扫码登录、弹窗守卫真机复核、群头像裁切复核仍未做。远端计划任务里写死了房间/配对码，重新生成配对后必须同步更新任务参数。
 > 永久流程看 [`SESSION_START.md`](SESSION_START.md)，主题/配色看 [`THEMES.md`](THEMES.md)、[`COLOR_RESEARCH.md`](COLOR_RESEARCH.md)。
 
+- **标题栏拖动首帧复位抖动修复（2026-12-10，P464，未提交）**：按住标题栏空白处向左拖动，抓取光标出现的同时窗口会先跳一段。根因是自绘标题栏把 `window.screenX/screenY` 当作拖动起点；Tauri `setPosition` 后 WebView2 报告的 screen 坐标不更新，实测原生窗口 x=380/150/450 时页面一直报 283，首帧按旧起点 283 重算。现在越过 4px 阈值时用 `outerPosition()` + `scaleFactor()` 读取原生位置作为基线。150% 缩放实测：按下 0 位移，左拖 10 logical px → 原生 x 380→365，连续两次累计 30 logical px → 320；最大化拖动仍先还原再跟手。`npm run build` 通过（main 948.76kB / gzip 307.58kB，CSS 492.50kB / gzip 75.65kB）。边界：只验 dev WebView2 单显示器 150%；125%、真实触屏、多显示器跨屏拖动未验收；未重打安装包。
+
 - **群渡群聊栏默认展开（2026-12-10，P463，已提交）**：群渡侧栏阅读顺序原先先看 `window.innerWidth <= 820` 和 localStorage 的 `groupferry.shell.sidebar`。插件 iframe 在宿主拉出面板时会有一帧很小的初始宽度，被误判成窄屏并把 `collapsed` 持久化，之后每次打开都保持收起。改为每次打开默认展开，不再持久化折叠状态；宽度仍保留用户调整值，只有桌面窗口真实缩到 820 以下时才自动收起。`npm run verify` 通过，`install:local` 后把旧 localStorage 置为 `collapsed` 再重载，群聊栏仍展开、三个群可见。插件仓库提交 `cfd9e7c` 已推送。边界：未 bump 版本、未重打 Release / 市场索引。
 
 - **插件图片拖入修复（2026-12-10，P462，已提交）**：根因是 Tauri v2 窗口默认 `dragDropEnabled: true`，在 Windows 上替换了 WebView2 的拖放处理器，系统文件拖入不会产生 HTML5 `drop`，插件 iframe 的 window 级监听永远收不到。主窗口改为 `dragDropEnabled: false`；白板窗口由 `WebviewWindowBuilder` 单独创建，仍保留自己的原生拖放。`src/main.ts` 增加全局 `dragover/drop` 兜底，未处理的文件拖放只 `preventDefault`，避免整个 WebView 跳到本地文件。GroupFerry 同步把原来的 CSS `::after` 单行提示换成带图标和说明的拖放浮层「松手，收进这一趟」。真实验证：从资源管理器把 PNG 拖进群渡 iframe，素材行出现、右侧变成「这一趟已成形」；把同一文件拖到普通笔记页，URL 保持不变；`npm run build` 与群渡 `npm run verify` 通过。主库提交见本条，插件仓库提交 `56fb184` 已推送。边界：只验 dev WebView2，未 bump 插件版本、未重打 Release / 市场索引。

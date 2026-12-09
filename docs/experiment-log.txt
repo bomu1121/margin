@@ -7325,3 +7325,11 @@ pm run install:local，宿主 iframe 改为 http://127.0.0.1:58717/groupferry.pa
 - **实现**：侧栏初始状态固定为展开，不再持久化折叠状态；保留用户调整的侧栏宽度。窗口从宽变窄跨过 820px 时仍自动收起，Ctrl+B 和按钮仍可在当前会话内切换。
 - **验证**：`npm run verify` 通过；`install:local` 后把旧 `groupferry.shell.sidebar` 置为 `collapsed` 再重载，侧栏仍展开，三个群可见；截图 `shots/gf-sidebar-default.png`（本地验收，不提交）。插件仓库提交 `cfd9e7c` 已推送。
 - **边界**：只验 dev WebView2；未 bump 版本，未重打 Release / 市场索引；真实发送未执行。
+
+
+2026-12-10 — P464 标题栏拖动首帧复位抖动
+
+- **问题**：按住标题栏任意空白处向左拖动，抓取光标出现的同时窗口先跳一段，像是回到了旧位置。根因是自绘标题栏把 `window.screenX/screenY` 当作拖动起点；Tauri `setPosition` 移动原生窗口后，WebView2 报告的 screen 坐标不更新。实测原生窗口 x=380/150/450 时页面一直报 283，首帧按旧起点 283 重算。
+- **实现**：越过 4px 阈值后通过 `outerPosition()` + `scaleFactor()` 读取原生窗口位置作为基线，再按指针 screen 位移逐帧 `setPosition(LogicalPosition)`；`window.screenX` 只保留为 IPC 失败兜底；最大化还原继续复用同一基线。
+- **验证**：150% 缩放 / dpr 1.5，原生窗口 x=380；`pointerdown` 后 0 位移，左拖 10 logical px → x=365（−15 physical）；连续两次拖动累计 30 logical px → x=320（−45 physical）；最大化拖动先还原到 2667×1406 physical 原尺寸再继续移动。`npm run build` 通过（main 948.76kB / gzip 307.58kB，CSS 492.50kB / gzip 75.65kB）。
+- **边界**：只验 dev WebView2 单显示器 150%；125%、真实触屏、多显示器跨屏拖动未验收；未重打安装包。
