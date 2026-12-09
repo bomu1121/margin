@@ -408,6 +408,8 @@ let titlebarSuppressClickUntil = 0
 let titlebarRestoring = false
 let titlebarLatestScreenX = 0
 let titlebarLatestScreenY = 0
+let titlebarStartReady = false
+let titlebarOriginRequest = 0
 
 function releaseTitlebarPointer(): void {
   if (titlebarPointerTarget && titlebarPointerId >= 0) {
@@ -424,6 +426,8 @@ function releaseTitlebarPointer(): void {
   titlebarFrame = 0
   titlebarPointerId = -1
   titlebarPointerTarget = null
+  titlebarStartReady = false
+  titlebarOriginRequest += 1
   document.body.classList.remove('is-moving-window')
 }
 
@@ -431,6 +435,35 @@ function applyTitlebarPosition(): void {
   titlebarFrame = 0
   void appWindow.setPosition(new LogicalPosition(titlebarNextX, titlebarNextY))
     .catch((error) => console.warn('move window:', api.errorText(error)))
+}
+
+async function resolveTitlebarOrigin(pointerId: number): Promise<void> {
+  const request = ++titlebarOriginRequest
+  let originX = window.screenX
+  let originY = window.screenY
+  try {
+    const [position, scale] = await Promise.all([
+      appWindow.outerPosition(),
+      appWindow.scaleFactor(),
+    ])
+    if (request !== titlebarOriginRequest || pointerId !== titlebarPointerId) return
+    originX = position.x / scale
+    originY = position.y / scale
+  } catch (error) {
+    if (request !== titlebarOriginRequest || pointerId !== titlebarPointerId) return
+    console.warn('read window position:', api.errorText(error))
+  }
+  titlebarStartWindowX = originX
+  titlebarStartWindowY = originY
+  titlebarStartReady = true
+  if (!titlebarMoved) return
+  if (windowMaximized.value) {
+    void restoreMaximizedWindowForDrag()
+    return
+  }
+  titlebarNextX = titlebarStartWindowX + (titlebarLatestScreenX - titlebarStartScreenX)
+  titlebarNextY = titlebarStartWindowY + (titlebarLatestScreenY - titlebarStartScreenY)
+  if (!titlebarFrame) titlebarFrame = requestAnimationFrame(applyTitlebarPosition)
 }
 
 async function restoreMaximizedWindowForDrag(): Promise<void> {
@@ -480,11 +513,16 @@ function onTitlebarPointerMove(event: PointerEvent): void {
     if (Math.hypot(dx, dy) < 4) return
     titlebarMoved = true
     document.body.classList.add('is-moving-window')
+    if (!titlebarStartReady) {
+      void resolveTitlebarOrigin(event.pointerId)
+      return
+    }
     if (windowMaximized.value) {
       void restoreMaximizedWindowForDrag()
       return
     }
   }
+  if (!titlebarStartReady) return
   titlebarNextX = titlebarStartWindowX + dx
   titlebarNextY = titlebarStartWindowY + dy
   if (!titlebarFrame) titlebarFrame = requestAnimationFrame(applyTitlebarPosition)
@@ -497,12 +535,11 @@ function beginTitlebarDrag(event: PointerEvent): void {
   titlebarPointerTarget = event.currentTarget instanceof Element ? event.currentTarget : null
   titlebarStartScreenX = event.screenX
   titlebarStartScreenY = event.screenY
-  titlebarStartWindowX = window.screenX
-  titlebarStartWindowY = window.screenY
   titlebarMoved = false
   titlebarRestoring = false
   titlebarLatestScreenX = event.screenX
   titlebarLatestScreenY = event.screenY
+  titlebarStartReady = false
   try {
     titlebarPointerTarget?.setPointerCapture(event.pointerId)
   } catch {
