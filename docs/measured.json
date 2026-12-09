@@ -7163,5 +7163,23 @@
       "advance-catalog trusts that local dist/registry.json matches the uploaded release asset; this round verified it by downloading the assets",
       "CI auto-signing is still not wired"
     ]
+  },
+  "pluginScrollbars20261210": {
+    "date": "2026-12-10",
+    "entry": "weekpane/src/styles.css + commonpages/src/styles.css + groupferry/src/styles/base.css + margin/tools/audit-plugin-scrollbars.mjs",
+    "problem": "plugin iframe scrollbars drifted from the host spec: WeekPane had no global rule, CommonPages used 13% with no track, GroupFerry base.css overrode shell.css with 24%/40% and an 8px radius, and the locally installed ResourcePane build was stale",
+    "implementation": "aligned all five panels on native thin scrollbars: 12% ink thumb, transparent track, 10px WebKit fallback, 3px transparent border, 999px radius and 26% hover; removed the GroupFerry duplicate override; reinstalled ResourcePane locally",
+    "tool": "tools/audit-plugin-scrollbars.mjs connects over CDP to every *.pane / *.workbench iframe and reports root scrollbar width/color, visible vertical scroll containers and their scrollbar gutter",
+    "verification": {
+      "light": "all five panels: scrollbar-width=thin, scrollbar-color=rgba(13,13,13,.12) + transparent",
+      "dark": "all five panels: scrollbar-width=thin, scrollbar-color=rgba(255,255,255,.12) + transparent",
+      "gutter": "WeekPane .evidence-list=10px; ResourcePane .rp-page=10px",
+      "verify": "weekpane, commonpages, groupferry, resourcepane and gitpane passed npm run verify; gitpane required YEBIAN_ROOT=D:\\Develop\\margin for its host-theme screenshot script"
+    },
+    "limits": [
+      "no plugin version bump, Release rebuild or market index refresh; market users remain on the old scrollbar styling until the next release",
+      "the audit covers visible containers; hidden containers rely on the same document-level CSS rules",
+      "horizontal tab strips remain intentionally hidden"
+    ]
   }
 }

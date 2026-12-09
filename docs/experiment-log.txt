@@ -7293,3 +7293,11 @@ pm run install:local，宿主 iframe 改为 http://127.0.0.1:58717/groupferry.pa
 - **发布**：commonpages 0.4.0（222f5acd…）与 groupferry 0.3.0（52671a1f…）已建 GitHub Release（ZIP + .sha256 + registry.json），用 wensu-plugins-2027 签 release；catalog 只改这两块后重签，generatedAt=2026-12-09T15:21:09.461Z。
 - **验证**：release 签名 2/2、索引签名 1/1；raw 与 jsDelivr 的 catalog/.sig 与本地字节一致；catalog:check 5 个插件版本一致。真实 dev：市场显示可更新 v0.4.0、更新时间 2026-12-09、发布签名 wensu-plugins-2027（已验证）；点击更新 0.2.0 → 0.4.0 成功，favicon:read 触发一次授权，固定页数据保留。
 - **边界**：advance-catalog 依赖本地 dist/registry.json 与 Release 资产一致（本轮已用下载哈希复核）；CI 自动签名仍未接。
+
+
+2026-12-10 — P460 插件 iframe 滚动条对齐宿主
+
+- **问题**：插件工作台滚动条样式漂移：WeekPane 没有全局规则，CommonPages 为 13% 且缺透明轨道，GroupFerry base.css 以 24%/40% 覆盖 shell.css，ResourcePane 本机仍是旧构建。
+- **实现**：WeekPane 补 thin / 12% / 透明轨道 / 10px / 3px 透明边 / 999px 圆角 / 26% hover；CommonPages 统一 12%/26% 并补 content-box；GroupFerry 删除重复覆盖；ResourcePane 重新 install:local；新增 tools/audit-plugin-scrollbars.mjs 通过 CDP 审计插件 iframe。
+- **验证**：浅色五插件均为 thin + rgba(13,13,13,.12)，深色均为 thin + rgba(255,255,255,.12)；WeekPane .evidence-list 与 ResourcePane .rp-page gutter=10px；WeekPane / CommonPages / GroupFerry / ResourcePane / GitPane verify 通过（GitPane 需 YEBIAN_ROOT=D:\Develop\margin）。
+- **边界**：未 bump 插件版本，未重打 Release 或刷新市场索引；市场用户需等下一版发布。横向 tab 条仍显式隐藏。

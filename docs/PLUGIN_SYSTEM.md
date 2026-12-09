@@ -711,3 +711,12 @@ SSH 发布（0.2.0，P439）继续沿用同一套窄边界：
 - **修复**：通过 GitHub API 给这两个已发布 Release 补传 `registry.json`，内容使用线上 catalog 中对应的版本、ZIP 地址和 SHA256；不新建版本，也不改签名索引。
 - **验证**：`curl`、PowerShell 与宿主同款 `reqwest 0.12`（系统代理、`no_proxy`、显式 `127.0.0.1:7897` 三种路径）均返回 200 且正文正确；真实 dev 调用 `plugins_check_updates` 返回 5 条、无 `error`；插件页点击「检查更新」显示「检查完成：5 个插件已是最新。」，GitPane 与 ResourcePane 详情均为「更新源 github.com · 已是最新 v0.2.0」。
 - **边界**：GitHub Release 资产刚上传时可能有传播延迟；本次只补资产并验 dev WebView2，未重打安装包，也未改宿主代码。
+
+## 40. 插件 iframe 滚动条对齐宿主（2026-12-10，P460）
+
+- **问题**：插件工作台各自维护滚动条样式，和宿主 `docs/PANEL_INTERACTION.md` §3 的 12% 墨色、透明轨道、10px 常显细条不一致。WeekPane 没有全局规则；CommonPages 用 13% 且缺透明轨道；GroupFerry 的 `base.css` 用 24%/40% 和 8px 圆角覆盖了 `shell.css`；ResourcePane 源码正确，但本机插件目录还是旧构建。
+- **修复**：WeekPane 补 `scrollbar-width: thin`、12% thumb、透明 track、10px WebKit 回退、3px 透明边、999px 圆角和 26% hover；CommonPages 统一为 12%/26% 并补 `background-clip: content-box`；GroupFerry 删除重复的 `base.css` 覆盖，保留 `shell.css`；ResourcePane 重新执行 `npm run install:local`。GitPane 源码原本已符合规范。
+- **审计工具**：新增 `tools/audit-plugin-scrollbars.mjs`，通过 CDP 遍历所有 `*.pane` / `*.workbench` iframe，输出根滚动条、实际可滚动容器、`scrollbar-width`、`scrollbar-color` 与 `offsetWidth - clientWidth` gutter；支持 `--json`。
+- **验证**：浅色五个插件根样式均为 `thin` + `rgba(13,13,13,.12)`；深色均为 `thin` + `rgba(255,255,255,.12)`；WeekPane `.evidence-list` 与 ResourcePane `.rp-page` gutter 均为 10px。WeekPane / CommonPages / GroupFerry / ResourcePane `npm run verify` 通过；GitPane 需 `YEBIAN_ROOT=D:\Develop\margin` 后通过（其截图脚本默认仍指向 `D:\Develop\yebian`）。
+- **本机安装**：WeekPane、CommonPages、GroupFerry、ResourcePane 已执行 `npm run install:local`，真实 dev iframe 审计生效。
+- **边界**：没有 bump 插件版本，也没有重打 Release / 刷新市场索引；市场用户要等下一版发布才会拿到修复。审计只覆盖当前可见滚动容器，隐藏容器依赖同一套全局 CSS 规则；横向 tab 条仍按规范显式隐藏。
