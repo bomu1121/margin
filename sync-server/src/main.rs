@@ -69,7 +69,13 @@ fn main() {
         .build()
         .expect("tokio runtime");
     runtime.block_on(async move {
-        let state = AppState { store, admin_token };
+        let state = AppState {
+            store,
+            admin_token,
+            relay: std::sync::Arc::new(
+                yebian_sync_server::groupferry_relay::GroupFerryRelay::default(),
+            ),
+        };
         let listener = match tokio::net::TcpListener::bind(&bind).await {
             Ok(listener) => listener,
             Err(error) => {

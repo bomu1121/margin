@@ -134,6 +134,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File sync-server/deploy/windows-t
 - 服务器地址：`http://127.0.0.1:8787`
 - 笔记库 ID / Token：第 3 步打印的值
 
+### 群渡远程执行端中继
+
+同一个二进制同时提供群渡请求中继，不需要另开端口或另建服务。只要客户端能访问 `http://10.88.0.1:8787`（WireGuard）或域名 HTTPS，就可以在群渡「群」页填写该地址并生成配对码。中继房间只存在内存，12 小时过期；它只转发 `/api/runner/*`，不保存二维码、正文或宿主执行端令牌。
+
+部署新版本后无需额外配置；旧二进制没有 `/v1/groupferry/*` 路由，需要替换 `yebian-sync-server.exe` 并重启 `YebianSync` 任务。
+
 服务器每日备份（停止服务 1 秒，复制 SQLite + WAL + blobs，保留 14 份）：
 
 ```powershell

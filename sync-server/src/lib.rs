@@ -19,6 +19,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+pub mod groupferry_relay;
+
 pub struct ServerStore {
     db: Mutex<Connection>,
     blobs: PathBuf,
@@ -28,6 +30,7 @@ pub struct ServerStore {
 pub struct AppState {
     pub store: std::sync::Arc<ServerStore>,
     pub admin_token: String,
+    pub relay: std::sync::Arc<groupferry_relay::GroupFerryRelay>,
 }
 
 impl ServerStore {
@@ -64,7 +67,10 @@ impl ServerStore {
              );",
         )
         .map_err(|error| error.to_string())?;
-        Ok(Self { db: Mutex::new(conn), blobs: blobs.to_path_buf() })
+        Ok(Self {
+            db: Mutex::new(conn),
+            blobs: blobs.to_path_buf(),
+        })
     }
 
     pub fn create_vault(&self, name: &str) -> Result<(String, String), String> {
@@ -88,7 +94,11 @@ impl ServerStore {
         }
         let conn = self.db.lock().map_err(|error| error.to_string())?;
         let stored: Option<String> = conn
-            .query_row("SELECT token_hash FROM vaults WHERE id = ?1", [vault_id], |row| row.get(0))
+            .query_row(
+                "SELECT token_hash FROM vaults WHERE id = ?1",
+                [vault_id],
+                |row| row.get(0),
+            )
             .optional()
             .map_err(|error| error.to_string())?;
         Ok(stored.as_deref() == Some(sha256_hex(token.as_bytes()).as_str()))
@@ -124,7 +134,9 @@ impl ServerStore {
         let limit = limit.clamp(1, 1000);
         let conn = self.db.lock().map_err(|error| error.to_string())?;
         let mut statement = conn
-            .prepare("SELECT seq, data FROM ops WHERE vault_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3")
+            .prepare(
+                "SELECT seq, data FROM ops WHERE vault_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3",
+            )
             .map_err(|error| error.to_string())?;
         let rows = statement
             .query_map(
@@ -184,7 +196,9 @@ impl ServerStore {
 fn valid_vault_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 64
-        && value.chars().all(|character| character.is_ascii_alphanumeric() || character == '-')
+        && value
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '-')
 }
 
 fn valid_hash(value: &str) -> bool {
@@ -202,7 +216,11 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-fn authorize(state: &AppState, headers: &HeaderMap, vault: &str) -> Result<(), (StatusCode, String)> {
+fn authorize(
+    state: &AppState,
+    headers: &HeaderMap,
+    vault: &str,
+) -> Result<(), (StatusCode, String)> {
     let token = headers
         .get(axum::http::header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
@@ -216,7 +234,10 @@ fn authorize(state: &AppState, headers: &HeaderMap, vault: &str) -> Result<(), (
 }
 
 async fn health() -> impl IntoResponse {
-    Json(json!({ "ok": true }))
+    Json(json!({
+        "ok": true,
+        "features": { "groupferry_relay": 1 }
+    }))
 }
 
 async fn push_ops(
@@ -226,7 +247,11 @@ async fn push_ops(
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     authorize(&state, &headers, &vault)?;
-    let ops = body.get("ops").and_then(Value::as_array).cloned().unwrap_or_default();
+    let ops = body
+        .get("ops")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     let accepted = state
         .store
         .push(&vault, &ops)
@@ -241,13 +266,21 @@ async fn pull_ops(
     axum::extract::Query(query): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     authorize(&state, &headers, &vault)?;
-    let cursor = query.get("cursor").and_then(|value| value.parse::<i64>().ok()).unwrap_or(0);
-    let limit = query.get("limit").and_then(|value| value.parse::<usize>().ok()).unwrap_or(200);
+    let cursor = query
+        .get("cursor")
+        .and_then(|value| value.parse::<i64>().ok())
+        .unwrap_or(0);
+    let limit = query
+        .get("limit")
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(200);
     let (ops, next, has_more) = state
         .store
         .pull(&vault, cursor, limit)
         .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
-    Ok(Json(json!({ "ops": ops, "cursor": next, "has_more": has_more })))
+    Ok(Json(
+        json!({ "ops": ops, "cursor": next, "has_more": has_more }),
+    ))
 }
 
 async fn put_blob(
@@ -278,7 +311,10 @@ async fn get_blob(
         .get_blob(&vault, &hash)
         .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?
     {
-        Some(bytes) => Ok(([(axum::http::header::CONTENT_TYPE, "application/octet-stream")], bytes)),
+        Some(bytes) => Ok((
+            [(axum::http::header::CONTENT_TYPE, "application/octet-stream")],
+            bytes,
+        )),
         None => Err((StatusCode::NOT_FOUND, "blob not found".to_string())),
     }
 }
@@ -311,8 +347,24 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/v1/health", get(health))
         .route("/v1/vaults/{vault}/ops", post(push_ops).get(pull_ops))
-        .route("/v1/vaults/{vault}/blobs/{hash}", put(put_blob).get(get_blob))
+        .route(
+            "/v1/vaults/{vault}/blobs/{hash}",
+            put(put_blob).get(get_blob),
+        )
         .route("/v1/admin/vaults", post(admin_create_vault))
+        .route("/v1/groupferry/rooms", post(groupferry_relay::create_room))
+        .route(
+            "/v1/groupferry/rooms/{room}/poll",
+            post(groupferry_relay::host_poll),
+        )
+        .route(
+            "/v1/groupferry/rooms/{room}/reply",
+            post(groupferry_relay::host_reply),
+        )
+        .route(
+            "/v1/groupferry/rooms/{room}/call",
+            post(groupferry_relay::runner_call),
+        )
         // Axum's default JSON limit is 2 MB. A device that has been offline for
         // a while pushes its whole pending set in one request; production job
         // results alone can exceed 2 MB once encoded. Blob uploads have their
@@ -326,7 +378,10 @@ mod tests {
     use super::*;
 
     fn store(label: &str) -> ServerStore {
-        let root = std::env::temp_dir().join(format!("yebian-sync-server-{label}-{}", uuid::Uuid::new_v4()));
+        let root = std::env::temp_dir().join(format!(
+            "yebian-sync-server-{label}-{}",
+            uuid::Uuid::new_v4()
+        ));
         ServerStore::open(&root.join("server.sqlite"), &root.join("blobs")).unwrap()
     }
 
@@ -344,7 +399,10 @@ mod tests {
         let store = store("ops");
         let (vault, _) = store.create_vault("test").unwrap();
         let op = json!({ "op_id": "op-1", "entity": "table:annotations", "pk": "a", "kind": "upsert", "hlc": "1", "payload": {} });
-        assert_eq!(store.push(&vault, &[op.clone()]).unwrap(), vec!["op-1".to_string()]);
+        assert_eq!(
+            store.push(&vault, &[op.clone()]).unwrap(),
+            vec!["op-1".to_string()]
+        );
         assert!(store.push(&vault, &[op]).unwrap().is_empty());
         let (first, cursor, more) = store.pull(&vault, 0, 10).unwrap();
         assert_eq!(first.len(), 1);
