@@ -1,11 +1,13 @@
 use std::sync::Mutex;
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use super::{now_iso, parse_iso};
 
 const MAX_GROUPS: usize = 500;
 const MAX_GROUP_NAME: usize = 80;
+const PENDING_TIMEOUT_SECS: i64 = 180;
+const TIMEOUT_ERROR: &str = "执行端超过 3 分钟没有回应；请确认执行端在线后重试";
 
 #[derive(Default)]
 pub struct GroupSync {
@@ -33,8 +35,19 @@ impl Inner {
         }
     }
 
+    fn timed_out(&self) -> bool {
+        if !self.pending() {
+            return false;
+        }
+        parse_iso(&self.requested_at)
+            .map(|requested| (chrono::Utc::now() - requested).num_seconds() > PENDING_TIMEOUT_SECS)
+            .unwrap_or(false)
+    }
+
     fn state(&self) -> &'static str {
-        if self.pending() {
+        if self.timed_out() {
+            "error"
+        } else if self.pending() {
             "requested"
         } else if !self.error.is_empty() {
             "error"
@@ -45,17 +58,25 @@ impl Inner {
         }
     }
 
+    fn last_error(&self) -> String {
+        if self.timed_out() {
+            TIMEOUT_ERROR.to_string()
+        } else {
+            self.error.clone()
+        }
+    }
+
     fn snapshot(&self) -> Value {
         json!({
             "enabled": true,
             "available": true,
             "state": self.state(),
-            "running": self.pending(),
+            "running": self.pending() && !self.timed_out(),
             "group_count": self.names.len(),
             "names": self.names,
             "requested_at": self.requested_at,
             "last_sync": if self.reported_at.is_empty() { Value::Null } else { Value::String(self.reported_at.clone()) },
-            "last_error": self.error,
+            "last_error": self.last_error(),
             "agent_id": self.agent_id,
         })
     }
@@ -100,6 +121,7 @@ impl GroupSync {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::groupferry::to_iso;
 
     #[test]
     fn request_is_pending_until_a_report_arrives() {
@@ -122,5 +144,35 @@ mod tests {
         let reported = sync.report(&[], "agent-1", "微信未登录");
         assert_eq!(reported["state"], json!("error"));
         assert_eq!(reported["last_error"], json!("微信未登录"));
+    }
+
+    #[test]
+    fn stale_request_stops_running_and_reports_timeout() {
+        let sync = GroupSync::default();
+        {
+            let mut inner = sync.inner.lock().unwrap();
+            inner.requested_at =
+                to_iso(chrono::Utc::now() - chrono::Duration::seconds(PENDING_TIMEOUT_SECS + 5));
+        }
+        let status = sync.status();
+        assert_eq!(status["state"], json!("error"));
+        assert_eq!(status["running"], json!(false));
+        assert_eq!(status["last_error"], json!(TIMEOUT_ERROR));
+        // A late runner may still complete the request; the next report wins.
+        assert_eq!(sync.agent_request()["requested"], json!(true));
+        let reported = sync.report(&["群一".into()], "agent-1", "");
+        assert_eq!(reported["state"], json!("done"));
+        assert_eq!(reported["running"], json!(false));
+        assert_eq!(reported["last_error"], json!(""));
+    }
+
+    #[test]
+    fn recent_request_stays_running() {
+        let sync = GroupSync::default();
+        sync.request();
+        let status = sync.status();
+        assert_eq!(status["state"], json!("requested"));
+        assert_eq!(status["running"], json!(true));
+        assert_eq!(status["last_error"], json!(""));
     }
 }
