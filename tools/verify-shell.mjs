@@ -145,7 +145,13 @@ try {
 
   await press('8', { ctrlKey: true })
   await waitFor(`location.hash.startsWith('#/common')`, 'Ctrl+8 common')
-  const commonViewReady = await cdp.evaluate(`!!document.querySelector('.common-view')`)
+  await waitFor(
+    `!!document.querySelector('.plugin-workbench-view .plugin-panel-iframe')`,
+    'CommonPages workbench',
+  )
+  const commonViewReady = await cdp.evaluate(
+    `!!document.querySelector('.plugin-workbench-view .plugin-panel-iframe')`,
+  )
   check('ctrl-8-common-navigation', commonViewReady, await cdp.evaluate(`location.hash`))
 
   await press('1', { ctrlKey: true })
