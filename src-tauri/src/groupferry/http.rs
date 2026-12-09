@@ -110,7 +110,8 @@ struct GroupReportBody {
     error: String,
 }
 
-const MAX_GROUP_AVATARS: usize = 24;
+// The runner scans at most 120 groups per sync, so accept one avatar each.
+const MAX_GROUP_AVATARS: usize = 120;
 
 fn default_level() -> String {
     "info".into()
