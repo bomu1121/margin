@@ -7070,5 +7070,21 @@
       "the 3-minute wait was not reproduced in a real host",
       "frontend reuse of error/last_error was not re-screenshotted"
     ]
+  },
+  "groupferryAvatar20261209": {
+    "date": "2026-12-09",
+    "entry": "margin/src-tauri/src/groupferry/{media,http,data}.rs + groupferry runner/panel",
+    "problem": "group lists and the send page only had initial-letter avatars because no avatar bytes crossed the runner-host-panel chain",
+    "implementation": "the runner crops the opened chat header during list_groups, filters blank/text crops by grayscale stats, and reports 72x72 PNG payloads; the host resolves the name to target_groups.id, stores a 96x96 JPEG (quality 86, 2MB cap) in avatars/, returns has_avatar, and the panel batch-fetches avatarsData with an avatar_updated_at version cache",
+    "verification": {
+      "runnerTests": "runner unittest 24/24 (6 new avatar crop/encode/report cases)",
+      "rustTests": "group_avatar_is_stored_and_served_by_id 1/1",
+      "check": "cargo check --lib --no-default-features passed with pre-existing warnings only",
+      "plugin": "npm run verify passed (typecheck, 6 sync-routing cases, SDK check, build)"
+    },
+    "limits": [
+      "the header crop box was validated with synthetic images only; a real WeChat 4.2.1 group header was not checked",
+      "the remote runner still runs an older build, so live avatar acceptance waits for an update"
+    ]
   }
 }
