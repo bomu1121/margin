@@ -31,6 +31,7 @@ import {
 
 import * as api from '../lib/api'
 import { formatBytes } from '../lib/production'
+import { pluginWorkbenchForId, type PluginWorkbenchRoute } from '../lib/pluginWorkbench'
 import {
   formatCatalogDate,
   resolveCatalogState,
@@ -69,7 +70,7 @@ type PermissionChange = {
   needsGrant: boolean
 }
 type PanelPreview = { plugin: PluginInfo; panel: PluginPanel }
-type WorkbenchEntry = { path: string; navLabel: string; actionLabel: string }
+type WorkbenchEntry = PluginWorkbenchRoute
 
 const SELECTED_KEY = 'wensu.plugins.selected'
 const LEGACY_EXAMPLE_IDS = new Set([
@@ -186,25 +187,7 @@ function panelOpenable(panel: PluginPanel): boolean {
 }
 
 function workbenchEntry(plugin: PluginInfo): WorkbenchEntry | null {
-  if (plugin.id === 'gitpane.workbench') {
-    return { path: '/gitpane', navLabel: 'GitPane', actionLabel: '打开 GitPane' }
-  }
-  if (plugin.id === 'weekpane.workbench') {
-    return { path: '/weekpane', navLabel: 'WeekPane', actionLabel: '打开 WeekPane' }
-  }
-  if (plugin.id === 'groupferry.pane') {
-    return { path: '/groupferry', navLabel: '群渡', actionLabel: '打开群渡' }
-  }
-  if (plugin.id === 'resourcepane.workbench') {
-    return { path: '/metrics', navLabel: '资源', actionLabel: '打开资源监控' }
-  }
-  if (plugin.id === 'commonpages.workbench') {
-    return { path: '/common', navLabel: '常用', actionLabel: '打开常用页' }
-  }
-  if (plugin.id === 'packrunner.workbench') {
-    return { path: '/pack', navLabel: '打包', actionLabel: '打开打包台' }
-  }
-  return null
+  return pluginWorkbenchForId(plugin.id)
 }
 
 function workspacePanel(panel: PluginPanel): boolean {

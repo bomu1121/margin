@@ -18,6 +18,8 @@ import ResourceWorkbenchView from './views/ResourceWorkbenchView.vue'
 import SettingsView from './views/SettingsView.vue'
 import TagsView from './views/TagsView.vue'
 import WeekPaneView from './views/WeekPaneView.vue'
+import { pluginCanOpenWorkbench, pluginWorkbenchForRouteName } from './lib/pluginWorkbench'
+import { loadPlugins, plugins } from './stores/plugins'
 
 export const router = createRouter({
   history: createWebHashHistory(),
@@ -43,4 +45,13 @@ export const router = createRouter({
     { path: '/settings/:section?', name: 'settings', component: SettingsView },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
+})
+
+router.beforeEach(async (to) => {
+  const workspace = pluginWorkbenchForRouteName(String(to.name ?? ''))
+  if (!workspace) return true
+  await loadPlugins()
+  const plugin = plugins.items.find((item) => item.id === workspace.pluginId) ?? null
+  if (pluginCanOpenWorkbench(plugin)) return true
+  return { name: 'plugins' }
 })

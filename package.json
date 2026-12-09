@@ -23,7 +23,7 @@
     "create:plugin": "node plugin-sdk/create-wensu-plugin/bin.mjs",
     "sdk:test:mock": "node plugin-sdk/test/mock-smoke.mjs",
     "catalog:check": "node tools/check-catalog-freshness.mjs --repos ..",
-    "test:plugins": "node --experimental-strip-types tools/test-plugin-catalog.mjs",
+    "test:plugins": "node --experimental-strip-types tools/test-plugin-catalog.mjs && node --experimental-strip-types tools/test-plugin-workspace.mjs",
     "catalog:enrich": "node tools/enrich-catalog.mjs --catalog ../wensu-plugins/catalog.json --repos .."
   },
   "dependencies": {

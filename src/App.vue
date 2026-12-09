@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { Component } from 'vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { UnlistenFn } from '@tauri-apps/api/event'
 import { LogicalPosition } from '@tauri-apps/api/dpi'
@@ -51,6 +52,7 @@ import GroupFerryPaneView from './views/GroupFerryPaneView.vue'
 import ResourceWorkbenchView from './views/ResourceWorkbenchView.vue'
 import WeekPaneView from './views/WeekPaneView.vue'
 import * as api from './lib/api'
+import { pluginCanOpenWorkbench } from './lib/pluginWorkbench'
 import {
   chooseVault,
   library,
@@ -64,6 +66,7 @@ import { loadStudio } from './stores/studio'
 import { initProductionUpdates, loadProduction } from './stores/production'
 import { resolvedMode, setThemeMode } from './stores/appearance'
 import { denyPendingNoteConsent } from './stores/pluginConsent'
+import { loadPlugins, plugins } from './stores/plugins'
 
 const route = useRoute()
 const router = useRouter()
@@ -74,17 +77,29 @@ const SIDEBAR_MAX = 520
 const LAST_NOTE_KEY = 'yebian.shell.last-note-id'
 const viewportWidth = ref(window.innerWidth)
 
-const NAV_ITEMS = [
+type NavItem = {
+  id: string
+  label: string
+  to: string
+  icon: Component
+  key?: string
+  pluginId?: string
+}
+
+const NAV_ITEMS: NavItem[] = [
   { id: 'note', label: '笔记', to: '/note', icon: NotebookText, key: 'Ctrl 1' },
   { id: 'graph', label: '图谱', to: '/graph', icon: Network, key: 'Ctrl 2' },
   { id: 'tags', label: '标签', to: '/tags', icon: Tags, key: 'Ctrl 3' },
   { id: 'sources', label: '史料', to: '/sources', icon: Landmark, key: 'Ctrl 4' },
   { id: 'studio', label: '制作', to: '/studio', icon: Clapperboard, key: 'Ctrl 5' },
   { id: 'plugins', label: '插件', to: '/plugins', icon: Puzzle, key: 'Ctrl 6' },
-  { id: 'metrics', label: '资源', to: '/metrics', icon: Activity, key: 'Ctrl 7' },
-  { id: 'common', label: '常用', to: '/common', icon: Bookmark, key: 'Ctrl 8' },
-  { id: 'pack', label: '打包', to: '/pack', icon: Package, key: 'Ctrl 9' },
-] as const
+  { id: 'metrics', label: '资源', to: '/metrics', icon: Activity, key: 'Ctrl 7', pluginId: 'resourcepane.workbench' },
+  { id: 'common', label: '常用', to: '/common', icon: Bookmark, key: 'Ctrl 8', pluginId: 'commonpages.workbench' },
+  { id: 'pack', label: '打包', to: '/pack', icon: Package, key: 'Ctrl 9', pluginId: 'packrunner.workbench' },
+  { id: 'gitpane', label: 'GitPane', to: '/gitpane', icon: GitBranch, pluginId: 'gitpane.workbench' },
+  { id: 'weekpane', label: 'WeekPane', to: '/weekpane', icon: CalendarRange, pluginId: 'weekpane.workbench' },
+  { id: 'groupferry', label: '群渡', to: '/groupferry', icon: Send, pluginId: 'groupferry.pane' },
+]
 
 // LibrarySidebar owns `yebian.sidebar.collapsed` for folder collapse state.
 // The shell panel uses its own keys so the two states never overwrite each other.
@@ -159,6 +174,17 @@ const isWeekPane = computed(() => route.name === 'weekpane')
 const isGroupFerry = computed(() => route.name === 'groupferry')
 const isMetrics = computed(() => route.name === 'metrics')
 const isPack = computed(() => route.name === 'pack')
+
+function pluginOf(pluginId: string) {
+  return plugins.items.find((plugin) => plugin.id === pluginId) ?? null
+}
+
+function navItemAvailable(item: NavItem): boolean {
+  if (!item.pluginId) return true
+  return pluginCanOpenWorkbench(pluginOf(item.pluginId))
+}
+
+const visibleNavItems = computed(() => NAV_ITEMS.filter(navItemAvailable))
 // Re-creating the GitPane iframe is the only thing that still produced a
 // visible flash on re-entry. Mount it on first visit, then only hide it: the
 // plugin does no background polling and stops its clock while hidden.
@@ -616,8 +642,9 @@ function onKeydown(event: KeyboardEvent): void {
   }
   const number = Number(event.key)
   if (number >= 1 && number <= NAV_ITEMS.length) {
-    event.preventDefault()
     const item = NAV_ITEMS[number - 1]
+    if (!item || !navItemAvailable(item)) return
+    event.preventDefault()
     void go(item.id === 'note' ? noteLink.value : item.to)
   }
 }
@@ -840,6 +867,7 @@ async function drainPending(): Promise<void> {
 onMounted(async () => {
   initProductionUpdates()
   void loadProduction()
+  void loadPlugins()
   void refreshSyncFailure()
   syncStatusTimer = window.setInterval(() => void refreshSyncFailure(), 15_000)
   await loadLibrary()
@@ -1042,7 +1070,7 @@ onBeforeUnmount(() => {
       <nav class="shell-rail" aria-label="主导航">
         <div class="shell-rail-group">
           <button
-            v-for="item in NAV_ITEMS"
+            v-for="item in visibleNavItems"
             :key="item.id"
             type="button"
             class="shell-rail-item"
@@ -1052,40 +1080,7 @@ onBeforeUnmount(() => {
             @click="go(item.id === 'note' ? noteLink : item.to)"
           >
             <component :is="item.icon" :size="20" :stroke-width="1.7" />
-            <span class="shell-rail-tip">{{ item.label }}<kbd>{{ item.key }}</kbd></span>
-          </button>
-          <button
-            type="button"
-            class="shell-rail-item"
-            :class="{ 'is-active': activeNav === 'gitpane' }"
-            aria-label="GitPane"
-            :aria-current="activeNav === 'gitpane' ? 'page' : undefined"
-            @click="go('/gitpane')"
-          >
-            <GitBranch :size="20" :stroke-width="1.7" />
-            <span class="shell-rail-tip">GitPane</span>
-          </button>
-          <button
-            type="button"
-            class="shell-rail-item"
-            :class="{ 'is-active': activeNav === 'weekpane' }"
-            aria-label="WeekPane"
-            :aria-current="activeNav === 'weekpane' ? 'page' : undefined"
-            @click="go('/weekpane')"
-          >
-            <CalendarRange :size="20" :stroke-width="1.7" />
-            <span class="shell-rail-tip">WeekPane</span>
-          </button>
-          <button
-            type="button"
-            class="shell-rail-item"
-            :class="{ 'is-active': activeNav === 'groupferry' }"
-            aria-label="群渡"
-            :aria-current="activeNav === 'groupferry' ? 'page' : undefined"
-            @click="go('/groupferry')"
-          >
-            <Send :size="20" :stroke-width="1.7" />
-            <span class="shell-rail-tip">群渡</span>
+            <span class="shell-rail-tip">{{ item.label }}<kbd v-if="item.key">{{ item.key }}</kbd></span>
           </button>
         </div>
 
