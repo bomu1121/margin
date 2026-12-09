@@ -11,6 +11,10 @@
 
 ## 1. 当前状态
 
+- **群扫描上限与头像批次（2026-12-09，P453）**：执行端扫群原先固定两页、最多 24 个群，大群库会被静默截断；宿主只接收前 24 张头像，与扫描上限也不一致。现在扫描连续两页没有新群才停，上限改为 120 群 / 14 页 / 150 秒，预算低于宿主 3 分钟超时，超时也会先回报已确认的群；重复预览行记录 `groups.duplicate_preview` 而不是静默丢弃。宿主头像上报上限同步改为 120，面板按 40 个一组分批取头像。
+  - **验证**：执行端 unittest **31/31**（新增 7 个扫描预算用例）；插件 `npm run verify` 通过（typecheck、6 组同步路由 + 7 组头像分批单测、SDK check、build）；宿主 `cargo check --lib --no-default-features` 通过。
+  - **边界**：新的翻页与预算只在合成/单测层面验证，没有在真实微信里用几十个群的列表跑过一轮。
+
 - **群渡群头像链路（2026-12-09，P452）**：群列表此前只有首字头像。现在执行端在 `list_groups()` 打开每个候选群后，按会话分隔线与 DPI 裁聊天头部头像，灰度均值/标准差过滤空白与纯文字区域，编码成 72×72 PNG 随 `groups/report` 上报；宿主按群名解析 `target_groups.id`，用群 id 落盘为 96×96 JPEG（质量 86，2MB 上限），删除群时同步清理头像文件，`group_public()` 只返回 `has_avatar`，面板通过 `avatarsData` 一次批量取回并用 `avatar_updated_at` 版本缓存拼成 data URL。群页面和发送页共用 `groupsWithAvatars()`，头像失败只回退首字，不影响群名同步。
   - **验证**：执行端 unittest **24/24**（新增 6 个头像裁切/编码/上报用例）；宿主 `cargo check --lib --no-default-features` 通过，`group_avatar_is_stored_and_served_by_id` **1/1**；插件 `npm run verify` 通过（typecheck + 6 组同步路由单测 + SDK + build）。
   - **边界**：头像裁切坐标只用合成图验证，尚未在真实微信 4.2.1 群头部复核；远端服务器 runner 仍是旧版本，需要更新后再做真机验收。

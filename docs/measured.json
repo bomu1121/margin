@@ -7086,5 +7086,20 @@
       "the header crop box was validated with synthetic images only; a real WeChat 4.2.1 group header was not checked",
       "the remote runner still runs an older build, so live avatar acceptance waits for an update"
     ]
+  },
+  "groupferryScanBudget20261209": {
+    "date": "2026-12-09",
+    "entry": "groupferry runner visual_adapter.list_groups + margin/src-tauri/src/groupferry/http.rs + pane avatar batching",
+    "problem": "the scan was hard-coded to two pages / 24 groups and the host accepted only 24 avatars, so larger group lists were truncated without notice; the panel also fetched every avatar in one response",
+    "implementation": "the scan pages until two consecutive pages add nothing, capped at 120 groups, 14 pages or a 150-second budget that stays under the host's 180-second timeout; duplicate preview rows are logged; the host avatar cap matches at 120 and the panel requests avatars in batches of 40",
+    "verification": {
+      "runnerTests": "runner unittest 31/31 (7 new scan-budget cases)",
+      "plugin": "npm run verify passed (typecheck, 6 sync-routing cases, 7 avatar-batching cases, SDK check, build)",
+      "check": "cargo check --lib --no-default-features passed with pre-existing warnings only"
+    },
+    "limits": [
+      "paging and the time budget were validated by unit tests only; a real WeChat list with dozens of groups was not scanned",
+      "rows sharing an identical preview are still opened at most once"
+    ]
   }
 }
