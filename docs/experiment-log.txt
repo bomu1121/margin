@@ -7234,3 +7234,9 @@ pm run install:local，宿主 iframe 改为 http://127.0.0.1:58717/groupferry.pa
 - **实现**：`visual_adapter` 新增弹窗规则表与 `dismiss_blocking_popup()`，在打开群、准备聊天、发送文字/图片、窗口 OCR、登录探测前调用。只点击白名单按钮（知道了/我知道了/确定/好的/关闭，或进入微信/重新登录），从不点「退出登录」；按钮须位于提示下方、距离受限，OCR 拆开的提示行不会被当成按钮；仅窗口中央且无按钮时回退 Esc。`login_probe()` 点「进入微信」后重试，识别不到按钮则返回明确失败。
 - **验证**：执行端 unittest **18/18**（新增 8 例）；插件 `npm run verify` 通过（JS 337.63kB / gzip 101.40kB，CSS 191.86kB / gzip 30.11kB）。插件仓库提交 `cf37efb`、`71490ee`，已推送。
 - **边界**：真实微信弹窗本轮未点击，测试是合成 OCR 坐标；远端服务器仍是 P448 runner，需更新到 `71490ee` 后复核真实弹窗。插件「从微信同步」端到端与真实扫码仍未做。
+2026-12-09 — P450 群渡群同步入口修正
+
+- **问题**：面板「从微信同步」只认远端中继 `relay.agent_online`。本机 `-Mode live` 执行端在线时按钮被禁用；远端处于演练模式时按钮却可点，点击后不会扫描。
+- **实现**：新增 `resolveSyncAvailability()`。远端中继必须 `agent_mode=live`；否则本机 `online_live_agents > 0` 也可同步；禁用时提示真实原因（启动本机真实执行端或配置中继）。新增 `npm run test:unit`，已并入 `npm run verify`。
+- **验证**：6 组路由单测通过；`npm run verify` 通过（JS 338.19kB / gzip 101.53kB，CSS 191.86kB / gzip 30.11kB）。插件仓库提交 `15b4d96`、`26e867a`，已推送。
+- **边界**：未在真实宿主点击「从微信同步」；端到端仍待本机 live runner 或远端更新后验证。

@@ -7040,5 +7040,20 @@
       "the remote server still runs the P448 runner and must be updated to 71490ee before live verification",
       "plugin button end-to-end group sync and real QR scanning remain unverified"
     ]
+  },
+  "groupferrySyncGate20261209": {
+    "date": "2026-12-09",
+    "entry": "groupferry/src/lib/syncAvailability.ts + src/pages/GroupsPage.tsx",
+    "problem": "从微信同步 was gated only on the remote relay agent: a local live runner online left the button disabled, while a remote simulated agent enabled it",
+    "implementation": "resolveSyncAvailability() requires a remote relay agent with agent_mode=live; otherwise a local runner with online_live_agents>0 is accepted; the disabled hint shows the real reason; npm run test:unit is part of verify",
+    "verification": {
+      "unit": "6/6 sync-routing cases (remote live, remote simulated, local live, simulated relay with local runner, no runner, negative count)",
+      "pluginVerify": "npm run verify passed; JS 338.19 kB / gzip 101.53 kB, CSS 191.86 kB / gzip 30.11 kB",
+      "commits": "groupferry 15b4d96 (pane/test) and 26e867a (docs), pushed to main"
+    },
+    "limits": [
+      "the button was not clicked in a real host",
+      "end-to-end sync still needs a local live runner or an updated remote runner"
+    ]
   }
 }
