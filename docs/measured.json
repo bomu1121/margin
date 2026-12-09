@@ -7116,5 +7116,20 @@
       "the signing key wensu-plugins-2026 is not on this machine, so the online index was not rebuilt or re-signed",
       "categories and publish dates stay invisible in the shipped app until the index is refreshed"
     ]
+  },
+  "pluginSigningRotation20261209": {
+    "date": "2026-12-09",
+    "entry": "margin/src-tauri/src/plugin_signing.rs + tools/enrich-catalog.mjs + wensu-plugins/catalog.json",
+    "problem": "the wensu-plugins-2026 private key lived on another machine, so the signed market index could not be refreshed and stayed at old versions with no categories",
+    "implementation": "added the wensu-plugins-2027 key and trusted both key ids in the host ring; enrich-catalog merges only display fields into the published catalog so every release block stays byte-identical and old packages keep verifying under 2026",
+    "verification": {
+      "rustTests": "plugin_signing 7/7 (added key-ring order and 32-byte public key guard)",
+      "liveCatalog": "raw.githubusercontent.com and cdn.jsdelivr.net serve identical bytes that verify with wensu-plugins-2027; jsDelivr purged and both report generatedAt 2026-12-09T14:58:09.304Z",
+      "oldRelease": "commonpages 0.2.0 zip still verifies against its published signature using the 2026 public key"
+    },
+    "limits": [
+      "builds that only trust wensu-plugins-2026 reject the new index and need the rebuilt host",
+      "commonpages 0.4.0 and groupferry 0.3.0 have no GitHub Release yet, so the market versions still lag"
+    ]
   }
 }

@@ -7268,3 +7268,10 @@ pm run install:local，宿主 iframe 改为 http://127.0.0.1:58717/groupferry.pa
 - **实现**：五个仓库新增 catalog.meta.json（摘要、分类、关键词，内容取自现有清单与已实现功能）；市场详情新增「更新时间」与「分类 / 关键词」，日期缺失或非法显示“未声明”；新增 tools/check-catalog-freshness.mjs（npm run catalog:check），只读对比线上索引与本地 plugin.json、dist/registry.json。
 - **验证**：build-catalog 预览索引四个插件都带分类；npm run build 通过（main 947.67kB / gzip 306.90kB，CSS 492.50kB / gzip 75.65kB）；catalog:check 报告 5/5 插件漂移（commonpages 0.4.0 vs 市场 0.2.0、groupferry 0.3.0 vs 0.1.0、weekpane registry 0.2.0 vs 清单 0.2.1、线上索引无分类）。
 - **边界**：没有私钥（D:\Develop\wensu-keys 不存在），本轮不能重签和刷新线上索引；分类与更新时间要等索引重建后在应用里可见。
+
+2026-12-09 — P455 索引签名密钥轮换
+
+- **问题**：wensu-plugins-2026 私钥生成在公司机器，本机只有公钥，索引无法重签，市场元数据改不了、版本也发不出去。
+- **实现**：新增 wensu-plugins-2027（私钥 D:\Develop\wensu-keys，不入库）；宿主 PRODUCTION_KEYS 同时信任 2027/2026，新索引用 2027 签、历史 release 仍用 2026 验；新增 tools/enrich-catalog.mjs，以已发布索引为基线只合并摘要/描述/分类/关键词，release 块逐字节不变。
+- **验证**：plugin_signing 7/7；raw 与 jsDelivr 拉回的 catalog.json 字节一致并用 2027 验签通过，jsDelivr 已 purge；用 2026 公钥复核 commonpages 0.2.0 的 release 签名仍有效。
+- **边界**：只信任 2026 的旧构建会拒绝新索引；commonpages 0.4.0 与 groupferry 0.3.0 还没有 GitHub Release（本机无 gh），市场版本号仍落后。
