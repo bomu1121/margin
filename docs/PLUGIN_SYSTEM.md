@@ -704,3 +704,10 @@ SSH 发布（0.2.0，P439）继续沿用同一套窄边界：
 - **换行保护**：`wensu-plugins` 新增 `.gitattributes`，把 `catalog.json` / `catalog.json.sig` 标为 `-text`，避免 `core.autocrlf` 在检出时改写字节导致索引验签失败。
 - **验证**：release 签名 2/2、索引签名 1/1 通过；raw 与 jsDelivr 的 `catalog.json` / `.sig` 与本地字节一致；`catalog:check` 显示 5 个插件版本一致（weekpane 只是本地 `dist/registry.json` 旧产物为 0.2.0）。真实 dev：市场显示「可更新 v0.4.0」、更新时间 2026-12-09、发布签名 `wensu-plugins-2027（已验证）`；点击更新后 0.2.0 → 0.4.0 安装成功，`favicon:read` 触发一次授权，固定页数据保留。
 - **边界**：`advance-catalog` 假设本地 `dist/registry.json` 与 Release 资产一致，需要发布后复核下载哈希（本轮已复核）；CI 自动签名仍未接。
+
+## 39. 旧 Release 回填更新源（2026-12-09，P458）
+
+- **问题**：GitPane / ResourcePane 的 `v0.2.0` Release 原先没有 `registry.json`，稳定地址 `releases/latest/download/registry.json` 返回 404，插件页因此把两个已是最新的插件显示为「更新源不可用」。
+- **修复**：通过 GitHub API 给这两个已发布 Release 补传 `registry.json`，内容使用线上 catalog 中对应的版本、ZIP 地址和 SHA256；不新建版本，也不改签名索引。
+- **验证**：`curl`、PowerShell 与宿主同款 `reqwest 0.12`（系统代理、`no_proxy`、显式 `127.0.0.1:7897` 三种路径）均返回 200 且正文正确；真实 dev 调用 `plugins_check_updates` 返回 5 条、无 `error`；插件页点击「检查更新」显示「检查完成：5 个插件已是最新。」，GitPane 与 ResourcePane 详情均为「更新源 github.com · 已是最新 v0.2.0」。
+- **边界**：GitHub Release 资产刚上传时可能有传播延迟；本次只补资产并验 dev WebView2，未重打安装包，也未改宿主代码。
