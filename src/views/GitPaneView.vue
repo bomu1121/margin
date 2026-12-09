@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Puzzle } from 'lucide-vue-next'
 
@@ -8,6 +8,8 @@ import PluginPanelHost from '../components/PluginPanelHost.vue'
 import { loadPlugins, plugins } from '../stores/plugins'
 
 const router = useRouter()
+const painted = ref(false)
+let paintFallback = 0
 
 const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true })
 
@@ -46,9 +48,32 @@ const blocked = computed(() => {
   return null
 })
 
+const hostReady = computed(() => Boolean(plugin.value && panel.value && !blocked.value))
+
+watch(
+  hostReady,
+  (ready) => {
+    window.clearTimeout(paintFallback)
+    if (!ready || painted.value) return
+    paintFallback = window.setTimeout(() => {
+      painted.value = true
+    }, 12_000)
+  },
+  { immediate: true },
+)
+
 onMounted(() => {
   void loadPlugins()
 })
+
+onBeforeUnmount(() => {
+  window.clearTimeout(paintFallback)
+})
+
+function markPainted(): void {
+  window.clearTimeout(paintFallback)
+  painted.value = true
+}
 
 function manage(): void {
   void router.push('/plugins')
@@ -70,14 +95,17 @@ function close(): void {
       <button type="button" @click="manage">打开插件管理</button>
     </div>
 
-    <PluginPanelHost
-      v-else-if="plugin && panel"
-      embedded
-      :plugin="plugin"
-      :panel="panel"
-      :params="{}"
-      :active="props.active"
-      @close="close"
-    />
+    <template v-else-if="plugin && panel">
+      <PluginPanelHost
+        embedded
+        :plugin="plugin"
+        :panel="panel"
+        :params="{}"
+        :active="props.active"
+        @close="close"
+        @painted="markPainted"
+      />
+      <GitPaneBoot v-if="!painted" overlay />
+    </template>
   </section>
 </template>

@@ -26,8 +26,10 @@ import {
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
+  Package,
   Puzzle,
   Search,
+  Send,
   Settings,
   Square,
   StickyNote,
@@ -39,9 +41,14 @@ import { useRoute, useRouter } from 'vue-router'
 import CommandPalette from './components/CommandPalette.vue'
 import BrandMark from './components/BrandMark.vue'
 import LibrarySidebar from './components/LibrarySidebar.vue'
+import PluginConsent from './components/PluginConsent.vue'
 import ProductionSidebar from './components/production/ProductionSidebar.vue'
 import SyncStatusPopover from './components/SyncStatusPopover.vue'
+import CommonPagesPaneView from './views/CommonPagesPaneView.vue'
+import PackPaneView from './views/PackPaneView.vue'
 import GitPaneView from './views/GitPaneView.vue'
+import GroupFerryPaneView from './views/GroupFerryPaneView.vue'
+import ResourceWorkbenchView from './views/ResourceWorkbenchView.vue'
 import WeekPaneView from './views/WeekPaneView.vue'
 import * as api from './lib/api'
 import {
@@ -56,6 +63,7 @@ import {
 import { loadStudio } from './stores/studio'
 import { initProductionUpdates, loadProduction } from './stores/production'
 import { resolvedMode, setThemeMode } from './stores/appearance'
+import { denyPendingNoteConsent } from './stores/pluginConsent'
 
 const route = useRoute()
 const router = useRouter()
@@ -75,6 +83,7 @@ const NAV_ITEMS = [
   { id: 'plugins', label: '插件', to: '/plugins', icon: Puzzle, key: 'Ctrl 6' },
   { id: 'metrics', label: '资源', to: '/metrics', icon: Activity, key: 'Ctrl 7' },
   { id: 'common', label: '常用', to: '/common', icon: Bookmark, key: 'Ctrl 8' },
+  { id: 'pack', label: '打包', to: '/pack', icon: Package, key: 'Ctrl 9' },
 ] as const
 
 // LibrarySidebar owns `yebian.sidebar.collapsed` for folder collapse state.
@@ -147,6 +156,9 @@ const isSettings = computed(() => route.name === 'settings')
 const isPlugins = computed(() => route.name === 'plugins')
 const isGitPane = computed(() => route.name === 'gitpane')
 const isWeekPane = computed(() => route.name === 'weekpane')
+const isGroupFerry = computed(() => route.name === 'groupferry')
+const isMetrics = computed(() => route.name === 'metrics')
+const isPack = computed(() => route.name === 'pack')
 // Re-creating the GitPane iframe is the only thing that still produced a
 // visible flash on re-entry. Mount it on first visit, then only hide it: the
 // plugin does no background polling and stops its clock while hidden.
@@ -158,16 +170,58 @@ const weekpaneMounted = ref(isWeekPane.value)
 watch(isWeekPane, (on) => {
   if (on) weekpaneMounted.value = true
 })
+const groupFerryMounted = ref(isGroupFerry.value)
+watch(isGroupFerry, (on) => {
+  if (on) groupFerryMounted.value = true
+})
+const commonpagesMounted = ref(isCommon.value)
+watch(isCommon, (on) => {
+  if (on) commonpagesMounted.value = true
+})
+const metricsMounted = ref(isMetrics.value)
+watch(isMetrics, (on) => {
+  if (on) metricsMounted.value = true
+})
+const packMounted = ref(isPack.value)
+watch(isPack, (on) => {
+  if (on) packMounted.value = true
+})
 const hasSidebar = computed(() => isNote.value || isStudio.value)
+// The library tree is expensive to mount: the virtual window patches over a
+// thousand nodes in its first frame and then scrolls to the active note. Keep
+// it alive once visited so returning from a plugin route is a visibility
+// change, not a rebuild.
+const librarySidebarMounted = ref(isNote.value)
+watch(isNote, (on) => {
+  if (on) librarySidebarMounted.value = true
+})
+const sidebarMounted = computed(() => librarySidebarMounted.value || isStudio.value)
+const routeMotionOff = ref(false)
+let routeMotionFrame = 0
+watch(
+  () => route.fullPath,
+  () => {
+    routeMotionOff.value = true
+    window.cancelAnimationFrame(routeMotionFrame)
+    routeMotionFrame = window.requestAnimationFrame(() => {
+      routeMotionFrame = window.requestAnimationFrame(() => {
+        routeMotionOff.value = false
+      })
+    })
+  },
+  { flush: 'sync' },
+)
 const activeNav = computed(() => {
   if (isNote.value) return 'note'
   if (isCommon.value) return 'common'
+  if (isPack.value) return 'pack'
   if (isGraph.value) return 'graph'
   if (route.name === 'tags') return 'tags'
   if (route.name === 'sources' || route.name === 'source' || route.name === 'source-queue') return 'sources'
   if (isStudio.value || isRun.value) return 'studio'
   if (isGitPane.value) return 'gitpane'
   if (isWeekPane.value) return 'weekpane'
+  if (isGroupFerry.value) return 'groupferry'
   if (isPlugins.value) return 'plugins'
   if (route.name === 'metrics') return 'metrics'
   return ''
@@ -177,8 +231,12 @@ const crumb = computed(() =>
     ? 'GitPane'
     : isWeekPane.value
       ? 'WeekPane'
+    : isGroupFerry.value
+      ? '群渡'
     : isCommon.value
       ? '常用'
+    : isPack.value
+      ? '打包'
     : route.name === 'settings'
     ? '设置'
     : isPlugins.value
@@ -820,6 +878,8 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  denyPendingNoteConsent()
+  window.cancelAnimationFrame(routeMotionFrame)
   window.removeEventListener('pointermove', onSidebarMove)
   window.removeEventListener('pointercancel', onSidebarUp)
   document.body.classList.remove('is-resizing-panel')
@@ -842,6 +902,7 @@ onBeforeUnmount(() => {
     :class="{
       'is-sidebar-collapsed': sidebarCollapsed,
       'no-sidebar': !hasSidebar,
+      'is-route-switching': routeMotionOff,
       'is-narrow': isNarrow,
       'is-rail-open': railOpen,
     }"
@@ -1015,6 +1076,17 @@ onBeforeUnmount(() => {
             <CalendarRange :size="20" :stroke-width="1.7" />
             <span class="shell-rail-tip">WeekPane</span>
           </button>
+          <button
+            type="button"
+            class="shell-rail-item"
+            :class="{ 'is-active': activeNav === 'groupferry' }"
+            aria-label="群渡"
+            :aria-current="activeNav === 'groupferry' ? 'page' : undefined"
+            @click="go('/groupferry')"
+          >
+            <Send :size="20" :stroke-width="1.7" />
+            <span class="shell-rail-tip">群渡</span>
+          </button>
         </div>
 
         <div class="shell-rail-fill" />
@@ -1109,10 +1181,16 @@ onBeforeUnmount(() => {
         </div>
       </nav>
 
-      <aside v-if="hasSidebar" class="shell-sidebar" aria-label="侧栏内容">
+      <aside v-if="sidebarMounted" class="shell-sidebar" aria-label="侧栏内容">
         <div class="shell-sidebar-inner">
           <ProductionSidebar v-if="isStudio" />
-          <LibrarySidebar v-else :notes="library.notes" :active-id="currentId" />
+          <LibrarySidebar
+            v-if="librarySidebarMounted"
+            v-show="!isStudio"
+            :notes="library.notes"
+            :active-id="currentId"
+            :active="isNote"
+          />
         </div>
       </aside>
 
@@ -1139,7 +1217,7 @@ onBeforeUnmount(() => {
         <div class="shell-main-frame">
           <div v-if="library.error" class="shell-view-error">{{ library.error }}</div>
           <div class="shell-view">
-            <router-view v-if="!isGitPane && !isWeekPane" />
+            <router-view v-if="!isGitPane && !isWeekPane && !isGroupFerry && !isCommon && !isMetrics && !isPack" />
           </div>
           <GitPaneView
             v-if="gitpaneMounted"
@@ -1153,8 +1231,32 @@ onBeforeUnmount(() => {
             class="shell-weekpane-layer"
             :active="isWeekPane"
           />
+          <GroupFerryPaneView
+            v-if="groupFerryMounted"
+            v-show="isGroupFerry"
+            class="shell-groupferry-layer"
+            :active="isGroupFerry"
+          />
+          <CommonPagesPaneView
+            v-if="commonpagesMounted"
+            v-show="isCommon"
+            class="shell-commonpages-layer"
+            :active="isCommon"
+          />
+          <ResourceWorkbenchView
+            v-if="metricsMounted"
+            v-show="isMetrics"
+            class="shell-metrics-layer"
+            :active="isMetrics"
+          />
+          <PackPaneView
+            v-if="packMounted"
+            v-show="isPack"
+            class="shell-pack-layer"
+            :active="isPack"
+          />
           <div
-            v-if="!library.loading && !library.vault && !isSettings && !isPlugins && !isGitPane && !isWeekPane && !isCommon"
+            v-if="!library.loading && !library.vault && !isSettings && !isPlugins && !isGitPane && !isWeekPane && !isGroupFerry && !isCommon && !isMetrics && !isPack"
             class="shell-welcome"
           >
             <div class="shell-welcome-card">
@@ -1184,5 +1286,6 @@ onBeforeUnmount(() => {
       @command="runShellCommand"
       @open-note="openPaletteNote"
     />
+    <PluginConsent />
   </div>
 </template>

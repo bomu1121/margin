@@ -216,11 +216,17 @@ function measure(frame: HTMLIFrameElement): void {
     const height = Math.max(80, Math.min(4000, Math.ceil(doc.documentElement.scrollHeight)))
     const width = Math.max(doc.documentElement.scrollWidth, doc.body?.scrollWidth || 0)
     const clientWidth = doc.documentElement.clientWidth
-    frame.style.height = `${height}px`
-    frame.dataset.ybVisualHeight = String(height)
-    frame.dataset.ybVisualOverflow = width > clientWidth + 1 ? '1' : '0'
-    frame.dataset.ybVisualWidth = `${width}/${clientWidth}`
-    if (height >= 4000) frame.dataset.ybVisualClipped = '1'
+    if (frame.dataset.ybVisualHeight !== String(height)) {
+      frame.style.height = `${height}px`
+      frame.dataset.ybVisualHeight = String(height)
+    }
+    const overflow = width > clientWidth + 1 ? '1' : '0'
+    if (frame.dataset.ybVisualOverflow !== overflow) frame.dataset.ybVisualOverflow = overflow
+    const size = `${width}/${clientWidth}`
+    if (frame.dataset.ybVisualWidth !== size) frame.dataset.ybVisualWidth = size
+    if (height >= 4000 && frame.dataset.ybVisualClipped !== '1') {
+      frame.dataset.ybVisualClipped = '1'
+    }
   } catch {
     // A lazy/remote frame is not measurable; the next scan retries it.
   }
@@ -228,26 +234,52 @@ function measure(frame: HTMLIFrameElement): void {
 
 function installBridge(): void {
   if (typeof window === 'undefined') return
-  const observers = new WeakMap<HTMLIFrameElement, ResizeObserver>()
-  const observe = (frame: HTMLIFrameElement): void => {
+  const observers = new Map<HTMLIFrameElement, { observer: ResizeObserver; doc: Document }>()
+  const pending = new Set<HTMLIFrameElement>()
+  let measureFrame = 0
+  const scheduleMeasure = (frame: HTMLIFrameElement): void => {
+    pending.add(frame)
+    if (measureFrame) return
+    measureFrame = requestAnimationFrame(() => {
+      measureFrame = 0
+      for (const current of pending) {
+        pending.delete(current)
+        if (!current.isConnected) {
+          observers.get(current)?.observer.disconnect()
+          observers.delete(current)
+          continue
+        }
+        measure(current)
+      }
+    })
+  }
+  const observe = (frame: HTMLIFrameElement, force = false): void => {
     measure(frame)
     try {
       const doc = frame.contentDocument
       if (!doc?.documentElement || !doc.body) return
-      observers.get(frame)?.disconnect()
-      const observer = new ResizeObserver(() => measure(frame))
+      const current = observers.get(frame)
+      if (!force && current?.doc === doc) return
+      current?.observer.disconnect()
+      const observer = new ResizeObserver(() => scheduleMeasure(frame))
       observer.observe(doc.documentElement)
       observer.observe(doc.body)
-      observers.set(frame, observer)
+      observers.set(frame, { observer, doc })
     } catch {
       // The frame can still be loading; its load event will retry.
     }
   }
   const scan = (): void => {
+    for (const [frame, current] of observers) {
+      if (frame.isConnected) continue
+      current.observer.disconnect()
+      observers.delete(frame)
+      pending.delete(frame)
+    }
     document.querySelectorAll<HTMLIFrameElement>('iframe[data-yb-visual]').forEach((frame) => {
       if (frame.dataset.ybVisualBound !== '1') {
         frame.dataset.ybVisualBound = '1'
-        frame.addEventListener('load', () => observe(frame), { once: true })
+        frame.addEventListener('load', () => observe(frame, true))
       }
       observe(frame)
     })

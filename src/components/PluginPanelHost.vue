@@ -19,9 +19,9 @@ import {
 import type { MapContext, PluginInfo, PluginPanel } from '../types'
 
 // Re-entering /gitpane remounts this host. Remembering the resolved loopback
-// URL lets the iframe start in the same frame as the route. The plugin's own
-// document paints its first screen; the host must not cover it with a generic
-// fake skeleton.
+// URL lets the iframe start in the same frame as the route. The workbench views
+// keep their matching skeleton on top until the plugin reports a data-backed
+// first paint, so a cold start never shows a blank/black iframe in between.
 const WORKBENCH_SRC = new Map<string, string>()
 
 const props = withDefaults(
@@ -36,7 +36,11 @@ const props = withDefaults(
   { active: true },
 )
 
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{
+  close: []
+  painted: []
+  'fixed-state': [state: { url: string; fixed: boolean }]
+}>()
 
 const values = reactive<Record<string, string | number | boolean>>({})
 for (const [key, value] of Object.entries(props.plugin.settingsValues || {})) {
@@ -107,8 +111,15 @@ const saveError = ref('')
 const lastAi = ref<MapContext | null>(null)
 const personMode = ref(false)
 const frame = ref<HTMLIFrameElement | null>(null)
+const recoveryNotice = ref('')
+const recoveryStuck = ref(false)
 let loadTimer = 0
+let paintTimer = 0
+let frameAlive = false
+let recoveryAttempts = 0
 let metricSession: PanelMetricSession | null = null
+const LOAD_TIMEOUT_MS = 25_000
+const HANDOFF_TIMEOUT_MS = 12_000
 
 function beginMetricSession(): void {
   if (metricSession) return
@@ -168,6 +179,8 @@ function postToWorkbench(message: Record<string, unknown>): void {
   if (!target) return
   target.postMessage(message, workbenchOrigin() || '*')
 }
+
+defineExpose({ post: postToWorkbench })
 
 const WORKBENCH_THEME_VARS = [
   '--blue',
@@ -230,6 +243,8 @@ function postWorkbenchActive(): void {
 interface PaneRpcRun {
   prefix: string
   runId: string
+  method: string
+  startedAt: number
   controller: AbortController
   timer: number
   capability: PanelCapability
@@ -237,6 +252,27 @@ interface PaneRpcRun {
 
 const paneRpcRuns = new Map<string, PaneRpcRun>()
 const PANE_RPC_TIMEOUT_MS = 120_000
+
+function recordPaneAudit(
+  capability: string,
+  method: string,
+  startedAt: number,
+  ok: boolean,
+  error = '',
+): void {
+  void api
+    .pluginAuditRecord({
+      pluginId: props.plugin.id,
+      capability,
+      method,
+      durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+      ok,
+      error,
+    })
+    .catch(() => {
+      // Auditing is diagnostic only; it must never fail the plugin call.
+    })
+}
 
 function settlePaneRpc(id: string): PaneRpcRun | undefined {
   const run = paneRpcRuns.get(id)
@@ -249,6 +285,7 @@ function settlePaneRpc(id: string): PaneRpcRun | undefined {
 function cancelPaneRpc(id: string, message = '已取消'): void {
   const run = settlePaneRpc(id)
   if (!run) return
+  recordPaneAudit(run.capability.id, run.method, run.startedAt, false, message)
   run.controller.abort()
   try {
     void run.capability.cancel?.(run.runId)
@@ -266,12 +303,15 @@ async function runPaneCapability(
   method: string,
   data: { params?: unknown },
 ): Promise<void> {
+  const startedAt = performance.now()
   if (!props.plugin.enabled) {
+    recordPaneAudit(capability.id, method, startedAt, false, '插件未启用')
     postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: false, error: '插件未启用' })
     return
   }
   const missing = missingCapabilityPermissions(capability, props.plugin.grantedPermissions)
   if (missing.length) {
+    recordPaneAudit(capability.id, method, startedAt, false, `缺少权限：${missing.join('、')}`)
     postToWorkbench({
       type: `${prefix}:rpc-result`,
       id,
@@ -281,6 +321,13 @@ async function runPaneCapability(
     return
   }
   if (!capability.methods.includes(method)) {
+    recordPaneAudit(
+      capability.id,
+      method,
+      startedAt,
+      false,
+      `能力 ${capability.id} 不支持方法：${method}`,
+    )
     postToWorkbench({
       type: `${prefix}:rpc-result`,
       id,
@@ -294,6 +341,7 @@ async function runPaneCapability(
       ? (data.params as Record<string, unknown>)
       : {}
   if (paneRpcRuns.has(id)) {
+    recordPaneAudit(capability.id, method, startedAt, false, '重复的调用 id')
     postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: false, error: '重复的调用 id' })
     return
   }
@@ -317,16 +365,19 @@ async function runPaneCapability(
       })
     },
   }
-  paneRpcRuns.set(id, { prefix, runId, controller, timer, capability })
+  paneRpcRuns.set(id, { prefix, runId, method, startedAt, controller, timer, capability })
   try {
     const result = await capability.invoke(method, params, context)
     if (!paneRpcRuns.has(id)) return
     settlePaneRpc(id)
+    recordPaneAudit(capability.id, method, startedAt, true)
     postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: true, result })
   } catch (cause) {
     if (!paneRpcRuns.has(id)) return
     settlePaneRpc(id)
-    postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: false, error: api.errorText(cause) })
+    const error = api.errorText(cause)
+    recordPaneAudit(capability.id, method, startedAt, false, error)
+    postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: false, error })
   }
 }
 
@@ -342,11 +393,20 @@ async function handleWorkbenchMessage(event: MessageEvent): Promise<void> {
         capability?: string
         params?: unknown
         url?: string
+        title?: string
+        fixed?: boolean
         key?: string
         value?: string
       }
     | undefined
   if (!data || typeof data.type !== 'string') return
+  if (data.type === 'host:fixed-page-state') {
+    emit('fixed-state', {
+      url: typeof data.url === 'string' ? data.url.slice(0, 2048) : '',
+      fixed: data.fixed === true,
+    })
+    return
+  }
   if (data.type === 'host:storage-get' || data.type === 'host:storage-set') {
     const id = typeof data.id === 'string' && data.id.length <= 128 ? data.id : ''
     const reply = (ok: boolean, error = '', value: string | null = null) => {
@@ -393,7 +453,11 @@ async function handleWorkbenchMessage(event: MessageEvent): Promise<void> {
       return
     }
     try {
-      requestPluginBrowserOpen(data.url)
+      requestPluginBrowserOpen(
+        data.url,
+        data.fixed === true,
+        typeof data.title === 'string' ? data.title : '',
+      )
       reply(true)
       if (!props.embedded) emit('close')
     } catch (cause) {
@@ -401,8 +465,35 @@ async function handleWorkbenchMessage(event: MessageEvent): Promise<void> {
     }
     return
   }
+  if (data.type === 'host:favicon-get') {
+    const id = typeof data.id === 'string' && data.id.length <= 128 ? data.id : ''
+    const reply = (ok: boolean, error = '', value: string | null = null) => {
+      if (id) postToWorkbench({ type: 'host:favicon-result', id, ok, error, value })
+    }
+    if (!props.plugin.enabled) {
+      reply(false, '插件未启用')
+      return
+    }
+    if (!props.plugin.grantedPermissions.includes('favicon:read')) {
+      reply(false, '缺少权限：favicon:read')
+      return
+    }
+    const url = typeof data.url === 'string' ? data.url.trim() : ''
+    if (!url || url.length > 2048) {
+      reply(false, '网址必须是 1–2048 个字符')
+      return
+    }
+    try {
+      const value = await api.pluginFavicon(props.plugin.id, url)
+      reply(true, '', value)
+    } catch (cause) {
+      reply(false, api.errorText(cause))
+    }
+    return
+  }
   if (!isWorkbench.value) return
   const prefix = workbenchPrefix.value
+  if (data.type.startsWith(`${prefix}:`)) markFrameAlive()
   if (data.type === `${prefix}:ready`) {
     postWorkbenchTheme()
     postWorkbenchActive()
@@ -410,6 +501,7 @@ async function handleWorkbenchMessage(event: MessageEvent): Promise<void> {
   }
   if (data.type === `${prefix}:painted`) {
     markPanelMetricLoaded(metricSession)
+    emit('painted')
     return
   }
   if (data.type === `${prefix}:close`) {
@@ -429,11 +521,14 @@ async function handleWorkbenchMessage(event: MessageEvent): Promise<void> {
     const declared = props.panel.capabilities || []
     const capability = getCapability(data.capability)
     if (!capability || !declared.includes(capability.id)) {
+      const requested = typeof data.capability === 'string' ? data.capability.trim().slice(0, 64) : ''
+      const error = `不支持的能力：${requested || '未声明'}`
+      recordPaneAudit(requested || '未声明', method, performance.now(), false, error)
       postToWorkbench({
         type: `${prefix}:rpc-result`,
         id,
         ok: false,
-        error: `不支持的能力：${String(data.capability ?? "") || "未声明"}`,
+        error,
       })
       return
     }
@@ -526,17 +621,85 @@ async function handleWorkbenchMessage(event: MessageEvent): Promise<void> {
   }
 }
 
+function clearRecoveryTimers(): void {
+  window.clearTimeout(loadTimer)
+  window.clearTimeout(paintTimer)
+}
+
+function resetRecovery(): void {
+  clearRecoveryTimers()
+  frameAlive = false
+  recoveryAttempts = 0
+  recoveryNotice.value = ''
+  recoveryStuck.value = false
+}
+
+function markFrameAlive(): void {
+  frameAlive = true
+  window.clearTimeout(paintTimer)
+  recoveryAttempts = 0
+  recoveryNotice.value = ''
+  recoveryStuck.value = false
+}
+
+function restartFrame(): void {
+  if (!src.value) {
+    apply()
+    return
+  }
+  frameAlive = false
+  loading.value = true
+  startLoadTimer()
+  frameKey.value += 1
+}
+
+function recoverWorkbench(reason: 'timeout' | 'load-error' | 'unpainted'): void {
+  window.clearTimeout(paintTimer)
+  if (recoveryAttempts < 1 && src.value) {
+    recoveryAttempts += 1
+    recoveryStuck.value = false
+    recoveryNotice.value = `${workbenchName.value} 面板没有响应，正在自动重新加载…`
+    restartFrame()
+    return
+  }
+  loading.value = false
+  if (reason === 'unpainted') {
+    // The iframe is cross-origin, so the host cannot inspect its DOM. A
+    // missing ready/painted handshake is the only white-screen signal. Keep
+    // the frame visible and offer a manual reload instead of covering a panel
+    // that may still be rendering without the handshake.
+    recoveryStuck.value = true
+    recoveryNotice.value = `${workbenchName.value} 面板没有报告首帧。如果页面空白，请重新加载。`
+    return
+  }
+  recoveryNotice.value = ''
+  recoveryStuck.value = false
+  error.value =
+    reason === 'timeout'
+      ? `${workbenchName.value} 页面加载超时，请检查插件资源是否完整。`
+      : `${workbenchName.value} 页面加载失败，请检查插件资源是否完整。`
+}
+
 function startLoadTimer(): void {
   window.clearTimeout(loadTimer)
   loadTimer = window.setTimeout(() => {
     if (!loading.value) return
+    if (isWorkbench.value) {
+      recoverWorkbench('timeout')
+      return
+    }
     loading.value = false
-    error.value = isResourceWorkbench.value
-      ? 'ResourcePane 页面加载超时。请重新加载插件面板。'
-      : isWorkbench.value
-        ? `${workbenchName.value} 页面加载超时。请重新加载插件面板。`
-        : '地图加载超时。可以点右上角「在浏览器打开」，或检查网络后重试。'
-  }, 25_000)
+    error.value = '地图加载超时。可以点右上角「在浏览器打开」，或检查网络后重试。'
+  }, LOAD_TIMEOUT_MS)
+}
+
+function schedulePaintWatchdog(): void {
+  window.clearTimeout(paintTimer)
+  if (!isWorkbench.value || frameAlive) return
+  paintTimer = window.setTimeout(() => {
+    if (frameAlive) return
+    recoverWorkbench('unpainted')
+  }, HANDOFF_TIMEOUT_MS)
 }
 
 function frameLoaded(): void {
@@ -545,6 +708,7 @@ function frameLoaded(): void {
   markPanelMetricLoaded(metricSession)
   postWorkbenchTheme()
   postWorkbenchActive()
+  schedulePaintWatchdog()
 }
 
 function frameError(): void {
@@ -554,10 +718,12 @@ function frameError(): void {
     apply()
     return
   }
+  if (isWorkbench.value) {
+    recoverWorkbench('load-error')
+    return
+  }
   loading.value = false
-    error.value = isWorkbench.value
-      ? `${workbenchName.value} 页面加载失败，请检查插件资源是否完整。`
-    : '地图页面加载失败，请检查网络或在浏览器打开。'
+  error.value = '地图页面加载失败，请检查网络或在浏览器打开。'
 }
 
 const domain = computed(() => {
@@ -721,6 +887,8 @@ function buildUrl(): string {
     const themed = new URL(filled)
     themed.searchParams.set('theme', appearance.theme)
     themed.searchParams.set('mode', resolvedMode.value)
+    const surface = workbenchTokens()['--shell-surface']
+    if (surface) themed.searchParams.set('bg', surface)
     return themed.toString()
   }
   return filled
@@ -778,6 +946,7 @@ function saveState(): void {
 }
 
 function apply(remember = false): void {
+  resetRecovery()
   error.value = ''
   if (props.panel.context === 'historical-map' && currentYear() === null) {
     src.value = ''
@@ -800,13 +969,13 @@ function apply(remember = false): void {
 }
 
 function reload(): void {
-  if (!src.value) {
-    apply()
-    return
-  }
-  loading.value = true
-  startLoadTimer()
-  frameKey.value += 1
+  resetRecovery()
+  restartFrame()
+}
+
+function retryPanel(): void {
+  if (isWorkbench.value) reload()
+  else apply()
 }
 
 function openExternal(): void {
@@ -971,7 +1140,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   for (const id of [...paneRpcRuns.keys()]) cancelPaneRpc(id, '插件面板已关闭')
   endMetricSession()
-  window.clearTimeout(loadTimer)
+  clearRecoveryTimers()
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('message', handleWorkbenchMessage)
 })
@@ -1101,6 +1270,18 @@ window.addEventListener('message', handleWorkbenchMessage)
             @load="frameLoaded"
             @error="frameError"
           />
+          <div
+            v-if="recoveryNotice"
+            class="plugin-panel-recovery"
+            :class="{ 'is-stuck': recoveryStuck }"
+            role="status"
+          >
+            <LoaderCircle v-if="!recoveryStuck" :size="14" class="plugin-spin" />
+            <span>{{ recoveryNotice }}</span>
+            <button v-if="recoveryStuck" type="button" class="prod-btn" @click="reload">
+              重新加载
+            </button>
+          </div>
           <div v-if="loading && !isWorkbench" class="plugin-panel-loading">
             <LoaderCircle :size="18" class="plugin-spin" />
             <span>正在加载地图…首次打开可能需要几秒</span>
@@ -1108,7 +1289,9 @@ window.addEventListener('message', handleWorkbenchMessage)
           <div v-if="error" class="plugin-panel-error">
             <b>面板没有加载</b>
             <span>{{ error }}</span>
-            <button type="button" class="prod-btn" @click="apply()">重试</button>
+            <button type="button" class="prod-btn" @click="retryPanel">
+              {{ isWorkbench ? '重新加载' : '重试' }}
+            </button>
           </div>
         </div>
       </section>

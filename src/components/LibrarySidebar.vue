@@ -17,7 +17,9 @@ import {
 import { library, refreshNotes } from '../stores/library'
 import type { NoteMeta } from '../types'
 
-const props = defineProps<{ notes: NoteMeta[]; activeId?: string }>()
+const props = withDefaults(defineProps<{ notes: NoteMeta[]; activeId?: string; active?: boolean }>(), {
+  active: true,
+})
 const router = useRouter()
 
 const COLLAPSED_KEY = 'yebian.sidebar.collapsed'
@@ -910,15 +912,18 @@ function focusFolder(path: string): void {
 }
 
 function onRevealFolder(event: Event): void {
+  if (!props.active) return
   const path = String((event as CustomEvent<string>).detail ?? '')
   focusFolder(path)
 }
 
 function onNewNote(): void {
+  if (!props.active) return
   void createNote()
 }
 
 function onNewFolder(): void {
+  if (!props.active) return
   void createFolder()
 }
 
@@ -1232,6 +1237,7 @@ function toggleNewOnly(): void {
 }
 
 function focusSearch(): void {
+  if (!props.active) return
   searchInput.value?.focus()
   searchInput.value?.select()
 }
@@ -1836,6 +1842,7 @@ function onMenuKeydown(event: KeyboardEvent): void {
 }
 
 function onWindowKeydown(event: KeyboardEvent): void {
+  if (!props.active) return
   if (event.defaultPrevented) return
   const target = event.target instanceof Element ? event.target : null
   const typing = target?.closest('input, textarea, select, [contenteditable="true"]')
@@ -1894,7 +1901,10 @@ onMounted(() => {
     treeResizeObserver = new ResizeObserver(() => {
       measureTreeRowHeight()
       const height = el.clientHeight
-      if (height !== treeViewport.value) treeViewport.value = height
+      // v-show keeps the tree mounted on plugin routes. Its display:none
+      // measurement is 0; keep the last real viewport so returning restores
+      // the same virtual window instead of collapsing and rebuilding it.
+      if (height > 0 && height !== treeViewport.value) treeViewport.value = height
     })
     treeResizeObserver.observe(el)
   }
@@ -1975,6 +1985,9 @@ watch(moving, async (value) => {
 })
 
 function revealActiveNote(): void {
+  // Hidden on plugin routes; scrolling a display:none tree writes 0 and would
+  // lose the reading position. Reveal again on the next real note navigation.
+  if (!props.active) return
   const id = props.activeId
   if (!id || id === revealedFor) return
   if (grouping.value !== 'folder') {

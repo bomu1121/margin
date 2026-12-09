@@ -22,6 +22,7 @@ import {
   Scale,
   Search,
   ShieldCheck,
+  Store,
   Trash2,
   Upload,
   X,
@@ -40,6 +41,9 @@ import {
   uninstallPlugin,
 } from '../stores/plugins'
 import type {
+  PluginAuditEvent,
+  PluginCatalog,
+  PluginCatalogEntry,
   PluginInfo,
   PluginInstallResult,
   PluginPanel,
@@ -48,6 +52,7 @@ import type {
 } from '../types'
 
 type FilterKey = 'all' | 'enabled' | 'attention' | 'updates' | 'panels'
+type Surface = 'installed' | 'market'
 type Tone = 'on' | 'warn' | 'bad' | 'off'
 type PermissionChange = {
   pluginId: string
@@ -86,41 +91,77 @@ const pendingDowngrade = ref<{ path: string; message: string } | null>(null)
 const pendingPermissionChange = ref<PermissionChange | null>(null)
 const query = ref('')
 const filter = ref<FilterKey>('all')
+const surface = ref<Surface>('installed')
+const catalog = ref<PluginCatalog | null>(null)
+const catalogStatus = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
+const catalogError = ref('')
+const catalogQuery = ref('')
+const catalogCategory = ref('all')
+const catalogSelectedId = ref('')
 const selectedId = ref(window.localStorage.getItem(SELECTED_KEY) || '')
 const assets = reactive<Record<string, { icon: string; screenshots: string[] }>>({})
 const shotIndexes = reactive<Record<string, number>>({})
 const updateStatuses = reactive<Record<string, PluginUpdateStatus>>({})
 const panelPreview = ref<PanelPreview | null>(null)
 const moreMenu = ref<HTMLDetailsElement | null>(null)
+const auditEvents = ref<PluginAuditEvent[]>([])
+const auditStatus = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
+const auditError = ref('')
+const auditClearing = ref(false)
 let noticeTimer = 0
+let auditRequest = 0
 
 const permissionLabels: Record<string, string> = {
-  'notes:read': '读取笔记正文',
+  'notes:read': '读取笔记正文（旧权限）',
+  'notes:read:current': '读取当前笔记正文',
+  'notes:read:all': '读取其他笔记（逐次确认）',
   'git:read': '读取本机 Git 仓库',
   'git:write': '暂存、提交与同步代码',
   'ai:use': '使用当前 AI 模型（计入用量）',
   'browser:open': '在页边浏览器打开 http/https 链接',
   'storage:readwrite': '保存插件的本机私有数据',
+  'favicon:read': '读取常用页站点的图标',
   'resources:read': '读取本机进程树与插件性能样本',
   'resources:write': '运行性能基准并清空性能样本',
+  'pack:read': '读取固定项目的分支与 dist 状态',
+  'pack:run': '切换分支、按固定 Node 版本打包并生成 dist.zip',
+  'deploy:read': '读取 SSH 部署目标与部署历史',
+  'deploy:run': '保存部署目标、读取主机指纹并向服务器发布 dist.zip',
 }
 
 const permissionDetails: Record<string, string> = {
-  'notes:read': '可读取整个笔记库的标题与正文；启用即表示你信任这个插件。',
+  'notes:read': '旧版权限，等同 notes:read:all：可读取其他笔记，但每次读取当前笔记以外的内容都会先弹一次一次性确认。',
+  'notes:read:current': '只能读取当前打开的这篇笔记；请求其他笔记会被宿主拒绝，不会弹确认。',
+  'notes:read:all': '可读取任意笔记，但每次读取当前笔记以外的内容都会先弹一次一次性确认；确认只对那一次调用有效。',
   'git:read': '读取本机 Git 仓库的分支、提交与差异。',
   'git:write': '暂存、提交、拉取与推送代码。',
   'ai:use': '调用当前模型完成插件任务，会消耗你的模型用量。',
   'browser:open': '请求宿主在页边浏览器打开 http/https 链接。',
   'storage:readwrite': '读写该插件按插件隔离的本机存储，最多 1 MiB，不参与同步。',
+  'favicon:read': '访问收藏网址并读取站点图标；只返回小尺寸图片，不抓正文，也不把网页内容交给插件。',
   'resources:read': '读取本机进程树与插件性能样本。',
   'resources:write': '运行性能基准并清空已有性能样本。',
+  'pack:read': '读取打包台固定项目的当前分支、未提交改动和 dist 内容。',
+  'pack:run': '在固定项目里切换本地分支，按固定 Node 版本执行预设的 npm 打包脚本（可构建前清理），整理 dist 并生成 dist.zip；不开放任意命令或任意目录。',
+  'deploy:read': '读取打包台保存的 SSH 部署目标和发布历史；不返回已保存的密码或私钥口令。',
+  'deploy:run': '保存/删除部署目标、握手读取 SSH 主机指纹、通过 SFTP 上传固定项目的 dist.zip，并支持取消、回滚和可选发布后脚本；不接受任意本地路径、任意 ZIP 或任意 shell。',
 }
 
 function permissionLabel(permission: string): string {
+  if (permission.startsWith('network:')) {
+    const host = permission.slice('network:'.length)
+    return host === '*' ? '联网到任意域名' : `联网到 ${host}`
+  }
   return permissionLabels[permission] ?? permission
 }
 
 function permissionDetail(permission: string): string {
+  if (permission.startsWith('network:')) {
+    const host = permission.slice('network:'.length)
+    return host === '*'
+      ? '允许插件面板访问任意 HTTPS/WSS 地址（连接、图片与媒体）；仍然不能加载远程脚本。'
+      : `允许插件面板访问 ${host} 的 HTTPS/WSS 连接、图片与媒体；其他域名被拦截，远程脚本仍不允许加载。`
+  }
   return permissionDetails[permission] ?? '按插件声明使用这项能力；只在授权后生效。'
 }
 
@@ -146,11 +187,17 @@ function workbenchEntry(plugin: PluginInfo): WorkbenchEntry | null {
   if (plugin.id === 'weekpane.workbench') {
     return { path: '/weekpane', navLabel: 'WeekPane', actionLabel: '打开 WeekPane' }
   }
+  if (plugin.id === 'groupferry.pane') {
+    return { path: '/groupferry', navLabel: '群渡', actionLabel: '打开群渡' }
+  }
   if (plugin.id === 'resourcepane.workbench') {
     return { path: '/metrics', navLabel: '资源', actionLabel: '打开资源监控' }
   }
   if (plugin.id === 'commonpages.workbench') {
     return { path: '/common', navLabel: '常用', actionLabel: '打开常用页' }
+  }
+  if (plugin.id === 'packrunner.workbench') {
+    return { path: '/pack', navLabel: '打包', actionLabel: '打开打包台' }
   }
   return null
 }
@@ -494,12 +541,232 @@ const filteredPlugins = computed(() => {
   })
 })
 
+function installedCatalogInfo(entry: PluginCatalogEntry): PluginInfo | null {
+  return plugins.items.find((plugin) => plugin.id === entry.id && !plugin.error) || null
+}
+
+function catalogCompatible(entry: PluginCatalogEntry): boolean {
+  const required = entry.latest.minAppVersion
+  if (!required) return true
+  const host = catalog.value?.hostVersion || ''
+  return Boolean(host) && compareVersion(host, required) >= 0
+}
+
+function catalogState(entry: PluginCatalogEntry): {
+  key: 'install' | 'update' | 'installed' | 'incompatible'
+  label: string
+  tone: Tone
+} {
+  if (!catalogCompatible(entry)) {
+    return { key: 'incompatible', label: `需文溯 ${entry.latest.minAppVersion}`, tone: 'bad' }
+  }
+  const installed = installedCatalogInfo(entry)
+  if (!installed) return { key: 'install', label: '未安装', tone: 'off' }
+  if (compareVersion(entry.latest.version, installed.version) > 0) {
+    return { key: 'update', label: `可更新 v${entry.latest.version}`, tone: 'warn' }
+  }
+  return { key: 'installed', label: `已安装 v${installed.version}`, tone: 'on' }
+}
+
+function catalogPrimaryLabel(entry: PluginCatalogEntry): string {
+  const state = catalogState(entry)
+  if (state.key === 'install') return '安装'
+  if (state.key === 'update') return `更新到 v${entry.latest.version}`
+  if (state.key === 'installed') return '已安装'
+  return `需要文溯 ${entry.latest.minAppVersion}`
+}
+
+function catalogBusy(entry: PluginCatalogEntry): boolean {
+  return busy.value === `catalog:${entry.id}`
+}
+
+const catalogCategories = computed(() => {
+  const values = new Set<string>()
+  for (const plugin of catalog.value?.plugins || []) {
+    for (const category of plugin.categories) values.add(category)
+  }
+  return ['all', ...Array.from(values).sort((left, right) => left.localeCompare(right))]
+})
+
+const filteredCatalog = computed(() => {
+  const keyword = catalogQuery.value.trim().toLowerCase()
+  return (catalog.value?.plugins || []).filter((plugin) => {
+    if (catalogCategory.value !== 'all' && !plugin.categories.includes(catalogCategory.value)) {
+      return false
+    }
+    if (!keyword) return true
+    return [
+      plugin.name,
+      plugin.id,
+      plugin.summary,
+      plugin.description,
+      plugin.author,
+      plugin.repository,
+      ...plugin.categories,
+      ...plugin.keywords,
+    ]
+      .join(' ')
+      .toLowerCase()
+      .includes(keyword)
+  })
+})
+
+const catalogSelected = computed(() => {
+  const list = filteredCatalog.value
+  return list.find((plugin) => plugin.id === catalogSelectedId.value) || list[0] || null
+})
+
+function selectCatalog(id: string): void {
+  catalogSelectedId.value = id
+}
+
+function clearCatalogFilters(): void {
+  catalogQuery.value = ''
+  catalogCategory.value = 'all'
+}
+
+async function loadCatalog(force = false): Promise<void> {
+  if (!force && catalogStatus.value === 'loading') return
+  catalogStatus.value = 'loading'
+  catalogError.value = ''
+  try {
+    catalog.value = await api.pluginCatalog()
+    catalogStatus.value = 'ready'
+    if (!catalog.value.plugins.some((plugin) => plugin.id === catalogSelectedId.value)) {
+      catalogSelectedId.value = catalog.value.plugins[0]?.id || ''
+    }
+  } catch (cause) {
+    catalogError.value = api.errorText(cause)
+    catalogStatus.value = 'error'
+  }
+}
+
+function switchSurface(next: Surface): void {
+  surface.value = next
+  if (next === 'market' && catalogStatus.value === 'idle') void loadCatalog()
+}
+
+async function installCatalogPlugin(entry: PluginCatalogEntry): Promise<void> {
+  if (busy.value) return
+  const state = catalogState(entry)
+  if (state.key === 'installed' || state.key === 'incompatible') return
+  busy.value = `catalog:${entry.id}`
+  actionError.value = ''
+  try {
+    const result = await api.pluginInstallCatalog(entry.id)
+    await settleInstallResult(result)
+  } catch (cause) {
+    actionError.value = api.errorText(cause)
+  } finally {
+    busy.value = ''
+  }
+}
+
+function catalogSourceHost(url: string): string {
+  try {
+    return new URL(url).host
+  } catch {
+    return url
+  }
+}
+
+function catalogSignatureLabel(entry: PluginCatalogEntry): string {
+  const signature = entry.latest.signature
+  if (entry.latest.signatureVerified && signature) return `${signature.keyId}（已验证）`
+  if (signature) return `${signature.keyId}（验证失败）`
+  return '未签名（市场安装将拒绝）'
+}
+
+function installSourceLabel(plugin: PluginInfo): string {
+  switch (plugin.installSource) {
+    case 'builtin':
+      return '内置安装'
+    case 'manual-zip':
+      return '手动 ZIP'
+    case 'registry':
+      return '插件更新源'
+    case 'catalog':
+      return '插件市场'
+    case 'rollback':
+      return '回滚'
+    default:
+      return '未记录'
+  }
+}
+
+function installedSignatureLabel(plugin: PluginInfo): string {
+  if (plugin.signatureVerified) {
+    return plugin.signatureKeyId ? `${plugin.signatureKeyId}（已验证）` : '已验证'
+  }
+  if (plugin.installSource === 'manual-zip') return '未签名（手动安装）'
+  if (plugin.installSource === 'registry') return '未签名（更新源未验签）'
+  if (plugin.installSource === 'rollback') return '未验证（回滚副本）'
+  if (plugin.installSource === 'builtin') return '内置插件（不验签）'
+  if (plugin.installSource === 'catalog') return '未记录（旧市场安装）'
+  return '未记录'
+}
+
 function ensureSelection(): void {
   const visible = filteredPlugins.value
   if (!visible.some((plugin) => plugin.id === selectedId.value)) {
     selectedId.value = visible[0]?.id || ''
   }
   void nextTick(revealSelectedRow)
+}
+
+async function refreshAudit(pluginId = selectedId.value): Promise<void> {
+  const request = ++auditRequest
+  if (!pluginId) {
+    auditEvents.value = []
+    auditError.value = ''
+    auditStatus.value = 'idle'
+    return
+  }
+  auditStatus.value = 'loading'
+  auditError.value = ''
+  try {
+    const events = await api.pluginAuditRecent(pluginId, 50)
+    if (request !== auditRequest) return
+    auditEvents.value = events
+    auditStatus.value = 'ready'
+  } catch (cause) {
+    if (request !== auditRequest) return
+    auditEvents.value = []
+    auditError.value = api.errorText(cause)
+    auditStatus.value = 'error'
+  }
+}
+
+async function clearAudit(): Promise<void> {
+  const pluginId = selected.value?.id
+  if (!pluginId || auditClearing.value) return
+  auditClearing.value = true
+  try {
+    await api.pluginAuditClear(pluginId)
+    if (selected.value?.id === pluginId) {
+      auditEvents.value = []
+      auditError.value = ''
+      auditStatus.value = 'ready'
+    }
+  } catch (cause) {
+    auditError.value = api.errorText(cause)
+    auditStatus.value = 'error'
+  } finally {
+    auditClearing.value = false
+  }
+}
+
+function auditTime(timestamp: number): string {
+  return new Date(timestamp).toLocaleTimeString('zh-CN', {
+    hour12: false,
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  })
+}
+
+function auditDuration(durationMs: number): string {
+  return durationMs >= 1000 ? `${(durationMs / 1000).toFixed(1)} s` : `${durationMs} ms`
 }
 
 function revealSelectedRow(): void {
@@ -543,7 +810,10 @@ watch(selectedId, (id) => {
   panelPreview.value = null
   uninstallArmed.value = ''
   removeStorageOnUninstall.value = false
+  auditEvents.value = []
+  auditError.value = ''
   if (id) window.localStorage.setItem(SELECTED_KEY, id)
+  void refreshAudit(id)
   void nextTick(revealSelectedRow)
 })
 
@@ -564,6 +834,7 @@ async function refresh(): Promise<void> {
     await resolveAssets()
     pruneUpdateStatuses()
     ensureSelection()
+    void refreshAudit()
   } catch (cause) {
     actionError.value = api.errorText(cause)
   } finally {
@@ -853,6 +1124,27 @@ onBeforeUnmount(() => {
         </p>
       </div>
       <div class="plugins-actions">
+        <div class="plugins-surface" role="tablist" aria-label="插件视图">
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="surface === 'installed'"
+            :class="{ 'is-active': surface === 'installed' }"
+            @click="switchSurface('installed')"
+          >
+            已安装 <b>{{ catalogPlugins.length }}</b>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="surface === 'market'"
+            :class="{ 'is-active': surface === 'market' }"
+            @click="switchSurface('market')"
+          >
+            <Store :size="12" /> 市场 <b v-if="catalog">{{ catalog.plugins.length }}</b>
+          </button>
+        </div>
+        <template v-if="surface === 'installed'">
         <button
           type="button"
           class="prod-btn is-primary"
@@ -899,6 +1191,18 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </details>
+        </template>
+        <button
+          v-else
+          type="button"
+          class="prod-btn"
+          :disabled="catalogStatus === 'loading'"
+          title="重新拉取插件索引；不会自动下载或安装"
+          @click="loadCatalog(true)"
+        >
+          <LoaderCircle v-if="catalogStatus === 'loading'" :size="13" class="plugin-spin" />
+          <RefreshCw v-else :size="13" /> 刷新市场
+        </button>
       </div>
     </header>
 
@@ -975,6 +1279,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <template v-if="surface === 'installed'">
     <div v-if="plugins.loading && !plugins.items.length" class="plugins-loading">
       <LoaderCircle :size="17" class="plugin-spin" /> 正在读取插件…
     </div>
@@ -1412,8 +1717,59 @@ onBeforeUnmount(() => {
               <dt>私有存储</dt>
               <dd>{{ selected.storageBytes ? formatBytes(selected.storageBytes) : '无' }}</dd>
             </div>
+            <div><dt>安装来源</dt><dd>{{ installSourceLabel(selected) }}</dd></div>
+            <div><dt>安装签名</dt><dd>{{ installedSignatureLabel(selected) }}</dd></div>
             <div><dt>安装路径</dt><dd class="is-path">{{ selected.path }}</dd></div>
           </dl>
+          <section class="plugin-audit" aria-label="能力调用审计">
+            <div class="plugin-audit-head">
+              <div>
+                <b>能力调用审计</b>
+                <small>最近 50 条 · 仅本机内存 · 重启后清空</small>
+              </div>
+              <div class="plugin-audit-actions">
+                <button
+                  type="button"
+                  class="prod-btn is-small"
+                  :disabled="auditStatus === 'loading'"
+                  @click="refreshAudit()"
+                >
+                  <LoaderCircle v-if="auditStatus === 'loading'" :size="12" class="plugin-spin" />
+                  <RefreshCw v-else :size="12" />
+                  刷新
+                </button>
+                <button
+                  type="button"
+                  class="prod-btn is-small"
+                  :disabled="auditClearing || !auditEvents.length"
+                  @click="clearAudit"
+                >
+                  <Trash2 :size="12" /> 清空
+                </button>
+              </div>
+            </div>
+            <p v-if="auditError" class="plugin-audit-error" role="alert">{{ auditError }}</p>
+            <p v-if="auditStatus === 'loading' && !auditEvents.length" class="plugin-audit-empty">
+              正在读取调用记录…
+            </p>
+            <p v-else-if="!auditEvents.length" class="plugin-audit-empty">
+              还没有能力调用记录。打开这个插件的工作区并操作一次后回来刷新。
+            </p>
+            <ol v-else class="plugin-audit-list">
+              <li
+                v-for="(event, index) in auditEvents"
+                :key="`${event.timestamp}-${index}`"
+                :class="event.ok ? 'is-ok' : 'is-bad'"
+              >
+                <span class="plugin-audit-result">{{ event.ok ? '成功' : '失败' }}</span>
+                <code>{{ event.capability }}</code>
+                <span class="plugin-audit-method">{{ event.method }}</span>
+                <span class="plugin-audit-duration">{{ auditDuration(event.durationMs) }}</span>
+                <time>{{ auditTime(event.timestamp) }}</time>
+                <small v-if="event.error">{{ event.error }}</small>
+              </li>
+            </ol>
+          </section>
           <div class="plugin-tech-actions">
             <button
               v-if="selected.previousVersion"
@@ -1472,6 +1828,224 @@ onBeforeUnmount(() => {
         <button type="button" class="prod-btn is-small" @click="clearFilters">清除筛选</button>
       </section>
     </div>
+    </template>
+
+    <template v-else>
+      <div v-if="catalogStatus === 'loading' && !catalog" class="plugins-loading">
+        <LoaderCircle :size="17" class="plugin-spin" /> 正在读取插件市场…
+      </div>
+      <div v-else-if="catalogStatus === 'error' && !catalog" class="plugins-empty" role="alert">
+        <CircleAlert :size="24" />
+        <b>无法读取插件市场</b>
+        <p>{{ catalogError }}</p>
+        <div class="plugins-empty-actions">
+          <button type="button" class="prod-btn is-primary" @click="loadCatalog(true)">
+            <RefreshCw :size="13" /> 重试
+          </button>
+        </div>
+      </div>
+      <div v-else-if="!catalog || !catalog.plugins.length" class="plugins-empty">
+        <Store :size="24" />
+        <b>市场里还没有插件</b>
+        <p>索引已连接，但当前没有可安装条目。已安装插件不受影响。</p>
+        <div class="plugins-empty-actions">
+          <button type="button" class="prod-btn" @click="loadCatalog(true)">
+            <RefreshCw :size="13" /> 刷新市场
+          </button>
+          <button type="button" class="prod-btn" @click="switchSurface('installed')">返回已安装</button>
+        </div>
+      </div>
+      <div v-else class="plugins-workbench market-workbench">
+        <aside class="plugin-rail" aria-label="插件市场">
+          <div class="plugin-rail-search">
+            <Search :size="13" />
+            <input
+              v-model="catalogQuery"
+              type="search"
+              placeholder="搜索市场插件、作者或分类"
+              aria-label="搜索市场插件"
+            />
+            <button
+              v-if="catalogQuery"
+              type="button"
+              class="plugin-rail-clear"
+              title="清空搜索"
+              @click="catalogQuery = ''"
+            >
+              <X :size="12" />
+            </button>
+          </div>
+          <div v-if="catalogCategories.length > 2" class="plugin-rail-filters" role="group" aria-label="市场分类">
+            <button
+              v-for="category in catalogCategories"
+              :key="category"
+              type="button"
+              :class="{ 'is-active': catalogCategory === category }"
+              :aria-pressed="catalogCategory === category"
+              @click="catalogCategory = category"
+            >
+              {{ category === 'all' ? '全部' : category }}
+            </button>
+          </div>
+          <div class="plugin-rail-list">
+            <button
+              v-for="entry in filteredCatalog"
+              :key="entry.id"
+              type="button"
+              class="plugin-row"
+              :class="{ 'is-active': entry.id === catalogSelected?.id }"
+              :aria-current="entry.id === catalogSelected?.id ? 'true' : undefined"
+              @click="selectCatalog(entry.id)"
+            >
+              <span class="plugin-avatar is-small" :class="avatarTone({ id: entry.id } as PluginInfo)">
+                <span class="plugin-avatar-letter">{{ pluginInitial({ id: entry.id, name: entry.name } as PluginInfo) }}</span>
+              </span>
+              <span class="plugin-row-body">
+                <span class="plugin-row-title">
+                  <span class="plugin-row-name">{{ entry.name }}</span>
+                  <em>v{{ entry.latest.version }}</em>
+                </span>
+                <span class="plugin-row-desc">{{ entry.summary || entry.description || '没有写摘要' }}</span>
+                <span class="plugin-row-tags">
+                  <span class="plugin-status" :class="`is-${catalogState(entry).tone}`">
+                    {{ catalogState(entry).label }}
+                  </span>
+                  <span v-if="entry.author" class="plugin-chip is-muted">{{ entry.author }}</span>
+                </span>
+              </span>
+            </button>
+            <p v-if="!filteredCatalog.length" class="plugin-rail-empty">
+              没有匹配的插件。
+              <button type="button" @click="clearCatalogFilters">清除筛选</button>
+            </p>
+          </div>
+          <p class="plugin-rail-hint">市场安装会校验索引签名、发布签名、大小、SHA256、ZIP 清单和权限。</p>
+        </aside>
+
+        <section v-if="catalogSelected" class="plugin-detail">
+          <header class="plugin-detail-head">
+            <span class="plugin-avatar is-large" :class="avatarTone({ id: catalogSelected.id } as PluginInfo)">
+              <span class="plugin-avatar-letter">{{ pluginInitial({ id: catalogSelected.id, name: catalogSelected.name } as PluginInfo) }}</span>
+            </span>
+            <div class="plugin-detail-title">
+              <div class="plugin-title-line">
+                <h2>{{ catalogSelected.name }}</h2>
+                <span class="plugin-status" :class="`is-${catalogState(catalogSelected).tone}`">
+                  {{ catalogState(catalogSelected).label }}
+                </span>
+                <span class="plugin-chip is-muted">v{{ catalogSelected.latest.version }}</span>
+              </div>
+              <p class="plugin-meta">
+                <span v-if="catalogSelected.author">作者 {{ catalogSelected.author }}</span>
+                <span v-if="catalogSelected.license">{{ catalogSelected.license }}</span>
+                <span v-if="catalogSelected.latest.minAppVersion">
+                  需文溯 ≥ {{ catalogSelected.latest.minAppVersion }}
+                </span>
+                <span>{{ catalogSelected.id }}</span>
+              </p>
+            </div>
+            <div class="plugin-detail-actions">
+              <button
+                type="button"
+                class="prod-btn is-primary"
+                :disabled="busy === `catalog:${catalogSelected.id}` || ['installed', 'incompatible'].includes(catalogState(catalogSelected).key)"
+                @click="installCatalogPlugin(catalogSelected)"
+              >
+                <LoaderCircle
+                  v-if="busy === `catalog:${catalogSelected.id}`"
+                  :size="13"
+                  class="plugin-spin"
+                />
+                <Download v-else :size="13" />
+                {{ catalogBusy(catalogSelected) ? '下载并校验…' : catalogPrimaryLabel(catalogSelected) }}
+              </button>
+            </div>
+          </header>
+
+          <p v-if="actionError" class="plugins-error" role="alert">{{ actionError }}</p>
+          <p v-else-if="catalogError" class="plugins-error" role="alert">{{ catalogError }}</p>
+
+          <p class="plugin-detail-desc">
+            {{ catalogSelected.description || catalogSelected.summary || '这个插件没有写描述。' }}
+          </p>
+
+          <dl class="plugin-market-facts">
+            <div>
+              <dt>来源</dt>
+              <dd>{{ catalogSourceHost(catalogSelected.latest.zip) }}</dd>
+            </div>
+            <div>
+              <dt>包大小</dt>
+              <dd>{{ catalogSelected.latest.size ? formatBytes(catalogSelected.latest.size) : '未声明' }}</dd>
+            </div>
+            <div>
+              <dt>SHA256</dt>
+              <dd><code>{{ catalogSelected.latest.sha256.slice(0, 12) }}…</code></dd>
+            </div>
+            <div>
+              <dt>索引签名</dt>
+              <dd>{{ catalog?.verified ? '已验证' : '未签名（开发期）' }}</dd>
+            </div>
+            <div>
+              <dt>发布签名</dt>
+              <dd>{{ catalogSignatureLabel(catalogSelected) }}</dd>
+            </div>
+          </dl>
+          <p
+            v-if="catalogSelected.latest.signatureError"
+            class="plugin-detail-note"
+          >
+            {{ catalogSelected.latest.signatureError }}
+          </p>
+
+          <section class="plugin-section">
+            <h3>权限</h3>
+            <p v-if="!catalogSelected.latest.permissions.length" class="plugin-detail-note">不申请额外权限。</p>
+            <ul v-else class="plugin-permission-list">
+              <li v-for="permission in catalogSelected.latest.permissions" :key="permission">
+                <div>
+                  <b>{{ permissionLabel(permission) }}</b>
+                  <p>{{ permissionDetail(permission) }}</p>
+                </div>
+                <code>{{ permission }}</code>
+              </li>
+            </ul>
+          </section>
+
+          <section v-if="catalogSelected.latest.capabilities.length" class="plugin-section">
+            <h3>能力</h3>
+            <div class="plugin-feature-list">
+              <span v-for="capability in catalogSelected.latest.capabilities" :key="capability">
+                {{ capability }}
+              </span>
+            </div>
+          </section>
+
+          <section class="plugin-section">
+            <h3>更新说明</h3>
+            <p class="plugin-changelog">{{ catalogSelected.latest.changelog || '这一版没有提供更新说明。' }}</p>
+          </section>
+
+          <section v-if="catalogSelected.repository" class="plugin-section">
+            <h3>仓库</h3>
+            <button type="button" class="prod-btn is-small" @click="openLink(catalogSelected.repository)">
+              <Github :size="12" /> 打开仓库
+            </button>
+          </section>
+
+          <p class="plugin-detail-note">
+            点击安装后会先下载并校验大小与 SHA256，再读取 ZIP 内清单确认 id/版本；任何一步失败都不会替换当前版本。
+          </p>
+        </section>
+
+        <section v-else class="plugin-detail is-empty">
+          <CircleAlert :size="24" />
+          <b>没有匹配的插件</b>
+          <p>调整搜索或分类，或者清除筛选查看全部市场条目。</p>
+          <button type="button" class="prod-btn is-small" @click="clearCatalogFilters">清除筛选</button>
+        </section>
+      </div>
+    </template>
 
     <details class="plugins-security">
       <summary>安全与边界</summary>

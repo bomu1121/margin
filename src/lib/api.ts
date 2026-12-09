@@ -93,6 +93,7 @@ import type {
   PluginInfo,
   PluginInstallResult,
   PluginUpdateStatus,
+  PluginCatalog,
   McpConfigView,
   McpTestResult,
 } from '../types'
@@ -507,6 +508,10 @@ export function weekpaneCancel(requestId: string): Promise<boolean> {
   return invoke<boolean>('weekpane_cancel', { requestId })
 }
 
+export function groupferryRpc(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+  return invoke('groupferry_rpc', { method, params })
+}
+
 export interface WeekpaneProgress {
   requestId: string
   stage: string
@@ -520,6 +525,54 @@ export function onWeekpaneProgress(handler: (progress: WeekpaneProgress) => void
 
 export function weekpanePickRepo(): Promise<string | null> {
   return invoke<string | null>('weekpane_pick_repo')
+}
+
+export function packrunnerRpc(
+  method: string,
+  params: Record<string, unknown> = {},
+  requestId?: string,
+): Promise<unknown> {
+  return invoke('packrunner_rpc', { method, params, requestId })
+}
+
+export function packrunnerCancel(requestId: string): Promise<boolean> {
+  return invoke<boolean>('packrunner_cancel', { requestId })
+}
+
+export interface PackrunnerProgress {
+  requestId: string
+  stage: string
+  percent: number
+  message: string
+}
+
+export function onPackrunnerProgress(
+  handler: (progress: PackrunnerProgress) => void,
+): Promise<UnlistenFn> {
+  return listen<PackrunnerProgress>('packrunner-progress', (event) => handler(event.payload))
+}
+
+export function deployRpc(
+  method: string,
+  params: Record<string, unknown> = {},
+  requestId?: string,
+): Promise<unknown> {
+  return invoke('deploy_rpc', { method, params, requestId })
+}
+
+export function deployCancel(requestId: string): Promise<boolean> {
+  return invoke<boolean>('deploy_cancel', { requestId })
+}
+
+export interface DeployProgress {
+  requestId: string
+  stage: string
+  percent: number
+  message: string
+}
+
+export function onDeployProgress(handler: (progress: DeployProgress) => void): Promise<UnlistenFn> {
+  return listen<DeployProgress>('deploy-progress', (event) => handler(event.payload))
 }
 
 export function productionNoteCitationDelete(id: string): Promise<void> {
@@ -751,36 +804,45 @@ export interface BrowserBounds {
   height: number
 }
 
-export function browserOpen(url: string, bounds: BrowserBounds, visible = true): Promise<void> {
-  return invoke<void>('browser_open', { url, bounds, visible })
+export function browserOpen(
+  url: string,
+  bounds: BrowserBounds,
+  visible = true,
+  label?: string,
+): Promise<void> {
+  return invoke<void>('browser_open', { url, bounds, visible, label })
 }
 
-export function browserSetBounds(bounds: BrowserBounds): Promise<void> {
-  return invoke<void>('browser_set_bounds', { bounds })
+export function browserSetBounds(bounds: BrowserBounds, label?: string): Promise<void> {
+  return invoke<void>('browser_set_bounds', { bounds, label })
 }
 
-export function browserSetVisible(visible: boolean): Promise<void> {
-  return invoke<void>('browser_set_visible', { visible })
+export function browserSetVisible(visible: boolean, label?: string): Promise<void> {
+  return invoke<void>('browser_set_visible', { visible, label })
 }
 
-export function browserNavigate(url: string): Promise<void> {
-  return invoke<void>('browser_navigate', { url })
+export function browserSyncCommon(active: string | null): Promise<void> {
+  return invoke<void>('browser_sync_common', { active })
 }
 
-export function browserReload(): Promise<void> {
-  return invoke<void>('browser_reload')
+export function browserNavigate(url: string, label?: string): Promise<void> {
+  return invoke<void>('browser_navigate', { url, label })
 }
 
-export function browserGo(delta: number): Promise<void> {
-  return invoke<void>('browser_go', { delta })
+export function browserReload(label?: string): Promise<void> {
+  return invoke<void>('browser_reload', { label })
 }
 
-export function browserUrl(): Promise<string | null> {
-  return invoke<string | null>('browser_url')
+export function browserGo(delta: number, label?: string): Promise<void> {
+  return invoke<void>('browser_go', { delta, label })
 }
 
-export function browserClose(): Promise<void> {
-  return invoke<void>('browser_close')
+export function browserUrl(label?: string): Promise<string | null> {
+  return invoke<string | null>('browser_url', { label })
+}
+
+export function browserClose(label?: string): Promise<void> {
+  return invoke<void>('browser_close', { label })
 }
 
 export function productionBiliHistory(): Promise<BiliVideoRef[]> {
@@ -1138,6 +1200,10 @@ export function pluginStorageSet(id: string, key: string, value: string): Promis
   return invoke<void>('plugin_storage_set', { id, key, value })
 }
 
+export function pluginFavicon(id: string, url: string): Promise<string> {
+  return invoke<string>('plugin_favicon', { id, url })
+}
+
 export function pluginOpenDir(): Promise<string> {
   return invoke<string>('plugins_open_dir')
 }
@@ -1161,6 +1227,14 @@ export function pluginInstallRegistryUpdate(id: string): Promise<PluginInstallRe
   return invoke<PluginInstallResult>('plugins_install_registry_update', { id })
 }
 
+export function pluginCatalog(): Promise<PluginCatalog> {
+  return invoke<PluginCatalog>('plugins_catalog')
+}
+
+export function pluginInstallCatalog(id: string): Promise<PluginInstallResult> {
+  return invoke<PluginInstallResult>('plugins_install_catalog', { id })
+}
+
 export function pluginRollback(id: string): Promise<PluginInfo> {
   return invoke<PluginInfo>('plugins_rollback', { id })
 }
@@ -1180,6 +1254,23 @@ export function pluginUninstall(id: string, removeStorage = false): Promise<void
 
 export function pluginSiteUrl(id: string, local: string): Promise<string | null> {
   return invoke<string | null>('plugins_site_url', { id, local })
+}
+
+export function pluginAuditRecord(
+  input: Omit<import('../types').PluginAuditEvent, 'timestamp'>,
+): Promise<void> {
+  return invoke<void>('plugin_audit_record', { input })
+}
+
+export function pluginAuditRecent(
+  pluginId: string,
+  limit = 50,
+): Promise<import('../types').PluginAuditEvent[]> {
+  return invoke('plugin_audit_recent', { pluginId, limit })
+}
+
+export function pluginAuditClear(pluginId: string): Promise<void> {
+  return invoke<void>('plugin_audit_clear', { pluginId })
 }
 
 export function resourceSnapshot(force = false): Promise<import('../types').ResourceSnapshot> {

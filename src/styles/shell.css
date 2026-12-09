@@ -251,6 +251,21 @@ button.shell-crumb-part:hover {
   grid-template-columns: var(--shell-rail) 0 minmax(0, 1fr);
 }
 
+/* Route changes can add or remove the whole sidebar track. That is a layout
+ * change, not a collapse gesture, so it must land in one frame. Keep the
+ * animated track for the explicit Ctrl+B / toggle path only. */
+.shell-app.is-route-switching .shell-body {
+  transition: none;
+}
+
+/* A route change that adds or removes the side track must not replay the
+ * Ctrl+B fade/slide on the already-mounted tree. Snap both the track and the
+ * inner panel for the same two frames so returning to a note is one paint. */
+.shell-app.is-route-switching .shell-sidebar,
+.shell-app.is-route-switching .shell-sidebar-inner {
+  transition: none;
+}
+
 .shell-main {
   position: relative;
   grid-column: 3;

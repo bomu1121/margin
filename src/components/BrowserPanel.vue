@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { ArrowLeft, ArrowRight, ExternalLink, Globe, LoaderCircle, RotateCw, X } from 'lucide-vue-next'
 
@@ -10,19 +10,33 @@ const props = withDefaults(
     url: string
     active: boolean
     clipToRail?: boolean
+    viewId?: string
+    chrome?: boolean
   }>(),
-  { clipToRail: true },
+  { clipToRail: true, chrome: true },
 )
 
 const emit = defineEmits<{
   close: []
   navigated: [url: string]
+  state: [state: { url: string; title: string; loading: boolean }]
 }>()
 
 interface BrowserPageEvent {
+  label: string
   url: string
   title: string
   loading: boolean
+}
+
+interface BrowserTitleEvent {
+  label: string
+  title: string
+}
+
+interface BrowserNewWindowEvent {
+  label: string
+  url: string
 }
 
 const hostEl = ref<HTMLElement | null>(null)
@@ -40,6 +54,16 @@ let openedUrl = ''
 let showToken = 0
 let frame = 0
 let unlisten: UnlistenFn[] = []
+
+const viewId = computed(() => props.viewId || 'note-browser')
+
+function emitState(): void {
+  emit('state', {
+    url: pageUrl.value,
+    title: pageTitle.value,
+    loading: loading.value,
+  })
+}
 
 function normalize(value: string): string {
   const trimmed = value.trim()
@@ -109,7 +133,7 @@ function pushBounds(): void {
   if (!nativeReady.value || !props.active) return
   const bounds = currentBounds()
   if (!bounds) return
-  void api.browserSetBounds(bounds).catch(() => {
+  void api.browserSetBounds(bounds, props.viewId).catch(() => {
     // A hidden or closing view can reject a late frame; the next show resyncs.
   })
 }
@@ -127,12 +151,11 @@ function scheduleBounds(duration = 0): void {
 async function hide(): Promise<void> {
   showToken += 1
   window.cancelAnimationFrame(frame)
-  if (!nativeReady.value) return
-  await api.browserSetVisible(false).catch(() => undefined)
+  await api.browserSetVisible(false, props.viewId).catch(() => undefined)
 }
 
 async function show(): Promise<void> {
-  if (!props.active || !props.url) {
+  if (!props.active || !pageUrl.value) {
     await hide()
     return
   }
@@ -143,7 +166,7 @@ async function show(): Promise<void> {
   if (token !== showToken) return
   try {
     if (opened) {
-      const live = await api.browserUrl().catch(() => null)
+      const live = await api.browserUrl(props.viewId).catch(() => null)
       if (!live) {
         opened = false
         nativeReady.value = false
@@ -154,20 +177,23 @@ async function show(): Promise<void> {
         iframeFallback.value = true
         return
       }
-      await api.browserOpen(props.url, bounds, true)
+      await api.browserOpen(pageUrl.value, bounds, true, props.viewId)
       opened = true
-      openedUrl = props.url
+      openedUrl = pageUrl.value
       nativeReady.value = true
       failed.value = ''
     } else {
-      if (props.url !== openedUrl) {
-        await api.browserNavigate(props.url)
-        openedUrl = props.url
+      if (pageUrl.value !== openedUrl) {
+        await api.browserNavigate(pageUrl.value, props.viewId)
+        openedUrl = pageUrl.value
       }
-      await api.browserSetBounds(bounds)
-      await api.browserSetVisible(true)
+      await api.browserSetBounds(bounds, props.viewId)
+      await api.browserSetVisible(true, props.viewId)
     }
-    if (token !== showToken) return
+    if (token !== showToken) {
+      await api.browserSetVisible(false, props.viewId).catch(() => undefined)
+      return
+    }
     scheduleBounds(1200)
   } catch (cause) {
     opened = false
@@ -186,7 +212,7 @@ async function close(): Promise<void> {
     emit('close')
     return
   }
-  await api.browserClose().catch(() => undefined)
+  await api.browserClose(props.viewId).catch(() => undefined)
   emit('close')
 }
 
@@ -200,7 +226,7 @@ function go(): void {
   pageUrl.value = target
   if (nativeReady.value) {
     openedUrl = target
-    void api.browserNavigate(target).catch((cause) => {
+    void api.browserNavigate(target, props.viewId).catch((cause) => {
       failed.value = api.errorText(cause)
     })
   } else {
@@ -211,9 +237,13 @@ function go(): void {
 
 function reload(): void {
   if (nativeReady.value) {
-    void api.browserReload().catch((cause) => {
+    void api.browserReload(props.viewId).catch((cause) => {
       failed.value = api.errorText(cause)
     })
+    return
+  }
+  if (props.active) {
+    void show()
     return
   }
   if (iframeFallback.value && hostEl.value) {
@@ -223,7 +253,7 @@ function reload(): void {
 }
 
 function goBack(delta: number): void {
-  void api.browserGo(delta).catch((cause) => {
+  void api.browserGo(delta, props.viewId).catch((cause) => {
     failed.value = api.errorText(cause)
   })
 }
@@ -271,6 +301,7 @@ onMounted(async () => {
   unlisten = await Promise.all([
     listen<BrowserPageEvent>('browser-page', (event) => {
       const payload = event.payload
+      if (payload.label !== viewId.value) return
       if (payload.url) {
         pageUrl.value = payload.url
         address.value = payload.url
@@ -281,16 +312,20 @@ onMounted(async () => {
         pageTitle.value = payload.title
       }
       loading.value = payload.loading
+      emitState()
     }),
-    listen<string>('browser-title', (event) => {
-      pageTitle.value = event.payload
+    listen<BrowserTitleEvent>('browser-title', (event) => {
+      if (event.payload.label !== viewId.value) return
+      pageTitle.value = event.payload.title
+      emitState()
     }),
-    listen<string>('browser-new-window', (event) => {
-      const target = normalize(event.payload)
+    listen<BrowserNewWindowEvent>('browser-new-window', (event) => {
+      if (event.payload.label !== viewId.value) return
+      const target = normalize(event.payload.url)
       if (!target) return
       address.value = target
       openedUrl = target
-      void api.browserNavigate(target).catch(() => undefined)
+      void api.browserNavigate(target, props.viewId).catch(() => undefined)
     }),
   ])
   if (props.active) void show()
@@ -303,16 +338,45 @@ onBeforeUnmount(() => {
   for (const off of unlisten) off()
   unlisten = []
   window.cancelAnimationFrame(frame)
-  if (opened) void api.browserClose().catch(() => undefined)
+  if (opened) void api.browserClose(props.viewId).catch(() => undefined)
   opened = false
 })
 
-defineExpose({ show, hide, close })
+function navigate(target: string): void {
+  const next = normalize(target)
+  if (!next) return
+  address.value = next
+  pageUrl.value = next
+  failed.value = ''
+  emit('navigated', next)
+  if (nativeReady.value) {
+    openedUrl = next
+    void api.browserNavigate(next, props.viewId).catch((cause) => {
+      failed.value = api.errorText(cause)
+    })
+    return
+  }
+  if (iframeFallback.value && hostEl.value) {
+    const iframe = hostEl.value.querySelector('iframe')
+    if (iframe) iframe.src = next
+  }
+}
+
+defineExpose({
+  show,
+  hide,
+  close,
+  back: () => goBack(-1),
+  forward: () => goBack(1),
+  reload,
+  navigate,
+  openExternal,
+})
 </script>
 
 <template>
-  <div class="browser-panel" aria-label="内置浏览器">
-    <div class="browser-bar">
+  <div class="browser-panel" :class="{ 'is-frame-only': !chrome }" aria-label="内置浏览器">
+    <div v-if="chrome" class="browser-bar">
       <div class="browser-nav">
         <button type="button" title="后退" aria-label="后退" :disabled="!nativeReady" @click="goBack(-1)">
           <ArrowLeft :size="14" />

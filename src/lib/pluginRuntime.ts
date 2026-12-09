@@ -1,5 +1,6 @@
 import workerSource from './pluginWorker.js?raw'
 
+import { requestNoteConsent } from '../stores/pluginConsent'
 import * as api from './api'
 import { requestPluginBrowserOpen } from './browserOpen'
 import { selectRendererDelta } from './resourceDelta'
@@ -49,7 +50,13 @@ export async function runPluginCommand(
   if (info.error) throw new Error(info.error)
   if (info.needsPermission) throw new Error('插件缺少已授权的权限，请先在插件页重新授权')
   if (!cmd) throw new Error('插件没有声明这个命令')
-  const canRead = info.grantedPermissions.includes('notes:read')
+  // `notes:read` is the legacy broad grant. The two granular permissions let a
+  // new plugin read only the open note, or read others with a one-time prompt.
+  const canReadAll = info.grantedPermissions.some(
+    (permission) => permission === 'notes:read:all' || permission === 'notes:read',
+  )
+  const canReadCurrent =
+    canReadAll || info.grantedPermissions.includes('notes:read:current')
   const canOpenBrowser = info.grantedPermissions.includes('browser:open')
   const canStorage = info.grantedPermissions.includes('storage:readwrite')
   const sourceStarted = performance.now()
@@ -109,7 +116,18 @@ export async function runPluginCommand(
           return
         }
         if (message.type === 'rpc') {
-          void handleRpc(message, { canRead, canOpenBrowser, canStorage }, info.id)
+          void handleRpc(
+            message,
+            {
+              readMode: canReadAll ? 'all' : canReadCurrent ? 'current' : 'none',
+              currentNoteId: context.noteId,
+              pluginId: info.id,
+              pluginName: info.name,
+              canOpenBrowser,
+              canStorage,
+            },
+            info.id,
+          )
             .then((data) => {
               worker.postMessage({ type: 'rpc-result', id: message.id, ok: true, data })
             })
@@ -274,15 +292,36 @@ function median(values: number[]): number {
 
 async function handleRpc(
   message: WorkerRpc,
-  permissions: { canRead: boolean; canOpenBrowser: boolean; canStorage: boolean },
+  permissions: {
+    readMode: 'none' | 'current' | 'all'
+    currentNoteId: string
+    pluginId: string
+    pluginName: string
+    canOpenBrowser: boolean
+    canStorage: boolean
+  },
   pluginId: string,
 ): Promise<unknown> {
   if (message.method === 'notes.read') {
-    if (!permissions.canRead) throw new Error('插件没有获得 notes:read 权限')
+    if (permissions.readMode === 'none') {
+      throw new Error('插件没有获得 notes:read:current 或 notes:read:all 权限')
+    }
     const noteId = String(message.params?.noteId ?? '')
     if (!noteId) throw new Error('notes.read 需要 noteId')
+    if (permissions.readMode === 'current' && noteId !== permissions.currentNoteId) {
+      throw new Error('插件只有读取当前笔记的权限（notes:read:current）')
+    }
     const note = await api.getNote(noteId)
     if (!note) throw new Error('笔记不存在')
+    if (permissions.readMode === 'all' && noteId !== permissions.currentNoteId) {
+      const allowed = await requestNoteConsent({
+        pluginId: permissions.pluginId,
+        pluginName: permissions.pluginName,
+        noteId,
+        noteTitle: note.meta.title,
+      })
+      if (!allowed) throw new Error('用户拒绝了一次性读取这篇笔记')
+    }
     return {
       id: note.meta.id,
       title: note.meta.title,

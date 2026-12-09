@@ -9,8 +9,10 @@ import SourcesView from './views/SourcesView.vue'
 import FactsView from './views/FactsView.vue'
 import GraphView from './views/GraphView.vue'
 import GitPaneView from './views/GitPaneView.vue'
+import GroupFerryPaneView from './views/GroupFerryPaneView.vue'
 import NoteView from './views/NoteView.vue'
 import PluginsView from './views/PluginsView.vue'
+import PackPaneView from './views/PackPaneView.vue'
 import ProductionView from './views/ProductionView.vue'
 import ResourceWorkbenchView from './views/ResourceWorkbenchView.vue'
 import SettingsView from './views/SettingsView.vue'
@@ -34,8 +36,10 @@ export const router = createRouter({
     { path: '/studio', name: 'studio', component: ProductionView },
     { path: '/gitpane', name: 'gitpane', component: GitPaneView },
     { path: '/weekpane', name: 'weekpane', component: WeekPaneView },
+    { path: '/groupferry', name: 'groupferry', component: GroupFerryPaneView },
     { path: '/plugins', name: 'plugins', component: PluginsView },
     { path: '/metrics', name: 'metrics', component: ResourceWorkbenchView },
+    { path: '/pack', name: 'pack', component: PackPaneView },
     { path: '/settings/:section?', name: 'settings', component: SettingsView },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],

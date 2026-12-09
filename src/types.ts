@@ -1394,6 +1394,9 @@ export interface PluginInfo {
   previousVersion: string
   sizeBytes: number
   storageBytes: number
+  installSource: string
+  signatureKeyId: string
+  signatureVerified: boolean
   error: string
   path: string
 }
@@ -1417,6 +1420,58 @@ export interface PluginUpdateStatus {
   zip: string
   sha256: string
   source: string
+  error: string
+}
+
+export interface PluginCatalogSignature {
+  keyId: string
+  value: string
+}
+
+export interface PluginCatalogRelease {
+  version: string
+  minAppVersion: string
+  zip: string
+  sha256: string
+  size: number
+  publishedAt: string
+  permissions: string[]
+  capabilities: string[]
+  changelog: string
+  screenshots: string[]
+  signature?: PluginCatalogSignature | null
+  signatureVerified: boolean
+  signatureError: string
+}
+
+export interface PluginCatalogEntry {
+  id: string
+  name: string
+  summary: string
+  description: string
+  author: string
+  license: string
+  repository: string
+  categories: string[]
+  keywords: string[]
+  latest: PluginCatalogRelease
+}
+
+export interface PluginCatalog {
+  schemaVersion: number
+  generatedAt: string
+  hostVersion: string
+  verified: boolean
+  plugins: PluginCatalogEntry[]
+}
+
+export interface PluginAuditEvent {
+  timestamp: number
+  pluginId: string
+  capability: string
+  method: string
+  durationMs: number
+  ok: boolean
   error: string
 }
 

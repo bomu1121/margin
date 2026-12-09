@@ -58,7 +58,7 @@ withDefaults(defineProps<{ overlay?: boolean }>(), { overlay: false })
   background: var(--shell-surface);
   color: var(--shell-ink);
 }
-.resourcepane-boot.is-overlay { position: absolute; inset: 0; z-index: 2; }
+.resourcepane-boot.is-overlay { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
 .resourcepane-boot-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
 .resourcepane-boot-heading { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 8px; }
 .resourcepane-boot-actions { display: flex; gap: 8px; padding-top: 6px; }

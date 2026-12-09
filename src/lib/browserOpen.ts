@@ -4,6 +4,8 @@ const MAX_URL_CHARS = 2048
 
 export interface PluginBrowserOpenDetail {
   url: string
+  fixed?: boolean
+  title?: string
 }
 
 /** Plugins may only ask the host to navigate the rail browser to a public
@@ -35,10 +37,10 @@ export function normalizePluginBrowserUrl(value: unknown): string {
 /** Ask the note page to show the URL in its existing rail browser. A handled
  * request calls preventDefault(); an unhandled one means no note view is
  * mounted, so the plugin gets a clear error instead of a silent no-op. */
-export function requestPluginBrowserOpen(value: unknown): string {
+export function requestPluginBrowserOpen(value: unknown, fixed = false, title = ''): string {
   const url = normalizePluginBrowserUrl(value)
   const event = new CustomEvent<PluginBrowserOpenDetail>(PLUGIN_BROWSER_OPEN_EVENT, {
-    detail: { url },
+    detail: { url, fixed, title: title.trim().slice(0, 200) },
     cancelable: true,
   })
   if (!window.dispatchEvent(event)) return url

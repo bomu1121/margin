@@ -85,6 +85,75 @@ const RESOURCE_READ_METHODS = [
 
 const RESOURCE_WRITE_METHODS = ['clear', 'baseline', 'benchmark']
 
+const PACK_READ_METHODS = ['projects', 'branches']
+const PACK_RUN_METHODS = ['switchBranch', 'build', 'cancel', 'openOutput']
+const DEPLOY_READ_METHODS = ['targets', 'history']
+const DEPLOY_RUN_METHODS = ['saveTarget', 'deleteTarget', 'probe', 'deploy', 'rollback', 'cancel']
+
+const GROUPFERRY_READ_METHODS = [
+  'health',
+  'dashboard',
+  'systemStatus',
+  'clips',
+  'assetData',
+  'assetsData',
+  'drafts',
+  'draft',
+  'groups',
+  'batches',
+  'batch',
+  'events',
+  'batchEvents',
+  'agents',
+  'harvest',
+  'harvestMatches',
+]
+
+const GROUPFERRY_WRITE_METHODS = [
+  'addTextClip',
+  'addImageClip',
+  'addImageClips',
+  'deleteClip',
+  'createDraft',
+  'draftFromClips',
+  'updateDraft',
+  'duplicateDraft',
+  'deleteDraft',
+  'createGroup',
+  'updateGroup',
+  'deleteGroup',
+  'syncGroups',
+  'createBatch',
+  'send',
+  'startBatch',
+  'pauseBatch',
+  'resumeBatch',
+  'cancelBatch',
+  'retryBatch',
+  'rebuildBatch',
+  'pauseAll',
+  'addWatchGroup',
+  'updateWatchGroup',
+  'deleteWatchGroup',
+  'setHarvestEnabled',
+  'scanHarvest',
+  'hideHarvestImage',
+  'keepHarvestImage',
+  'harvestToDraft',
+]
+
+const GROUPFERRY_RUNNER_METHODS = [
+  'runnerInfo',
+  'setAllowLive',
+  'regenerateToken',
+  'loginStatus',
+  'loginStart',
+  'loginCancel',
+  'relayInfo',
+  'configureRelay',
+  'createPairing',
+]
+
 function rpcInt(value: unknown, fallback: number, min: number, max: number): number {
   const parsed = typeof value === 'number' ? value : Number(value)
   if (!Number.isFinite(parsed)) return fallback
@@ -197,6 +266,41 @@ function ensureWeekpaneProgress(): Promise<void> {
   return weekpaneProgressReady
 }
 
+const packrunnerProgressHandlers = new Map<string, (progress: api.PackrunnerProgress) => void>()
+let packrunnerProgressReady: Promise<void> | null = null
+
+const deployProgressHandlers = new Map<string, (progress: api.DeployProgress) => void>()
+let deployProgressReady: Promise<void> | null = null
+
+function ensurePackrunnerProgress(): Promise<void> {
+  if (!packrunnerProgressReady) {
+    packrunnerProgressReady = api
+      .onPackrunnerProgress((progress) => {
+        packrunnerProgressHandlers.get(progress.requestId)?.(progress)
+      })
+      .then(() => undefined)
+      .catch(() => {
+        // A missing event bridge only disables live build logs, not the RPC.
+        packrunnerProgressReady = null
+      })
+  }
+  return packrunnerProgressReady
+}
+
+function ensureDeployProgress(): Promise<void> {
+  if (!deployProgressReady) {
+    deployProgressReady = api
+      .onDeployProgress((progress) => {
+        deployProgressHandlers.get(progress.requestId)?.(progress)
+      })
+      .then(() => undefined)
+      .catch(() => {
+        deployProgressReady = null
+      })
+  }
+  return deployProgressReady
+}
+
 const REGISTRY: Record<string, PanelCapability> = {
   'git.read': {
     id: 'git.read',
@@ -250,6 +354,82 @@ const REGISTRY: Record<string, PanelCapability> = {
     permissions: ['resources:write'],
     methods: RESOURCE_WRITE_METHODS,
     invoke: resourceWrite,
+  },
+  'groupferry.read': {
+    id: 'groupferry.read',
+    permissions: ['groupferry:read'],
+    methods: GROUPFERRY_READ_METHODS,
+    invoke: (method, params) => api.groupferryRpc(method, params),
+  },
+  'groupferry.write': {
+    id: 'groupferry.write',
+    permissions: ['groupferry:write'],
+    methods: GROUPFERRY_WRITE_METHODS,
+    invoke: (method, params) => api.groupferryRpc(method, params),
+  },
+  'groupferry.runner': {
+    id: 'groupferry.runner',
+    permissions: ['groupferry:runner'],
+    methods: GROUPFERRY_RUNNER_METHODS,
+    invoke: (method, params) => api.groupferryRpc(method, params),
+  },
+  'pack.read': {
+    id: 'pack.read',
+    permissions: ['pack:read'],
+    methods: PACK_READ_METHODS,
+    invoke: (method, params) => api.packrunnerRpc(method, params),
+  },
+  'pack.run': {
+    id: 'pack.run',
+    permissions: ['pack:run'],
+    methods: PACK_RUN_METHODS,
+    timeoutMs: 30 * 60_000,
+    invoke: async (method, params, context) => {
+      if (method !== 'build' || !context) {
+        return api.packrunnerRpc(method, params, context?.runId)
+      }
+      await ensurePackrunnerProgress()
+      packrunnerProgressHandlers.set(context.runId, (progress) => {
+        context.progress(progress.stage, progress.percent, progress.message)
+      })
+      try {
+        return await api.packrunnerRpc(method, params, context.runId)
+      } finally {
+        packrunnerProgressHandlers.delete(context.runId)
+      }
+    },
+    cancel: (runId) => {
+      void api.packrunnerCancel(runId)
+    },
+  },
+  'deploy.read': {
+    id: 'deploy.read',
+    permissions: ['deploy:read'],
+    methods: DEPLOY_READ_METHODS,
+    invoke: (method, params) => api.deployRpc(method, params),
+  },
+  'deploy.run': {
+    id: 'deploy.run',
+    permissions: ['deploy:run'],
+    methods: DEPLOY_RUN_METHODS,
+    timeoutMs: 15 * 60_000,
+    invoke: async (method, params, context) => {
+      if (!['deploy', 'rollback'].includes(method) || !context) {
+        return api.deployRpc(method, params, context?.runId)
+      }
+      await ensureDeployProgress()
+      deployProgressHandlers.set(context.runId, (progress) => {
+        context.progress(progress.stage, progress.percent, progress.message)
+      })
+      try {
+        return await api.deployRpc(method, params, context.runId)
+      } finally {
+        deployProgressHandlers.delete(context.runId)
+      }
+    },
+    cancel: (runId) => {
+      void api.deployCancel(runId)
+    },
   },
 }
 

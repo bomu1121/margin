@@ -1,0 +1,546 @@
+/* CommonPages host chrome.
+ * Geometry follows current Chromium instead of the old chrome-tabs demo:
+ *   chrome/browser/ui/tabs/tab_style.cc
+ *     standard tab 256 DIP (232 body + 2x12 bottom extension),
+ *     top radius 10, bottom radius 12, overlap 18,
+ *     separator 2x16 with 1px radius and 2px margins.
+ *   chrome/browser/ui/layout_constants.cc
+ *     tab strip height 41, strip padding 6, toolbar overlap 1,
+ *     content inset 20, close button 14.
+ *   chrome/browser/ui/views/tabs/common/horizontal_tab_style_views.cc
+ *     active tab = body with feet; hover/selected = detached 232x28 squircle.
+ * Colors map onto WenSu --shell-* tokens. */
+
+.commonpages-window {
+  --cp-tab-strip-height: 41px;
+  --cp-tab-width: 256px;
+  --cp-tab-overlap: 18px;
+  --cp-tab-content-inset: 20px;
+  --cp-tab-strip: color-mix(in srgb, var(--shell-canvas) 92%, #000);
+  --cp-tab-active: var(--shell-surface);
+  --cp-tab-hover: color-mix(in srgb, var(--shell-surface) 64%, var(--cp-tab-strip));
+  --cp-tab-line: color-mix(in srgb, var(--shell-ink) 32%, transparent);
+  --cp-tab-stroke: color-mix(in srgb, var(--shell-ink) 13%, transparent);
+  --cp-tab-ink: var(--shell-ink-2);
+  --cp-tab-ink-active: var(--shell-ink);
+  --cp-tab-close: color-mix(in srgb, var(--shell-ink) 65%, transparent);
+  --cp-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial,
+    "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  background: var(--shell-canvas);
+}
+
+.commonpages-window .cp-chrome {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  background: var(--shell-canvas);
+}
+
+.commonpages-window .cp-tabbar {
+  position: relative;
+  display: flex;
+  height: var(--cp-tab-strip-height);
+  min-width: 0;
+  align-items: flex-start;
+  gap: 0;
+  padding: 0 4px;
+  background: var(--cp-tab-strip);
+}
+
+/* Chromium's toolbar separator is 1px; only the active tab's feet cover it. */
+.commonpages-window .cp-tabbar::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  height: 1px;
+  background: var(--cp-tab-stroke);
+  content: "";
+  pointer-events: none;
+}
+
+.commonpages-window .cp-tabstrip {
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  max-width: calc(100% - 28px);
+  flex: 0 1 auto;
+  align-items: flex-start;
+  gap: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.commonpages-window .cp-tabstrip::-webkit-scrollbar {
+  display: none;
+}
+
+.commonpages-window .cp-tab {
+  position: relative;
+  display: flex;
+  width: var(--cp-tab-width);
+  min-width: 86px;
+  max-width: var(--cp-tab-width);
+  height: 100%;
+  flex: 0 1 var(--cp-tab-width);
+  align-items: flex-start;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--cp-tab-ink);
+  text-align: left;
+  cursor: default;
+  pointer-events: none;
+  user-select: none;
+}
+
+.commonpages-window .cp-tab:focus-visible .cp-tab-hit {
+  border-radius: 8px;
+  outline: 2px solid var(--blue);
+  outline-offset: -6px;
+}
+
+.commonpages-window .cp-tab + .cp-tab {
+  margin-left: calc(-1 * var(--cp-tab-overlap));
+}
+
+.commonpages-window .cp-tab:not(.is-active):hover {
+  color: var(--shell-ink);
+}
+
+.commonpages-window .cp-tab.is-active {
+  z-index: 4;
+  color: var(--cp-tab-ink-active);
+}
+
+.commonpages-window .cp-tab:hover {
+  z-index: 2;
+}
+
+.commonpages-window .cp-tab-shape {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.commonpages-window .cp-tab-shape > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.commonpages-window .cp-tab-shape-chip {
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.commonpages-window .cp-tab-shape-chip path {
+  fill: var(--cp-tab-hover);
+}
+
+.commonpages-window .cp-tab:not(.is-active):hover .cp-tab-shape-chip {
+  opacity: 1;
+}
+
+.commonpages-window .cp-tab-shape-active {
+  display: none;
+}
+
+.commonpages-window .cp-tab.is-active .cp-tab-shape-active {
+  display: block;
+}
+
+.commonpages-window .cp-tab-shape-fill {
+  fill: var(--cp-tab-active);
+}
+
+.commonpages-window .cp-tab-shape-line {
+  fill: none;
+  stroke: var(--cp-tab-stroke);
+  stroke-width: 1;
+}
+
+.commonpages-window .cp-tab-hit {
+  position: absolute;
+  inset: 0 var(--cp-tab-content-inset);
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0;
+  padding: 6px 0 7px;
+  box-sizing: border-box;
+  pointer-events: auto;
+}
+
+.commonpages-window .cp-tab-divider {
+  position: absolute;
+  top: calc((var(--cp-tab-strip-height) - 16px) / 2);
+  left: 8px;
+  width: 2px;
+  height: 16px;
+  border-radius: 1px;
+  background: var(--cp-tab-line);
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+.commonpages-window .cp-tab:first-child .cp-tab-divider,
+.commonpages-window .cp-tab.is-active .cp-tab-divider,
+.commonpages-window .cp-tab.is-active + .cp-tab .cp-tab-divider,
+.commonpages-window .cp-tab:hover .cp-tab-divider,
+.commonpages-window .cp-tab:hover + .cp-tab .cp-tab-divider {
+  opacity: 0;
+}
+
+.commonpages-window .cp-tab-favicon {
+  display: grid;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  color: var(--shell-ink-3);
+  font: 600 8px/1 var(--sans);
+  text-transform: uppercase;
+}
+
+.commonpages-window .cp-tab-favicon img {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  image-rendering: -webkit-optimize-contrast;
+}
+
+.commonpages-window .cp-tab-title {
+  min-width: 0;
+  flex: 1;
+  margin-left: 8px;
+  overflow: hidden;
+  color: inherit;
+  font: 400 12px/16px var(--cp-font);
+  white-space: nowrap;
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 24px), transparent);
+}
+
+.commonpages-window .cp-tab-close {
+  display: grid;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--cp-tab-close);
+  opacity: 0;
+  transition: background-color 0.1s ease, opacity 0.1s ease;
+}
+
+.commonpages-window .cp-tab-close svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+
+.commonpages-window .cp-tab:hover .cp-tab-close,
+.commonpages-window .cp-tab.is-active .cp-tab-close,
+.commonpages-window .cp-tab:focus-within .cp-tab-close {
+  opacity: 1;
+}
+
+.commonpages-window .cp-tab-close:hover {
+  background: color-mix(in srgb, var(--shell-ink) 10%, transparent);
+  color: var(--shell-ink);
+}
+
+
+.commonpages-window .cp-newtab {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  place-items: center;
+  align-self: flex-start;
+  margin: calc((var(--cp-tab-strip-height) - 28px) / 2) 0 0 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--shell-ink-3);
+  cursor: pointer;
+}
+
+.commonpages-window .cp-newtab:hover {
+  background: var(--shell-hover);
+  color: var(--shell-ink);
+}
+
+.commonpages-window .cp-newtab:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.commonpages-window .cp-toolbar {
+  display: flex;
+  height: 40px;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px 6px;
+  border-bottom: 1px solid var(--shell-border);
+  background: var(--shell-surface);
+}
+
+.commonpages-window .cp-nav,
+.commonpages-window .cp-toolbar-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 1px;
+}
+
+.commonpages-window .cp-toolbar button {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--shell-ink-3);
+  cursor: pointer;
+}
+
+.commonpages-window .cp-toolbar button:hover {
+  background: var(--shell-hover);
+  color: var(--shell-ink);
+}
+
+.commonpages-window .cp-toolbar button:disabled {
+  background: transparent;
+  opacity: 0.32;
+  cursor: default;
+}
+
+.commonpages-window .cp-toolbar button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+
+.commonpages-window .cp-address {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  height: 30px;
+  max-width: none;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--shell-sidebar-bg);
+  color: var(--shell-ink-3);
+  transition: border-color 0.1s ease, background-color 0.1s ease, box-shadow 0.1s ease;
+}
+
+.commonpages-window .cp-address:hover {
+  background: color-mix(in srgb, var(--shell-ink) 5%, var(--shell-sidebar-bg));
+}
+
+.commonpages-window .cp-address:focus-within {
+  border-color: color-mix(in srgb, var(--blue) 38%, var(--shell-border));
+  background: var(--shell-surface);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 9%, transparent);
+}
+
+.commonpages-window .cp-address.is-error {
+  border-color: color-mix(in srgb, #b4232f 38%, var(--shell-border));
+}
+
+.commonpages-window .cp-address > svg {
+  flex: none;
+  opacity: 0.72;
+}
+
+.commonpages-window .cp-address input {
+  min-width: 0;
+  flex: 1;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--shell-ink-2);
+  font: 400 11.25px/1 var(--sans);
+  text-overflow: ellipsis;
+}
+
+.commonpages-window .cp-address input:focus {
+  color: var(--shell-ink);
+}
+
+.commonpages-window .cp-address-error {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 20px;
+  z-index: 6;
+  padding: 4px 7px;
+  border: 1px solid color-mix(in srgb, #b4232f 24%, var(--shell-border));
+  border-radius: 5px;
+  background: var(--shell-surface);
+  color: #a21d2a;
+  box-shadow: 0 5px 16px color-mix(in srgb, var(--shell-ink) 10%, transparent);
+  font: 400 9.5px/1.2 var(--sans);
+  white-space: nowrap;
+}
+
+.commonpages-window .cp-workspace {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+}
+
+.commonpages-window .commonpages-fixed-pane {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: none;
+  flex-direction: column;
+  background: var(--shell-sidebar-bg);
+}
+
+.commonpages-window .commonpages-fixed-pane > .plugin-panel-overlay.is-embedded {
+  align-items: stretch;
+  justify-content: flex-start;
+  overflow: hidden;
+}
+
+.commonpages-window .commonpages-fixed-pane .plugin-panel.is-embedded {
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+  align-self: stretch;
+}
+
+.commonpages-window .commonpages-fixed-pane .plugin-panel-frame,
+.commonpages-window .commonpages-fixed-pane .plugin-panel-iframe {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.commonpages-window .cp-page-area {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  background: var(--shell-surface);
+}
+
+.commonpages-window .cp-newtab-page {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 38px;
+  background: var(--shell-surface);
+  text-align: center;
+}
+
+.commonpages-window .cp-newtab-mark {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 4px;
+  place-items: center;
+  border: 1px solid var(--shell-border);
+  border-radius: 12px;
+  background: var(--shell-sidebar-bg);
+  color: var(--shell-ink-3);
+}
+
+.commonpages-window .cp-newtab-page h2 {
+  margin: 0;
+  color: var(--shell-ink);
+  font: 520 18px/1.3 var(--sans);
+  letter-spacing: -0.02em;
+}
+
+.commonpages-window .cp-newtab-page p {
+  max-width: 390px;
+  margin: 0;
+  color: var(--shell-ink-3);
+  font-size: 11.5px;
+  line-height: 1.65;
+}
+
+.commonpages-window .cp-newtab-hints {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-top: 7px;
+  color: var(--shell-ink-3);
+  font-size: 9.75px;
+}
+
+.commonpages-window .cp-newtab-hints span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+@media (max-width: 720px) {
+  .commonpages-window .cp-tab {
+    width: 186px;
+    min-width: 86px;
+    flex-basis: 186px;
+  }
+
+
+  .commonpages-window .cp-toolbar {
+    gap: 4px;
+    padding-right: 7px;
+    padding-left: 7px;
+  }
+
+  .commonpages-window .cp-toolbar button {
+    width: 26px;
+    height: 26px;
+  }
+}
+
+@media (max-width: 560px) {
+  .commonpages-window .cp-tab {
+    width: 156px;
+    min-width: 86px;
+    flex-basis: 156px;
+  }
+
+  .commonpages-window .cp-toolbar-actions {
+    display: none;
+  }
+
+  .commonpages-window .cp-newtab-hints {
+    flex-direction: column;
+    gap: 5px;
+  }
+}
