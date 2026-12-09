@@ -598,7 +598,7 @@ impl Store {
             "enabled": row_i64(row, "enabled", 1) != 0,
             "source": row_string(row, "source"),
             "wechat_username": row_string(row, "wechat_username"),
-            "avatar_url": "",
+            "has_avatar": !row_string(row, "avatar_filename").is_empty(),
             "avatar_updated_at": row_optional_string(row, "avatar_updated_at"),
             "created_at": row_string(row, "created_at"),
             "last_seen_at": row_optional_string(row, "last_seen_at"),
@@ -742,6 +742,80 @@ impl Store {
             }
         }
         Ok(())
+    }
+
+    /// Store a runner-cropped group avatar by name.
+    ///
+    /// The runner only knows the group name; the host resolves it to the
+    /// target row's id so the name never becomes a filename. Manual groups
+    /// get an avatar too, but their source is left unchanged.
+    pub fn save_group_avatar(&self, name: &str, data: &[u8]) -> GfResult<bool> {
+        let clean = clean_name(name, 80);
+        if clean.is_empty() {
+            return Ok(false);
+        }
+        let connection = self.conn()?;
+        let group_id: Option<String> = connection
+            .query_row("SELECT id FROM target_groups WHERE name = ?1", [&clean], |row| {
+                row.get(0)
+            })
+            .optional()
+            .map_err(json_error)?;
+        let Some(group_id) = group_id else {
+            return Ok(false);
+        };
+        let saved = media::save_avatar(data, &self.avatar_dir, &group_id)?;
+        let mut parts = saved.split('|');
+        let filename = parts.next().unwrap_or_default();
+        let md5 = parts.next().unwrap_or_default();
+        connection
+            .execute(
+                "UPDATE target_groups
+                 SET avatar_filename = ?1, avatar_md5 = ?2, avatar_updated_at = ?3
+                 WHERE id = ?4",
+                params![filename, md5, now_iso(), group_id],
+            )
+            .map_err(json_error)?;
+        Ok(true)
+    }
+
+    pub fn avatar_data(&self, group_id: &str) -> GfResult<Value> {
+        let connection = self.conn()?;
+        let filename: Option<String> = connection
+            .query_row(
+                "SELECT avatar_filename FROM target_groups WHERE id = ?1",
+                [group_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(json_error)?;
+        let filename = filename
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| "这个群还没有头像".to_string())?;
+        let safe = media::safe_filename(&filename);
+        if safe != filename {
+            return Err("头像文件名不合法".into());
+        }
+        let path = self.avatar_dir.join(&safe);
+        let bytes = std::fs::read(&path).map_err(|_| "头像文件不存在".to_string())?;
+        Ok(json!({
+            "id": group_id,
+            "mime": "image/jpeg",
+            "base64": BASE64.encode(bytes),
+        }))
+    }
+
+    pub fn avatars_data(&self, ids: &[String]) -> GfResult<Value> {
+        let mut map = Map::new();
+        for id in ids {
+            if id.is_empty() || map.contains_key(id) {
+                continue;
+            }
+            if let Ok(data) = self.avatar_data(id) {
+                map.insert(id.clone(), data);
+            }
+        }
+        Ok(Value::Object(map))
     }
 
     // ------------------------------------------------------------------ agents
@@ -2635,6 +2709,8 @@ impl Store {
             ),
             "updateGroup" => self.update_group(&p_str(params, "id"), params),
             "deleteGroup" => self.delete_group(&p_str(params, "id")),
+            "avatarData" => self.avatar_data(&p_str(params, "id")),
+            "avatarsData" => self.avatars_data(&p_strings(params, "ids")),
             "batches" => self.list_batches(
                 p_i64(params, "limit", 50),
                 params.get("include_jobs").and_then(|value| value.as_bool()).unwrap_or(false),
@@ -2720,6 +2796,62 @@ mod tests {
         let root = std::env::temp_dir().join(format!("groupferry-test-{}", new_id("run")));
         let store = Store::open(root.clone()).expect("open temp store");
         (store, root)
+    }
+
+    #[test]
+    fn group_avatar_is_stored_and_served_by_id() {
+        let (store, root) = test_store();
+        let group = store
+            .rpc(
+                "createGroup",
+                &json!({ "name": "头像群", "note": "", "enabled": true }),
+            )
+            .expect("create group");
+        let group_id = group["id"].as_str().expect("group id").to_string();
+        assert_eq!(group["has_avatar"], json!(false));
+
+        let image = RgbImage::from_fn(64, 64, |x, y| {
+            if (x / 8 + y / 8) % 2 == 0 {
+                Rgb([210, 80, 60])
+            } else {
+                Rgb([40, 120, 190])
+            }
+        });
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgb8(image)
+            .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+            .expect("encode avatar png");
+
+        assert!(store
+            .save_group_avatar("头像群", &png)
+            .expect("save avatar"));
+        assert!(!store
+            .save_group_avatar("不存在的群", &png)
+            .expect("ignore unknown group"));
+
+        let groups = store.rpc("groups", &json!({})).expect("groups");
+        let saved = groups["items"]
+            .as_array()
+            .expect("group items")
+            .iter()
+            .find(|item| item["id"] == json!(group_id))
+            .expect("avatar group");
+        assert_eq!(saved["has_avatar"], json!(true));
+        assert!(saved["avatar_updated_at"].is_string());
+
+        let data = store
+            .rpc("avatarsData", &json!({ "ids": [group_id] }))
+            .expect("avatars");
+        let encoded = data[&group_id]["base64"].as_str().expect("avatar bytes");
+        let bytes = BASE64.decode(encoded).expect("base64 avatar");
+        let restored = image::load_from_memory(&bytes).expect("decode stored avatar");
+        assert_eq!(restored.width(), media::AVATAR_SIDE);
+        assert_eq!(restored.height(), media::AVATAR_SIDE);
+
+        let svg = b"<svg/>";
+        assert!(store.save_group_avatar("头像群", svg).is_err());
+
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

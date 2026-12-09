@@ -14,6 +14,7 @@ use axum::http::{
     header::{CACHE_CONTROL, CONTENT_TYPE},
 };
 use axum::response::{IntoResponse, Response};
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
@@ -90,14 +91,26 @@ struct LoginUpdateBody {
 }
 
 #[derive(Deserialize)]
+struct GroupAvatarBody {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    image_base64: String,
+}
+
+#[derive(Deserialize)]
 struct GroupReportBody {
     #[serde(default)]
     names: Vec<String>,
+    #[serde(default)]
+    avatars: Vec<GroupAvatarBody>,
     #[serde(default)]
     agent_id: String,
     #[serde(default)]
     error: String,
 }
+
+const MAX_GROUP_AVATARS: usize = 24;
 
 fn default_level() -> String {
     "info".into()
@@ -485,6 +498,23 @@ async fn groups_report(
         if let Err(error) = service.store.sync_groups(&body.names) {
             return map_error(error);
         }
+        // Avatars are best-effort: one bad crop must not fail the group list.
+        let mut saved = 0usize;
+        for avatar in body.avatars.iter().take(MAX_GROUP_AVATARS) {
+            if avatar.name.trim().is_empty() || avatar.image_base64.is_empty() {
+                continue;
+            }
+            if avatar.image_base64.len() > 4 * 1024 * 1024 {
+                continue;
+            }
+            let Ok(bytes) = BASE64.decode(avatar.image_base64.as_bytes()) else {
+                continue;
+            };
+            if let Ok(true) = service.store.save_group_avatar(&avatar.name, &bytes) {
+                saved += 1;
+            }
+        }
+        let _ = saved;
     }
     let snapshot = service
         .groups_sync

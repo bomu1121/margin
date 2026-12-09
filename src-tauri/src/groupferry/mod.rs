@@ -176,6 +176,7 @@ pub struct Store {
     pub(crate) db_path: PathBuf,
     pub(crate) asset_dir: PathBuf,
     pub(crate) thumb_dir: PathBuf,
+    pub(crate) avatar_dir: PathBuf,
 }
 
 pub struct GroupFerryService {
@@ -191,13 +192,16 @@ impl Store {
         fs::create_dir_all(&root).map_err(|error| error.to_string())?;
         let asset_dir = root.join("assets");
         let thumb_dir = root.join("thumbs");
+        let avatar_dir = root.join("avatars");
         fs::create_dir_all(&asset_dir).map_err(|error| error.to_string())?;
         fs::create_dir_all(&thumb_dir).map_err(|error| error.to_string())?;
+        fs::create_dir_all(&avatar_dir).map_err(|error| error.to_string())?;
         let store = Self {
             db_path: root.join("groupferry.sqlite"),
             root,
             asset_dir,
             thumb_dir,
+            avatar_dir,
         };
         store.init()?;
         Ok(store)

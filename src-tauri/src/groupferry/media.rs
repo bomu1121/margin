@@ -12,10 +12,14 @@ use std::path::Path;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::{DynamicImage, GenericImageView, ImageFormat};
+use md5::Md5;
 use sha2::{Digest, Sha256};
 
 pub const MAX_IMAGE_SIDE: u32 = 480;
 pub const THUMB_QUALITY: u8 = 78;
+pub const AVATAR_SIDE: u32 = 96;
+pub const AVATAR_QUALITY: u8 = 86;
+pub const MAX_AVATAR_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
 pub struct SavedImage {
@@ -84,6 +88,42 @@ pub fn save_image(
         sha256: hex::encode(digest),
         content_hash: perceptual_hash(&image),
     })
+}
+
+/// Turn a runner-cropped chat avatar into a square JPEG.
+///
+/// The runner only sends the header crop; the host owns the filename, so a
+/// group name can never be used as a path. Anything smaller than 16px is
+/// rejected instead of being upscaled into a blurry placeholder.
+pub fn save_avatar(
+    data: &[u8],
+    avatar_dir: &Path,
+    group_id: &str,
+) -> Result<String, String> {
+    if data.is_empty() {
+        return Err("头像数据为空".into());
+    }
+    if data.len() > MAX_AVATAR_BYTES {
+        return Err("头像超过 2 MB 限制".into());
+    }
+    let format = image::guess_format(data)
+        .map_err(|_| "头像不是可识别的图片".to_string())?;
+    let image = image::load_from_memory_with_format(data, format)
+        .map_err(|error| format!("头像无法解码：{error}"))?;
+    let (width, height) = image.dimensions();
+    if width < 16 || height < 16 {
+        return Err("头像尺寸过小".into());
+    }
+    let square = image.resize_to_fill(AVATAR_SIDE, AVATAR_SIDE, FilterType::Lanczos3);
+    let mut bytes = Vec::new();
+    JpegEncoder::new_with_quality(&mut Cursor::new(&mut bytes), AVATAR_QUALITY)
+        .encode_image(&DynamicImage::ImageRgb8(square.to_rgb8()))
+        .map_err(|error| error.to_string())?;
+    fs::create_dir_all(avatar_dir).map_err(|error| error.to_string())?;
+    let filename = format!("{group_id}.jpg");
+    fs::write(avatar_dir.join(&filename), &bytes).map_err(|error| error.to_string())?;
+    let digest = format!("{:x}", Md5::digest(&bytes));
+    Ok(format!("{filename}|{digest}"))
 }
 
 pub fn write_thumbnail(image: &DynamicImage, target: &Path) -> Result<(), String> {
