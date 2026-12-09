@@ -2055,7 +2055,7 @@ impl Store {
                 "enabled": false,
                 "available": false,
                 "state": "disabled",
-                "last_error": "本地微信群同步尚未迁移到宿主；请用执行端心跳或手动添加群。",
+                "last_error": "执行端群同步状态暂不可用；请刷新页面或检查宿主日志。",
             },
         }))
     }
