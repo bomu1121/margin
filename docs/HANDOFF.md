@@ -11,6 +11,10 @@
 
 ## 1. 当前状态
 
+- **群同步超时收口（2026-12-09，P451）**：同步请求发出后，如果执行端掉线，`GroupSync` 会一直处于 `requested`，面板永久显示「同步中」。现在超过 **3 分钟**没有回报就转成 `error`，`running=false`，`last_error` 显示「执行端超过 3 分钟没有回应；请确认执行端在线后重试」；迟到的回报仍可把状态改回 `done`，不会吞掉一次真实扫描。
+  - **验证**：`groupferry::group_sync` 单测 **4/4**（新增超时、近期请求仍运行、迟到回报恢复）；`cargo check --lib --no-default-features` 通过（仅既有 warning）。测试 exe 仍缺 comctl32 v6 manifest，用 SDK `mt.exe` 注入后运行。
+  - **边界**：没有在真实宿主里等待 3 分钟复现；只改宿主状态机，前端沿用已有的 `error`/`last_error` 展示。
+
 - **群渡群同步入口修正（2026-12-09，P450）**：「从微信同步」原先只认远端中继 `relay.agent_online`：本机 `-Mode live` 执行端在线时按钮反而被禁用，而远端处于演练模式时按钮却可点。现在抽出 `resolveSyncAvailability()`：远端中继必须是 `agent_mode=live` 才可同步，否则本机 `online_live_agents > 0` 也可同步；禁用时直接显示真实原因。`npm run test:unit` 覆盖 6 种路由组合，并已并入 `npm run verify`。
   - **验证**：`npm run test:unit` **6/6**；`npm run verify` 通过（JS **338.19kB / gzip 101.53kB**，CSS **191.86kB / gzip 30.11kB**）。插件仓库提交 `15b4d96`（面板与测试）、`26e867a`（文档），已推送 `main`。
   - **边界**：只修入口判断，没有在真实宿主里点「从微信同步」；端到端仍待本机 live runner 或远端更新后验证。

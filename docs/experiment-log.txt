@@ -7240,3 +7240,9 @@ pm run install:local，宿主 iframe 改为 http://127.0.0.1:58717/groupferry.pa
 - **实现**：新增 `resolveSyncAvailability()`。远端中继必须 `agent_mode=live`；否则本机 `online_live_agents > 0` 也可同步；禁用时提示真实原因（启动本机真实执行端或配置中继）。新增 `npm run test:unit`，已并入 `npm run verify`。
 - **验证**：6 组路由单测通过；`npm run verify` 通过（JS 338.19kB / gzip 101.53kB，CSS 191.86kB / gzip 30.11kB）。插件仓库提交 `15b4d96`、`26e867a`，已推送。
 - **边界**：未在真实宿主点击「从微信同步」；端到端仍待本机 live runner 或远端更新后验证。
+2026-12-09 — P451 群同步超时收口
+
+- **问题**：同步请求发出后，如果执行端掉线，`GroupSync` 会一直 `requested`，面板永久显示「同步中」。
+- **实现**：`requested_at` 超过 180 秒且没有回报时转 `error`、`running=false`，`last_error` 给出超时原因；迟到的回报仍可完成请求。
+- **验证**：`groupferry::group_sync` 4/4；`cargo check --lib --no-default-features` 通过。测试 exe 仍需用 SDK `mt.exe` 注入 comctl32 v6 manifest 才能加载。
+- **边界**：没有在真实宿主等待 3 分钟复现；前端沿用既有 `error`/`last_error` 展示，未重新截图。

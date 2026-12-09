@@ -7055,5 +7055,20 @@
       "the button was not clicked in a real host",
       "end-to-end sync still needs a local live runner or an updated remote runner"
     ]
+  },
+  "groupferrySyncTimeout20261209": {
+    "date": "2026-12-09",
+    "entry": "margin/src-tauri/src/groupferry/group_sync.rs",
+    "problem": "a sync request whose runner disappeared stayed requested forever, so the panel showed 同步中 indefinitely",
+    "implementation": "requests older than 180 seconds with no report switch to state=error, running=false and last_error=执行端超过 3 分钟没有回应；a late report still completes the request",
+    "verification": {
+      "rustTests": "groupferry::group_sync 4/4 (added stale timeout, recent request stays running, late report recovers)",
+      "check": "cargo check --lib --no-default-features passed with pre-existing warnings only",
+      "note": "test exe still needs a comctl32 v6 manifest injected with the SDK mt.exe before it can load"
+    },
+    "limits": [
+      "the 3-minute wait was not reproduced in a real host",
+      "frontend reuse of error/last_error was not re-screenshotted"
+    ]
   }
 }
