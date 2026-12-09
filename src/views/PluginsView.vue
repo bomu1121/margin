@@ -31,7 +31,11 @@ import {
 
 import * as api from '../lib/api'
 import { formatBytes } from '../lib/production'
-import { formatCatalogDate } from '../lib/pluginCatalog'
+import {
+  formatCatalogDate,
+  resolveCatalogState,
+  type CatalogState,
+} from '../lib/pluginCatalog'
 import PluginPanelHost from '../components/PluginPanelHost.vue'
 import {
   installExamplePlugins,
@@ -553,20 +557,13 @@ function catalogCompatible(entry: PluginCatalogEntry): boolean {
   return Boolean(host) && compareVersion(host, required) >= 0
 }
 
-function catalogState(entry: PluginCatalogEntry): {
-  key: 'install' | 'update' | 'installed' | 'incompatible'
-  label: string
-  tone: Tone
-} {
-  if (!catalogCompatible(entry)) {
-    return { key: 'incompatible', label: `需文溯 ${entry.latest.minAppVersion}`, tone: 'bad' }
-  }
-  const installed = installedCatalogInfo(entry)
-  if (!installed) return { key: 'install', label: '未安装', tone: 'off' }
-  if (compareVersion(entry.latest.version, installed.version) > 0) {
-    return { key: 'update', label: `可更新 v${entry.latest.version}`, tone: 'warn' }
-  }
-  return { key: 'installed', label: `已安装 v${installed.version}`, tone: 'on' }
+function catalogState(entry: PluginCatalogEntry): CatalogState {
+  return resolveCatalogState({
+    marketVersion: entry.latest.version,
+    installedVersion: installedCatalogInfo(entry)?.version ?? null,
+    compatible: catalogCompatible(entry),
+    minAppVersion: entry.latest.minAppVersion,
+  })
 }
 
 function catalogPrimaryLabel(entry: PluginCatalogEntry): string {
@@ -574,6 +571,7 @@ function catalogPrimaryLabel(entry: PluginCatalogEntry): string {
   if (state.key === 'install') return '安装'
   if (state.key === 'update') return `更新到 v${entry.latest.version}`
   if (state.key === 'installed') return '已安装'
+  if (state.key === 'ahead') return '市场版本更旧'
   return `需要文溯 ${entry.latest.minAppVersion}`
 }
 
@@ -650,7 +648,7 @@ function switchSurface(next: Surface): void {
 async function installCatalogPlugin(entry: PluginCatalogEntry): Promise<void> {
   if (busy.value) return
   const state = catalogState(entry)
-  if (state.key === 'installed' || state.key === 'incompatible') return
+  if (state.key === 'installed' || state.key === 'ahead' || state.key === 'incompatible') return
   busy.value = `catalog:${entry.id}`
   actionError.value = ''
   try {
@@ -1949,7 +1947,7 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="prod-btn is-primary"
-                :disabled="busy === `catalog:${catalogSelected.id}` || ['installed', 'incompatible'].includes(catalogState(catalogSelected).key)"
+                :disabled="busy === `catalog:${catalogSelected.id}` || ['installed', 'ahead', 'incompatible'].includes(catalogState(catalogSelected).key)"
                 @click="installCatalogPlugin(catalogSelected)"
               >
                 <LoaderCircle
