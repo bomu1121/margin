@@ -509,7 +509,7 @@ P405 参考 VS Code Marketplace、Obsidian Community、Raycast、Chrome Web Stor
 ### 18.5 P406 实现纠偏
 
 - 滚动：插件页以前没有自己的滚动容器，外层 `.shell-main-frame` 是 `overflow: hidden`，超过一屏的权限/维护内容滚轮到不了；已改为 `.plugins-page` 自身 `height:100%; overflow-y:auto`，横向留白用 padding 计算，sticky 左栏在顶部 16px。真实滚轮在 1764/1200/900/700/480 五档均能到页底；列表溢出时先滚列表，到底后链到页面。
-- 五个正式 workbench 从插件页进入 `/gitpane`、`/weekpane`、`/groupferry`、`/metrics`、`/common`，不再把全屏工作区塞进浮层；群渡同时有左侧轨道独立入口。浮层只留给没有专用路由的第三方 workbench，并对所有非 embedded 面板显示标题栏和关闭按钮。
+- 五个正式 workbench 从插件页进入 `/gitpane`、`/weekpane`、`/groupferry`、`/metrics`、`/common`，不再把全屏工作区塞进浮层；左侧轨道入口只在对应插件已安装且启用时出现。浮层只留给没有专用路由的第三方 workbench，并对所有非 embedded 面板显示标题栏和关闭按钮。
 - 命令/面板文案按真实入口改写：主操作在笔记标题下方，其余命令在「更多」菜单；`when: history` 只控制是否出现，不再暗示存在一个不存在的「插件」菜单。
 - 选中项跟随可见集合：筛选或启用状态变化后，如果当前插件离开列表，自动切到下一个可见插件；筛选数量归零时回到「全部」；安装 ZIP 后清空搜索/筛选并选中新插件。
 - 顶栏「更多」菜单支持点击外部与 Esc 关闭；插件目录读取失败显示独立错误态，避免把加载失败误报成“还没有插件”。
@@ -686,3 +686,12 @@ SSH 发布（0.2.0，P439）继续沿用同一套窄边界：
 - ZIP 可以有多个环境目录；自动模式发现多个最浅 `index.html` 时会拒绝并列出候选，用户在「ZIP 内目录」填 `dist/production` 之类的前缀后只发布该子树。
 - 密码和私钥口令只在一次 RPC 中进入宿主，用 Windows DPAPI 加密保存，面板不回读明文。部署/回滚由宿主串行执行。
 - **未对真实部署目标执行 live 发布**；当前只验证了编译、8 个部署单测和对 `github.com:22` 的真实 SSH 握手冒烟。
+
+
+## 37. 插件工作台入口按安装状态显示（2026-12-09，P456）
+
+- **问题**：左侧轨道的 GitPane / WeekPane / 群渡按钮是硬编码的，没有读取插件安装状态。群渡未安装时仍显示入口，点击进入空的 `/groupferry`；插件页另有一份相同的 id→路由映射，容易继续漂移。
+- **实现**：新增 `src/lib/pluginWorkbench.ts` 作为唯一映射，覆盖 GitPane、WeekPane、群渡、资源、常用、打包六个工作台；左侧轨道只渲染对应插件存在、启用且无清单错误的工作台入口；路由守卫对这些路径先 `loadPlugins()`，插件不可用时重定向到 `/plugins`。
+- **验证**：`npm run test:plugins` 通过（市场 12 例 + 工作台映射 10 例）；`npm run build` 通过（main **948.19kB / gzip 307.30kB**）；真实 dev：群渡未安装时轨道无「群渡」，直接访问 `/groupferry` 回到 `/plugins`；未安装的 `/pack` 同样拦截；GitPane / WeekPane / `/metrics` / `/common` 正常进入。
+- **本机安装**：`groupferry@0.3.0` 已通过 `npm run install:local` 安装并启用，真实工作区 iframe 加载成功，轨道入口恢复。插件目录现有 6 个插件，全部启用。
+- **边界**：只验证 dev WebView2，未重打安装包；未做触屏或窄屏轨道验收。

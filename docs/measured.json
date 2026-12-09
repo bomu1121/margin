@@ -7131,5 +7131,21 @@
       "builds that only trust wensu-plugins-2026 reject the new index and need the rebuilt host",
       "commonpages 0.4.0 and groupferry 0.3.0 have no GitHub Release yet, so the market versions still lag"
     ]
+  },
+  "pluginWorkbenchRailVisibility20261209": {
+    "date": "2026-12-09",
+    "entry": "margin/src/lib/pluginWorkbench.ts + src/App.vue + src/router.ts + src/views/PluginsView.vue",
+    "problem": "the left rail hard-coded GitPane, WeekPane and GroupFerry regardless of install state, so an uninstalled plugin still showed an entry and opened an empty route; PluginsView kept a second id-to-route map",
+    "implementation": "one shared mapping now covers six plugin workbenches; the rail renders a workbench only when its plugin exists, is enabled and has no manifest error; a router guard loads plugins and redirects unavailable workbench routes to /plugins",
+    "verification": {
+      "tests": "npm run test:plugins passed: 12 catalog cases + 10 workbench mapping cases",
+      "build": "npm run build passed: main 948.19kB / gzip 307.30kB",
+      "dev": "real dev WebView2: groupferry was absent from the rail before install; direct #/groupferry and #/pack redirected to #/plugins; gitpane, weekpane, metrics and common still opened",
+      "localInstall": "groupferry 0.3.0 installed with npm run install:local, enabled in /plugins, and its workbench iframe loaded; 6 plugins installed and 6 enabled"
+    },
+    "limits": [
+      "dev WebView2 only; no installer rebuild",
+      "narrow-width and touch rail behavior were not checked"
+    ]
   }
 }

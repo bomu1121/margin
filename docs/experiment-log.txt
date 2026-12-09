@@ -7275,3 +7275,12 @@ pm run install:local，宿主 iframe 改为 http://127.0.0.1:58717/groupferry.pa
 - **实现**：新增 wensu-plugins-2027（私钥 D:\Develop\wensu-keys，不入库）；宿主 PRODUCTION_KEYS 同时信任 2027/2026，新索引用 2027 签、历史 release 仍用 2026 验；新增 tools/enrich-catalog.mjs，以已发布索引为基线只合并摘要/描述/分类/关键词，release 块逐字节不变。
 - **验证**：plugin_signing 7/7；raw 与 jsDelivr 拉回的 catalog.json 字节一致并用 2027 验签通过，jsDelivr 已 purge；用 2026 公钥复核 commonpages 0.2.0 的 release 签名仍有效。
 - **边界**：只信任 2026 的旧构建会拒绝新索引；commonpages 0.4.0 与 groupferry 0.3.0 还没有 GitHub Release（本机无 gh），市场版本号仍落后。
+
+
+2026-12-09 — P456 插件工作台入口按安装状态显示
+
+- **问题**：左侧轨道的 GitPane / WeekPane / 群渡入口写死，不读插件安装状态；群渡未安装时仍显示入口，点击进入空的 /groupferry。
+- **实现**：新增 src/lib/pluginWorkbench.ts 统一六个工作台的插件 id、路由名、路径和文案；左侧轨道只渲染已安装、已启用且无清单错误的插件入口；路由守卫对这些路径先加载插件，缺失或停用时重定向 /plugins；插件页复用同一映射。
+- **验证**：npm run test:plugins 通过（市场 12 例 + 工作台映射 10 例）；npm run build 通过（main 948.19kB / gzip 307.30kB）；真实 dev 中未安装时群渡入口消失，直接访问 /groupferry 与 /pack 都被送回 /plugins，已安装的 GitPane / WeekPane / metrics / common 正常进入。
+- **安装状态**：groupferry@0.3.0 已用 npm run install:local 安装并启用，工作区 iframe 真实加载，轨道入口恢复；插件目录现有 6 个，全部启用。
+- **边界**：只验 dev WebView2，未重打安装包；窄屏与触屏未验。
