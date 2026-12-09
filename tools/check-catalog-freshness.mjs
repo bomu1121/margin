@@ -85,18 +85,23 @@ async function localPlugins(reposRoot) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  let response;
-  try {
-    response = await fetch(args.url, {
-      headers: { "user-agent": "wensu-catalog-check" },
-      signal: AbortSignal.timeout(20000),
-    });
-  } catch (error) {
-    const cause = error.cause?.code || error.cause?.message || error.message;
-    throw new Error(`无法连接 ${args.url}（${cause}）；可先设置 HTTPS_PROXY 或用 --url 指向本地索引`);
+  let catalog;
+  if (/^https?:\/\//i.test(args.url)) {
+    let response;
+    try {
+      response = await fetch(args.url, {
+        headers: { "user-agent": "wensu-catalog-check" },
+        signal: AbortSignal.timeout(20000),
+      });
+    } catch (error) {
+      const cause = error.cause?.code || error.cause?.message || error.message;
+      throw new Error(`无法连接 ${args.url}（${cause}）；可先设置 HTTPS_PROXY，或用 --url 指向已下载的 catalog.json`);
+    }
+    if (!response.ok) throw new Error(`索引请求失败：HTTP ${response.status}`);
+    catalog = await response.json();
+  } else {
+    catalog = await readJson(resolve(args.url));
   }
-  if (!response.ok) throw new Error(`索引请求失败：HTTP ${response.status}`);
-  const catalog = await response.json();
   const published = new Map();
   for (const entry of Array.isArray(catalog?.plugins) ? catalog.plugins : []) {
     if (entry?.id) published.set(entry.id, entry);
