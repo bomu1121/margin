@@ -7101,5 +7101,20 @@
       "paging and the time budget were validated by unit tests only; a real WeChat list with dozens of groups was not scanned",
       "rows sharing an identical preview are still opened at most once"
     ]
+  },
+  "pluginCatalogMetadata20261209": {
+    "date": "2026-12-09",
+    "entry": "margin/src/views/PluginsView.vue + src/lib/pluginCatalog.ts + tools/check-catalog-freshness.mjs + five plugin repos catalog.meta.json",
+    "problem": "the published catalog had empty categories/keywords for every plugin and the market detail never showed publishedAt, so the category filter had nothing to list and the page hid data it already received",
+    "implementation": "each plugin repo gained catalog.meta.json with summary/categories/keywords taken from existing manifests; the market detail renders 更新时间 and 分类/关键词; npm run catalog:check compares the published catalog with local plugin.json and dist/registry.json and reports drift",
+    "verification": {
+      "catalogBuild": "build-catalog preview produced categories for commonpages/gitpane/resourcepane/weekpane",
+      "build": "npm run build passed (main 947.67kB / gzip 306.90kB, CSS 492.50kB / gzip 75.65kB)",
+      "freshnessCheck": "catalog:check reports 5/5 plugins drifted: commonpages 0.4.0 vs market 0.2.0, groupferry 0.3.0 vs 0.1.0 with no dist registry, weekpane registry 0.2.0 vs manifest 0.2.1, published catalog has no categories"
+    },
+    "limits": [
+      "the signing key wensu-plugins-2026 is not on this machine, so the online index was not rebuilt or re-signed",
+      "categories and publish dates stay invisible in the shipped app until the index is refreshed"
+    ]
   }
 }

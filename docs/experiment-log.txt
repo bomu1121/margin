@@ -7261,3 +7261,10 @@ pm run install:local，宿主 iframe 改为 http://127.0.0.1:58717/groupferry.pa
 - **实现**：扫描改为连续两页没有新群才停，上限 120 群 / 14 页 / 150 秒（预算低于宿主 180 秒超时），超预算或超页数时返回已确认的群；重复预览行记 groups.duplicate_preview。宿主头像上限改为 120；面板新增 chunkIds()，按 40 个一组请求 avatarsData。
 - **验证**：执行端 unittest 31/31（新增 7 个扫描预算用例）；插件 npm run verify 通过（typecheck、同步路由 6/6、头像分批 7/7、SDK check、build）；宿主 cargo check --lib --no-default-features 通过。
 - **边界**：翻页与预算只在单测层面验证，未在真实微信数十个群的列表上跑过。
+
+2026-12-09 — P454 插件市场元数据与索引漂移
+
+- **问题**：线上 catalog.json 的 categories/keywords/screenshots 全为空，市场分类筛选没有可选项；详情页不展示 publishedAt。五个插件仓库也都没有 catalog.meta.json，build-catalog 只能回退清单字段。
+- **实现**：五个仓库新增 catalog.meta.json（摘要、分类、关键词，内容取自现有清单与已实现功能）；市场详情新增「更新时间」与「分类 / 关键词」，日期缺失或非法显示“未声明”；新增 tools/check-catalog-freshness.mjs（npm run catalog:check），只读对比线上索引与本地 plugin.json、dist/registry.json。
+- **验证**：build-catalog 预览索引四个插件都带分类；npm run build 通过（main 947.67kB / gzip 306.90kB，CSS 492.50kB / gzip 75.65kB）；catalog:check 报告 5/5 插件漂移（commonpages 0.4.0 vs 市场 0.2.0、groupferry 0.3.0 vs 0.1.0、weekpane registry 0.2.0 vs 清单 0.2.1、线上索引无分类）。
+- **边界**：没有私钥（D:\Develop\wensu-keys 不存在），本轮不能重签和刷新线上索引；分类与更新时间要等索引重建后在应用里可见。
