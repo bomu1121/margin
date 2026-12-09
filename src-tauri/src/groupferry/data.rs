@@ -701,9 +701,24 @@ impl Store {
 
     pub fn delete_group(&self, group_id: &str) -> GfResult<Value> {
         let connection = self.conn()?;
+        let avatar_filename: Option<String> = connection
+            .query_row(
+                "SELECT avatar_filename FROM target_groups WHERE id = ?1",
+                [group_id],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()
+            .map_err(json_error)?
+            .flatten();
         connection
             .execute("DELETE FROM target_groups WHERE id = ?1", [group_id])
             .map_err(json_error)?;
+        if let Some(filename) = avatar_filename {
+            let safe = media::safe_filename(&filename);
+            if !safe.is_empty() && safe == filename {
+                let _ = std::fs::remove_file(self.avatar_dir.join(&safe));
+            }
+        }
         Ok(json!({ "ok": true }))
     }
 
@@ -2850,6 +2865,17 @@ mod tests {
 
         let svg = b"<svg/>";
         assert!(store.save_group_avatar("头像群", svg).is_err());
+
+        let avatar_path = root.join("avatars").join(format!("{group_id}.jpg"));
+        assert!(avatar_path.exists());
+        store
+            .rpc("deleteGroup", &json!({ "id": group_id }))
+            .expect("delete group");
+        assert!(!avatar_path.exists());
+        let after = store
+            .rpc("avatarsData", &json!({ "ids": [group_id] }))
+            .expect("avatars after delete");
+        assert!(after[&group_id].is_null());
 
         let _ = std::fs::remove_dir_all(root);
     }
