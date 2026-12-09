@@ -5,6 +5,8 @@
 > **2026-12-10 更新**：群渡中继已在本机重新配置并生成配对，远端 `10_1_0_5` 执行端已更新到新房间并上线；「从微信同步」端到端跑通，识别 3 个群（下方 P448 的①已完成，以本条为准）。真实扫码登录、弹窗守卫真机复核、群头像裁切复核仍未做。远端计划任务里写死了房间/配对码，重新生成配对后必须同步更新任务参数。
 > 永久流程看 [`SESSION_START.md`](SESSION_START.md)，主题/配色看 [`THEMES.md`](THEMES.md)、[`COLOR_RESEARCH.md`](COLOR_RESEARCH.md)。
 
+- **插件图片拖入修复（2026-12-10，P462，已提交）**：根因是 Tauri v2 窗口默认 `dragDropEnabled: true`，在 Windows 上替换了 WebView2 的拖放处理器，系统文件拖入不会产生 HTML5 `drop`，插件 iframe 的 window 级监听永远收不到。主窗口改为 `dragDropEnabled: false`；白板窗口由 `WebviewWindowBuilder` 单独创建，仍保留自己的原生拖放。`src/main.ts` 增加全局 `dragover/drop` 兜底，未处理的文件拖放只 `preventDefault`，避免整个 WebView 跳到本地文件。GroupFerry 同步把原来的 CSS `::after` 单行提示换成带图标和说明的拖放浮层「松手，收进这一趟」。真实验证：从资源管理器把 PNG 拖进群渡 iframe，素材行出现、右侧变成「这一趟已成形」；把同一文件拖到普通笔记页，URL 保持不变；`npm run build` 与群渡 `npm run verify` 通过。主库提交见本条，插件仓库提交 `56fb184` 已推送。边界：只验 dev WebView2，未 bump 插件版本、未重打 Release / 市场索引。
+
 - **群渡转发页空态重做（2026-12-10，P461，已提交）**：GroupFerry 转发页空态改为居中工作区，素材区拆成「主操作 + 素材篮预览」双列，三步流程从右侧竖排卡片改为底部横排流程条；右侧检查栏在无素材时只显示「还没有素材」，删掉三行空值和重复的禁用发送按钮，主发送按钮只保留在左侧栏底部。目标群行高与头像（26px）同步舒展，补齐 1220 / 1080 / 820 / 680 / 520 响应式。`npm run verify` 通过（typecheck、6 个同步可用性测试、7 个头像批处理测试、SDK 1.2.0、build、verify），`install:local` 后真实 iframe 复核浅色 / 深色 / 1000×760 / 760×720 / 编辑态。插件仓库提交 `1dd405d` 已推送。边界：未 bump 版本、未重打 Release / 市场索引，市场用户需等下一版。
 
 - **插件 iframe 滚动条对齐宿主（2026-12-10，P460）**：WeekPane 补全局细滚动条；CommonPages 从 13% 收到 12% 并补透明轨道 / 内容盒裁切；GroupFerry 删除 `base.css` 的 24%/40% 重复覆盖；ResourcePane 重新安装本机产物。新增 `tools/audit-plugin-scrollbars.mjs` 通过 CDP 审计五个插件。浅色全部 `thin` + `rgba(13,13,13,.12)`，深色全部 `rgba(255,255,255,.12)`，可见容器 gutter 10px；五套 `npm run verify` 通过（GitPane 需 `YEBIAN_ROOT=D:\Develop\margin`）。边界：未 bump 版本、未重打 Release / 市场索引。
