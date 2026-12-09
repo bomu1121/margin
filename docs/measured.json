@@ -7075,7 +7075,7 @@
     "date": "2026-12-09",
     "entry": "margin/src-tauri/src/groupferry/{media,http,data}.rs + groupferry runner/panel",
     "problem": "group lists and the send page only had initial-letter avatars because no avatar bytes crossed the runner-host-panel chain",
-    "implementation": "the runner crops the opened chat header during list_groups, filters blank/text crops by grayscale stats, and reports 72x72 PNG payloads; the host resolves the name to target_groups.id, stores a 96x96 JPEG (quality 86, 2MB cap) in avatars/, returns has_avatar, and the panel batch-fetches avatarsData with an avatar_updated_at version cache",
+    "implementation": "the runner crops the opened chat header during list_groups, filters blank/text crops by grayscale stats, and reports 72x72 PNG payloads; the host resolves the name to target_groups.id, stores a 96x96 JPEG (quality 86, 2MB cap) in avatars/, removes it when the group is deleted, returns has_avatar, and the panel batch-fetches avatarsData with an avatar_updated_at version cache",
     "verification": {
       "runnerTests": "runner unittest 24/24 (6 new avatar crop/encode/report cases)",
       "rustTests": "group_avatar_is_stored_and_served_by_id 1/1",

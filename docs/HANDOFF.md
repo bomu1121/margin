@@ -11,7 +11,7 @@
 
 ## 1. 当前状态
 
-- **群渡群头像链路（2026-12-09，P452）**：群列表此前只有首字头像。现在执行端在 `list_groups()` 打开每个候选群后，按会话分隔线与 DPI 裁聊天头部头像，灰度均值/标准差过滤空白与纯文字区域，编码成 72×72 PNG 随 `groups/report` 上报；宿主按群名解析 `target_groups.id`，用群 id 落盘为 96×96 JPEG（质量 86，2MB 上限），`group_public()` 只返回 `has_avatar`，面板通过 `avatarsData` 一次批量取回并用 `avatar_updated_at` 版本缓存拼成 data URL。群页面和发送页共用 `groupsWithAvatars()`，头像失败只回退首字，不影响群名同步。
+- **群渡群头像链路（2026-12-09，P452）**：群列表此前只有首字头像。现在执行端在 `list_groups()` 打开每个候选群后，按会话分隔线与 DPI 裁聊天头部头像，灰度均值/标准差过滤空白与纯文字区域，编码成 72×72 PNG 随 `groups/report` 上报；宿主按群名解析 `target_groups.id`，用群 id 落盘为 96×96 JPEG（质量 86，2MB 上限），删除群时同步清理头像文件，`group_public()` 只返回 `has_avatar`，面板通过 `avatarsData` 一次批量取回并用 `avatar_updated_at` 版本缓存拼成 data URL。群页面和发送页共用 `groupsWithAvatars()`，头像失败只回退首字，不影响群名同步。
   - **验证**：执行端 unittest **24/24**（新增 6 个头像裁切/编码/上报用例）；宿主 `cargo check --lib --no-default-features` 通过，`group_avatar_is_stored_and_served_by_id` **1/1**；插件 `npm run verify` 通过（typecheck + 6 组同步路由单测 + SDK + build）。
   - **边界**：头像裁切坐标只用合成图验证，尚未在真实微信 4.2.1 群头部复核；远端服务器 runner 仍是旧版本，需要更新后再做真机验收。
 
