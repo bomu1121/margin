@@ -31,6 +31,7 @@ import {
 
 import * as api from '../lib/api'
 import { formatBytes } from '../lib/production'
+import { formatCatalogDate } from '../lib/pluginCatalog'
 import PluginPanelHost from '../components/PluginPanelHost.vue'
 import {
   installExamplePlugins,
@@ -1979,6 +1980,10 @@ onBeforeUnmount(() => {
               <dd>{{ catalogSelected.latest.size ? formatBytes(catalogSelected.latest.size) : '未声明' }}</dd>
             </div>
             <div>
+              <dt>更新时间</dt>
+              <dd>{{ formatCatalogDate(catalogSelected.latest.publishedAt) }}</dd>
+            </div>
+            <div>
               <dt>SHA256</dt>
               <dd><code>{{ catalogSelected.latest.sha256.slice(0, 12) }}…</code></dd>
             </div>
@@ -2010,6 +2015,21 @@ onBeforeUnmount(() => {
                 <code>{{ permission }}</code>
               </li>
             </ul>
+          </section>
+
+          <section
+            v-if="catalogSelected.categories.length || catalogSelected.keywords.length"
+            class="plugin-section"
+          >
+            <h3>分类</h3>
+            <div class="plugin-feature-list">
+              <span v-for="category in catalogSelected.categories" :key="`category-${category}`">
+                {{ category }}
+              </span>
+              <span v-for="keyword in catalogSelected.keywords" :key="`keyword-${keyword}`">
+                #{{ keyword }}
+              </span>
+            </div>
           </section>
 
           <section v-if="catalogSelected.latest.capabilities.length" class="plugin-section">
