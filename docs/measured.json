@@ -7024,5 +7024,21 @@
       "the host rail entry is still hard-coded; plugin manifests cannot declare a rail icon",
       "0.2.0 has not been committed, released or added to the market index"
     ]
+  },
+  "groupferryPopupGuard20261209": {
+    "date": "2026-12-09",
+    "entry": "groupferry/runner/groupferry/runner/adapters/visual_adapter.py",
+    "problem": "WeChat modal notices for low disk space and forced re-login covered the window and swallowed runner OCR/clicks; login_probe also reported a main window with a re-login notice as logged_in",
+    "implementation": "added _POPUP_RULES and dismiss_blocking_popup(); called before open_group, prepare_chat, send_text, send_image, _window_items and login probing; only whitelisted labels are clicked, destructive labels are never used, split OCR notice lines are excluded, Escape is limited to centered notices with no button; login_probe clicks 进入微信 and retries",
+    "verification": {
+      "runnerTests": "18/18 unittest, including storage notice, relogin notice, destructive-label rejection, Escape fallback, chat-text false positive, low confidence, split OCR lines and login-probe retry",
+      "pluginVerify": "npm run verify passed; JS 337.63 kB / gzip 101.40 kB, CSS 191.86 kB / gzip 30.11 kB",
+      "commits": "groupferry cf37efb (runner) and 71490ee (docs), pushed to main"
+    },
+    "limits": [
+      "real WeChat dialogs were not clicked; tests use synthetic OCR boxes",
+      "the remote server still runs the P448 runner and must be updated to 71490ee before live verification",
+      "plugin button end-to-end group sync and real QR scanning remain unverified"
+    ]
   }
 }
