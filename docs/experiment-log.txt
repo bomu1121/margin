@@ -7284,3 +7284,12 @@ pm run install:local，宿主 iframe 改为 http://127.0.0.1:58717/groupferry.pa
 - **验证**：npm run test:plugins 通过（市场 12 例 + 工作台映射 10 例）；npm run build 通过（main 948.19kB / gzip 307.30kB）；真实 dev 中未安装时群渡入口消失，直接访问 /groupferry 与 /pack 都被送回 /plugins，已安装的 GitPane / WeekPane / metrics / common 正常进入。
 - **安装状态**：groupferry@0.3.0 已用 npm run install:local 安装并启用，工作区 iframe 真实加载，轨道入口恢复；插件目录现有 6 个，全部启用。
 - **边界**：只验 dev WebView2，未重打安装包；窄屏与触屏未验。
+
+
+2026-12-09 — P457 发布通道落地与增量索引
+
+- **问题**：本地 dist 里旧插件是重新打包副本，整表 build-catalog 会把 gitpane/weekpane/resourcepane 的 sha256 改成未发布字节，已发布的 release 签名随之失效。
+- **实现**：新增 tools/advance-catalog.mjs（npm run catalog:advance），只替换本地 registry 版本严格高于线上的插件块，其余条目逐字节保留；要求 dist/<zip>.sig.json 与真实 publishedAt，缺失即拒绝。wensu-plugins 增加 .gitattributes，把 catalog.json / .sig 标为 -text，防止 autocrlf 改写字节。
+- **发布**：commonpages 0.4.0（222f5acd…）与 groupferry 0.3.0（52671a1f…）已建 GitHub Release（ZIP + .sha256 + registry.json），用 wensu-plugins-2027 签 release；catalog 只改这两块后重签，generatedAt=2026-12-09T15:21:09.461Z。
+- **验证**：release 签名 2/2、索引签名 1/1；raw 与 jsDelivr 的 catalog/.sig 与本地字节一致；catalog:check 5 个插件版本一致。真实 dev：市场显示可更新 v0.4.0、更新时间 2026-12-09、发布签名 wensu-plugins-2027（已验证）；点击更新 0.2.0 → 0.4.0 成功，favicon:read 触发一次授权，固定页数据保留。
+- **边界**：advance-catalog 依赖本地 dist/registry.json 与 Release 资产一致（本轮已用下载哈希复核）；CI 自动签名仍未接。

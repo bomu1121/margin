@@ -695,3 +695,12 @@ SSH 发布（0.2.0，P439）继续沿用同一套窄边界：
 - **验证**：`npm run test:plugins` 通过（市场 12 例 + 工作台映射 10 例）；`npm run build` 通过（main **948.19kB / gzip 307.30kB**）；真实 dev：群渡未安装时轨道无「群渡」，直接访问 `/groupferry` 回到 `/plugins`；未安装的 `/pack` 同样拦截；GitPane / WeekPane / `/metrics` / `/common` 正常进入。
 - **本机安装**：`groupferry@0.3.0` 已通过 `npm run install:local` 安装并启用，真实工作区 iframe 加载成功，轨道入口恢复。插件目录现有 6 个插件，全部启用。
 - **边界**：只验证 dev WebView2，未重打安装包；未做触屏或窄屏轨道验收。
+
+## 38. 发布通道落地与增量索引（2026-12-09，P457）
+
+- **问题**：本地 `dist/` 里的旧插件是重新打包的副本，ZIP 字节与线上 Release 不一致；用 `build-catalog.mjs` 整表重建会把 gitpane / weekpane / resourcepane 的 `sha256` 改成本地副本，已发布签名随即失效。
+- **工具**：新增 `tools/advance-catalog.mjs`（`npm run catalog:advance`），只替换「本地 registry 版本严格高于线上」的插件块；其余条目逐字节保留，并要求 `dist/<zip>.sig.json` 存在、`publishedAt` 有真实来源，缺一项就拒绝写入。
+- **发布**：commonpages 0.4.0（`222f5acd…`）与 groupferry 0.3.0（`52671a1f…`）已建 Release，资产为 ZIP + `.sha256` + `registry.json`；两个 release 用 `wensu-plugins-2027` 签，`catalog.json` 只改这两块后重签，`generatedAt=2026-12-09T15:21:09.461Z`。
+- **换行保护**：`wensu-plugins` 新增 `.gitattributes`，把 `catalog.json` / `catalog.json.sig` 标为 `-text`，避免 `core.autocrlf` 在检出时改写字节导致索引验签失败。
+- **验证**：release 签名 2/2、索引签名 1/1 通过；raw 与 jsDelivr 的 `catalog.json` / `.sig` 与本地字节一致；`catalog:check` 显示 5 个插件版本一致（weekpane 只是本地 `dist/registry.json` 旧产物为 0.2.0）。真实 dev：市场显示「可更新 v0.4.0」、更新时间 2026-12-09、发布签名 `wensu-plugins-2027（已验证）`；点击更新后 0.2.0 → 0.4.0 安装成功，`favicon:read` 触发一次授权，固定页数据保留。
+- **边界**：`advance-catalog` 假设本地 `dist/registry.json` 与 Release 资产一致，需要发布后复核下载哈希（本轮已复核）；CI 自动签名仍未接。

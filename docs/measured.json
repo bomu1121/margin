@@ -7147,5 +7147,21 @@
       "dev WebView2 only; no installer rebuild",
       "narrow-width and touch rail behavior were not checked"
     ]
+  },
+  "pluginReleaseChannel20261209": {
+    "date": "2026-12-09",
+    "entry": "margin/tools/advance-catalog.mjs + wensu-plugins/catalog.json + commonpages & groupferry releases",
+    "problem": "rebuilding the whole catalog from local dist rewrites sha256 for already-published plugins, because a fresh package has different ZIP bytes; those signatures would then fail",
+    "implementation": "advance-catalog only replaces blocks whose local registry version is strictly newer, keeps every other block byte-identical, and refuses to publish without a release signature file and a real publishedAt; wensu-plugins marks catalog.json and .sig as -text so autocrlf cannot change signed bytes",
+    "verification": {
+      "releases": "commonpages 0.4.0 sha256 222f5acd… and groupferry 0.3.0 sha256 52671a1f…; downloaded assets hash-match the signed files",
+      "signatures": "release 2/2 and catalog 1/1 verify with wensu-plugins-2027",
+      "online": "raw and jsDelivr serve catalog.json and catalog.json.sig byte-identical to local; catalog:check reports all five plugins aligned",
+      "dev": "real dev market showed 可更新 v0.4.0 with 更新时间 2026-12-09 and 发布签名 wensu-plugins-2027（已验证）; updating 0.2.0 → 0.4.0 installed, asked once for favicon:read, and kept the saved fixed pages"
+    },
+    "limits": [
+      "advance-catalog trusts that local dist/registry.json matches the uploaded release asset; this round verified it by downloading the assets",
+      "CI auto-signing is still not wired"
+    ]
   }
 }
