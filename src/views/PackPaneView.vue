@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Package, Puzzle } from 'lucide-vue-next'
+import { Puzzle } from 'lucide-vue-next'
 
+import PackPaneBoot from '../components/PackPaneBoot.vue'
 import PluginPanelHost from '../components/PluginPanelHost.vue'
 import { loadPlugins, plugins, setPluginEnabled } from '../stores/plugins'
 
@@ -113,10 +114,7 @@ function close(): void {
 
 <template>
   <section class="plugin-workbench-view" aria-label="打包台">
-    <div v-if="!plugins.loaded || (plugins.loading && !plugin)" class="pack-boot" aria-hidden="true">
-      <span class="pack-boot-rail" />
-      <span class="pack-boot-main" />
-    </div>
+    <PackPaneBoot v-if="!plugins.loaded || (plugins.loading && !plugin)" />
 
     <div v-else-if="blocked" class="plugin-workbench-state">
       <Puzzle :size="22" />
@@ -141,11 +139,7 @@ function close(): void {
         @close="close"
         @painted="markPainted"
       />
-      <div v-if="!painted" class="pack-boot is-overlay" aria-hidden="true">
-        <Package :size="18" />
-        <span class="pack-boot-rail" />
-        <span class="pack-boot-main" />
-      </div>
+      <PackPaneBoot v-if="!painted" overlay />
     </template>
   </section>
 </template>
