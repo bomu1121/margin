@@ -7505,3 +7505,10 @@ pm run install:local，宿主 iframe 改为 http://127.0.0.1:58717/groupferry.pa
 - **实现**：`src/App.tsx` 改为先 `focus()`，编辑态再用 `setSelectionRange(value.length, value.length)` 把光标放到标题末尾；新增态聚焦空白网址，但同样不再自动全选。
 - **验证**：`npm run verify` 通过（typecheck、styles-check、build），CSS **18.64kB / gzip 3.99kB**，JS **29.76kB / gzip 11.88kB**；`install:local` 后刷新宿主，live CDP 点击编辑得到 `activeLabel=标题`、`selectionStart=8`、`selectionEnd=8`、选中文本为空，截图 `shots/commonpages-edit-no-selection-p486.png`。
 - **边界**：只验浅色 224px；未 bump 插件版本、未重打 ZIP/Release、未提交或推送。
+
+2026-12-11 — B 站收藏夹订阅首版
+
+- **需求**：登录 B 站后多选自己的收藏夹，像 UP 订阅一样定期检查；新加入收藏夹的视频自动进入 AI 成稿或技术笔记。是否用大模型先判断视频类型由每个订阅单独开关控制。
+- **实现**：`production_subscriptions` 增加 `kind/media_id/auto_classify`，收藏夹订阅按收藏夹一行保存，内部用 `mid = -media_id` 复用现有 `(vault_path, mid)` 唯一键和 `seen` 账本；`production_seen_videos` 增加 `fav_time/classified_template`。收藏夹列表读 `x/v3/fav/folder/created/list-all`，内容列表用 `x/v3/fav/resource/list?order=mtime`，基线按 `fav_time` 而不是发布时间判断，避免“今天收藏老视频”被当成旧内容。检查时最多翻 5 页，直到最早一条收藏时间越过基线。新增 `production/video_classify.rs`：只看标题、作者、订阅/收藏夹名和时长，输出 `ai-note|tech-note` + confidence；低置信度、未知模板、非 JSON、模型失败都回退订阅默认模式，不阻塞任务。自动判断费用记入 `production_usage_events`，kind 为 `video-classify`。`ProductionSubscriptions.vue` 增加“添加收藏夹”、多选列表、收藏夹设置和“自动判断视频类型”开关。
+- **验证**：`cargo check --lib --no-default-features` 通过（61 条既有 warning，0 error）；`npm run build` 通过，main **959.10 kB / gzip 310.29 kB**、CSS **512.84 kB / gzip 78.71 kB**。本机测试启动器仍会以 `STATUS_ENTRYPOINT_NOT_FOUND` 退出，用 SDK `mt.exe` 给测试 exe 注入 Common Controls v6 manifest 后直接运行，全量 **545 passed / 0 failed / 13 ignored**（`production::video_classify` 6/6、`production::subscriptions` 6/6、`production::store` 29/29）。未在真实账号下完成收藏夹端到端（dev 窗口被前台全屏应用遮挡）。
+- **边界**：只读自己创建的收藏夹，不处理收藏的其他人的收藏夹；最多看前 5 页（100 条）新收藏；自动判断只看元数据，不读转写；模型对标题党/混合内容仍可能误判；收藏夹接口可能受 B 站风控；未重打安装包、未提交。

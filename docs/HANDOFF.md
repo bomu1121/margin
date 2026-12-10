@@ -1,9 +1,11 @@
-# 当前交接卡（2026-12-09）
+# 当前交接卡（2026-12-11）
 
 > 状态快照，不是永久规范。新会话以 `git status/log` 和当前文件为准；数字冲突以最新实测为准。
 >
 > **2026-12-10 更新**：群渡中继已在本机重新配置并生成配对，远端 `10_1_0_5` 执行端已更新到新房间并上线；「从微信同步」端到端跑通，P478 全量入口识别 7 个群、7 个头像（下方 P448 的①已完成，以本条为准）。真实扫码登录、弹窗守卫真机复核仍未做。远端计划任务里写死了房间/配对码，重新生成配对后必须同步更新任务参数；执行端 runner 文件更新后必须重启计划任务，进程不会热加载。
 > 永久流程看 [`SESSION_START.md`](SESSION_START.md)，主题/配色看 [`THEMES.md`](THEMES.md)、[`COLOR_RESEARCH.md`](COLOR_RESEARCH.md)。
+
+- **B 站收藏夹订阅首版（2026-12-11，未提交）**：订阅页新增「添加收藏夹」，登录后可多选自己创建的收藏夹；每个收藏夹单独一行，内部用 `mid = -media_id` 复用现有唯一键和 `seen` 账本。收藏夹按 `fav_time` 而非发布时间建立基线和判断新增，检查时最多翻前 5 页/100 条，直到最早收藏时间越过基线。每个订阅可开「自动判断视频类型」：任务创建前用一次小模型只看标题、作者、收藏夹/订阅名和时长，在 `ai-note` / `tech-note` 间选择；低置信度、未知模板、非 JSON、模型失败都回退订阅默认模式，费用记 `video-classify` 用量。`cargo check --lib --no-default-features` 通过（61 条既有 warning），`npm run build` 通过（main **959.10 kB / gzip 310.29 kB**、CSS **512.84 kB / gzip 78.71 kB**）。测试 exe 仍需手动注入 Common Controls v6 manifest，注入后全量 **545 passed / 0 failed / 13 ignored**（`video_classify` 6/6、`subscriptions` 6/6、`store` 29/29）。边界：只读自己创建的收藏夹；未在真实账号下完成收藏夹端到端；未重打安装包、未提交。
 
 - **常用页编辑态不再整段选中标题（2026-12-10，P486，未提交）**：点击行内编辑后，编辑器虽然已经展开，但 `input?.select()` 会自动全选标题，出现一块蓝色选区，看起来像标题仍被选中。现在编辑态只 `focus()` 标题输入框并用 `setSelectionRange(value.length, value.length)` 把光标放到末尾；新增态仍聚焦网址，也不再全选。`npm run verify` 通过（typecheck、styles-check、build），CSS **18.64kB / gzip 3.99kB**，JS **29.76kB / gzip 11.88kB**；`install:local` 后刷新宿主，live CDP 点击编辑得到 `activeLabel=标题`、`selectionStart=8`、`selectionEnd=8`、选中文本为空，截图 `shots/commonpages-edit-no-selection-p486.png`。边界：只验浅色 224px；未 bump 插件版本、未重打 ZIP/Release、未提交或推送。
 
