@@ -97,6 +97,7 @@ const GROUPFERRY_READ_METHODS = [
   'clips',
   'assetData',
   'assetsData',
+  'avatarsData',
   'drafts',
   'draft',
   'groups',

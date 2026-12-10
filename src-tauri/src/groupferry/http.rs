@@ -108,6 +108,8 @@ struct GroupReportBody {
     agent_id: String,
     #[serde(default)]
     error: String,
+    #[serde(default)]
+    complete: bool,
 }
 
 // The runner scans at most 120 groups per sync, so accept one avatar each.
@@ -496,7 +498,7 @@ async fn groups_report(
         return error_response(StatusCode::BAD_REQUEST, "群列表超过上限");
     }
     if body.error.is_empty() {
-        if let Err(error) = service.store.sync_groups(&body.names) {
+        if let Err(error) = service.store.sync_groups(&body.names, body.complete) {
             return map_error(error);
         }
         // Avatars are best-effort: one bad crop must not fail the group list.

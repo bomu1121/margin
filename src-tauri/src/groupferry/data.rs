@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use chrono::{Duration as ChronoDuration, Utc};
-use rusqlite::{params, OptionalExtension, Row};
+use rusqlite::{params, params_from_iter, OptionalExtension, Row};
 use serde_json::{json, Map, Value};
 
 use super::media::{self, hash_distance};
@@ -722,13 +722,17 @@ impl Store {
         Ok(json!({ "ok": true }))
     }
 
-    pub fn sync_groups(&self, names: &[String]) -> GfResult<()> {
+    pub fn sync_groups(&self, names: &[String], complete: bool) -> GfResult<()> {
         let connection = self.conn()?;
         let now = now_iso();
+        let mut keep: Vec<String> = Vec::new();
         for name in names {
             let clean = clean_name(name, 80);
             if clean.is_empty() {
                 continue;
+            }
+            if !keep.contains(&clean) {
+                keep.push(clean.clone());
             }
             let existing: Option<String> = connection
                 .query_row("SELECT id FROM target_groups WHERE name = ?1", [&clean], |row| {
@@ -754,6 +758,44 @@ impl Store {
                         params![new_id("grp"), clean, now],
                     )
                     .map_err(json_error)?;
+            }
+        }
+        if complete && !keep.is_empty() {
+            let placeholders = std::iter::repeat("?")
+                .take(keep.len())
+                .collect::<Vec<_>>()
+                .join(",");
+            let stale = {
+                let mut statement = connection
+                    .prepare(&format!(
+                        "SELECT id, name, avatar_filename FROM target_groups
+                         WHERE source = 'wechat' AND name NOT IN ({placeholders})"
+                    ))
+                    .map_err(json_error)?;
+                let rows = statement
+                    .query_map(params_from_iter(keep.iter()), |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, String>(1)?,
+                            row.get::<_, String>(2)?,
+                        ))
+                    })
+                    .map_err(json_error)?;
+                rows.collect::<Result<Vec<_>, _>>().map_err(json_error)?
+            };
+            for (id, name, avatar) in stale {
+                connection
+                    .execute("DELETE FROM target_groups WHERE id = ?1", [&id])
+                    .map_err(json_error)?;
+                connection
+                    .execute("DELETE FROM watch_groups WHERE name = ?1", [&name])
+                    .map_err(json_error)?;
+                if !avatar.is_empty() {
+                    let safe = media::safe_filename(&avatar);
+                    if !safe.is_empty() && safe == avatar {
+                        let _ = std::fs::remove_file(self.avatar_dir.join(&safe));
+                    }
+                }
             }
         }
         Ok(())
@@ -889,7 +931,7 @@ impl Store {
                 .map_err(json_error)?;
         }
         if !groups.is_empty() {
-            self.sync_groups(groups)?;
+            self.sync_groups(groups, false)?;
         }
         let mut statement = connection
             .prepare("SELECT * FROM agents WHERE id = ?1")
@@ -3141,6 +3183,66 @@ mod tests {
             .expect("complete retried");
         assert_eq!(done["status"], json!("done"));
         assert_eq!(done["sent"], json!(1));
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn complete_sync_prunes_stale_wechat_groups_but_keeps_manual_ones() {
+        let (store, root) = test_store();
+        store
+            .rpc(
+                "createGroup",
+                &json!({ "name": "手动保留群", "note": "", "enabled": true }),
+            )
+            .expect("manual group");
+        store
+            .sync_groups(
+                &["带过最差的一届".to_string(), "赛博斗群".to_string()],
+                false,
+            )
+            .expect("seed sync");
+        store
+            .add_watch_group("带过最差的一届", 8)
+            .expect("watch stale group");
+
+        // A runner that only sees recent chats must not delete anything.
+        store
+            .sync_groups(&["赛博斗群".to_string()], false)
+            .expect("partial sync");
+        let names = |store: &Store| -> Vec<String> {
+            let groups = store.rpc("groups", &json!({})).expect("groups");
+            groups["items"]
+                .as_array()
+                .expect("items")
+                .iter()
+                .map(|item| item["name"].as_str().unwrap_or_default().to_string())
+                .collect()
+        };
+        assert!(names(&store).contains(&"带过最差的一届".to_string()));
+
+        // A full picker list is authoritative: stale WeChat groups go away,
+        // manual groups and their watches stay.
+        store
+            .sync_groups(
+                &["你们是我带过最差的一届".to_string(), "萍子GVG赛博斗蛐蛐群".to_string()],
+                true,
+            )
+            .expect("complete sync");
+        let after = names(&store);
+        assert!(after.contains(&"你们是我带过最差的一届".to_string()));
+        assert!(after.contains(&"萍子GVG赛博斗蛐蛐群".to_string()));
+        assert!(after.contains(&"手动保留群".to_string()));
+        assert!(!after.contains(&"带过最差的一届".to_string()));
+        assert!(!after.contains(&"赛博斗群".to_string()));
+        let harvest = store
+            .rpc("harvest", &json!({ "scope": "all" }))
+            .expect("harvest");
+        assert!(harvest["groups"]
+            .as_array()
+            .expect("watch items")
+            .iter()
+            .all(|item| item["name"] != json!("带过最差的一届")));
 
         let _ = std::fs::remove_dir_all(root);
     }
