@@ -22,6 +22,10 @@ npm run install:local
 
 Refresh Wensu, open **插件**, enable this plugin, then open the panel.
 
+## Visual base
+
+`src/styles/workbench-base.css` is a byte-identical copy of the main app's control layer, imported before `src/styles.css`. It provides the shell tokens and the real controls (`.wf-input`, `.wf-btn`, `.wf-tabs`, `.wf-seg`, `.wf-check`) so inputs, tabs and buttons match the host instead of being restyled per plugin. Keep `src/styles.css` for layout and business accents only, and run `npm run styles:check` before publishing.
+
 ## Debug with HMR
 
 Add the loopback entry to `plugin/plugin.json` while developing:

@@ -20,6 +20,8 @@
     "eval:chat": "node --no-warnings tools/eval-chat-retrieval.mjs",
     "sdk:sync": "node tools/sync-plugin-sdk.mjs",
     "sdk:check": "node tools/sync-plugin-sdk.mjs --check",
+    "styles:sync": "node tools/sync-plugin-styles.mjs",
+    "styles:check": "node tools/sync-plugin-styles.mjs --check",
     "create:plugin": "node plugin-sdk/create-wensu-plugin/bin.mjs",
     "sdk:test:mock": "node plugin-sdk/test/mock-smoke.mjs",
     "catalog:check": "node tools/check-catalog-freshness.mjs --repos ..",

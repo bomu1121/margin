@@ -90,7 +90,7 @@ export function App() {
   const open = items.filter((item) => !item.done).length
 
   return (
-    <main class="shell">
+    <main class="shell wf-pane">
       <header class="hero">
         <p class="eyebrow">Wensu example panel</p>
         <h1>Example Workbench</h1>
@@ -101,7 +101,7 @@ export function App() {
 
       <section class="status" aria-live="polite">
         <span>{status}</span>
-        <button type="button" onClick={() => void save(defaultItems)}>
+        <button type="button" class="wf-btn" onClick={() => void save(defaultItems)}>
           恢复示例数据
         </button>
       </section>
@@ -110,24 +110,25 @@ export function App() {
         <label for="new-item">添加一条只保存在插件私有存储里的条目</label>
         <div>
           <input
+            class="wf-input"
             id="new-item"
             value={draft}
             maxLength={80}
             placeholder="例如：跑一遍 npm run verify"
             onInput={(event) => setDraft((event.currentTarget as HTMLInputElement).value)}
           />
-          <button type="submit">添加</button>
+          <button type="submit" class="wf-btn wf-btn-primary">添加</button>
         </div>
       </form>
 
       <ul class="list">
         {items.map((item) => (
           <li class={item.done ? 'is-done' : ''} key={item.id}>
-            <label>
+            <label class="wf-check">
               <input type="checkbox" checked={item.done} onChange={() => toggleItem(item.id)} />
               <span>{item.title}</span>
             </label>
-            <button type="button" class="remove" onClick={() => removeItem(item.id)} aria-label={`删除 ${item.title}`}>
+            <button type="button" class="remove wf-btn wf-btn-sm wf-btn-ghost" onClick={() => removeItem(item.id)} aria-label={`删除 ${item.title}`}>
               删除
             </button>
           </li>

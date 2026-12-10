@@ -32,7 +32,7 @@ export function App() {
   }, [])
 
   return (
-    <main class="shell">
+    <main class="shell wf-pane">
       <header class="hero">
         <p class="eyebrow">Wensu panel plugin</p>
         <h1>{{PLUGIN_NAME}}</h1>
@@ -42,15 +42,24 @@ export function App() {
       </header>
 
       <section class="toolbar">
-        <button type="button" onClick={() => setCount((value) => value + 1)}>
+        <button type="button" class="wf-btn" onClick={() => setCount((value) => value + 1)}>
           本地交互 {count}
         </button>
+        <input class="wf-input control-demo" placeholder="输入框 32px" aria-label="输入框示例" />
+        <select class="wf-select control-demo" aria-label="选择框示例">
+          <option>选择框</option>
+        </select>
         <span>这个按钮不经过宿主，用来确认页面本身可交互。</span>
       </section>
 
+      <nav class="wf-tabs demo-tabs" aria-label="控件示例">
+        <button type="button" class="wf-tab is-active">概览</button>
+        <button type="button" class="wf-tab">明细</button>
+      </nav>
+
       <section class="grid">
         {fixtureCards.map((card) => (
-          <article class="card" key={card.title}>
+          <article class="card wf-card" key={card.title}>
             <h2>{card.title}</h2>
             <p>{card.body}</p>
             <span class="tag">{card.tag}</span>

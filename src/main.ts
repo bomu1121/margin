@@ -1,4 +1,5 @@
 import { createApp } from 'vue'
+import '../plugin-sdk/workbench-base.css'
 import './styles/fonts.css'
 import './styles/app.css'
 import './styles/sidebar.css'

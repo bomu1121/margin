@@ -35,6 +35,32 @@ await pane.browser.open('https://example.com')
 
 完整清单字段、能力表、消息协议和迁移步骤见文溯仓库 [`docs/PLUGIN_SDK.md`](../docs/PLUGIN_SDK.md)。
 
+## Visual base
+
+Import `workbench-base.css` before the plugin's own stylesheet. It is the same byte-for-byte file the main window uses; it defines the shell tokens and real controls, not just a colour list.
+
+```ts
+import './styles/workbench-base.css'
+import './styles.css'
+```
+
+```html
+<button class="wf-btn wf-btn-primary">打包</button>
+<input class="wf-input" placeholder="筛选" />
+<nav class="wf-tabs">
+  <button class="wf-tab is-active">概览</button>
+  <button class="wf-tab">明细</button>
+</nav>
+```
+
+- `30px` buttons, `32px` fields, `34px` underline tabs, `7px` radii.
+- `.wf-tabs` / `.wf-tab` use an ink underline for the active tab; generic selected states are neutral gray, never a blue pill.
+- `.wf-check` uses `accent-color: var(--shell-ink)`.
+- Keep `--blue` / `--gold` / `--green` / `--red` for business meaning; do not add a second warm/beige theme.
+- Pre-paint the neutral background in `index.html` and honor `?mode=dark|light` to avoid a white flash.
+
+In the main app, `npm run styles:sync` copies the file, checker and lock into all plugin repos, the scaffold and the example. Every plugin's `npm run verify` runs `styles:check`; hand-editing the copy fails with a hash drift.
+
 ## Offline capability fixtures
 
 `wensu-pane-mock.ts` and `fixtures/` let a panel render and exercise every capability without a host or network:
