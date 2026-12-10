@@ -197,6 +197,62 @@ npm run sdk:check
 
 诚实边界：CommonPages 目前是手写 `transport.ts`（只有主题/存储/浏览器，没有能力 RPC），没有引入 `wensu-pane.ts`，因此**不在**同步清单里；等它实际使用共享 SDK 后再加入，不用空锁文件冒充已接入。
 
+### 5.2 视觉基底：消费同一份 `workbench-base.css`
+
+插件面板首先是文溯的一块工作区，不是独立产品。颜色、字体、密度和控件状态必须来自同一份公开基底：`plugin-sdk/workbench-base.css`。主窗口 `src/main.ts` 先导入它，`src/styles/shell.css` 不再保存第二份 token；插件、模板和示例也同步同一个文件。不要再从截图或旧页面里抄一份相似数值。
+
+同步命令：
+
+```bash
+npm run styles:sync    # 写入六个插件仓库、脚手架模板和示例
+npm run styles:check   # CI / 发布前检查字节漂移
+```
+
+每个目标仓库会有：
+
+- `src/styles/workbench-base.css`：与主站同字节的公共层；
+- `workbench-style.lock.json`：SHA256 锁；
+- `tools/check-workbench-style.mjs`：独立校验器，接入 `npm run verify`。
+
+公共层不只导出变量，还提供实际控件。插件优先使用这些类，不要再为按钮、输入框、Tab 各写一套：
+
+| 控件 | 类名 | 基准 |
+| --- | --- | --- |
+| 输入 / 选择 / 多行 | `.wf-input` `.wf-select` `.wf-textarea` | 32px 高，7px 圆角，surface 底 |
+| 字段容器 | `.wf-field` | 11.5px 标签，5px 间距 |
+| 搜索框 | `.wf-search` | 32px 高，focus-within 2px 光晕 |
+| 普通 / 主 / 幽灵 / 危险按钮 | `.wf-btn` `.wf-btn-primary` `.wf-btn-ghost` `.wf-btn-danger` | 30px 高，7px 圆角，0.13s |
+| 图标按钮 | `.wf-icon-btn` | 28×28，7px 圆角 |
+| 下划线 Tab | `.wf-tabs` + `.wf-tab` | 34px 高，active 为 ink 下划线，不是蓝色胶囊 |
+| 分段控制 | `.wf-seg` | 中性底，active 为 surface 小块 |
+| 复选框 | `.wf-check` | `accent-color: var(--shell-ink)` |
+| 卡片 / 菜单 | `.wf-card` `.wf-menu` | 8px 圆角，shell 边框 |
+
+宿主会在 `pane:ready` / `pane:theme` 的 `tokens` 里下发这些 CSS 变量，`applyThemeTokens()` 会把它们写到面板根节点：
+
+| 用途 | 变量 | 浅色 fallback | 深色 fallback |
+| --- | --- | --- | --- |
+| 画布 | `--shell-canvas` | `#f3f3f3` | `#0d0d0d` |
+| 侧栏 / 次级底 | `--shell-sidebar-bg` | `#f9f9f9` | `#131313` |
+| 卡片 / 输入面 | `--shell-surface` | `#ffffff` | `#181818` |
+| 正文 | `--shell-ink` | `#1a1c1f` | `#f4f4f4` |
+| 次级正文 | `--shell-ink-2` | `#5b5d61` | `#b8b8b8` |
+| 说明 / 占位 | `--shell-ink-3` | `#8b8d91` | `#8c8c8c` |
+| 分隔线 | `--shell-border` | `rgb(26 28 31 / .085)` | `rgb(255 255 255 / .08)` |
+| 悬停 / 选中 | `--shell-hover` / `--shell-selected` | `rgb(26 28 31 / .055)` / `.075` | `rgb(255 255 255 / .06)` / `.085` |
+
+其他约束：
+
+- 字体优先 `--shell-font`，不要硬编码 `Sora` 或其他展示字体。正文 `13px`；主 UI `12–12.5px`；辅助文字不低于 `10px`；代码 `10.5–11px`。
+- 控件统一使用公共层的 `30px` 按钮 / `32px` 字段 / `34px` Tab；不要再写 `20–27px` 的迷你输入框。卡片圆角 `8px`。不要把所有按钮和输入框做成 `999px` 胶囊。
+- 选中态用中性灰（`--shell-selected`）或 ink 下划线；蓝色只用于焦点环和语义链接。不要再做蓝色 active 胶囊。
+- 页面标题 `20–22px / 600`，面板内区块标题 `13–15px / 600`。禁止 `30px+` 的营销页式大标题。
+- 引入业务色时优先 `var(--blue)`、`var(--gold)`、`var(--green)`、`var(--red)`，不要再定义一套近似色。
+- `index.html` 必须给 `html/body/#app` 预置中性首帧背景，并读取 `?mode=dark|light` 设置 `data-mode`，避免深色模式白闪。
+- 窄屏先收间距和列数，不要靠缩小字号硬塞；`640px` 左右应保证操作仍可点、正文仍可读。
+
+脚手架 `create-wensu-plugin/template` 和 `examples/example.workbench` 已自带 `src/styles/workbench-base.css`、锁和 `styles:check`；生成的新插件默认就有这套控件。校验器会检查导入路径是否真的能解析，而不仅是字符串存在，所以 `import './workbench-base.css'` 这种少一层目录的写法会直接失败。旧插件若仍有 `#f6f1e7`、`#fffaf0`、`Sora`、`clamp(30px, 5vw, 52px)`、大面积 `999px`，或自己重新定义 `20–27px` 输入框，应视为视觉漂移。
+
 ## 6. 现有插件怎么接
 
 | 插件 | 目标 context | 能力 | 要改的地方 |

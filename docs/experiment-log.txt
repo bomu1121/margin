@@ -7333,3 +7333,175 @@ pm run install:local，宿主 iframe 改为 http://127.0.0.1:58717/groupferry.pa
 - **实现**：越过 4px 阈值后通过 `outerPosition()` + `scaleFactor()` 读取原生窗口位置作为基线，再按指针 screen 位移逐帧 `setPosition(LogicalPosition)`；`window.screenX` 只保留为 IPC 失败兜底；最大化还原继续复用同一基线。
 - **验证**：150% 缩放 / dpr 1.5，原生窗口 x=380；`pointerdown` 后 0 位移，左拖 10 logical px → x=365（−15 physical）；连续两次拖动累计 30 logical px → x=320（−45 physical）；最大化拖动先还原到 2667×1406 physical 原尺寸再继续移动。`npm run build` 通过（main 948.76kB / gzip 307.58kB，CSS 492.50kB / gzip 75.65kB）。
 - **边界**：只验 dev WebView2 单显示器 150%；125%、真实触屏、多显示器跨屏拖动未验收；未重打安装包。
+
+
+2026-12-10 — P465 插件视觉基底单源化
+
+- **问题**：插件接入时只拿到“参考主站”的说明，输入框、Tab、按钮仍各写一套；模板里的公共 CSS 导入路径还少了一层 `styles/`，校验器只检查字符串存在，发现不了。结果是浅色勉强像、深色和选中态立刻分裂。
+- **实现**：`plugin-sdk/workbench-base.css` 成为唯一源，主窗口 `src/main.ts` 直接导入，`shell.css` 不再保存第二份 token；六个插件、脚手架模板、示例插件同步同字节副本并带 `workbench-style.lock.json`。公共层不只给变量，还给 `.wf-input` / `.wf-btn` / `.wf-tabs` / `.wf-seg` / `.wf-check` 等真实控件，几何锚定 30px 按钮、32px 字段、34px Tab、7px/8px 圆角。`tools/sync-plugin-styles.mjs` 负责写入和 `--check`，每个插件 `verify` 串联 `styles:check`。校验器改为解析 JS import、CSS `@import`、HTML `<link>` 并验证路径可解析，覆盖 ResourcePane 的 link 写法和 GroupFerry 的副作用 import。
+- **视觉修正**：GroupFerry 顶部导航从灰色胶囊改为 ink 下划线 Tab，计数徽章改中性灰，中继输入从 30px 改公共 32px，空态「去添加」删除旧 `--blue-soft` 描边并回到公共 26px 中性小按钮；模板/示例导入路径修为 `./styles/workbench-base.css`。PackRunner 首屏继续用 `PackPaneBoot.vue` 的结构化灰阶骨架，嵌入面板的 `100dvh` 全屏规则只作用于非嵌入层。
+- **验证**：主仓 `npm run build` 通过（main CSS 510.49kB / gzip 78.43kB，JS 952.76kB / gzip 308.49kB）；六个插件 `npm run verify` 全过（WeekPane 0.2.1、ResourcePane 0.2.0、CommonPages 0.4.0、GitPane 0.2.0、GroupFerry 0.3.0、PackRunner 0.2.0）；`scaffold test ok`，生成的临时工程与 example.workbench 实际构建通过；八个目标 `styles:check` 均为 `ok (7c4802a365c5)`。`install:local` 后完整重启 dev 宿主复核：GroupFerry Tab 34px、输入 32px、空态按钮 26px 中性；六插件控件审计 0 个可疑高度。最终浅/深色截图见 `shots/style-base/final/`。
+- **边界**：只重拍浅/深色桌面；深色截图用 `data-mode=dark` 并清掉宿主内联 token 模拟，不能直接在浅色宿主里改属性验收；GroupFerry 改 Tab 后未重拍 760；CommonPages 224px 左栏的分组下拉保留 26px 紧凑尺寸；未 bump 版本、未重打 Release/ZIP、未提交或推送。
+
+
+2026-12-10 — P466 GitPane 更改页首屏分栏与空态收敛
+
+- **问题**：GitPane 的「更改」页首次进入时只有一张全宽改动列表，右侧差异栏要等第一次选中文件才出现，空态没有预留位置；Tab 计数为 0 时仍渲染一枚灰色胶囊；右侧空态又是一块 46px 灰底圆角盒，和插件内「工作区干净」「没有文本差异」的裸图标空态不是一套语言。
+- **实现**：删除 `detailReserved` 与 `gitpane.detailReserved` 持久化，改为 `showPlaceholder = tab === 'changes' && !selectedFile`，更改页首帧即拆分，历史页仍是打开提交后才拆；零计数徽章保留 20×16 占位以稳定 Tab 宽度，但 `visibility: hidden`；`.gp-detail-empty-mark` 去掉宽高、边框、圆角和底色，只留 26px `file` 线性图标，颜色 `color-mix(--gp-fg-3 78%)`。
+- **验证**：`npm run verify` 通过（typecheck、SDK 1.2.0 `4e20c9984765`、styles-check、build、全量主题/稳定性截图）；`operation-stability` Tab 宽度 `[92,91]` 稳定；headless `splitView` 为 main 380 / detail 819；`install:local` 后 live iframe `gp-content is-split`、徽章 `visibility:hidden`、空态 mark 计算值 26×26 / 0 border / 透明底，`scrollWidth == clientWidth`。截图 `shots/style-base/gitpane-fix/gitpane-light.png`、`gitpane-dark.png`、`gitpane-live-light.png`。
+- **边界**：只验 1480 桌面和 live 浅色；1280 以下沿用既有 `SPLIT_QUERY` 不拆，属预期；未 bump 版本、未重打 Release/ZIP、未提交或推送。
+
+
+2026-12-10 — P467 ResourcePane 信息层级重做
+
+- **问题**：原页把系统进程明细放在首屏主位，六张同权重资源卡、三张曲线和三张原始表连续堆叠；插件影响被埋到第三屏，用户要先读完系统指标和整张进程表，才能看到“哪个插件重”。视觉上又用了彩色影响胶囊、密集表格和 22px 无衬线标题，和主站不是一套语言。
+- **实现**：默认页改为「当前判断 + 插件主从列表」：左侧按命令/面板较高一档排序，右侧只聚焦一个插件的净执行、渲染 CPU/分钟、命令子指标、面板会话和最近活动；`应用占用` 独立成页，完整进程明细默认折叠；`采样记录` 才放原始命令/面板表，测量口径收进展开说明。影响等级只用一个小圆点，不再用整块彩色胶囊；页面切到 32px 衬线标题、26px 衬线详情标题、34px ink 下划线 Tab、7/8px 圆角和中性选中行。已卸载插件残留的 90 天样本标为「已移除，仅历史样本」，排在现役插件之后，且不进入「当前判断」；现役插件按 `plugins` 清单识别，`test.consent` / `test.current` 就是早期权限测试临时插件的残留样本。
+- **验证**：`npm run verify` 通过（typecheck、SDK 1.2.0、styles-check、build、插件/应用/记录三视图、1480 与 600 无横向溢出、基准、两步清空）；夹具 `cards=6`、插件 3 行、面板 1 行；真实宿主 9 个插件、累计 11 次命令 / 593 次会话，首屏 `overflowX=0`；`install:local` 后实拍 `shots/style-base/resourcepane-redesign/resourcepane-live-{plugins,app,records}.png`，headless 浅/深/窄图在插件仓库 `shots/light.png`、`dark.png`、`narrow.png`、`app.png`、`records.png`。
+- **边界**：只验 1480 桌面、600 窄屏和 live 浅色；深色是夹具 `data-mode=dark`，未在浅色宿主里清 token 复核；未 bump 版本、未重打 Release/ZIP、未提交或推送。
+
+
+2026-12-10 — P468 左侧轨道 tooltip 点击后收起
+
+- **问题**：点击左侧轨道菜单后，光标仍停在按钮上，`:hover` 继续命中 `.shell-rail-tip`，气泡不会随点击收起；只有把光标移出再移入才会重新走一遍 320ms 延迟。
+- **实现**：`.shell-rail` 在 `pointerdown` 时给命中的 `.shell-rail-item` 写 `data-tip-muted`，CSS 立即把气泡 `opacity` 归零并取消 hover 的 320ms 延迟；`pointerout` 确认离开按钮后删除标记，下一次进入按钮才恢复 hover 显示。键盘 `:focus-visible` 路径不写该标记。
+- **验证**：`tools/verify-shell.mjs` 新增 `rail-tooltip-clears-on-click-and-requires-rehover`，CDP 实测 `hover=1 click=0 rehover=1`；全量 59/60，唯一失败是既有 `nav-moved-into-rail` 断言未包含后来新增的打包 / GitPane / WeekPane / 群渡入口，与本次改动无关。`npm run build` 通过（main CSS 510.60kB / gzip 78.46kB，JS 953.10kB / gzip 308.63kB）。
+- **边界**：只验 Chromium/WebView2 指针交互，触屏和真实安装包未复测；未 bump 版本、未重打 Release/ZIP、未提交或推送。
+
+
+2026-12-10 — P469 群渡插件界面精简
+
+- **问题**：转发页首屏同时出现右侧「发送检查」inspector、素材篮预览、三步「发送流程」、拖入提示和悬停提示，空态还在多处重复引导；群页有 meta-list、发送前检查卡、登录三步进度和长说明；巡群、记录页各有三步说明。用户需要先读完重复说明，才能看到真正可操作的入口。
+- **实现**：转发页删除 inspector、预览、流程条和多余提示，空态收敛为单个居中投放框（图标 + 标题 + 说明 + 选图片/写文字），演练/真实移到底部左侧，头部图片/文字按钮只在已有素材时显示；群页删除 meta-list、检查卡、登录进度和长说明，启动命令与远程连接折叠进 `<details>`；巡群/记录删除三步引导、页头说明和重复的添加入口；宿主头部「更多」菜单删除。同步清理 `send-inspector`/`inspector-*`、`harvest-guide*`、`record-empty-guide/next`、`login-meta/steps`、`groups-check`、`meta-list`、`runner-relay-head`、`runner-setup` 以及旧 `.drop-zone`/`.tray-drop-hint` 等无 DOM 引用的样式，补 `.tray-zone.is-drag-over .composer-drop` 保留拖入反馈。
+- **验证**：插件仓库 `npm run verify` 通过（typecheck、sync availability 6/6、avatar batching 7/7、SDK 1.2.0 `4e20c9984765`、styles-check `7c4802a365c5`、build、manifest `Verified 群渡 GroupFerry 0.3.0`）；CSS 205.64kB → 192.86kB（gzip 32.10 → 30.43kB），JS 325.32kB / gzip 98.66kB 不变。`npm run install:local` 后 live 宿主 1607×1186 实拍 `shots/gf-review-send.png`、`gf-review-harvest.png`、`gf-review-records.png`、`gf-review-groups.png`，空态与折叠区布局正常。
+- **边界**：只复核 live 浅色空态；未执行真实发送、扫码登录或远程中继操作；最后一次死样式清理后未重拍 1040/760 和深色；未 bump 版本、未重打 Release/ZIP、未提交或推送。
+
+
+2026-12-10 — P470 群渡移除演练模式
+
+- **问题**：转发页底部同时有「演练 / 真实」切换，默认演练；用户不需要这个模式，切换器还占着一行，状态文案也分成「不操作微信 / 未开启总开关 / 离线排队」三套。
+- **实现**：删除 `executionMode` 状态、切换器、演练分支提示和按钮文案；`api.send` 固定提交 `execution_mode: "live"`。底部只保留一行状态：微信端在线 / 离线排队 / 未开启真实发送总开关；总开关关闭时主按钮显示「真实发送未开启」。清理 `.send-mode-switch`、`.send-mode-bar` 样式，标题栏不再出现「可演练」。总开关、确认弹窗和执行端 `-ConfirmLive` 保留；历史模拟批次在记录页继续标「演练」，执行端 `-Mode simulated` 只作为独立诊断，不再接收面板批次。
+- **验证**：插件仓库 `npm run verify` 通过（typecheck、sync availability 6/6、avatar batching 7/7、SDK 1.2.0 `4e20c9984765`、styles-check `7c4802a365c5`、build、manifest `Verified 群渡 GroupFerry 0.3.0`）；CSS 192.02kB / gzip 30.31kB，JS 324.62kB / gzip 98.47kB。`install:local` 后 CDP 复核 `document.querySelectorAll('.send-mode-switch').length == 0`、底部文本「离线排队」、主按钮「先放点内容」；截图 `shots/gf-live-only-send.png`。
+- **边界**：宿主窗口当时被最小化，用 `Emulation.setDeviceMetricsOverride` 拉到 1660×1232 复核，未真正发送；总开关关闭态只按代码路径核对，未在 live 里复现；未 bump 版本、未重打 Release/ZIP、未提交或推送。
+
+
+2026-12-10 — P471 群渡发送页空态重新居中
+
+- **问题**：移除右侧检查栏后，`.send-body` 仍沿用 `max-width: 980px` 且没有水平居中；宽窗口下投放框贴左，右侧留下约 400px 死白，标题和内容也不在同一列。左侧空态仍堆在左上角，整个页面像两块未收口的空白区域。
+- **实现**：内容列改为 `max-width: 1080px` + `margin-inline: auto`；空态改为全宽 flex 居中，投放框限宽 `min(100%, 760px)`；`.send-head` 用 `padding-inline: max(18px, calc((100% - 1080px)/2 + 18px))` 把标题和右上操作对齐到同一内容列；`.side-empty` 改为 180px 高的居中块。1040 以下内容列自动铺满，不产生横向滚动。
+- **验证**：插件仓库 `npm run verify` 通过（typecheck、sync availability 6/6、avatar batching 7/7、SDK 1.2.0 `4e20c9984765`、styles-check `7c4802a365c5`、build、manifest `Verified 群渡 GroupFerry 0.3.0`）；CSS 192.29kB / gzip 30.39kB。live 1604×1131 实测主区 `256..1551`、投放框 `x=519 w=760`，有素材时托盘 `x=377 w=1044`；1040×760 和 760×760 `overflowX=0`。截图 `shots/gf-style-fixed-1604.png`、`gf-style-head-align-filled.png`、`gf-style-1040.png`、`gf-style-760.png`。
+- **边界**：只验浅色、空态和单条文字，未跑真实发送；未 bump 版本、未重打 Release/ZIP、未提交或推送。
+
+
+2026-12-10 — P472 群渡四个页面全高布局收口
+
+- **问题**：群页 `.groups-body` 只按内容高度撑开，宽窗口下群列表和右侧加群表单缩在顶部、下面留出整片空；记录/拾图主区空态没有稳定垂直居中；发往/记录侧栏空态只占 180px 顶部块；旧 sidebar 规则还把 toast 拉回左下角。
+- **实现**：`.groups-body` 改为纵向 flex 撑满可用高度，`.groups-workspace` / `.groups-main` / `.group-list` 逐层填满并只在列表内部滚动，`.groups-side` 顶部对齐；`.record-empty-layout` 增加 `align-content:center; min-height:100%`；发往和记录的 `side-scroll.is-empty` 占满剩余高度并居中；`.toast-stack` / `.toast` 强制恢复右下角 fixed 定位。
+- **验证**：插件仓库 `npm run verify` 通过（typecheck、sync availability 6/6、avatar batching 7/7、SDK 1.2.0 `4e20c9984765`、styles-check `7c4802a365c5`、build、manifest `Verified 群渡 GroupFerry 0.3.0`）；CSS 192.74kB / gzip 30.51kB，JS 324.68kB / gzip 98.47kB。`install:local` 后 live CDP 覆盖 1604×1203、1400×1000、1040×760、760×760 四档与四页，`overflowX=0`；1400 下群 workspace `1045×650`、列表高 `650`，记录主空态 `300px` 居中，760 下群 workspace `653×616`。截图 `shots/gf-audit-{wide,std,narrow,mobile}-{send,harvest,records,groups}.png`。
+- **边界**：只验浅色空态；未执行真实发送、扫码登录或远程中继操作；未 bump 版本、未重打 Release/ZIP、未提交或推送。
+
+
+2026-12-10 — P473 群渡移除手填群入口
+
+- **问题**：群页右侧同时有完整群列表和「手动添加群」表单，要求用户把微信里的群名一字不差敲进去；拾图「盯哪些群」弹窗底部也保留了同样的手填入口。一个全自动同步的应用却暴露手工录入，既增加输入成本，也让群名不一致成为新的失败源。
+- **实现**：删除群页右侧手填表单及 `newGroup/newNote/adding/addGroup` 状态，群列表由两列改为单列铺满；没有群时空态直接提供「从微信同步」，有群时同步按钮留在列表工具条，避免重复入口。拾图弹窗删除手填输入，候选只保留 `source === "wechat"` 的同步群；无同步数据时提示先回群页同步。清理 `.groups-side`、`.add-group-panel/form`、`.harvest-manual` 及对应响应式规则；历史手动群仍可载入、启停和删除，但面板不再创建新手动群。
+- **验证**：插件仓库 `npm run verify` 通过（typecheck、sync availability 6/6、avatar batching 7/7、SDK 1.2.0 `4e20c9984765`、styles-check `7c4802a365c5`、build、manifest `Verified 群渡 GroupFerry 0.3.0`）；CSS 192.74kB → 189.72kB（gzip 30.51 → 30.13kB），JS 324.68kB → 323.36kB（gzip 98.47 → 98.16kB）。`install:local` 后 live CDP 实测 1604×1203：群主区 `1249×853`、空态 `1247×795`、`.add-group-panel/.add-group-form` 数量 0、页面文本不含「手动添加」、同步按钮 1 个；拾图弹窗 `.harvest-manual` 数量 0、说明「从微信同步到的群列表里选一个。」、空态「还没有同步到群，请先在「群」页从微信同步。」；1400×1000 / 1040×760 / 760×760 均 `overflowX=0`。截图 `shots/gf-no-manual-groups.png`、`shots/gf-no-manual-groups-narrow.png`、`shots/gf-no-manual-harvest.png`。
+- **边界**：宿主执行端离线，只验证空态和禁用按钮，未真正从微信同步；仅浅色；未执行真实发送、扫码登录或远程中继操作；未 bump 版本、未重打 Release/ZIP、未提交或推送。
+
+
+2026-12-10 — P474 群渡远程链路收口
+
+- **问题**：用户反馈“实际使用”仍不可用。排查发现远程配对 `relay.expires_at=2026-12-09T21:03:01.936Z` 早已过期，远端 `10_1_0_5` 最后心跳停在 12-09 20:24；面板却把“本机启动执行端”放在主路径，导致误判为需要在本机开微信。中继实际是新版本：`GET /v1/groupferry/rooms` 返回 405，`/v1/health` 返回 `{"features":{"groupferry_relay":1}}`；面板里的 HTTP 404 是此前失败留下的旧错误缓存。
+- **实现**：群页顶部新增远程状态横幅：配对过期显示“远端配对已过期 + 生成新配对”，远端离线显示“远端执行端未连接 + 重新配对”；有远端问题时侧栏自动展开“远程连接”。重新配对前弹确认，避免顶掉正在使用的房间。微信登录按钮在没有 live 远端时禁用并说明原因；群列表空态改为“远端执行端连上后列出微信里的群”，未就绪时给“配置远程连接”。本机启动命令折叠为“本机调试（可选）”，远程连接成为主路径。已通过面板生成新配对：房间 `0fdb9a1b01c1`、配对码 `362343`、有效期至本地 12-11 02:24。
+- **验证**：插件仓库 `npm run verify` 通过（typecheck、sync availability 6/6、avatar batching 7/7、SDK 1.2.0 `4e20c9984765`、styles-check `7c4802a365c5`、build、manifest `Verified 群渡 GroupFerry 0.3.0`）；CSS 190.82kB / gzip 30.26kB，JS 326.03kB / gzip 98.86kB。`install:local` 后 live 1604×1203 实测过期态横幅、配对信息、红色过期提示与禁用登录按钮均正确；新配对后横幅切换为“远端执行端未连接”，侧栏显示“远端 等待上线”，远程命令包含新房间/配对码；1040×760 `overflowX=0`。截图 `shots/gf-relay-expired.png`、`shots/gf-relay-expired-narrow.png`、`shots/gf-remote-waiting.png`、`shots/gf-remote-waiting-narrow.png`。
+- **边界**：远端 `10_1_0_5` 还没有用新房间重启执行端，群列表仍为空；未在本机再次启动真实执行端；未执行真实发送、扫码登录或远程中继以外的写操作；仅浅色；未 bump 版本、未重打 Release/ZIP、未提交或推送。
+
+
+2026-12-10 — P475 常用页固定页编辑改为栏内面板
+
+- **问题**：CommonPages 从整页工作台改成 224–420px 固定页栏后，添加/编辑仍沿用桌面弹层：`position: fixed` 被限制在插件 iframe 内，224px 最窄栏里表单实测只有 188px 宽，背景 `backdrop-filter` 把整栏模糊，字段和底部操作拥挤；这不是宿主宽度问题，而是插件把弹层直接塞进了窄栏。
+- **实现**：`src/App.tsx` 在编辑态直接渲染整栏表单，标题切换为「添加固定页 / 编辑固定页」，右上角加号换成返回；搜索、分组、排序和列表在编辑期间隐藏，网址输入框挂 ref 并在打开时聚焦/全选。`src/styles.css` 删除 `.cp-dialog-layer` 和桌面卡片弹层样式，新增 `.cp-rail-editor` 纵向滚动布局，取消/保存固定在栏底并各占一半。
+- **验证**：插件仓库 `npm run verify` 通过（typecheck、styles-check `7c4802a365c5`、build）；CSS 21.44kB / gzip 4.38kB，JS 32.03kB / gzip 12.66kB。`install:local` 后 live 1660×1232 实测固定页栏与 iframe 均为 224×1104，表单 224×1062，输入框 204×32，操作栏 204×38 且在栏底，`.cp-dialog-layer=0`、`overflowX=0`；另把栏宽临时设为 420px 复测，表单 420×1062、操作栏 400×38、`overflowX=0`。真实新增 `https://example.com/codex-add-test`：状态「已固定「CODEX TEST」」、计数 1→2，随后两次删除确认回到 1；编辑现有项显示「编辑固定页」并带回原值，取消与右上角返回均可回到列表。截图 `shots/commonpages-add-modal-before.png`、`shots/commonpages-add-inline-after.png`。
+- **边界**：浅色 224px 最窄栏已截图，420px 最宽栏只量尺寸未截图；未验暗色和短窗口滚动；未 bump 插件版本、未重打 Release/ZIP、未提交或推送。
+
+
+2026-12-10 — P476 内置浏览器 GitLab 登录持久化
+
+- **问题**：GitLab 项目页反复跳 `/users/sign_in`。实测 WebView2 的持久目录 `%LOCALAPPDATA%\com.yebian.notes\EBWebView` 正常，`_gitlab_session`、`known_sign_in` 仍在；但用当前会话请求项目页返回 `302 /users/sign_in`，服务端只把 `_gitlab_session` 续到 2 小时后。登录页的 `Remember me` 没有勾选，所以没有长期 remember token。
+- **实现**：`src-tauri/src/browser.rs` 给所有内置浏览器子视图加 `initialization_script`，只在路径以 `/users/sign_in` 结尾时查找 `input[type="checkbox"][name="user[remember_me]"]` 并勾选；附带 MutationObserver 处理表单延迟挂载，15 秒后自动断开。脚本不读取、不保存账号密码，也不改其他页面。
+- **验证**：`cargo check --manifest-path src-tauri/Cargo.toml --lib --no-default-features` 通过（61 条既有 warning，0 error）。dev 由 tauri dev 自动重启到新二进制后，重新打开 `http://10.10.49.187:8081/users/sign_in`：复选框 `found=true / checked=true`，同名 hidden 仍为 `0`、checkbox 为 `1`。随后用真实账号登录，WebView2 Cookie 中 `remember_user_token`、`known_sign_in` 到期时间为 2026-12-24；完整重启宿主（yebian pid 77460 → 36616）后，从主界面调用 `browser_open` 打开同一项目页，页面标题为 `data group / data-element-computing-web · GitLab`，项目内容存在，未跳 `/users/sign_in`。截图 `shots/gitlab-persist-after-restart.png`。
+- **边界**：remember token 的有效期由 GitLab `remember_for` 决定（本实例约 2 周，2026-12-24 到期），不是无限期；清除 `EBWebView`、GitLab 服务端失效或管理员关闭 remember me 后仍需重新登录。未重打安装包、未提交或推送。
+
+2026-12-10 — P477 常用页站点图标黑底修复
+
+- **问题**：GitLab 固定页图标是黑底方块，Chrome 标签页却是透明狐标。抓取结果显示宿主返回的是 188×188 PNG，四角像素 `[48,53,62,255]`，整图无透明像素；GitLab 页面另有一个 32×32 `shortcut icon`，角落 alpha=1，是 Chrome 实际使用的图标。
+- **原因**：`favicon.rs` 的声明图标排序把 `apple-touch-icon` 记为 3 分、`shortcut` 记为 2 分、普通 `icon` 记为 1 分，于是优先取到带实色底的桌面/PWA 图标。
+- **实现**：排序改为 `shortcut icon` 3 分、普通 `icon` 2 分、`apple-touch-icon` 1 分；touch icon 仅在页面没有普通图标时兜底。同步更新 `picks_declared_icons_and_resolves_relative_urls` 断言。
+- **验证**：`cargo check --manifest-path src-tauri/Cargo.toml --lib --no-default-features` 通过（61 条既有 warning，0 error）。dev 重启后调用 `plugin_favicon('commonpages.workbench', 项目页)` 返回 2170 字符的 `data:image/png`，解码为 32×32，角落 `[255,255,255,1]`；`#/common` 固定页栏实拍为透明狐标，截图 `shots/commonpages-favicon-after-fix.png`。`cargo test --lib favicon` 能编译，但测试进程启动即 `0xc0000139 STATUS_ENTRYPOINT_NOT_FOUND`，改动前后一致，未定位到本次代码原因。
+- **边界**：只改选择顺序，不做抠底/去背景；站点若只声明带实色底的 touch icon，仍会显示该底色。未重打安装包、未提交或推送。
+
+2026-12-10 — P479 常用页固定栏去冗余
+
+- **问题**：固定页栏在 224px 宽里同时显示「固定页 4」、分组计数「工作 4」、底部「4 个固定页」三处数量，另有搜索框、分组筛选、分组/最近切换、带关闭按钮的提示卡和底部「添加固定页」；4 条固定页只占约 140px，控件却占掉大半个首屏。
+- **实现**：`App.tsx` 删除 `selectedGroup` / `sortMode` / `ALL_GROUPS` 和对应筛选、排序 UI，移除底部添加入口与页脚；搜索框由 `SHOW_SEARCH_AT = 12` 控制，不足 12 条不渲染；`rail` 只在 `grouped.length > 1` 时插入分组头和组间距；成功操作不再设置提示（打开、新增、删除的结果本身可见），只保留单行错误 `.cp-rail-note.is-error`；空态只留「还没有固定页 + 添加固定页」。`styles.css` 删除 `.cp-rail-tools` / `.cp-rail-select*` / `.cp-rail-sort*` / `.cp-rail-status*` / `.cp-rail-add-row*` / `.cp-rail-foot` / `.cp-rail-empty-mark*` 等死样式。
+- **验证**：`npm run verify` 通过（typecheck、styles-check `7c4802a365c5`、build），CSS **18.95kB / gzip 4.02kB**（原 21.44 / 4.38），JS **30.12kB / gzip 12.06kB**（原 32.03 / 12.66）。`install:local` 后刷新 live：224×1104 下 `search=false / groupHeads=0 / note=false / overflowX=0`，4 条固定页完整显示；备份 chunk 后临时把一条改为「临时分组」，`groupHeads=2` 且组头为「工作 3 / 临时分组 1」，写回备份后回到 `groupHeads=0`；点击固定页打开后没有提示条；验收时新增的临时标签已按 label 关闭，4 条数据保持。截图 `shots/commonpages-simplified-rail.png`。
+- **边界**：只验浅色 224px；未在 live 造 12 条以上数据复测搜索阈值；未验暗色、420px 和短窗口；未 bump 插件版本、未重打 ZIP/Release、未提交或推送。
+
+2026-12-10 — P480 常用页固定页单独高亮
+
+- **问题**：打开 `数据要素算力平台` 时，「集团官网管理后台」和「数据要素算力平台」两个固定页同时高亮。两者属于同一个 GitLab 实例，路径分别是 `/data-group/data-element-admin-web` 与 `/data-group/data-element-computing-web`。
+- **原因**：`src/App.tsx` 的 `siteKey()` 只返回 `new URL(value).origin`，活动项判断因此把所有同源页面视为同一个固定页。
+- **实现**：改为 `pageKey()`，返回 `origin + 规范化 pathname + search + hash`；`pathname` 只去掉末尾斜杠，查询参数和锚点原样保留。固定页的 `active` 改为比较 `pageKey(activeUrl)` 与 `pageKey(bookmark.url)`。
+- **验证**：插件仓库 `npm run verify` 通过（typecheck、styles-check、build）；JS **30.19kB / gzip 12.09kB**（原 30.12 / 12.06），CSS 保持 18.95kB。`install:local` 后 live CDP 点击「集团官网管理后台」只有该项高亮，再点击「数据要素算力平台」只有该项高亮；截图 `shots/commonpages-single-active.png`。
+- **边界**：按完整页面地址匹配，页面内导航到不同 path/query/hash 会取消固定页高亮；这是为了避免同源不同页面再次同时高亮。未 bump 插件版本、未重打 ZIP/Release、未提交或推送。
+
+2026-12-10 — P481 常用页固定页选中态去加粗
+
+- **问题**：固定页活动项同时使用蓝色底、蓝色偏色文字和 `450 → 560` 的字重切换。12.5px 中文在选中时明显跳重，视觉上像 AI 生成的强调，不符合插件的平面书签栏。
+- **设计依据**：`docs/PLUGIN_SDK.md` §5.2 规定选中态用中性灰 `--shell-selected` 或 ink 下划线，蓝色只用于焦点和语义链接；P280 也记录过目录 active 去掉 `font-weight:500` 的同类修正。
+- **实现**：`src/styles.css` 新增 `--cp-selected: var(--shell-selected, rgb(26 28 31 / 0.075))`；`.cp-rail-item:hover` 改用 `--cp-hover`，`.cp-rail-item.is-active` 改用 `--cp-selected`；`.cp-rail-copy b` 统一为 `400 12.5px/1.25 var(--cp-font)`，删除 active 的蓝色文字和 `font-weight:560` 覆盖，并移除未使用的 `--cp-accent`。
+- **验证**：`npm run verify` 通过（typecheck、styles-check、build），CSS **18.85kB / gzip 4.00kB**（原 18.95 / 4.02），JS 保持 **30.19kB / gzip 12.09kB**。`install:local` 后 live 只有 1 个 active；active 与 normal 标题计算值均为 `font-weight:400 / 12.5px / rgb(26,28,31)`，active 背景 `rgba(26,28,31,.075)`，普通行透明；hover 时编辑/删除动作区没有浅色断带。截图 `shots/commonpages-rail-neutral.png`。
+- **边界**：只验浅色 224px 固定页栏；暗色走宿主 token 映射，未单独截图；未 bump 插件版本、未重打 ZIP/Release、未提交或推送。
+
+2026-12-10 — P482 常用页活动项禁止重复触发
+
+- **问题**：顶部活动标签和左侧固定页已经一一对应，但活动固定页仍是可点击按钮，光标为 pointer，点它会再次调用 `openBrowser`，视觉上像还能继续打开。
+- **实现**：`src/App.tsx` 把行主按钮改为 `disabled={busy || active}`；活动项已有 `aria-current="page"`，禁用后光标回到 `default`。`src/styles.css` 删除 `.cp-rail-item.is-active:hover` 的 `--cp-pressed` 背景，活动行 hover 不再变深，编辑/删除动作区仍按原逻辑显示。
+- **验证**：`npm run verify` 通过（typecheck、styles-check、build），CSS **18.79kB / gzip 3.99kB**，JS **30.19kB / gzip 12.09kB**。`install:local` 后 live：活动项 `disabled=true / aria-current=page / cursor=default`；重复点击后 active 不变且 count=1；点「集团官网管理后台」再点「数据要素算力平台」均正常切换，每次只有 1 个 active；活动行 hover 前后背景均为 `rgba(26,28,31,.075)`，动作区 `opacity=1`。截图 `shots/commonpages-active-noop.png`。
+- **边界**：只验浅色 224px；活动项主按钮不可通过键盘聚焦，编辑/删除仍可从 hover/focus 的动作区进入；未 bump 插件版本、未重打 ZIP/Release、未提交或推送。
+
+2026-12-10 — P478 群渡全量群与头像恢复
+
+- **问题**：用户截图里只有 3 个群、没有头像。远端 `GroupFerryRunner` 仍在跑 14:52 启动的旧进程；旧 `list_groups()` 只扫描最近会话（3 个），并按聊天表头裁头像，而这台微信 4.x 的表头没有头像，导致数据库 `avatar_filename` 全空。另有一个独立阻断：宿主 `GROUPFERRY_READ_METHODS` 漏了 `avatarsData`，插件即使拿到 `has_avatar=true` 也会被宿主拒绝，全部回退成首字。
+- **实现**：执行端改用「发起群聊 → 选择一个已有群」全量弹窗逐页扫描，解析“群名 (人数)”，并从弹窗行标题左侧 30px 裁 30×30 头像；宿主 `groups/report` 增加 `complete`，完整列表同步时清理过期的 `source='wechat'` 群及对应盯群/头像，手动群保留。宿主只读权限补上 `avatarsData`。聊天表头取景从 `split+62` 改为 `split+8`，避免无表头头像的版本切掉群名左侧 4–5 个字。群页在宿主重启、内存同步状态丢失后回退到群 `last_seen_at` 显示同步时间。
+- **验证**：远端执行端 unittest **40/40**；远端真实同步两次均为 **7 群 / 7 头像 / complete=True**，落盘 7 张 JPEG；宿主完整同步清理单测 **1/1**（SDK `mt.exe` 注入 manifest 后运行）；`npx vue-tsc -b`、`npm run build`、插件 `npm run verify`、`install:local` 通过。live 群页实测 `7/7 已启用`、`img.group-avatar=7`、`fallback=0`、`上次同步 33 秒前`，截图 `shots/groupferry-groups-7-avatars-final.png`。
+- **边界**：群头像只来自弹窗行，聊天表头不提供头像；群名 OCR 仍会读错部分生僻字（实测「萍子…」读成「痒鱼…」、可能漏「蛐蛐」），表头复核也不能纠正，未硬编码修正；没有真实发送消息；未提交、未 bump 版本、未重打 Release。
+
+2026-12-10 — P483 常用页切换去白闪
+
+- **问题**：在「常用」左侧固定页之间切换时，内容区会闪一下白屏，观感廉价。顶部标签和左侧固定页已经一一对应，问题只出现在宿主原生子 WebView 的切换瞬间。
+- **根因**：旧标签 `active=false` 后，`BrowserPanel` 立即调用 `browserSetVisible(false)`；新标签要等 `nextTick` 和两个稳定 bounds 帧才 `show()`。原生层先隐藏后显示，中间有 5 帧没有任何子 WebView 可绘制；60fps 实拍约 83ms，正好是肉眼可见的白闪。
+- **实现**：`src/views/CommonPagesPaneView.vue` 给每个 `BrowserPanel` 传 `managed-visibility`；`src/components/BrowserPanel.vue` 新增 `managedVisibility`，失活时 Vue 不再立即隐藏。`src-tauri/src/browser.rs` 的 `browser_sync_common()` 改为先 `show()` 目标，等待 120ms 后用 `hide_other_common()` 隐藏其余 `common-browser-*`；新增 `AtomicU64` 序号，快速连续切换时取消过期隐藏；目标原生视图尚未创建时直接返回，保留旧视图而不是露出空白。
+- **验证**：`cargo check --manifest-path src-tauri/Cargo.toml --lib --no-default-features` 通过（61 条既有 warning，0 error）。dev 由 tauri dev 自动重建到最终二进制后，打开三个固定页并来回切换 8 秒，60fps `gdigrab` 录屏得到 364 帧（45.5fps）；内容区裁剪 `282,120,1390,1110`，按平均亮度 >245 或 98% 以上像素 RGB 最小值 >245 判定 **0 个白帧**，平均亮度 235.0–238.8，最高近白像素占比 72.2%。随后首次打开尚未创建过原生视图的第四个固定页，QQ 文档正常显示、旧页无残留。对照截图 `%TEMP%\yebian-final-contact.png`，录屏 `%TEMP%\yebian-tab-switch-final.mp4`。
+- **边界**：只验浅色主题、1676×1241 窗口；120ms 是本机 WebView2 的经验值，低配机器或高负载下仍可能需要调大；未提交、未重打安装包、未 bump 版本。
+
+2026-12-10 — P484 常用页切换标题去闪
+
+- **问题**：内容区白闪修完后，切换固定页时左侧标题仍会闪一下。截图只框住四个固定页名称，能看出不是内容区问题。
+- **根因**：`BookmarkRow` 点击后先设置 `busyId`，而 `.cp-rail-item.is-busy` 给整行加了 `opacity: 0.6`。标题、图标和选中底一起变浅，等 `openBrowser` 和 `storage:set` 完成后才恢复，形成一次短促的明暗闪烁。
+- **实现**：删除 `.cp-rail-item.is-busy` 的透明度规则，并移除 JSX 里的 `is-busy` 类。`busy` 状态仍保留，只用于 `disabled={busy || active}` 阻止重复触发，不再影响文字或行的视觉。
+- **验证**：插件仓库 `npm run verify` 通过（typecheck、styles-check、build），CSS **18.76kB / gzip 3.98kB**，JS **30.18kB / gzip 12.09kB**。`install:local` 后刷新宿主，在两个已加载固定页之间连续切换；120fps 抓取左侧栏 3.2 秒共 266 帧，排除鼠标遮挡后，各标题暗像素量稳定，没有整行变暗、标题跳色或位置跳动。
+- **边界**：只验浅色 224px 左栏；未验暗色、超长标题和触摸设备；未 bump 插件版本、未重打 ZIP/Release、未提交或推送。
+
+2026-12-10 — P485 常用页移除分组与整栏表单
+
+- **问题**：固定页最多只有一列短列表，分组字段、分组头和分组筛选都增加理解成本；添加/编辑仍打开整栏表单，和「添加一个网址」这个动作不匹配。用户要求移除分组，并让添加/编辑直接发生在列表中，占位块约两行高。
+- **实现**：`src/types.ts` 删除 `Bookmark.group`、`BookmarkDraft.group` 与 `BookmarkGroup`；`src/App.tsx` 删除分组常量、分组解析、分组行、分组筛选和排序控件，轨道行改为 `editor | bookmark`。编辑块固定 `RAIL_EDITOR_HEIGHT = 34 × 2 = 68px`：新增时插在列表顶部，编辑时替换目标行；第一行网址，第二行标题与取消/保存；`Escape` 取消、回车保存；打开编辑时禁用右上角加号；搜索只匹配标题/网址，并保留正在编辑行；错误显示在标题行内，不改变总高。`src/styles.css` 删除分组、弹层和整栏编辑表单样式，新增 `.cp-inline-editor` / `.cp-inline-row` / `.cp-inline-copy` / `.cp-inline-actions`。
+- **验证**：插件仓库 `npm run verify` 通过（typecheck、styles-check、build），CSS **18.64kB / gzip 3.99kB**，JS **29.71kB / gzip 11.86kB**。`install:local` 后刷新宿主，live CDP 实测 224px 下编辑器 **216×68px**，两行各 31px；新增临时项置顶后列表 5 条，编辑保存改名成功，`Escape` 和取消都恢复原列表；空网址显示「网址不能为空」，编辑器高度仍 68px、`scrollWidth == clientWidth == 224`；200 字标题只在输入框内滚动，不撑宽页面；删除临时项后列表回到 4 条。截图 `shots/commonpages-inline-editor-p485.png`。
+- **边界**：只验浅色 224px；未单验暗色和 12 条以上的搜索态；旧数据里的 `group` 字段加载时被忽略，不做破坏性迁移；未 bump 插件版本、未重打 ZIP/Release、未提交或推送。
+
+2026-12-10 — P486 常用页编辑态不再整段选中标题
+
+- **问题**：点击行内编辑后，两行编辑块正常展开，但标题整段变成蓝底选区，看起来像还在等待某种选择操作。根因是编辑器挂载后调用了 `input.select()`。
+- **实现**：`src/App.tsx` 改为先 `focus()`，编辑态再用 `setSelectionRange(value.length, value.length)` 把光标放到标题末尾；新增态聚焦空白网址，但同样不再自动全选。
+- **验证**：`npm run verify` 通过（typecheck、styles-check、build），CSS **18.64kB / gzip 3.99kB**，JS **29.76kB / gzip 11.88kB**；`install:local` 后刷新宿主，live CDP 点击编辑得到 `activeLabel=标题`、`selectionStart=8`、`selectionEnd=8`、选中文本为空，截图 `shots/commonpages-edit-no-selection-p486.png`。
+- **边界**：只验浅色 224px；未 bump 插件版本、未重打 ZIP/Release、未提交或推送。

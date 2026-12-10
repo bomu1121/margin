@@ -65,6 +65,14 @@ browser_close()
 
 「浏览」tab 只在已经有 URL 时出现；关闭后如果当前正停在该 tab，会回到「标注」。
 
+### 3.1 登录持久化
+
+- 内置浏览器和主窗口共用 WebView2 的持久配置目录 `%LOCALAPPDATA%\com.yebian.notes\EBWebView`；Cookie、LocalStorage 不随标签关闭或应用重启清空。
+- GitLab 自建实例的 `/users/sign_in` 登录页会自动勾选 `Remember me`。脚本只在登录页查找 `input[name="user[remember_me]"]`，只改复选框状态，不读取、不保存用户名或密码。
+- 原因：GitLab 未勾选 `Remember me` 时只发短会话 `_gitlab_session`；即使 Cookie 还在，项目页也会返回 `302 /users/sign_in`。勾选后由 GitLab 发长期 remember token，应用重启仍可沿用。
+- 2026-12-10 dev 实测：登录页复选框为 `checked=true`（hidden `0` + checkbox `1`）；用真实账号登录后，`remember_user_token`、`known_sign_in` 的到期时间为 2026-12-24。完整重启宿主后直接打开项目页，标题和项目内容正常，未跳回 `/users/sign_in`（截图 `shots/gitlab-persist-after-restart.png`）。
+- 边界：实际有效期由 GitLab 的 `remember_for` 配置决定（默认通常 2 周）；应用不保存账号密码。清除 `EBWebView` 目录、GitLab 服务端失效或管理员关闭 remember me 后仍需要重新登录。
+
 ## 4. 尺寸与生命周期
 
 - **切 tab**：不销毁原生视图，只 `hide()`；切回「浏览」时重新校验 URL 并 `show()`，避免每次切换都丢页面状态。
