@@ -262,12 +262,15 @@ fn icon_links_from_html(html: &str, base: &Url) -> Vec<Url> {
         }
         let sizes = element.value().attr("sizes").unwrap_or_default();
         let area = largest_icon_area(sizes);
-        let score = if rel.contains("apple-touch-icon") {
+        // Touch icons are home-screen assets and commonly bake in a solid
+        // background. Prefer the ordinary icon the tab strip uses, and keep
+        // touch icons only as a fallback when the page declares nothing else.
+        let score = if rel.contains("shortcut") {
             3
-        } else if rel.contains("shortcut") {
-            2
-        } else {
+        } else if rel.contains("apple-touch-icon") {
             1
+        } else {
+            2
         };
         ranked.push((score, area, icon));
     }
@@ -365,7 +368,9 @@ mod tests {
           </head></html>
         "#;
         let icons = icon_links_from_html(html, &base);
-        assert_eq!(icons[0].as_str(), "https://example.com/touch.png");
+        assert_eq!(icons[0].as_str(), "https://example.com/legacy.ico");
+        assert_eq!(icons[1].as_str(), "https://example.com/news/small.png");
+        assert_eq!(icons[2].as_str(), "https://example.com/touch.png");
         assert!(icons.iter().any(|icon| icon.as_str() == "https://example.com/news/small.png"));
         assert!(icons.iter().any(|icon| icon.as_str() == "https://example.com/legacy.ico"));
         assert!(!icons.iter().any(|icon| icon.as_str().ends_with("mask.svg")));
