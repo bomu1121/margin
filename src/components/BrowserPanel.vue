@@ -12,8 +12,9 @@ const props = withDefaults(
     clipToRail?: boolean
     viewId?: string
     chrome?: boolean
+    managedVisibility?: boolean
   }>(),
-  { clipToRail: true, chrome: true },
+  { clipToRail: true, chrome: true, managedVisibility: false },
 )
 
 const emit = defineEmits<{
@@ -286,7 +287,7 @@ watch(
   () => props.active,
   (active) => {
     if (active) void show()
-    else void hide()
+    else if (!props.managedVisibility) void hide()
   },
 )
 

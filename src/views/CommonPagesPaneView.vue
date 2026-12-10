@@ -691,6 +691,7 @@ function close(): void {
               :active="props.active && tab.id === activeTabId"
               :clip-to-rail="false"
               :chrome="false"
+              managed-visibility
               @state="updateTabState(tab.id, $event)"
               @navigated="updateTabUrl(tab.id, $event)"
               @close="closeTab(tab.id)"
