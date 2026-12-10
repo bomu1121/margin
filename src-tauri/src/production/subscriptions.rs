@@ -13,13 +13,15 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Emitter};
+use tokio_util::sync::CancellationToken;
 
 use super::clients;
 use super::retry;
 use super::store::{ProductionStore, now_ms};
+use super::video_classify;
 use super::{
     BiliVideoRef, JobOptions, ProductionService, SourceSpec, StartJobRequest, Subscription,
-    SubscriptionCheckResult, SubscriptionFilters, SubscriptionInput,
+    SubscriptionCheckResult, SubscriptionFilters, SubscriptionInput, Usage,
 };
 
 const MAX_BACKFILL: u32 = 10;
@@ -51,6 +53,10 @@ fn next_check_at(now: i64, minutes: u32) -> i64 {
 
 fn canonical_video_url(bvid: &str) -> String {
     format!("https://www.bilibili.com/video/{bvid}")
+}
+
+fn is_favorites(sub: &Subscription) -> bool {
+    sub.kind == "favorites" || sub.media_id > 0
 }
 
 fn is_auth_error(error: &str) -> bool {
@@ -102,10 +108,10 @@ fn cookies(service: &ProductionService) -> Result<String, String> {
     Ok(cookies)
 }
 
-fn auto_options(sub: &Subscription, service: &ProductionService) -> JobOptions {
+fn auto_options(sub: &Subscription, service: &ProductionService, template_id: &str) -> JobOptions {
     let mut options = JobOptions::default();
     options.prompt = sub.prompt.clone();
-    let uses_writing_recipe = super::engine_mode::resolve(&sub.template_id)
+    let uses_writing_recipe = super::engine_mode::resolve(template_id)
         .map(|mode| mode.capabilities.writing_recipe)
         .unwrap_or(false);
     if uses_writing_recipe {
@@ -180,6 +186,9 @@ struct DrainReport {
     blocked_message: String,
     quota_reached: bool,
     last_error: String,
+    classified_ai: usize,
+    classified_tech: usize,
+    classify_failed: usize,
 }
 
 /// Record every unseen video before doing any expensive work. This is the
@@ -195,6 +204,7 @@ fn observe_candidates(
 ) -> ObserveReport {
     let store = service.store();
     let vault = root.to_string_lossy().to_string();
+    let favorites = is_favorites(sub);
     let mut report = ObserveReport::default();
     for video in videos {
         if store
@@ -203,7 +213,7 @@ fn observe_candidates(
         {
             continue;
         }
-        if skip_before_ms > 0 && video.pubdate > 0 && video.pubdate * 1000 < skip_before_ms {
+        if is_before_baseline(video, skip_before_ms, favorites) {
             if store
                 .insert_seen(&vault, sub.mid, video, "baseline", "", "")
                 .unwrap_or(false)
@@ -242,10 +252,25 @@ fn observe_candidates(
     report
 }
 
+/// Favorites need the time the item entered the folder, not its publication
+/// time: a video published years ago can be added today and must be treated as
+/// new. UP subscriptions keep using the publication timestamp.
+fn is_before_baseline(video: &BiliVideoRef, skip_before_ms: i64, favorites: bool) -> bool {
+    if skip_before_ms <= 0 {
+        return false;
+    }
+    let seconds = if favorites {
+        video.fav_time
+    } else {
+        video.pubdate
+    };
+    seconds > 0 && seconds.saturating_mul(1000) < skip_before_ms
+}
+
 /// Turn durable pending/failed videos into jobs, respecting the daily quota.
 /// This runs independently of discovery, so a backlog left by yesterday (or by
 /// a missing key) continues as soon as the quota/dependency allows.
-fn drain_locked(service: &ProductionService, root: &Path, limit: usize) -> DrainReport {
+async fn drain_locked(service: &ProductionService, root: &Path, limit: usize) -> DrainReport {
     let store = service.store();
     let vault = root.to_string_lossy().to_string();
     let mut report = DrainReport {
@@ -302,19 +327,102 @@ fn drain_locked(service: &ProductionService, root: &Path, limit: usize) -> Drain
         let video_ref = BiliVideoRef {
             bvid: video.bvid.clone(),
             title: video.title.clone(),
+            author: video.author.clone(),
             duration: video.duration,
             pubdate: video.pubdate,
             cover: video.cover.clone(),
+            fav_time: video.fav_time,
             ..BiliVideoRef::default()
         };
         let mut source = video_source(&video_ref);
-        if let Some(first) = source.videos.first_mut() {
-            // B 站联合投稿的列表 item 可能把另一位协作者写成 author；任务本身
-            // 属于订阅 UP，先写成订阅名，pipeline 运行前还会再校验一次。
-            first.author = sub.name.clone();
+        if !is_favorites(&sub) {
+            if let Some(first) = source.videos.first_mut() {
+                // B 站联合投稿的列表 item 可能把另一位协作者写成 author；任务本身
+                // 属于订阅 UP，先写成订阅名，pipeline 运行前还会再校验一次。
+                first.author = sub.name.clone();
+            }
         }
-        let note_id = store.resolve_note_id(root, &sub.template_id, &source);
-        if note_exists(root, &note_id) {
+        let default_note_id = store.resolve_note_id(root, &sub.template_id, &source);
+        if note_exists(root, &default_note_id) {
+            let _ = store.mark_seen(
+                &vault,
+                video.mid,
+                &video.bvid,
+                "skipped_existing",
+                "",
+                &default_note_id,
+            );
+            continue;
+        }
+        let mut template_id = sub.template_id.clone();
+        if sub.auto_classify {
+            if !video.classified_template.trim().is_empty() {
+                template_id = video.classified_template.clone();
+            } else if let Ok(ai) = service.ai_config() {
+                let token = CancellationToken::new();
+                match video_classify::classify(&ai, &video_ref, &sub.template_id, &sub.name, &token)
+                    .await
+                {
+                    Ok(decision) => {
+                        template_id = decision.template_id.clone();
+                        if decision.template_id == video_classify::TECH_NOTE {
+                            report.classified_tech += 1;
+                        } else {
+                            report.classified_ai += 1;
+                        }
+                        if decision.prompt_tokens > 0 || decision.completion_tokens > 0 {
+                            let usage = Usage {
+                                prompt_tokens: decision.prompt_tokens,
+                                completion_tokens: decision.completion_tokens,
+                                currency: "CNY".into(),
+                                ..Usage::default()
+                            };
+                            if let Err(error) = service
+                                .record_ai_usage(
+                                    "video-classify",
+                                    &format!("自动判断：{}", video.title),
+                                    &ai.provider,
+                                    &ai.model,
+                                    &usage,
+                                )
+                                .await
+                            {
+                                log::warn!("record video classify usage failed: {error}");
+                            }
+                        }
+                        let _ =
+                            store.set_seen_template(&vault, video.mid, &video.bvid, &template_id);
+                        if !decision.reason.is_empty() {
+                            log::info!(
+                                "video classify {} -> {} ({}): {}",
+                                video.bvid,
+                                template_id,
+                                decision.confidence,
+                                decision.reason
+                            );
+                        }
+                    }
+                    Err(error) => {
+                        report.classify_failed += 1;
+                        let _ =
+                            store.set_seen_template(&vault, video.mid, &video.bvid, &template_id);
+                        log::warn!(
+                            "video classify failed for {}; using {}: {error}",
+                            video.bvid,
+                            template_id
+                        );
+                    }
+                }
+            } else {
+                report.classify_failed += 1;
+            }
+        }
+        // Resolve the note id with the template that will actually run. The
+        // default-template check above avoids paying for classification when
+        // the note already exists; this second check covers a note previously
+        // produced by an automatically chosen template.
+        let note_id = store.resolve_note_id(root, &template_id, &source);
+        if note_id != default_note_id && note_exists(root, &note_id) {
             let _ = store.mark_seen(
                 &vault,
                 video.mid,
@@ -328,11 +436,12 @@ fn drain_locked(service: &ProductionService, root: &Path, limit: usize) -> Drain
         // Register one job per video before spawning. The next tick will see
         // "queued" and will not create a duplicate.
         let _ = store.mark_seen(&vault, video.mid, &video.bvid, "queued", "", &note_id);
+        let options = auto_options(&sub, service, &template_id);
         let request = StartJobRequest {
-            template_id: sub.template_id.clone(),
+            template_id,
             title: video.title.clone(),
             source,
-            options: auto_options(&sub, service),
+            options,
         };
         match service.start(root, request) {
             Ok(job) => {
@@ -363,10 +472,14 @@ fn drain_locked(service: &ProductionService, root: &Path, limit: usize) -> Drain
     report
 }
 
-fn check_message(report: &ObserveReport, drain: &DrainReport) -> String {
+fn check_message(report: &ObserveReport, drain: &DrainReport, favorites: bool) -> String {
     let mut parts = Vec::new();
     if report.discovered > 0 {
-        parts.push(format!("发现 {} 条新视频", report.discovered));
+        parts.push(if favorites {
+            format!("发现 {} 条新收藏", report.discovered)
+        } else {
+            format!("发现 {} 条新视频", report.discovered)
+        });
     }
     if drain.created > 0 {
         parts.push(format!("已排 {} 个自动任务", drain.created));
@@ -376,6 +489,18 @@ fn check_message(report: &ObserveReport, drain: &DrainReport) -> String {
     }
     if report.filtered > 0 {
         parts.push(format!("过滤 {}", report.filtered));
+    }
+    if drain.classified_ai + drain.classified_tech > 0 {
+        parts.push(format!(
+            "自动判断：AI 成稿 {} / 技术笔记 {}",
+            drain.classified_ai, drain.classified_tech
+        ));
+    }
+    if drain.classify_failed > 0 {
+        parts.push(format!(
+            "自动判断失败 {} 条，已用订阅默认模式",
+            drain.classify_failed
+        ));
     }
     if !drain.blocked_message.is_empty() {
         parts.push(format!("自动制作暂停：{}", drain.blocked_message));
@@ -395,9 +520,22 @@ fn check_message(report: &ObserveReport, drain: &DrainReport) -> String {
     }
 }
 
-fn baseline_candidates(videos: &[BiliVideoRef], backfill: u32) -> Vec<BiliVideoRef> {
+fn baseline_candidates(
+    videos: &[BiliVideoRef],
+    backfill: u32,
+    favorites: bool,
+) -> Vec<BiliVideoRef> {
     let mut sorted = videos.to_vec();
-    sorted.sort_by(|a, b| b.pubdate.cmp(&a.pubdate));
+    if favorites {
+        // The favorites API is requested in `order=mtime` (recently added
+        // first). Sort explicitly when fav_time is present, otherwise keep the
+        // API order rather than falling back to publication time.
+        if sorted.iter().any(|video| video.fav_time > 0) {
+            sorted.sort_by(|a, b| b.fav_time.cmp(&a.fav_time));
+        }
+    } else {
+        sorted.sort_by(|a, b| b.pubdate.cmp(&a.pubdate));
+    }
     sorted.truncate(backfill.min(MAX_BACKFILL) as usize);
     sorted
 }
@@ -412,7 +550,8 @@ async fn baseline(
     let vault = root.to_string_lossy().to_string();
     let store = service.store();
     let now = now_ms();
-    let selected = baseline_candidates(videos, backfill);
+    let favorites = is_favorites(sub);
+    let selected = baseline_candidates(videos, backfill, favorites);
     let selected_ids = selected
         .iter()
         .map(|video| video.bvid.as_str())
@@ -426,9 +565,13 @@ async fn baseline(
     store.set_subscription_baseline(&sub.id, now)?;
     let report = observe_candidates(service, root, sub, &selected, 0);
     let auto = service.auto_settings();
-    let drain = drain_locked(service, root, auto.max_per_check as usize);
+    let drain = drain_locked(service, root, auto.max_per_check as usize).await;
     let message = if backfill == 0 {
-        format!("已建立基线（{} 条现有视频不会补跑）", videos.len())
+        if favorites {
+            format!("已建立基线（{} 条现有收藏不会补跑）", videos.len())
+        } else {
+            format!("已建立基线（{} 条现有视频不会补跑）", videos.len())
+        }
     } else {
         let extra = if drain.remaining > 0 {
             format!("；待处理 {} 条", drain.remaining)
@@ -491,27 +634,84 @@ async fn check_locked(
             return Err(error);
         }
     };
-    let page = match tokio::time::timeout(
-        Duration::from_secs(45),
-        clients::fetch_bili_up_videos(&cookies, sub.mid, 1),
-    )
-    .await
-    {
-        Ok(Ok(page)) => page,
-        Ok(Err(error)) => return Err(record_failure(service, sub, &error)),
-        Err(_) => return Err(record_failure(service, sub, "B站空间请求超时（45 秒）")),
-    };
-    if sub.baseline_at == 0 {
-        return baseline(service, root, sub, &page.items, backfill).await;
-    }
+    let favorites = is_favorites(sub);
     let store = service.store();
     let vault = root.to_string_lossy().to_string();
+    let videos = if favorites {
+        // The first page normally contains all new entries. A burst can push
+        // older new entries to page 2+, so walk pages until the oldest
+        // `fav_time` crosses the baseline (or, without fav_time, until a known
+        // video appears). New favorites are ordered by mtime, so this avoids
+        // silently missing everything beyond the first 20.
+        let mut all = Vec::new();
+        let max_pages = if sub.baseline_at == 0 { 1 } else { 5 };
+        for page in 1..=max_pages {
+            let result = tokio::time::timeout(
+                Duration::from_secs(45),
+                clients::fetch_bili_folder_videos(&cookies, sub.media_id, page),
+            )
+            .await;
+            let page_data = match result {
+                Ok(Ok(page_data)) => page_data,
+                Ok(Err(error)) if page == 1 => return Err(record_failure(service, sub, &error)),
+                Ok(Err(error)) => {
+                    log::warn!("favorites page {page} failed: {error}");
+                    break;
+                }
+                Err(_) if page == 1 => {
+                    return Err(record_failure(service, sub, "B站收藏夹请求超时（45 秒）"));
+                }
+                Err(_) => {
+                    log::warn!("favorites page {page} timed out");
+                    break;
+                }
+            };
+            let oldest = page_data
+                .items
+                .iter()
+                .filter(|video| video.fav_time > 0)
+                .map(|video| video.fav_time)
+                .min();
+            let has_seen = page_data.items.iter().any(|video| {
+                store
+                    .seen_exists(&vault, sub.mid, &video.bvid)
+                    .unwrap_or(false)
+            });
+            let has_more = page_data.has_more;
+            all.extend(page_data.items);
+            if !has_more || page >= max_pages {
+                break;
+            }
+            if let Some(oldest) = oldest {
+                if oldest.saturating_mul(1000) < sub.baseline_at {
+                    break;
+                }
+            } else if has_seen {
+                break;
+            }
+        }
+        all
+    } else {
+        match tokio::time::timeout(
+            Duration::from_secs(45),
+            clients::fetch_bili_up_videos(&cookies, sub.mid, 1),
+        )
+        .await
+        {
+            Ok(Ok(page)) => page.items,
+            Ok(Err(error)) => return Err(record_failure(service, sub, &error)),
+            Err(_) => return Err(record_failure(service, sub, "B站空间请求超时（45 秒）")),
+        }
+    };
+    if sub.baseline_at == 0 {
+        return baseline(service, root, sub, &videos, backfill).await;
+    }
     // A job may have failed while the app was closed. Reconcile before
     // observing so its video becomes retryable instead of staying "queued".
     let _ = store.reconcile_seen(&vault);
-    let report = observe_candidates(service, root, sub, &page.items, sub.baseline_at);
-    let drain = drain_locked(service, root, auto.max_per_check as usize);
-    let message = check_message(&report, &drain);
+    let report = observe_candidates(service, root, sub, &videos, sub.baseline_at);
+    let drain = drain_locked(service, root, auto.max_per_check as usize).await;
+    let message = check_message(&report, &drain, favorites);
     let next = next_check_at(now, sub.interval_minutes);
     store.record_subscription_check(&sub.id, now, next, "", &message, 0)?;
     Ok(SubscriptionCheckResult {
@@ -532,6 +732,9 @@ pub async fn create(
     root: &Path,
     mut input: SubscriptionInput,
 ) -> Result<Subscription, String> {
+    if input.kind.trim().eq_ignore_ascii_case("favorites") {
+        return create_favorites(service, root, input).await;
+    }
     if input.filters.min_duration_sec > 0
         && input.filters.max_duration_sec > 0
         && input.filters.min_duration_sec > input.filters.max_duration_sec
@@ -549,6 +752,41 @@ pub async fn create(
         // check_locked already persisted the real backoff for B站/网络错误；
         // 不要在这里用固定的 6 小时覆盖它。
         log::warn!("initial subscription check failed: {error}");
+    }
+    service
+        .store()
+        .get_subscription(&sub.id)?
+        .ok_or_else(|| "订阅不存在".into())
+}
+
+async fn create_favorites(
+    service: &ProductionService,
+    root: &Path,
+    mut input: SubscriptionInput,
+) -> Result<Subscription, String> {
+    if input.media_id <= 0 {
+        return Err("没有选择收藏夹".into());
+    }
+    if input.filters.min_duration_sec > 0
+        && input.filters.max_duration_sec > 0
+        && input.filters.min_duration_sec > input.filters.max_duration_sec
+    {
+        return Err("最小时长不能大于最大时长".into());
+    }
+    let cookies = cookies(service)?;
+    let folders = clients::fetch_bili_folders(&cookies).await?;
+    let folder = folders
+        .into_iter()
+        .find(|folder| folder.id == input.media_id)
+        .ok_or_else(|| "收藏夹不存在，或当前账号没有权限".to_string())?;
+    input.kind = "favorites".into();
+    input.name = folder.title;
+    input.avatar.clear();
+    let vault = root.to_string_lossy().to_string();
+    let sub = service.store().save_subscription(&vault, &input)?;
+    let _guard = check_lock().lock().await;
+    if let Err(error) = check_locked(service, root, &sub, input.backfill.min(MAX_BACKFILL)).await {
+        log::warn!("initial favorites check failed: {error}");
     }
     service
         .store()
@@ -669,7 +907,7 @@ pub async fn maintain(
         let (_, blockers) = service.processing_blockers();
         if blockers.is_empty() {
             retried = retry_due_locked(service, root, MAX_RETRIES_PER_TICK);
-            let drain = drain_locked(service, root, auto.max_per_check as usize);
+            let drain = drain_locked(service, root, auto.max_per_check as usize).await;
             created = drain.created;
         }
     }
@@ -731,7 +969,7 @@ mod tests {
                 ..Default::default()
             },
         ];
-        let picked = baseline_candidates(&videos, 2);
+        let picked = baseline_candidates(&videos, 2, false);
         assert_eq!(
             picked
                 .iter()
@@ -739,6 +977,60 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["new", "mid"]
         );
+    }
+
+    #[test]
+    fn favorites_baseline_takes_most_recently_added_not_newest_published() {
+        let videos = vec![
+            BiliVideoRef {
+                bvid: "published-new".into(),
+                pubdate: 900,
+                fav_time: 100,
+                ..Default::default()
+            },
+            BiliVideoRef {
+                bvid: "added-latest".into(),
+                pubdate: 100,
+                fav_time: 900,
+                ..Default::default()
+            },
+            BiliVideoRef {
+                bvid: "added-second".into(),
+                pubdate: 500,
+                fav_time: 500,
+                ..Default::default()
+            },
+        ];
+        let picked = baseline_candidates(&videos, 2, true);
+        assert_eq!(
+            picked
+                .iter()
+                .map(|video| video.bvid.as_str())
+                .collect::<Vec<_>>(),
+            vec!["added-latest", "added-second"]
+        );
+    }
+
+    #[test]
+    fn favorites_use_fav_time_for_the_baseline_cutoff() {
+        let cutoff_ms = 1_700_000_000_000;
+        let video = BiliVideoRef {
+            bvid: "old-published-today-favorited".into(),
+            pubdate: 1_600_000_000,
+            fav_time: 1_700_000_100,
+            ..Default::default()
+        };
+        // A favorites subscription must treat it as new because it entered the
+        // folder after the baseline, even though the video is years old.
+        assert!(!is_before_baseline(&video, cutoff_ms, true));
+        // The same video would be considered old for an UP subscription.
+        assert!(is_before_baseline(&video, cutoff_ms, false));
+
+        let existing = BiliVideoRef {
+            fav_time: 1_600_000_000,
+            ..video
+        };
+        assert!(is_before_baseline(&existing, cutoff_ms, true));
     }
 
     #[test]

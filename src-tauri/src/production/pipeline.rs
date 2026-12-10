@@ -1825,6 +1825,7 @@ fn subscription_author(store: &ProductionStore, job: &Job) -> Option<String> {
         .get_subscription(&job.options.subscription_id)
         .ok()
         .flatten()
+        .filter(|sub| sub.kind != "favorites" && sub.media_id <= 0)
         .map(|sub| sub.name.trim().to_string())
         .filter(|name| !name.is_empty())
 }
@@ -1986,6 +1987,7 @@ async fn resolve_source(
                     pubdate: item.pubdate,
                     cover: preview.cover.clone(),
                     cid: page.cid,
+                    fav_time: 0,
                 });
                 items.push(item);
             }
@@ -2911,6 +2913,52 @@ mod tests {
             subscription_author(&store, &job).as_deref(),
             Some("肝帝董佳宁")
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn subscription_author_keeps_favorites_folder_name_out() {
+        let dir = std::env::temp_dir().join(format!(
+            "yebian-fav-author-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = ProductionStore::open(&dir.join("yebian.sqlite")).unwrap();
+        let sub = store
+            .save_subscription(
+                &dir.to_string_lossy(),
+                &crate::production::SubscriptionInput {
+                    kind: "favorites".into(),
+                    media_id: 123_456,
+                    name: "我的收藏夹".into(),
+                    template_id: "video-note".into(),
+                    enabled: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let template = crate::production::templates::template("text-note").unwrap();
+        let job = store
+            .create_job(
+                &dir,
+                crate::production::StartJobRequest {
+                    template_id: "text-note".into(),
+                    title: "收藏夹视频".into(),
+                    source: crate::production::SourceSpec {
+                        kind: "text".into(),
+                        text: "素材".into(),
+                        ..Default::default()
+                    },
+                    options: crate::production::JobOptions {
+                        auto: true,
+                        subscription_id: sub.id.clone(),
+                        ..Default::default()
+                    },
+                },
+                &template,
+            )
+            .unwrap();
+        assert_eq!(subscription_author(&store, &job), None);
         let _ = std::fs::remove_dir_all(dir);
     }
 

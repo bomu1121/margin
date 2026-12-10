@@ -825,6 +825,7 @@ pub async fn fetch_bili_up_videos(
                     })
                     .unwrap_or_default(),
                 cid: 0,
+                fav_time: 0,
             })
         })
         .collect::<Vec<_>>();
@@ -1241,7 +1242,7 @@ pub async fn fetch_bili_folder_videos(
 ) -> Result<BiliVideoPage, String> {
     let page = page.max(1);
     let url = format!(
-        "https://api.bilibili.com/x/v3/fav/resource/list?media_id={media_id}&pn={page}&ps=20&platform=web"
+        "https://api.bilibili.com/x/v3/fav/resource/list?media_id={media_id}&pn={page}&ps=20&order=mtime&platform=web"
     );
     let value = bili_json(cookies, &url).await?;
     let data = bili_code_auth(&value)?;
@@ -1269,6 +1270,7 @@ pub async fn fetch_bili_folder_videos(
                     .to_string(),
                 duration: item.get("duration").and_then(Value::as_i64).unwrap_or(0),
                 pubdate: item.get("pubtime").and_then(Value::as_i64).unwrap_or(0),
+                fav_time: item.get("fav_time").and_then(Value::as_i64).unwrap_or(0),
                 cover: item
                     .get("cover")
                     .and_then(Value::as_str)
@@ -1326,6 +1328,7 @@ pub async fn fetch_bili_watch_later(cookies: &str) -> Result<Vec<BiliVideoRef>, 
                     .unwrap_or_default()
                     .to_string(),
                 cid: item.get("cid").and_then(Value::as_i64).unwrap_or(0),
+                fav_time: 0,
             })
         })
         .collect())
@@ -1382,6 +1385,7 @@ pub async fn fetch_bili_history(cookies: &str) -> Result<Vec<BiliVideoRef>, Stri
                     .unwrap_or_default()
                     .to_string(),
                 cid: history.get("cid").and_then(Value::as_i64).unwrap_or(0),
+                fav_time: 0,
             });
             if items.len() >= MAX_ITEMS {
                 break;

@@ -30,6 +30,7 @@ mod templates;
 mod terms;
 mod trace;
 pub(crate) mod trace_agent;
+mod video_classify;
 mod visual;
 mod visual_judge;
 mod visual_qa;
@@ -93,6 +94,10 @@ pub struct BiliVideoRef {
     pub cover: String,
     #[serde(default)]
     pub cid: i64,
+    /// 收藏时间（秒）。普通投稿/稍后再看为 0；收藏夹订阅用它判断
+    /// “最近加入收藏夹”的顺序，而不是视频发布时间。
+    #[serde(default)]
+    pub fav_time: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -933,6 +938,12 @@ pub struct Subscription {
     pub id: String,
     #[serde(skip)]
     pub vault_path: String,
+    /// `up` = UP 主投稿订阅；`favorites` = B 站收藏夹订阅。
+    #[serde(default)]
+    pub kind: String,
+    /// 收藏夹 id；UP 订阅为 0。
+    #[serde(default)]
+    pub media_id: i64,
     pub mid: i64,
     pub name: String,
     pub avatar: String,
@@ -955,6 +966,9 @@ pub struct Subscription {
     pub latest_cover: String,
     pub queued_count: i64,
     pub seen_count: i64,
+    /// 用大模型在 AI 成稿 / 技术笔记之间自动选择。
+    #[serde(default)]
+    pub auto_classify: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -962,6 +976,12 @@ pub struct Subscription {
 pub struct SubscriptionInput {
     #[serde(default)]
     pub id: String,
+    /// 空字符串按 `up` 处理；收藏夹订阅传 `favorites`。
+    #[serde(default)]
+    pub kind: String,
+    /// 收藏夹 id；UP 订阅不传。
+    #[serde(default)]
+    pub media_id: i64,
     #[serde(default)]
     pub mid: i64,
     #[serde(default)]
@@ -981,6 +1001,9 @@ pub struct SubscriptionInput {
     /// 只在首次添加时使用；不会写进订阅记录。
     #[serde(default)]
     pub backfill: u32,
+    /// 缺省时沿用已有订阅的值；新建时默认关闭。
+    #[serde(default)]
+    pub auto_classify: Option<bool>,
 }
 
 fn default_interval() -> u32 {
@@ -999,6 +1022,8 @@ pub struct SeenVideo {
     #[serde(default)]
     pub mid: i64,
     pub bvid: String,
+    #[serde(default)]
+    pub author: String,
     pub title: String,
     pub pubdate: i64,
     pub duration: i64,
@@ -1016,6 +1041,11 @@ pub struct SeenVideo {
     pub finished_at: i64,
     pub first_seen_at: i64,
     pub updated_at: i64,
+    #[serde(default)]
+    pub fav_time: i64,
+    /// 自动判断后实际使用的模板；空 = 未判断或沿用订阅默认。
+    #[serde(default)]
+    pub classified_template: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -1218,6 +1248,28 @@ impl ProductionService {
             protocol: settings.ai_protocol,
             base_url: settings.ai_base_url,
             model: settings.ai_model,
+            api_key: if key.is_empty() { "local".into() } else { key },
+            retries: settings.retries,
+        })
+    }
+
+    /// The configured production model, without the interactive-chat
+    /// OpenAI-only restriction. Used by small pre-job classifiers that must
+    /// work with the same provider/protocol as the production pipeline.
+    pub(crate) fn ai_config(&self) -> Result<clients::AiConfig, String> {
+        let settings = self.store.settings();
+        let key = self.store.ai_key(&settings.ai_provider);
+        if key.trim().is_empty()
+            && settings.ai_provider != "ollama"
+            && settings.ai_provider != "lmstudio"
+        {
+            return Err("还没有配置 AI API Key".into());
+        }
+        Ok(clients::AiConfig {
+            provider: settings.ai_provider.clone(),
+            protocol: settings.ai_protocol.clone(),
+            base_url: settings.ai_base_url.clone(),
+            model: settings.ai_model.clone(),
             api_key: if key.is_empty() { "local".into() } else { key },
             retries: settings.retries,
         })

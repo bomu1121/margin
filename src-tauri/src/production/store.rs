@@ -211,6 +211,8 @@ impl ProductionStore {
             CREATE TABLE IF NOT EXISTS production_subscriptions (
               id TEXT PRIMARY KEY,
               vault_path TEXT NOT NULL,
+              kind TEXT NOT NULL DEFAULT 'up',
+              media_id INTEGER NOT NULL DEFAULT 0,
               mid INTEGER NOT NULL,
               name TEXT NOT NULL,
               avatar TEXT NOT NULL DEFAULT '',
@@ -219,6 +221,7 @@ impl ProductionStore {
               template_id TEXT NOT NULL DEFAULT 'video-note',
               prompt TEXT NOT NULL DEFAULT '速览版',
               filters_json TEXT NOT NULL DEFAULT '{}',
+              auto_classify INTEGER NOT NULL DEFAULT 0,
               baseline_at INTEGER NOT NULL DEFAULT 0,
               last_checked_at INTEGER NOT NULL DEFAULT 0,
               next_check_at INTEGER NOT NULL DEFAULT 0,
@@ -237,6 +240,7 @@ impl ProductionStore {
               mid INTEGER NOT NULL,
               bvid TEXT NOT NULL,
               title TEXT NOT NULL DEFAULT '',
+              author TEXT NOT NULL DEFAULT '',
               pubdate INTEGER NOT NULL DEFAULT 0,
               duration INTEGER NOT NULL DEFAULT 0,
               cover TEXT NOT NULL DEFAULT '',
@@ -245,6 +249,8 @@ impl ProductionStore {
               note_id TEXT NOT NULL DEFAULT '',
               first_seen_at INTEGER NOT NULL,
               updated_at INTEGER NOT NULL,
+              fav_time INTEGER NOT NULL DEFAULT 0,
+              classified_template TEXT NOT NULL DEFAULT '',
               PRIMARY KEY(vault_path, mid, bvid)
             );
             CREATE INDEX IF NOT EXISTS idx_production_seen_latest
@@ -323,6 +329,24 @@ impl ProductionStore {
         )?;
         ensure_column(
             &conn,
+            "production_subscriptions",
+            "kind",
+            "TEXT NOT NULL DEFAULT 'up'",
+        )?;
+        ensure_column(
+            &conn,
+            "production_subscriptions",
+            "media_id",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        ensure_column(
+            &conn,
+            "production_subscriptions",
+            "auto_classify",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        ensure_column(
+            &conn,
             "production_seen_videos",
             "attempts",
             "INTEGER NOT NULL DEFAULT 0",
@@ -344,6 +368,24 @@ impl ProductionStore {
             "production_seen_videos",
             "finished_at",
             "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        ensure_column(
+            &conn,
+            "production_seen_videos",
+            "fav_time",
+            "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        ensure_column(
+            &conn,
+            "production_seen_videos",
+            "classified_template",
+            "TEXT NOT NULL DEFAULT ''",
+        )?;
+        ensure_column(
+            &conn,
+            "production_seen_videos",
+            "author",
+            "TEXT NOT NULL DEFAULT ''",
         )?;
         migrate_auto_daily_cap(&conn)?;
         // Existing auto jobs were created before the dedicated column existed.
@@ -2713,9 +2755,6 @@ impl ProductionStore {
         vault: &str,
         input: &SubscriptionInput,
     ) -> Result<Subscription, String> {
-        if input.mid <= 0 {
-            return Err("没有识别到 UP 主 UID".into());
-        }
         let now = now_ms();
         let id = if input.id.trim().is_empty() {
             format!("sub_{}", uuid::Uuid::new_v4().simple())
@@ -2725,11 +2764,72 @@ impl ProductionStore {
         let filters_json =
             serde_json::to_string(&input.filters).map_err(|error| error.to_string())?;
         let interval = input.interval_minutes.clamp(10, 24 * 60) as i64;
+        let existing: Option<(i64, i64, i64, String, i64, i64, i64)> = {
+            let conn = self.lock()?;
+            conn.query_row(
+                "SELECT baseline_at, next_check_at, enabled, kind, media_id,
+                        auto_classify, mid FROM production_subscriptions
+                 WHERE vault_path = ?1 AND id = ?2",
+                params![vault, id],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                        row.get(6)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(db_err)?
+        };
+        let kind = if input.kind.trim().is_empty() {
+            existing
+                .as_ref()
+                .map(|item| item.3.as_str())
+                .unwrap_or("up")
+                .to_string()
+        } else {
+            input.kind.trim().to_ascii_lowercase()
+        };
+        let kind = if kind == "favorites" {
+            "favorites"
+        } else {
+            "up"
+        };
+        let media_id = if input.media_id > 0 {
+            input.media_id
+        } else {
+            existing.as_ref().map(|item| item.4).unwrap_or(0)
+        };
+        let auto_classify = input
+            .auto_classify
+            .unwrap_or_else(|| existing.as_ref().map(|item| item.5 != 0).unwrap_or(false));
+        let mid = if kind == "favorites" {
+            if media_id <= 0 {
+                return Err("没有识别到收藏夹".into());
+            }
+            -media_id
+        } else if input.mid > 0 {
+            input.mid
+        } else {
+            existing
+                .as_ref()
+                .map(|item| item.6)
+                .filter(|mid| *mid > 0)
+                .unwrap_or(0)
+        };
+        if kind == "up" && mid <= 0 {
+            return Err("没有识别到 UP 主 UID".into());
+        }
         let existing_by_mid: Option<String> = {
             let conn = self.lock()?;
             conn.query_row(
                 "SELECT id FROM production_subscriptions WHERE vault_path = ?1 AND mid = ?2",
-                params![vault, input.mid],
+                params![vault, mid],
                 |row| row.get(0),
             )
             .optional()
@@ -2737,22 +2837,15 @@ impl ProductionStore {
         };
         if let Some(existing) = existing_by_mid {
             if existing != id {
-                return Err("这个 UP 已经在订阅列表里".into());
+                return Err(if kind == "favorites" {
+                    "这个收藏夹已经在订阅列表里".into()
+                } else {
+                    "这个 UP 已经在订阅列表里".into()
+                });
             }
         }
-        let existing: Option<(i64, i64, i64)> = {
-            let conn = self.lock()?;
-            conn.query_row(
-                "SELECT baseline_at, next_check_at, enabled FROM production_subscriptions
-                 WHERE vault_path = ?1 AND id = ?2",
-                params![vault, id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .optional()
-            .map_err(db_err)?
-        };
         let conn = self.lock()?;
-        if let Some((baseline_at, next_check, was_enabled)) = existing {
+        if let Some((baseline_at, next_check, was_enabled, _, _, _, _)) = existing {
             let next_check = if input.enabled && (was_enabled == 0 || next_check == 0) {
                 now
             } else {
@@ -2762,12 +2855,13 @@ impl ProductionStore {
                 "UPDATE production_subscriptions
                  SET mid = ?3, name = ?4, avatar = ?5, enabled = ?6, interval_minutes = ?7,
                      template_id = ?8, prompt = ?9, filters_json = ?10, baseline_at = ?11,
-                     next_check_at = ?12, updated_at = ?13
+                     next_check_at = ?12, updated_at = ?13, kind = ?14, media_id = ?15,
+                     auto_classify = ?16
                  WHERE vault_path = ?1 AND id = ?2",
                 params![
                     vault,
                     id,
-                    input.mid,
+                    mid,
                     input.name.trim(),
                     input.avatar.trim(),
                     if input.enabled { 1 } else { 0 },
@@ -2778,20 +2872,23 @@ impl ProductionStore {
                     baseline_at,
                     next_check,
                     now,
+                    kind,
+                    media_id,
+                    if auto_classify { 1 } else { 0 },
                 ],
             )
             .map_err(db_err)?;
         } else {
             conn.execute(
                 "INSERT INTO production_subscriptions
-                  (id, vault_path, mid, name, avatar, enabled, interval_minutes, template_id,
+                  (id, vault_path, kind, media_id, mid, name, avatar, enabled, interval_minutes, template_id,
                    prompt, filters_json, baseline_at, last_checked_at, next_check_at,
-                   last_error, consecutive_failures, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, 0, ?11, '', 0, ?12, ?12)",
+                   last_error, consecutive_failures, created_at, updated_at, auto_classify)
+                 VALUES (?1, ?2, ?13, ?14, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, 0, ?11, '', 0, ?12, ?12, ?15)",
                 params![
                     id,
                     vault,
-                    input.mid,
+                    mid,
                     input.name.trim(),
                     input.avatar.trim(),
                     if input.enabled { 1 } else { 0 },
@@ -2801,6 +2898,9 @@ impl ProductionStore {
                     filters_json,
                     now,
                     now,
+                    kind,
+                    media_id,
+                    if auto_classify { 1 } else { 0 },
                 ],
             )
             .map_err(db_err)?;
@@ -2942,14 +3042,15 @@ impl ProductionStore {
         let changed = conn
             .execute(
                 "INSERT OR IGNORE INTO production_seen_videos
-                  (vault_path, mid, bvid, title, pubdate, duration, cover, status, job_id,
-                   note_id, first_seen_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)",
+                  (vault_path, mid, bvid, title, author, pubdate, duration, cover, status,
+                   job_id, note_id, first_seen_at, updated_at, fav_time)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13)",
                 params![
                     vault,
                     mid,
                     video.bvid,
                     video.title,
+                    video.author,
                     video.pubdate,
                     video.duration,
                     video.cover,
@@ -2957,6 +3058,7 @@ impl ProductionStore {
                     job_id,
                     note_id,
                     now,
+                    video.fav_time,
                 ],
             )
             .map_err(db_err)?;
@@ -2978,6 +3080,24 @@ impl ProductionStore {
              SET status = ?4, job_id = ?5, note_id = ?6, updated_at = ?7
              WHERE vault_path = ?1 AND mid = ?2 AND bvid = ?3",
             params![vault, mid, bvid, status, job_id, note_id, now_ms()],
+        )
+        .map_err(db_err)?;
+        Ok(())
+    }
+
+    pub fn set_seen_template(
+        &self,
+        vault: &str,
+        mid: i64,
+        bvid: &str,
+        template_id: &str,
+    ) -> Result<(), String> {
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE production_seen_videos
+             SET classified_template = ?4, updated_at = ?5
+             WHERE vault_path = ?1 AND mid = ?2 AND bvid = ?3",
+            params![vault, mid, bvid, template_id, now_ms()],
         )
         .map_err(db_err)?;
         Ok(())
@@ -3162,7 +3282,8 @@ impl ProductionStore {
         let mut statement = conn
             .prepare(
                 "SELECT mid, bvid, title, pubdate, duration, cover, status, job_id, note_id,
-                        attempts, last_error, next_attempt_at, finished_at, first_seen_at, updated_at
+                        attempts, last_error, next_attempt_at, finished_at, first_seen_at, updated_at,
+                        fav_time, classified_template, author
                  FROM production_seen_videos v
                  WHERE v.vault_path = ?1
                    AND v.status IN ('pending','failed','blocked')
@@ -3215,10 +3336,12 @@ impl ProductionStore {
         let mut statement = conn
             .prepare(
                 "SELECT mid, bvid, title, pubdate, duration, cover, status, job_id, note_id,
-                        attempts, last_error, next_attempt_at, finished_at, first_seen_at, updated_at
+                        attempts, last_error, next_attempt_at, finished_at, first_seen_at, updated_at,
+                        fav_time, classified_template, author
                  FROM production_seen_videos
                  WHERE vault_path = ?1 AND mid = ?2
-                 ORDER BY pubdate DESC, first_seen_at DESC LIMIT ?3",
+                 ORDER BY CASE WHEN fav_time > 0 THEN fav_time ELSE pubdate END DESC,
+                          first_seen_at DESC LIMIT ?3",
             )
             .map_err(db_err)?;
         let rows = statement
@@ -3299,21 +3422,27 @@ fn subscription_select(where_clause: &str) -> String {
                 s.created_at, s.updated_at,
                 COALESCE((SELECT v.title FROM production_seen_videos v
                           WHERE v.vault_path = s.vault_path AND v.mid = s.mid
-                          ORDER BY v.pubdate DESC, v.first_seen_at DESC LIMIT 1), ''),
+                          ORDER BY CASE WHEN v.fav_time > 0 THEN v.fav_time ELSE v.pubdate END DESC,
+                                   v.first_seen_at DESC LIMIT 1), ''),
                 COALESCE((SELECT v.bvid FROM production_seen_videos v
                           WHERE v.vault_path = s.vault_path AND v.mid = s.mid
-                          ORDER BY v.pubdate DESC, v.first_seen_at DESC LIMIT 1), ''),
-                COALESCE((SELECT v.pubdate FROM production_seen_videos v
+                          ORDER BY CASE WHEN v.fav_time > 0 THEN v.fav_time ELSE v.pubdate END DESC,
+                                   v.first_seen_at DESC LIMIT 1), ''),
+                COALESCE((SELECT CASE WHEN v.fav_time > 0 THEN v.fav_time ELSE v.pubdate END
+                          FROM production_seen_videos v
                           WHERE v.vault_path = s.vault_path AND v.mid = s.mid
-                          ORDER BY v.pubdate DESC, v.first_seen_at DESC LIMIT 1), 0),
+                          ORDER BY CASE WHEN v.fav_time > 0 THEN v.fav_time ELSE v.pubdate END DESC,
+                                   v.first_seen_at DESC LIMIT 1), 0),
                 COALESCE((SELECT v.cover FROM production_seen_videos v
                           WHERE v.vault_path = s.vault_path AND v.mid = s.mid
-                          ORDER BY v.pubdate DESC, v.first_seen_at DESC LIMIT 1), ''),
+                          ORDER BY CASE WHEN v.fav_time > 0 THEN v.fav_time ELSE v.pubdate END DESC,
+                                   v.first_seen_at DESC LIMIT 1), ''),
                 (SELECT COUNT(*) FROM production_seen_videos v
                  WHERE v.vault_path = s.vault_path AND v.mid = s.mid
                    AND v.status IN ('pending','queued','failed','blocked')),
                 (SELECT COUNT(*) FROM production_seen_videos v
                  WHERE v.vault_path = s.vault_path AND v.mid = s.mid)
+                , s.kind, s.media_id, s.auto_classify
          FROM production_subscriptions s {where_clause}"
     )
 }
@@ -3345,6 +3474,9 @@ fn subscription_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Subscripti
         latest_cover: row.get(21)?,
         queued_count: row.get(22)?,
         seen_count: row.get(23)?,
+        kind: row.get(24)?,
+        media_id: row.get(25)?,
+        auto_classify: row.get::<_, i64>(26)? != 0,
     })
 }
 
@@ -3515,6 +3647,9 @@ fn row_to_seen(row: &rusqlite::Row<'_>) -> rusqlite::Result<SeenVideo> {
         finished_at: row.get(12)?,
         first_seen_at: row.get(13)?,
         updated_at: row.get(14)?,
+        fav_time: row.get(15)?,
+        classified_template: row.get(16)?,
+        author: row.get(17)?,
     })
 }
 
@@ -4722,6 +4857,7 @@ mod tests {
         let video = crate::production::BiliVideoRef {
             bvid: "BV1retry0001".into(),
             title: "超时视频".into(),
+            author: "测试作者".into(),
             duration: 600,
             pubdate: 1_700_000_000,
             ..Default::default()
@@ -4756,6 +4892,7 @@ mod tests {
             .find(|item| item.bvid == video.bvid)
             .expect("failed video must stay in the ledger");
         assert_eq!(seen.status, "failed");
+        assert_eq!(seen.author, "测试作者");
         assert!(seen.last_error.contains("ffmpeg"));
 
         store
@@ -5054,6 +5191,53 @@ mod tests {
         store.delete_subscription(&vault, &sub.id).unwrap();
         assert!(store.list_subscriptions(&vault).unwrap().is_empty());
         assert!(!store.seen_exists(&vault, sub.mid, &queued.bvid).unwrap());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn favorites_subscription_persists_media_id_and_auto_classify() {
+        let (dir, store) = temp_db();
+        let vault = dir.to_string_lossy().to_string();
+        let input = SubscriptionInput {
+            kind: "favorites".into(),
+            media_id: 123456,
+            mid: 0,
+            name: "技术收藏".into(),
+            template_id: "ai-note".into(),
+            prompt: "速览版".into(),
+            auto_classify: Some(true),
+            enabled: true,
+            ..SubscriptionInput::default()
+        };
+        let sub = store.save_subscription(&vault, &input).unwrap();
+        assert_eq!(sub.kind, "favorites");
+        assert_eq!(sub.media_id, 123456);
+        assert_eq!(sub.mid, -123456);
+        assert!(sub.auto_classify);
+
+        // A second subscription for the same folder must be rejected even
+        // though it uses a different generated id.
+        assert!(store.save_subscription(&vault, &input).is_err());
+
+        // Editing by id without repeating kind/media_id must preserve both.
+        let edited = store
+            .save_subscription(
+                &vault,
+                &SubscriptionInput {
+                    id: sub.id.clone(),
+                    name: "技术收藏改名".into(),
+                    template_id: "tech-note".into(),
+                    prompt: "速览版".into(),
+                    enabled: false,
+                    ..SubscriptionInput::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(edited.kind, "favorites");
+        assert_eq!(edited.media_id, 123456);
+        assert_eq!(edited.mid, -123456);
+        assert!(edited.auto_classify);
+        assert_eq!(edited.template_id, "tech-note");
         let _ = std::fs::remove_dir_all(dir);
     }
 }
