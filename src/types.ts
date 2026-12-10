@@ -985,6 +985,8 @@ export interface SubscriptionFilters {
 
 export interface ProductionSubscription {
   id: string
+  kind: 'up' | 'favorites'
+  mediaId: number
   mid: number
   name: string
   avatar: string
@@ -1007,10 +1009,13 @@ export interface ProductionSubscription {
   latestCover: string
   queuedCount: number
   seenCount: number
+  autoClassify: boolean
 }
 
 export interface SubscriptionInput {
   id?: string
+  kind?: 'up' | 'favorites'
+  mediaId?: number
   mid: number
   name?: string
   avatar?: string
@@ -1020,11 +1025,13 @@ export interface SubscriptionInput {
   prompt?: string
   filters?: SubscriptionFilters
   backfill?: number
+  autoClassify?: boolean
 }
 
 export interface SeenVideo {
   mid: number
   bvid: string
+  author?: string
   title: string
   pubdate: number
   duration: number
@@ -1038,6 +1045,8 @@ export interface SeenVideo {
   finishedAt: number
   firstSeenAt: number
   updatedAt: number
+  favTime?: number
+  classifiedTemplate?: string
 }
 
 export interface AutoBlocker {

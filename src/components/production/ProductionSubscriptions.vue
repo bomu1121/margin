@@ -6,12 +6,14 @@ import {
   Check,
   Clock3,
   ExternalLink,
+  Folder,
   LoaderCircle,
   Plus,
   RefreshCw,
   Rss,
   Settings2,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
   UserRound,
   Video,
@@ -24,6 +26,7 @@ import { production, productionUi, visiblePrompts, visibleTemplates } from '../.
 import type {
   AutoHealth,
   AutoSettings,
+  BiliFolder,
   BiliFollowing,
   BiliUpProfile,
   BiliVideoPreview,
@@ -49,7 +52,12 @@ const now = ref(Date.now())
 
 const dialogOpen = ref(false)
 const editing = ref<ProductionSubscription | null>(null)
+const addMode = ref<'up' | 'favorites'>('up')
 const addTab = ref<'following' | 'video' | 'link'>('following')
+const folders = ref<BiliFolder[]>([])
+const folderLoading = ref(false)
+const folderError = ref('')
+const selectedFolderIds = ref<number[]>([])
 const followItems = ref<BiliFollowing[]>([])
 const followQuery = ref('')
 const hideAdded = ref(true)
@@ -76,6 +84,7 @@ const form = reactive({
   maxMinutes: 0,
   includeKeywords: '',
   excludeKeywords: '',
+  autoClassify: false,
 })
 
 const seenOpen = ref(false)
@@ -83,6 +92,7 @@ const seenLoading = ref(false)
 const seenError = ref('')
 const seenItems = ref<SeenVideo[]>([])
 const seenTitle = ref('')
+const seenKind = ref<'up' | 'favorites'>('up')
 const deleteTarget = ref<ProductionSubscription | null>(null)
 
 let clockTimer = 0
@@ -94,6 +104,18 @@ let stopSubscriptionEvents: (() => void) | null = null
 let noticeTimer = 0
 
 const templates = computed(() => visibleTemplates.value.filter((template) => template.sources.includes('bili')))
+const upSubscriptions = computed(() => subscriptions.value.filter((item) => item.kind !== 'favorites'))
+const favoriteSubscriptions = computed(() => subscriptions.value.filter((item) => item.kind === 'favorites'))
+const subscribedFolderIds = computed(() => new Set(favoriteSubscriptions.value.map((item) => item.mediaId)))
+const favoritesEditing = computed(() => editing.value?.kind === 'favorites')
+const selectedFolders = computed(() =>
+  folders.value.filter((folder) => selectedFolderIds.value.includes(folder.id)),
+)
+const formReady = computed(() =>
+  Boolean(profile.value)
+  || favoritesEditing.value
+  || (addMode.value === 'favorites' && selectedFolderIds.value.length > 0),
+)
 const loginReady = computed(() => Boolean(production.settings?.biliLoggedIn))
 const budgetPaused = computed(() => Boolean(
   auto.value
@@ -182,7 +204,7 @@ const filteredFollows = computed(() => {
 const visibleFollows = computed(() =>
   hideAdded.value ? filteredFollows.value.filter((item) => !isSubscribed(item)) : filteredFollows.value,
 )
-const canSubmit = computed(() => Boolean(profile.value) && !lookupLoading.value && !submitting.value)
+const canSubmit = computed(() => formReady.value && !lookupLoading.value && !submitting.value)
 const parsedMid = computed(() => parseMidText(lookupQuery.value))
 const lookupHint = computed(() => {
   if (editing.value) return ''
@@ -194,10 +216,22 @@ const lookupHint = computed(() => {
 })
 const footerHint = computed(() => {
   if (editing.value) return '保存不会重跑历史视频。'
+  if (addMode.value === 'favorites') {
+    return selectedFolderIds.value.length
+      ? `将为 ${selectedFolderIds.value.length} 个收藏夹分别建立基线；之后只处理新加入的收藏。`
+      : '先选择一个或多个收藏夹。'
+  }
   if (!profile.value) return '先从关注、视频链接或 UID 里选一个 UP。'
   return '添加后会立即建立基线；旧视频默认不补跑。'
 })
-const title = computed(() => (editing.value ? '订阅设置' : '添加 UP 订阅'))
+const title = computed(() => {
+  if (editing.value) return favoritesEditing.value ? '收藏夹订阅设置' : '订阅设置'
+  return addMode.value === 'favorites' ? '添加收藏夹订阅' : '添加 UP 订阅'
+})
+const eyebrow = computed(() => {
+  if (editing.value) return favoritesEditing.value ? '收藏夹订阅 / 设置' : 'UP 订阅 / 设置'
+  return addMode.value === 'favorites' ? '收藏夹订阅 / 新增' : 'UP 订阅 / 新增'
+})
 
 function flash(message: string): void {
   notice.value = message
@@ -365,12 +399,17 @@ async function toggleSubscription(sub: ProductionSubscription): Promise<void> {
   try {
     await api.productionSubscriptionSave({
       id: sub.id,
+      kind: sub.kind,
+      mediaId: sub.mediaId,
       mid: sub.mid,
+      name: sub.name,
+      avatar: sub.avatar,
       enabled: !sub.enabled,
       intervalMinutes: sub.intervalMinutes,
       templateId: sub.templateId,
       prompt: sub.prompt,
       filters: sub.filters,
+      autoClassify: sub.autoClassify,
     })
     await load(true)
     flash(!sub.enabled ? `已恢复「${sub.name}」的自动检查` : `已暂停「${sub.name}」`)
@@ -398,13 +437,17 @@ async function checkNow(sub: ProductionSubscription): Promise<void> {
   }
 }
 
-function openAdd(): void {
+function openAdd(mode: 'up' | 'favorites' = 'up'): void {
   window.clearTimeout(lookupTimer)
   window.clearTimeout(videoTimer)
   editing.value = null
+  addMode.value = mode
   profile.value = null
   lookupQuery.value = ''
-  addTab.value = loginReady.value ? 'following' : 'link'
+  addTab.value = mode === 'up' && loginReady.value ? 'following' : 'link'
+  folders.value = []
+  selectedFolderIds.value = []
+  folderError.value = ''
   followItems.value = []
   followQuery.value = ''
   hideAdded.value = true
@@ -432,8 +475,35 @@ function openAdd(): void {
   form.maxMinutes = 0
   form.includeKeywords = ''
   form.excludeKeywords = ''
+  form.autoClassify = false
   dialogOpen.value = true
-  if (loginReady.value) void loadFollows(true)
+  if (mode === 'favorites') {
+    void loadFolders()
+  } else if (loginReady.value) {
+    void loadFollows(true)
+  }
+}
+
+async function loadFolders(): Promise<void> {
+  if (!loginReady.value || folderLoading.value) return
+  folderLoading.value = true
+  folderError.value = ''
+  try {
+    folders.value = await api.productionBiliFavorites()
+  } catch (cause) {
+    folderError.value = errorText(cause)
+  } finally {
+    folderLoading.value = false
+  }
+}
+
+function toggleFolder(id: number): void {
+  const index = selectedFolderIds.value.indexOf(id)
+  if (index >= 0) {
+    selectedFolderIds.value.splice(index, 1)
+  } else {
+    selectedFolderIds.value.push(id)
+  }
 }
 
 function setTab(tab: 'following' | 'video' | 'link'): void {
@@ -552,12 +622,15 @@ function openEdit(sub: ProductionSubscription): void {
   window.clearTimeout(lookupTimer)
   window.clearTimeout(videoTimer)
   editing.value = sub
-  profile.value = {
-    mid: sub.mid,
-    name: sub.name,
-    face: sub.avatar,
-    fans: 0,
-  }
+  addMode.value = sub.kind === 'favorites' ? 'favorites' : 'up'
+  profile.value = sub.kind === 'favorites'
+    ? null
+    : {
+        mid: sub.mid,
+        name: sub.name,
+        face: sub.avatar,
+        fans: 0,
+      }
   lookupQuery.value = String(sub.mid)
   formError.value = ''
   form.intervalMinutes = sub.intervalMinutes
@@ -568,6 +641,7 @@ function openEdit(sub: ProductionSubscription): void {
   form.maxMinutes = Math.round((sub.filters.maxDurationSec || 0) / 60)
   form.includeKeywords = sub.filters.includeKeywords || ''
   form.excludeKeywords = sub.filters.excludeKeywords || ''
+  form.autoClassify = Boolean(sub.autoClassify)
   dialogOpen.value = true
 }
 
@@ -612,16 +686,14 @@ watch(
   },
 )
 
-function inputPayload(): SubscriptionInput {
+function commonPayload(): Omit<SubscriptionInput, 'mid'> {
   return {
     id: editing.value?.id,
-    mid: profile.value?.mid || editing.value?.mid || 0,
-    name: profile.value?.name || editing.value?.name || '',
-    avatar: profile.value?.face || editing.value?.avatar || '',
     enabled: editing.value?.enabled ?? true,
     intervalMinutes: Math.max(10, Math.min(1440, Number(form.intervalMinutes) || 30)),
     templateId: form.templateId,
     prompt: form.prompt,
+    autoClassify: form.autoClassify,
     filters: {
       minDurationSec: Math.max(0, Math.round((Number(form.minMinutes) || 0) * 60)),
       maxDurationSec: Math.max(0, Math.round((Number(form.maxMinutes) || 0) * 60)),
@@ -632,8 +704,29 @@ function inputPayload(): SubscriptionInput {
   }
 }
 
+function upPayload(): SubscriptionInput {
+  return {
+    ...commonPayload(),
+    kind: 'up',
+    mid: profile.value?.mid || editing.value?.mid || 0,
+    name: profile.value?.name || editing.value?.name || '',
+    avatar: profile.value?.face || editing.value?.avatar || '',
+  }
+}
+
+function favoritesPayload(folder: BiliFolder): SubscriptionInput {
+  return {
+    ...commonPayload(),
+    kind: 'favorites',
+    mediaId: folder.id,
+    mid: 0,
+    name: folder.title,
+    avatar: '',
+  }
+}
+
 async function submit(): Promise<void> {
-  if (!profile.value || submitting.value) return
+  if (!formReady.value || submitting.value) return
   const min = Number(form.minMinutes) || 0
   const max = Number(form.maxMinutes) || 0
   if (min > 0 && max > 0 && min > max) {
@@ -643,7 +736,30 @@ async function submit(): Promise<void> {
   submitting.value = true
   formError.value = ''
   try {
-    const saved = await api.productionSubscriptionSave(inputPayload())
+    if (addMode.value === 'favorites') {
+      const targets = favoritesEditing.value && editing.value
+        ? [{ id: editing.value.mediaId, title: editing.value.name, count: 0 }]
+        : selectedFolders.value
+      if (!targets.length) {
+        formError.value = '先选择至少一个收藏夹'
+        return
+      }
+      const saved: ProductionSubscription[] = []
+      for (const folder of targets) {
+        saved.push(await api.productionSubscriptionSave(favoritesPayload(folder)))
+      }
+      dialogOpen.value = false
+      await load(true)
+      emit('changed')
+      if (favoritesEditing.value && saved[0]) {
+        flash(`已保存「${saved[0].name}」的收藏夹订阅设置`)
+      } else {
+        const baselines = saved.reduce((sum, item) => sum + item.seenCount, 0)
+        flash(`已添加 ${saved.length} 个收藏夹；已记录 ${baselines} 条现有收藏，之后只处理新加入的视频。`)
+      }
+      return
+    }
+    const saved = await api.productionSubscriptionSave(upPayload())
     dialogOpen.value = false
     await load(true)
     emit('changed')
@@ -656,6 +772,7 @@ async function submit(): Promise<void> {
     }
   } catch (cause) {
     formError.value = errorText(cause)
+    await load(true)
   } finally {
     submitting.value = false
   }
@@ -680,6 +797,7 @@ async function confirmDelete(): Promise<void> {
 async function openSeen(sub: ProductionSubscription): Promise<void> {
   seenOpen.value = true
   seenTitle.value = sub.name
+  seenKind.value = sub.kind === 'favorites' ? 'favorites' : 'up'
   seenItems.value = []
   seenError.value = ''
   seenLoading.value = true
@@ -724,12 +842,15 @@ onBeforeUnmount(() => {
   <div class="sub-page">
     <div class="prod-page-head">
       <div>
-        <div class="prod-eyebrow">自动化 / UP 订阅</div>
-        <h1>UP 主更新，自动开始制作</h1>
-        <p>只处理你选定的 UP 主；新视频先建立基线，再把基线之后发布的视频排成任务。自动生成的笔记先放到「待整理」，最终放哪由你移动。</p>
+        <div class="prod-eyebrow">自动化 / 订阅</div>
+        <h1>UP 主和收藏夹更新，自动开始制作</h1>
+        <p>只处理你选定的 UP 主或 B 站收藏夹；先建立基线，再把之后的新视频排成任务。自动生成的笔记先放到「待整理」，最终放哪由你移动。</p>
       </div>
       <div class="prod-page-actions">
-        <button type="button" class="prod-btn is-primary" :disabled="!templates.length" @click="openAdd">
+        <button type="button" class="prod-btn" :disabled="!templates.length || !loginReady" @click="openAdd('favorites')">
+          <Folder :size="14" />添加收藏夹
+        </button>
+        <button type="button" class="prod-btn is-primary" :disabled="!templates.length" @click="openAdd('up')">
           <Plus :size="14" />添加 UP 主
         </button>
       </div>
@@ -742,7 +863,7 @@ onBeforeUnmount(() => {
       <AlertTriangle :size="16" />
       <div>
         <b>还没有登录 B 站</b>
-        <span>UP 主空间视频列表需要登录 Cookie。你可以先添加订阅；登录后点一次「立即检查」补上基线，自动检查才会开始。</span>
+        <span>收藏夹订阅必须登录；UP 主空间视频列表也需要登录 Cookie。登录后点一次「立即检查」补上基线，自动检查才会开始。</span>
       </div>
       <button type="button" class="prod-btn is-small" @click="emit('login')">扫码登录</button>
     </div>
@@ -812,16 +933,19 @@ onBeforeUnmount(() => {
     </section>
 
     <div class="sub-section-head">
-      <div><h2>订阅的 UP 主 <span class="sub-count">共 {{ subscriptions.length }} 个</span></h2><p>暂停只停止检查；已经创建的制作任务不会取消。</p></div>
+      <div><h2>订阅源 <span class="sub-count">UP {{ upSubscriptions.length }} · 收藏夹 {{ favoriteSubscriptions.length }}</span></h2><p>暂停只停止检查；已经创建的制作任务不会取消。</p></div>
       <button type="button" class="prod-btn is-small" :disabled="loading" @click="load()"><RefreshCw :size="12" :class="{ 'sub-spin': loading }" />刷新</button>
     </div>
 
     <div v-if="loading && !subscriptions.length" class="sub-loading"><LoaderCircle :size="16" class="sub-spin" />正在读取订阅…</div>
     <div v-else-if="!subscriptions.length" class="sub-empty">
       <span class="sub-empty-icon"><UserRound :size="24" /></span>
-      <b>还没有订阅 UP 主</b>
-      <p>添加一个 UID 或空间链接。第一次检查会把当前视频记为基线，不会把旧视频一次性全跑一遍；需要补跑时可以显式选择最近 3 / 5 / 10 条。</p>
-      <button type="button" class="prod-btn is-primary" :disabled="!templates.length" @click="openAdd"><Plus :size="14" />添加第一个 UP 主</button>
+      <b>还没有订阅源</b>
+      <p>添加一个 UP 主，或选几个 B 站收藏夹。第一次检查会把当前内容记为基线，不会把旧视频一次性全跑一遍；需要补跑时可以显式选择最近 3 / 5 / 10 条。</p>
+      <div class="sub-empty-actions">
+        <button type="button" class="prod-btn is-primary" :disabled="!templates.length" @click="openAdd('up')"><Plus :size="14" />添加 UP 主</button>
+        <button type="button" class="prod-btn" :disabled="!templates.length || !loginReady" @click="openAdd('favorites')"><Folder :size="14" />添加收藏夹</button>
+      </div>
     </div>
 
     <div v-else class="sub-list">
@@ -838,7 +962,11 @@ onBeforeUnmount(() => {
               <span v-else-if="sub.lastMessage.includes('已达上限')" class="sub-pill is-warn">额度顺延</span>
               <span v-else class="sub-pill is-ok">自动检查</span>
             </div>
-            <span class="sub-meta">UID {{ sub.mid }} · 每 {{ sub.intervalMinutes }} 分钟 · {{ templates.find((item) => item.id === sub.templateId)?.name || sub.templateId }} · {{ sub.prompt }}</span>
+            <span class="sub-meta">
+              <template v-if="sub.kind === 'favorites'">收藏夹 #{{ sub.mediaId }}</template>
+              <template v-else>UID {{ sub.mid }}</template>
+              · 每 {{ sub.intervalMinutes }} 分钟 · {{ templates.find((item) => item.id === sub.templateId)?.name || sub.templateId }}<template v-if="sub.autoClassify"> · 自动判断类型</template><template v-else> · {{ sub.prompt }}</template>
+            </span>
           </div>
           <div class="sub-row-actions">
             <button
@@ -861,7 +989,7 @@ onBeforeUnmount(() => {
           <Video :size="14" />
           <div>
             <b>{{ sub.latestTitle || '还没有读取到视频' }}</b>
-            <span v-if="sub.latestPubdate">最新发布 {{ formatDateTime(sub.latestPubdate) }} · 已记录 {{ sub.seenCount }} 条 · 待处理 {{ sub.queuedCount }} 条</span>
+            <span v-if="sub.latestPubdate">{{ sub.kind === 'favorites' ? '最近收藏' : '最新发布' }} {{ formatDateTime(sub.latestPubdate) }} · 已记录 {{ sub.seenCount }} 条 · 待处理 {{ sub.queuedCount }} 条</span>
             <span v-else>第一次检查后会显示最新视频和基线数量</span>
           </div>
           <button v-if="sub.latestBvid" type="button" class="sub-inline-link" @click="openVideo(sub.latestBvid)">打开 B 站<ExternalLink :size="11" /></button>
@@ -902,20 +1030,53 @@ onBeforeUnmount(() => {
       <div class="prod-dialog sub-dialog" role="dialog" aria-modal="true" aria-labelledby="subDialogTitle">
         <header class="prod-dialog-head">
           <div>
-            <div class="prod-eyebrow">{{ editing ? 'UP 订阅 / 设置' : 'UP 订阅 / 新增' }}</div>
+            <div class="prod-eyebrow">{{ eyebrow }}</div>
             <h2 id="subDialogTitle">{{ title }}</h2>
           </div>
           <button type="button" class="prod-icon-btn" aria-label="关闭" @click="dialogOpen = false"><X :size="15" /></button>
         </header>
 
         <div class="sub-dialog-body">
-          <div v-if="!editing && !profile" class="sub-source-tabs" role="tablist" aria-label="选择 UP 主的方式">
+          <div v-if="!editing && !profile && addMode === 'up'" class="sub-source-tabs" role="tablist" aria-label="选择 UP 主的方式">
             <button type="button" role="tab" :aria-selected="addTab === 'following'" :class="{ 'is-active': addTab === 'following' }" :disabled="!loginReady" @click="setTab('following')">我的关注<span v-if="followTotal">{{ followTotal }}</span></button>
             <button type="button" role="tab" :aria-selected="addTab === 'video'" :class="{ 'is-active': addTab === 'video' }" @click="setTab('video')">视频链接</button>
             <button type="button" role="tab" :aria-selected="addTab === 'link'" :class="{ 'is-active': addTab === 'link' }" @click="setTab('link')">UID / 空间链接</button>
           </div>
 
-          <div v-if="!editing && !profile && addTab === 'following'" class="sub-follow-panel">
+          <div v-if="!editing && addMode === 'favorites'" class="sub-folder-panel">
+            <div v-if="folderLoading" class="sub-loading"><LoaderCircle :size="15" class="sub-spin" />正在读取收藏夹…</div>
+            <div v-else-if="folderError" class="prod-error-box">
+              <p>{{ folderError }}</p>
+              <button type="button" class="prod-btn is-small" @click="loadFolders">重试</button>
+            </div>
+            <div v-else-if="!folders.length" class="sub-lookup-empty">
+              <Folder :size="18" />
+              <span>账号下没有可用的收藏夹，或收藏夹列表为空。</span>
+            </div>
+            <div v-else class="sub-folder-list">
+              <button
+                v-for="folder in folders"
+                :key="folder.id"
+                type="button"
+                class="sub-folder-row"
+                :class="{ 'is-selected': selectedFolderIds.includes(folder.id), 'is-added': subscribedFolderIds.has(folder.id) }"
+                :disabled="subscribedFolderIds.has(folder.id)"
+                @click="toggleFolder(folder.id)"
+              >
+                <span class="sub-folder-check">
+                  <Check v-if="subscribedFolderIds.has(folder.id) || selectedFolderIds.includes(folder.id)" :size="12" />
+                </span>
+                <span class="sub-folder-copy">
+                  <b>{{ folder.title }}</b>
+                  <small>{{ folder.count }} 条内容 · 收藏夹 #{{ folder.id }}</small>
+                </span>
+                <span class="sub-folder-pick">{{ subscribedFolderIds.has(folder.id) ? '已订阅' : selectedFolderIds.includes(folder.id) ? '已选择' : '选择' }}</span>
+              </button>
+            </div>
+            <p class="sub-field-hint">可多选。每个收藏夹会单独建立基线；之后只处理基线之后新加入收藏夹的视频，旧视频不会自动补跑。</p>
+          </div>
+
+          <div v-if="!editing && !profile && addMode === 'up' && addTab === 'following'" class="sub-follow-panel">
             <div v-if="!loginReady" class="sub-lookup-empty">
               <UserRound :size="18" />
               <span>登录 B 站后可以在这里直接选关注列表；也可以先用视频链接或 UID 添加。</span>
@@ -955,7 +1116,7 @@ onBeforeUnmount(() => {
             </template>
           </div>
 
-          <div v-if="!editing && !profile && addTab === 'video'" class="sub-video-panel">
+          <div v-if="!editing && !profile && addMode === 'up' && addTab === 'video'" class="sub-video-panel">
             <label class="prod-field is-wide">
               <span>视频链接</span>
               <div class="sub-lookup">
@@ -981,7 +1142,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <div v-if="!editing && !profile && addTab === 'link'" class="sub-link-panel">
+          <div v-if="!editing && !profile && addMode === 'up' && addTab === 'link'" class="sub-link-panel">
             <label class="prod-field is-wide">
               <span>UP 主 UID 或空间链接</span>
               <div class="sub-lookup">
@@ -995,6 +1156,16 @@ onBeforeUnmount(() => {
             <p v-else class="sub-field-hint">只读取公开的 UP 主资料和空间视频列表；不会关注、点赞或修改 B 站账号。</p>
           </div>
 
+          <div v-if="favoritesEditing || (!profile && addMode === 'favorites' && selectedFolderIds.length)" class="sub-profile">
+            <span class="sub-profile-avatar sub-avatar-fallback"><Folder :size="18" /></span>
+            <div>
+              <b>{{ favoritesEditing && editing ? editing.name : selectedFolders.length > 1 ? `已选 ${selectedFolders.length} 个收藏夹` : selectedFolders[0]?.title }}</b>
+              <span v-if="favoritesEditing && editing">收藏夹 #{{ editing.mediaId }} · 不可修改</span>
+              <span v-else>收藏夹 #{{ selectedFolders.map((folder) => folder.id).join(' / #') }}</span>
+            </div>
+            <button v-if="!editing" type="button" class="prod-btn is-small" @click="selectedFolderIds = []"><RefreshCw :size="12" />重选</button>
+          </div>
+
           <div v-if="profile" class="sub-profile">
             <img v-if="profile.face" class="sub-profile-avatar" :src="avatarUrl(profile.face)" alt="" referrerpolicy="no-referrer" />
             <span v-else class="sub-profile-avatar sub-avatar-fallback">{{ profile.name.slice(0, 1) || '?' }}</span>
@@ -1006,7 +1177,7 @@ onBeforeUnmount(() => {
             <span v-else class="sub-pill">UID 不可修改</span>
           </div>
 
-          <div v-if="profile" class="sub-form">
+          <div v-if="formReady" class="sub-form">
             <div class="sub-form-grid">
               <label class="prod-field">
                 <span>检查间隔</span>
@@ -1032,6 +1203,14 @@ onBeforeUnmount(() => {
                 </select>
               </label>
             </div>
+
+            <label class="sub-auto-classify">
+              <span class="sub-auto-classify-copy">
+                <b><Sparkles :size="13" />自动判断视频类型</b>
+                <small>开启后，每条新视频先用大模型根据标题、作者、收藏夹和时长在「AI 成稿 / 技术笔记」之间选择；拿不准或模型失败时回退到上面选定的模式。判断本身会消耗少量 token。</small>
+              </span>
+              <input v-model="form.autoClassify" type="checkbox" role="switch" />
+            </label>
 
             <p v-if="form.templateId === 'ai-note'" class="prod-wizard-hint" style="margin-top: 8px">AI 成稿使用引擎内置循环，写作配方默认跟随「设置 → 默认写作配方」（当前 {{ production.settings?.defaultPrompt || '速览版' }}）；保存后按文末史源清单自动生成出处。</p>
             <p v-else-if="form.templateId === 'video-note'" class="prod-wizard-hint" style="margin-top: 8px">视频笔记不跑联网溯源；需要自动溯源，把模式改成「AI 成稿」。</p>
@@ -1077,7 +1256,13 @@ onBeforeUnmount(() => {
           <button type="button" class="prod-btn" @click="dialogOpen = false">取消</button>
           <button type="button" class="prod-btn is-primary" :disabled="!canSubmit" @click="submit">
             <LoaderCircle v-if="submitting" :size="13" class="sub-spin" />
-            {{ submitting ? '正在读取视频并建立基线…' : editing ? '保存设置' : form.backfill > 0 ? `添加并补跑 ${form.backfill} 条` : '添加并建立基线' }}
+            {{ submitting
+              ? `${addMode === 'favorites' ? '正在读取收藏夹并建立基线' : '正在读取视频并建立基线'}…`
+              : editing
+                ? '保存设置'
+                : addMode === 'favorites'
+                  ? (form.backfill > 0 ? `添加 ${selectedFolderIds.length} 个收藏夹并补跑` : `添加 ${selectedFolderIds.length} 个收藏夹并建立基线`)
+                  : form.backfill > 0 ? `添加并补跑 ${form.backfill} 条` : '添加并建立基线' }}
           </button>
         </footer>
       </div>
@@ -1086,7 +1271,7 @@ onBeforeUnmount(() => {
     <div v-if="seenOpen" class="prod-overlay" @click.self="seenOpen = false">
       <div class="prod-dialog sub-seen-dialog" role="dialog" aria-modal="true" aria-labelledby="subSeenTitle">
         <header class="prod-dialog-head">
-          <div><div class="prod-eyebrow">UP 订阅 / 最近视频</div><h2 id="subSeenTitle">{{ seenTitle }}</h2></div>
+          <div><div class="prod-eyebrow">{{ seenKind === 'favorites' ? '收藏夹订阅' : 'UP 订阅' }} / 最近视频</div><h2 id="subSeenTitle">{{ seenTitle }}</h2></div>
           <button type="button" class="prod-icon-btn" aria-label="关闭" @click="seenOpen = false"><X :size="15" /></button>
         </header>
         <div class="sub-dialog-body">
@@ -1100,7 +1285,7 @@ onBeforeUnmount(() => {
               <span v-else class="sub-seen-cover sub-seen-cover-empty"><Video :size="14" /></span>
               <div class="sub-seen-main">
                 <b>{{ video.title }}</b>
-                <span>{{ formatDateTime(video.pubdate) }} · {{ video.bvid }}</span>
+                <span>{{ video.favTime ? `收藏于 ${formatDateTime(video.favTime)}` : `发布于 ${formatDateTime(video.pubdate)}` }} · {{ video.bvid }}</span>
               </div>
               <span class="sub-pill" :class="statusClass(video.status)">{{ statusLabel(video.status) }}</span>
               <button v-if="video.jobId" type="button" class="sub-inline-link" @click="openTask(video)">查看任务</button>
@@ -1388,4 +1573,57 @@ onBeforeUnmount(() => {
   .sub-row-actions { width: 100%; justify-content: flex-end; }
   .sub-seen-main { flex-basis: calc(100% - 80px); }
 }
+
+.sub-empty-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.sub-folder-panel { display: grid; gap: 9px; margin-top: 12px; }
+.sub-folder-list { display: grid; gap: 5px; max-height: 320px; overflow: auto; }
+.sub-folder-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink-2);
+  text-align: left;
+  cursor: pointer;
+}
+.sub-folder-row:hover { border-color: var(--line-2); background: var(--rail); }
+.sub-folder-row.is-selected { border-color: var(--blue-line); background: var(--blue-soft); }
+.sub-folder-row.is-added { opacity: .62; cursor: default; }
+.sub-folder-check {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  color: #fff;
+  background: var(--surface);
+}
+.sub-folder-row.is-selected .sub-folder-check,
+.sub-folder-row.is-added .sub-folder-check { border-color: var(--blue); background: var(--blue); }
+.sub-folder-copy { display: grid; gap: 1px; flex: 1; min-width: 0; }
+.sub-folder-copy b { overflow: hidden; color: var(--ink); font-size: 13px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.sub-folder-copy small { color: var(--ink-3); font-size: 12px; }
+.sub-folder-pick { flex: none; color: var(--ink-3); font-size: 12px; }
+.sub-folder-row.is-selected .sub-folder-pick { color: var(--blue); }
+.sub-auto-classify {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 11px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--rail);
+}
+.sub-auto-classify-copy { display: grid; gap: 3px; flex: 1; min-width: 0; }
+.sub-auto-classify-copy b { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); font-size: 13px; font-weight: 500; }
+.sub-auto-classify-copy b svg { color: var(--blue); }
+.sub-auto-classify-copy small { color: var(--ink-3); font-size: 12px; line-height: 1.5; }
+.sub-auto-classify input[type='checkbox'] { width: 16px; height: 16px; flex: none; margin-top: 1px; accent-color: var(--blue); }
 </style>
