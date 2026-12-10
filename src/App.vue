@@ -821,6 +821,22 @@ function onRailState(event: Event): void {
   railOpen.value = detail.open
 }
 
+function suppressRailTip(event: PointerEvent): void {
+  const item = event.target instanceof Element
+    ? event.target.closest<HTMLElement>('.shell-rail-item')
+    : null
+  if (item) item.dataset.tipMuted = 'true'
+}
+
+function releaseRailTip(event: PointerEvent): void {
+  const item = event.target instanceof Element
+    ? event.target.closest<HTMLElement>('.shell-rail-item')
+    : null
+  if (!item) return
+  if (event.relatedTarget instanceof Node && item.contains(event.relatedTarget)) return
+  delete item.dataset.tipMuted
+}
+
 function onDocPointerDown(event: PointerEvent): void {
   const target = event.target as Node | null
   if (menuOpen.value && !(menuRoot.value && target && menuRoot.value.contains(target))) {
@@ -1104,7 +1120,12 @@ onBeforeUnmount(() => {
     </header>
 
     <div class="shell-body" :style="bodyStyle">
-      <nav class="shell-rail" aria-label="主导航">
+      <nav
+        class="shell-rail"
+        aria-label="主导航"
+        @pointerdown="suppressRailTip"
+        @pointerout="releaseRailTip"
+      >
         <div class="shell-rail-group">
           <button
             v-for="item in visibleNavItems"

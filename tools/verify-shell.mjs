@@ -254,9 +254,51 @@ try {
     await sleep(260)
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 800, y: 500, buttons: 0 })
     await sleep(120)
+
+    // Clicking a rail item should dismiss its tooltip even though the pointer
+    // is still over the button. Re-entering the button must show it again.
+    const activeTipButton = await cdp.evaluate(`(() => {
+      const button = document.querySelector('.shell-rail-item[aria-current="page"]')
+      if (!button) return null
+      const rect = button.getBoundingClientRect()
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
+    })()`)
+    if (activeTipButton) {
+      const readOpacity = `Number(getComputedStyle(
+        document.querySelector('.shell-rail-item[aria-current="page"] .shell-rail-tip')
+      ).opacity)`
+      await cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved', x: activeTipButton.x, y: activeTipButton.y, buttons: 0,
+      })
+      await sleep(700)
+      const hoveredOpacity = await cdp.evaluate(readOpacity)
+      await cdp.send('Input.dispatchMouseEvent', {
+        type: 'mousePressed', x: activeTipButton.x, y: activeTipButton.y,
+        button: 'left', buttons: 1, clickCount: 1,
+      })
+      await cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseReleased', x: activeTipButton.x, y: activeTipButton.y,
+        button: 'left', buttons: 0, clickCount: 1,
+      })
+      await sleep(200)
+      const clickedOpacity = await cdp.evaluate(readOpacity)
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 800, y: 500, buttons: 0 })
+      await sleep(80)
+      await cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved', x: activeTipButton.x, y: activeTipButton.y, buttons: 0,
+      })
+      await sleep(700)
+      const rehoverOpacity = await cdp.evaluate(readOpacity)
+      check('rail-tooltip-clears-on-click-and-requires-rehover',
+        hoveredOpacity === 1 && clickedOpacity === 0 && rehoverOpacity === 1,
+        `hover=${hoveredOpacity} click=${clickedOpacity} rehover=${rehoverOpacity}`)
+    } else {
+      check('rail-tooltip-clears-on-click-and-requires-rehover', false, 'active rail item missing')
+    }
   } else {
     check('rail-tooltip-opaque', false, 'plugin rail item missing')
     check('rail-tooltip-stable-during-sidebar-toggle', false, 'plugin rail item missing')
+    check('rail-tooltip-clears-on-click-and-requires-rehover', false, 'plugin rail item missing')
   }
 
   const sidebarResizerWidth = await cdp.evaluate(`Math.round(document.querySelector('.shell-sidebar-resizer')?.getBoundingClientRect().width || 0)`)

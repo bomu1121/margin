@@ -2,52 +2,10 @@
  * Geometry and density are calibrated against the published Codex desktop
  * shell: 46px chrome, 52px rail, 274px sidebar, 30px rows, 12.5px radii.
  * The frame is flat: one quiet sidebar and one uninterrupted content surface.
+ *
+ * Token values live in plugin-sdk/workbench-base.css. It is imported before
+ * this file by src/main.ts, so host chrome and plugin controls share one source.
  */
-
-:root {
-  --shell-titlebar: 46px;
-  --shell-rail: 52px;
-  --shell-sidebar-width: 274px;
-  --shell-gap: 8px;
-  --shell-radius: 12.5px;
-  /* Codex chrome is a neutral gray ladder, independent of the note palette.
-   * Content keeps its reading theme; the frame around it stays quiet. */
-  --shell-canvas: #f3f3f3;
-  --shell-sidebar-bg: #f9f9f9;
-  --shell-rail-bg: #f9f9f9;
-  --shell-surface: #ffffff;
-  --shell-ink: #1a1c1f;
-  --shell-ink-2: #5b5d61;
-  --shell-ink-3: #8b8d91;
-  --shell-border: rgb(26 28 31 / 0.085);
-  --shell-border-light: rgb(26 28 31 / 0.05);
-  --shell-border-strong: rgb(26 28 31 / 0.16);
-  --shell-hover: rgb(26 28 31 / 0.055);
-  --shell-pressed: rgb(26 28 31 / 0.09);
-  --shell-selected: rgb(26 28 31 / 0.075);
-  --shell-card-border: var(--shell-border);
-  --shell-card-shadow: 0 1px 2px rgb(0 0 0 / 0.03), 0 8px 24px rgb(0 0 0 / 0.028);
-  --shell-font: "Segoe UI Variable Text", "Segoe UI", -apple-system,
-    BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
-  --shell-ease: cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-:root[data-mode="dark"] {
-  --shell-canvas: #0d0d0d;
-  --shell-sidebar-bg: #131313;
-  --shell-rail-bg: #0d0d0d;
-  --shell-surface: #181818;
-  --shell-ink: #f4f4f4;
-  --shell-ink-2: #b8b8b8;
-  --shell-ink-3: #8c8c8c;
-  --shell-border: rgb(255 255 255 / 0.08);
-  --shell-border-light: rgb(255 255 255 / 0.05);
-  --shell-border-strong: rgb(255 255 255 / 0.16);
-  --shell-hover: rgb(255 255 255 / 0.06);
-  --shell-pressed: rgb(255 255 255 / 0.1);
-  --shell-selected: rgb(255 255 255 / 0.085);
-  --shell-card-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.22);
-}
 
 html,
 body,
@@ -3436,6 +3394,12 @@ body.is-resizing-panel .shell-body {
 }
 
 .shell-rail-item:focus-visible .shell-rail-tip {
+  transition-delay: 0ms;
+}
+
+.shell-rail-item[data-tip-muted] .shell-rail-tip {
+  opacity: 0;
+  transform: translate3d(3px, -50%, 0);
   transition-delay: 0ms;
 }
 
