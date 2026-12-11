@@ -1216,10 +1216,15 @@ impl Store {
                     let items = payload.get("items").cloned().unwrap_or_else(|| json!([]));
                     let mut rendered = Vec::new();
                     for item in items.as_array().cloned().unwrap_or_default() {
+                        let mode = if item["mode"].as_str() == Some("single") {
+                            "single"
+                        } else {
+                            "merge"
+                        };
                         if item["type"].as_str() == Some("text") {
-                            rendered.push(json!({"type": "text", "text": item["text"]}));
+                            rendered.push(json!({"type": "text", "text": item["text"], "mode": mode}));
                         } else if item["type"].as_str() == Some("image") {
-                            rendered.push(json!({"type": "image", "asset": item["asset"]}));
+                            rendered.push(json!({"type": "image", "asset": item["asset"], "mode": mode}));
                         }
                     }
                     content = Some(Value::Array(rendered));
@@ -1685,7 +1690,13 @@ impl Store {
             .ok_or_else(|| "批次不存在".to_string())
     }
 
-    pub fn rebuild_batch(&self, batch_id: &str) -> GfResult<Value> {
+    pub fn rebuild_batch(&self, batch_id: &str, mode: Option<&str>) -> GfResult<Value> {
+        let override_mode = match mode.unwrap_or("").trim() {
+            "" | "keep" => None,
+            "merge" => Some("merge"),
+            "single" => Some("single"),
+            other => return Err(format!("未知的重建方式：{other}")),
+        };
         let source = self
             .get_batch(batch_id, true)?
             .ok_or_else(|| "批次不存在".to_string())?;
@@ -1709,12 +1720,19 @@ impl Store {
         let items: Vec<Value> = content
             .into_iter()
             .filter_map(|item| {
+                let item_mode = override_mode.unwrap_or_else(|| {
+                    if item["mode"].as_str() == Some("single") {
+                        "single"
+                    } else {
+                        "merge"
+                    }
+                });
                 if item["type"].as_str() == Some("text") {
-                    Some(json!({"type": "text", "text": item["text"]}))
+                    Some(json!({"type": "text", "text": item["text"], "mode": item_mode}))
                 } else if item["type"].as_str() == Some("image") {
                     item["asset"]["id"]
                         .as_str()
-                        .map(|id| json!({"type": "image", "asset_id": id}))
+                        .map(|id| json!({"type": "image", "asset_id": id, "mode": item_mode}))
                 } else {
                     None
                 }
@@ -1723,7 +1741,18 @@ impl Store {
         if items.is_empty() {
             return Err("这一趟的内容快照已失效，只能重新选内容".into());
         }
-        let title = format!("{} · 重建", source["title"].as_str().unwrap_or("发送"));
+        let suffix = match override_mode {
+            Some("single") => " · 重建（单发）",
+            Some("merge") => " · 重建（合并）",
+            _ => " · 重建",
+        };
+        let base_title = source["title"]
+            .as_str()
+            .unwrap_or("发送")
+            .trim_end_matches(" · 重建（单发）")
+            .trim_end_matches(" · 重建（合并）")
+            .trim_end_matches(" · 重建");
+        let title = format!("{base_title}{suffix}");
         let draft = self.create_draft(
             &title,
             "",
@@ -1743,7 +1772,15 @@ impl Store {
         self.event(
             batch["id"].as_str().unwrap_or_default(),
             "batch.rebuilt",
-            &format!("从「{}」重建，等待确认后发送", source["title"].as_str().unwrap_or(batch_id)),
+            &format!(
+                "从「{}」重建（{}），等待确认后发送",
+                source["title"].as_str().unwrap_or(batch_id),
+                match override_mode {
+                    Some("single") => "全部逐条单发",
+                    Some("merge") => "全部合并转发",
+                    _ => "沿用原来的合并/单发设置",
+                }
+            ),
         )?;
         Ok(batch)
     }
@@ -2798,7 +2835,12 @@ impl Store {
             "resumeBatch" => self.resume_batch(&p_str(params, "id")),
             "cancelBatch" => self.cancel_batch(&p_str(params, "id")),
             "retryBatch" => self.retry_failed(&p_str(params, "id")),
-            "rebuildBatch" => self.rebuild_batch(&p_str(params, "id")),
+            "rebuildBatch" => self.rebuild_batch(
+                &p_str(params, "id"),
+                p_opt_str(params, "mode")
+                    .as_deref()
+                    .filter(|value| !value.is_empty()),
+            ),
             "events" => self.list_events(p_i64(params, "limit", 100)),
             "batchEvents" => self.list_batch_events(
                 &p_str(params, "id"),
@@ -3003,6 +3045,70 @@ mod tests {
         let first_token = store.agent_token();
         let changed = store.rpc("regenerateToken", &json!({})).expect("token");
         assert_ne!(changed["agent_token"].as_str(), Some(first_token.as_str()));
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn rebuild_batch_can_switch_between_merge_and_single() {
+        let (store, root) = test_store();
+        let first = store
+            .rpc(
+                "createGroup",
+                &json!({ "name": "重建甲群", "note": "", "enabled": true }),
+            )
+            .expect("create first group");
+        let second = store
+            .rpc(
+                "createGroup",
+                &json!({ "name": "重建乙群", "note": "", "enabled": true }),
+            )
+            .expect("create second group");
+        let group_ids = json!([
+            first["id"].as_str().unwrap(),
+            second["id"].as_str().unwrap()
+        ]);
+        let batch = store
+            .rpc(
+                "send",
+                &json!({
+                    "items": [
+                        { "type": "text", "text": "第一条", "mode": "merge" },
+                        { "type": "text", "text": "第二条", "mode": "merge" }
+                    ],
+                    "group_ids": group_ids,
+                    "execution_mode": "simulated"
+                }),
+            )
+            .expect("quick send");
+        let batch_id = batch["id"].as_str().expect("batch id").to_string();
+        store
+            .rpc("cancelBatch", &json!({ "id": batch_id }))
+            .expect("cancel batch");
+
+        let single = store
+            .rpc("rebuildBatch", &json!({ "id": batch_id, "mode": "single" }))
+            .expect("rebuild as single");
+        assert_eq!(single["status"], json!("ready"));
+        assert!(single["title"].as_str().unwrap_or_default().ends_with("重建（单发）"));
+        assert!(single["content"]
+            .as_array()
+            .expect("content")
+            .iter()
+            .all(|item| item["mode"] == json!("single")));
+
+        let kept = store
+            .rpc("rebuildBatch", &json!({ "id": batch_id, "mode": "keep" }))
+            .expect("rebuild keeping mode");
+        assert!(kept["content"]
+            .as_array()
+            .expect("content")
+            .iter()
+            .all(|item| item["mode"] == json!("merge")));
+        assert!(!kept["title"].as_str().unwrap_or_default().contains("单发"));
+
+        let rejected = store.rpc("rebuildBatch", &json!({ "id": batch_id, "mode": "bulk" }));
+        assert!(rejected.is_err());
 
         let _ = std::fs::remove_dir_all(root);
     }
