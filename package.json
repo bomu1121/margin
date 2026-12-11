@@ -5,7 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:app": "tauri dev",
+    "dev:app": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev-app.ps1",
+    "dev:quiet": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev-quiet.ps1",
+    "dev:show": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/activate.ps1",
+    "dev:park": "node tools/park-window.mjs",
     "build": "vue-tsc -b && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
