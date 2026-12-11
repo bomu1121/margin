@@ -173,6 +173,20 @@ pub async fn run(
             "补建缺失的任务步骤（任务来自同步/旧记录）",
         );
     }
+    match store.reconcile_note_binding(root, &mut job) {
+        Ok(true) => {
+            let _ = store.log(
+                id,
+                None,
+                "info",
+                &format!("排队期间出现同源笔记，已改写到 {}", job.note_rel_path),
+            );
+        }
+        Ok(false) => {}
+        Err(error) => {
+            let _ = store.log(id, None, "warn", &format!("核对同源笔记失败：{error}"));
+        }
+    }
     store.start_job(id)?;
     emit(app, store, id);
 
@@ -1726,6 +1740,25 @@ pub async fn run(
     } else {
         options.prompt.clone()
     };
+    match store.reconcile_note_binding(root, &mut job) {
+        Ok(true) => {
+            let _ = store.log(
+                id,
+                None,
+                "info",
+                &format!("发布前出现同源笔记，已改写到 {}", job.note_rel_path),
+            );
+        }
+        Ok(false) => {}
+        Err(error) => {
+            let _ = store.log(
+                id,
+                None,
+                "warn",
+                &format!("发布前核对同源笔记失败：{error}"),
+            );
+        }
+    }
     let note_rel = publish::publish(
         store,
         PublishInput {

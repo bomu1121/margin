@@ -814,6 +814,44 @@ impl ProductionStore {
         stable_note_id(&key)
     }
 
+    /// A job resolves its note identity before it reaches the front of the
+    /// production gate. If a same-source note is restored or moved into the
+    /// vault while the job is waiting, or a retry runs long after its first
+    /// attempt, publishing would only see the stale note id and create a
+    /// numbered copy. Re-resolve before the job starts and again right before
+    /// publishing, so a delayed task writes into the note that now exists.
+    pub fn reconcile_note_binding(&self, root: &Path, job: &mut Job) -> Result<bool, String> {
+        if job.note_id.trim().is_empty() {
+            return Ok(false);
+        }
+        if note_file_for_id(root, &job.note_id).is_some() {
+            return Ok(false);
+        }
+        let resolved = self.resolve_note_id(root, &job.template_id, &job.source);
+        if resolved == job.note_id {
+            return Ok(false);
+        }
+        let Some(path) = note_file_for_id(root, &resolved) else {
+            return Ok(false);
+        };
+        let rel_path = crate::vault::rel_path(&path, root);
+        let changed = self
+            .lock()?
+            .execute(
+                "UPDATE production_jobs
+                 SET note_id = ?2, note_rel_path = ?3, updated_at = ?4
+                 WHERE id = ?1 AND status IN ('queued', 'running')",
+                params![job.id, resolved, rel_path, now_ms()],
+            )
+            .map_err(db_err)?;
+        if changed == 0 {
+            return Ok(false);
+        }
+        job.note_id = resolved;
+        job.note_rel_path = rel_path;
+        Ok(true)
+    }
+
     fn existing_note_for_source(&self, root: &Path, kind: &str, key: &str) -> Option<String> {
         let registry: HashMap<String, crate::artifact::StudioArtifact> =
             crate::artifact::read_registry(root)
@@ -3854,6 +3892,16 @@ fn existing_note_in_vault(root: &Path, kind: &str, key: &str) -> Option<String> 
         .map(|(_, _, _, note_id)| note_id)
 }
 
+fn note_file_for_id(root: &Path, note_id: &str) -> Option<std::path::PathBuf> {
+    crate::vault::walk_notes(root).into_iter().find(|path| {
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|raw| crate::vault::front_id_of(&raw))
+            .as_deref()
+            == Some(note_id)
+    })
+}
+
 fn truncate(value: &str, limit: usize) -> String {
     if value.chars().count() <= limit {
         value.to_string()
@@ -4221,6 +4269,66 @@ mod tests {
             crate::artifact::registry_for_note(&dir, "yn-legacy-note").expect("adopted artifact");
         assert_eq!(artifact.note_rel_path, note_rel);
         assert_eq!(artifact.revision, 0);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn delayed_retry_job_adopts_a_same_source_note() {
+        let (dir, store) = temp_db();
+        let source = SourceSpec {
+            kind: "bili".into(),
+            url: "https://www.bilibili.com/video/BVdelayed/".into(),
+            ..SourceSpec::default()
+        };
+        let template = templates::template("ai-note").unwrap();
+        let mut job = store
+            .create_job(
+                &dir,
+                StartJobRequest {
+                    template_id: "ai-note".into(),
+                    title: "延迟任务".into(),
+                    source: source.clone(),
+                    options: JobOptions::default(),
+                },
+                &template,
+            )
+            .unwrap();
+        let stale_id = job.note_id.clone();
+
+        // Simulate an old task that already started, failed many times, and
+        // left packages under the stale identity.
+        store.start_job(&job.id).unwrap();
+        {
+            let conn = store.lock().unwrap();
+            conn.execute(
+                "UPDATE production_jobs SET retry_count = 44 WHERE id = ?1",
+                params![job.id],
+            )
+            .unwrap();
+        }
+        std::fs::create_dir_all(dir.join(crate::artifact::OUTBOX_DIR).join(&stale_id)).unwrap();
+
+        let note_rel = "待整理/排队期间恢复的同源稿.md";
+        std::fs::create_dir_all(dir.join("待整理")).unwrap();
+        std::fs::write(
+            dir.join(note_rel),
+            "---\nid: \"yn-restored\"\n标题: \"延迟任务\"\n类型: \"视频笔记\"\n来源: \"B站\"\n作者: \"频道\"\n原始链接: \"https://www.bilibili.com/video/BVdelayed\"\n---\n\n旧正文",
+        )
+        .unwrap();
+
+        job = store.get_job(&job.id).unwrap().unwrap();
+        assert_eq!(job.retry_count, 44);
+        assert_eq!(job.status, "running");
+        assert!(store.reconcile_note_binding(&dir, &mut job).unwrap());
+        assert_ne!(job.note_id, stale_id);
+        assert_eq!(job.note_id, "yn-restored");
+        assert_eq!(job.note_rel_path, note_rel);
+        let saved = store.get_job(&job.id).unwrap().unwrap();
+        assert_eq!(saved.note_id, "yn-restored");
+        assert_eq!(saved.note_rel_path, note_rel);
+
+        // The binding is stable after the first reconciliation.
+        assert!(!store.reconcile_note_binding(&dir, &mut job).unwrap());
         let _ = std::fs::remove_dir_all(dir);
     }
 
