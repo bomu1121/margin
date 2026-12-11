@@ -16,7 +16,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-use chrono::Local;
+use chrono::{Datelike, Local, Timelike};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter};
@@ -1199,17 +1199,17 @@ fn zip_dist(project: &Path, dist: &Path, zip_path: &Path) -> Result<ZipOutcome, 
         if entry.file_type().is_dir() {
             let name = zip_name(project, path) + "/";
             writer
-                .add_directory(name, dir_options)
+                .add_directory(name, dir_options.last_modified_time(zip_mtime(path)))
                 .map_err(|error| format!("写入 ZIP 目录失败：{error}"))?;
             entries += 1;
         } else if entry.file_type().is_file() {
-            files.push(path.to_path_buf());
+            files.push((path.to_path_buf(), zip_mtime(path)));
         }
     }
-    for path in files {
+    for (path, modified) in files {
         let name = zip_name(project, &path);
         writer
-            .start_file(name, file_options)
+            .start_file(name, file_options.last_modified_time(modified))
             .map_err(|error| format!("写入 ZIP 失败：{error}"))?;
         let mut input =
             fs::File::open(&path).map_err(|error| format!("读取 {} 失败：{error}", path.display()))?;
@@ -1249,6 +1249,27 @@ fn zip_name(project: &Path, path: &Path) -> String {
         .unwrap_or(path)
         .to_string_lossy()
         .replace('\\', "/")
+}
+
+/// ZIP stores DOS local time without a timezone; keep the file's real
+/// modification time so `unzip` does not land every entry at 1980-01-01.
+fn zip_mtime(path: &Path) -> zip::DateTime {
+    fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .map(|time| {
+            let local: chrono::DateTime<Local> = time.into();
+            zip::DateTime::from_date_and_time(
+                local.year() as u16,
+                local.month() as u8,
+                local.day() as u8,
+                local.hour() as u8,
+                local.minute() as u8,
+                local.second() as u8,
+            )
+        })
+        .and_then(Result::ok)
+        .unwrap_or_else(zip::DateTime::default_for_write)
 }
 
 fn kill_process_tree(pid: u32) {
