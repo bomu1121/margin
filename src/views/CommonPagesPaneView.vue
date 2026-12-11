@@ -71,7 +71,6 @@ let paintFallback = 0
 let dragStartX = 0
 let dragStartWidth = 0
 let tabSequence = 0
-let seeded = false
 
 const RAIL_MIN = 224
 const RAIL_MAX = 420
@@ -85,6 +84,7 @@ const faviconPending = new Map<string, Promise<string | null>>()
 const activeTab = computed(() => tabs.value.find((tab) => tab.id === activeTabId.value) || null)
 
 const blocked = computed(() => {
+  if (!plugins.loaded) return null
   if (!plugin.value) {
     return {
       title: '常用页插件尚未安装',
@@ -241,6 +241,10 @@ function createTab(url = '', fixed = false, title = ''): CommonTab {
   if (url) void ensureFavicon(tab)
   return tab
 }
+
+// Browser chrome and the blank tab do not depend on plugin data. Paint them in
+// the first frame; only the fixed-page rail waits for the plugin.
+createTab()
 
 function ensureFavicon(tab: CommonTab): void {
   if (!tab.url || !plugin.value) return
@@ -459,10 +463,6 @@ function onPluginBrowserOpen(event: Event): void {
 watch(hostReady, (ready) => {
   window.clearTimeout(paintFallback)
   if (!ready) return
-  if (!seeded && !tabs.value.length) {
-    seeded = true
-    createTab()
-  }
   if (!painted.value) {
     paintFallback = window.setTimeout(() => {
       painted.value = true
@@ -532,16 +532,14 @@ function close(): void {
 
 <template>
   <section class="plugin-workbench-view commonpages-window" aria-label="常用页浏览窗口">
-    <CommonPagesBoot v-if="!plugins.loaded || (plugins.loading && !plugin)" />
-
-    <div v-else-if="blocked" class="plugin-workbench-state">
+    <div v-if="plugins.loaded && blocked" class="plugin-workbench-state">
       <Puzzle :size="22" />
       <b>{{ blocked.title }}</b>
       <span>{{ blocked.detail }}</span>
       <button type="button" @click="manage">打开插件管理</button>
     </div>
 
-    <template v-else-if="plugin && panel">
+    <template v-else>
       <header class="cp-chrome">
         <div class="cp-tabbar">
           <div ref="tabStrip" class="cp-tabstrip" role="tablist" aria-label="浏览标签">
@@ -644,6 +642,7 @@ function close(): void {
       <div class="cp-workspace">
         <aside class="commonpages-fixed-pane" :style="{ width: `${railWidth}px` }" aria-label="固定页">
           <PluginPanelHost
+            v-if="plugin && panel && !blocked"
             ref="pluginHost"
             embedded
             :plugin="plugin"
@@ -653,7 +652,7 @@ function close(): void {
             @close="close"
             @painted="markPainted"
           />
-          <CommonPagesBoot v-if="!painted" overlay rail-only />
+          <CommonPagesBoot v-if="!painted" />
         </aside>
 
         <div

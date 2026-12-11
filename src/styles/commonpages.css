@@ -431,6 +431,7 @@
   max-height: 100%;
   min-height: 0;
   align-self: stretch;
+  background: var(--shell-sidebar-bg);
 }
 
 .commonpages-window .commonpages-fixed-pane .plugin-panel-frame,
@@ -438,6 +439,7 @@
   width: 100%;
   height: 100%;
   min-height: 0;
+  background: var(--shell-sidebar-bg);
 }
 
 .commonpages-window .cp-page-area {
