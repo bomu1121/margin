@@ -145,7 +145,10 @@ impl FaviconService {
         {
             return Vec::new();
         }
-        let Some(bytes) = read_limited(response, MAX_HTML_BYTES).await else {
+        // Large single-page apps can exceed the scan budget before the body
+        // even starts (docs.qq.com is ~535 KiB). The icon lives in <head>, so
+        // scan a prefix instead of discarding the whole document.
+        let Some(bytes) = read_prefix(response, MAX_HTML_BYTES).await else {
             return Vec::new();
         };
         let html = String::from_utf8_lossy(&bytes);
@@ -315,6 +318,24 @@ async fn read_limited(response: reqwest::Response, limit: usize) -> Option<Vec<u
     Some(out)
 }
 
+async fn read_prefix(response: reqwest::Response, limit: usize) -> Option<Vec<u8>> {
+    let mut stream = response.bytes_stream();
+    let mut out = Vec::new();
+    while out.len() < limit {
+        let Some(chunk) = stream.next().await else {
+            break;
+        };
+        let chunk = chunk.ok()?;
+        let remaining = limit - out.len();
+        if chunk.len() > remaining {
+            out.extend_from_slice(&chunk[..remaining]);
+            break;
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Some(out)
+}
+
 fn image_mime(content_type: &str, bytes: &[u8]) -> Option<&'static str> {
     if let Some(mime) = sniff_image(bytes) {
         return Some(mime);
@@ -399,5 +420,19 @@ mod tests {
             Some("image/svg+xml")
         );
         assert_eq!(sniff_image(b"not an image"), None);
+    }
+
+    #[test]
+    fn finds_declared_icon_in_oversized_documents() {
+        let base = Url::parse("https://docs.qq.com/sheet/DY2FodXJRa1JnTUdv").unwrap();
+        let mut html = String::from(
+            r#"<html><head>
+              <link rel="shortcut icon" href="https://docs.gtimg.com/sheet.png">
+            </head><body>"#,
+        );
+        html.push_str(&"x".repeat(600 * 1024));
+        html.push_str("</body></html>");
+        let icons = icon_links_from_html(&html, &base);
+        assert_eq!(icons[0].as_str(), "https://docs.gtimg.com/sheet.png");
     }
 }
