@@ -2800,12 +2800,109 @@ fn start_subscription_monitor(app: AppHandle) {
     });
 }
 
+/// Path of the dev-only "parked" marker. It survives process restarts so a
+/// window parked by another session does not pop back after a Rust rebuild.
+fn dev_park_flag(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_local_data_dir()
+        .ok()
+        .map(|dir| dir.join("dev-parked"))
+}
+
+fn set_dev_parked(app: &AppHandle, parked: bool) {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    let Some(path) = dev_park_flag(app) else {
+        return;
+    };
+    if parked {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(path, b"parked\n");
+    } else {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 fn show_main_window(app: &AppHandle) {
+    set_dev_parked(app, false);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
+}
+
+/// Dev-only entry point for tools/activate.ps1. Going through `show()` keeps
+/// tao's cached visibility in sync; a raw ShowWindow would leave it false and
+/// the next minimize would hide the taskbar button.
+#[tauri::command]
+fn dev_show_main(app: AppHandle) {
+    if cfg!(debug_assertions) {
+        show_main_window(&app);
+    }
+}
+
+/// Dev-only counterpart to dev_show_main: hide the window and persist the
+/// parked state so later launches and Rust restarts stay quiet.
+#[tauri::command]
+fn dev_park_main(app: AppHandle) {
+    if cfg!(debug_assertions) {
+        // Quiet mode keeps the window hidden; tao's visibility state stays in
+        // sync so a later dev_show_main can restore it normally.
+        set_dev_parked(&app, true);
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.hide();
+        }
+    }
+}
+
+/// Keep the native window surface in step with the active theme. Windows
+/// repaints that surface before WebView2 finishes restoring its compositor,
+/// so leaving it unset shows the window class default (black) for a frame or
+/// two after minimize/restore.
+#[tauri::command]
+fn set_window_background(
+    app: AppHandle,
+    color: String,
+    label: Option<String>,
+) -> Result<(), String> {
+    let hex = color.trim().trim_start_matches('#');
+    if hex.len() != 6 {
+        return Err(format!("invalid color: {color}"));
+    }
+    let channel = |offset: usize| {
+        u8::from_str_radix(&hex[offset..offset + 2], 16)
+            .map_err(|_| format!("invalid color: {color}"))
+    };
+    let color = tauri::window::Color(channel(0)?, channel(2)?, channel(4)?, 255);
+    let label = label.as_deref().unwrap_or("main");
+    let window = app
+        .get_webview_window(label)
+        .ok_or_else(|| format!("window not found: {label}"))?;
+    window
+        .set_background_color(Some(color))
+        .map_err(|error| error.to_string())
+}
+
+/// Dev-only background mode: the window renders for CDP screenshots but never
+/// activates. Enabled by WENSU_DEV_NO_ACTIVATE=1, --no-activate, or a persisted
+/// park from `npm run dev:park` / another session. WENSU_DEV_SHOW=1 / --show
+/// wins, so `npm run dev:app` can still present the window for hands-on work.
+fn dev_background(app: &AppHandle) -> bool {
+    if !cfg!(debug_assertions) {
+        return false;
+    }
+    let force_show = std::env::var("WENSU_DEV_SHOW").is_ok_and(|value| value != "0")
+        || std::env::args().any(|arg| arg == "--show");
+    if force_show {
+        return false;
+    }
+    std::env::var("WENSU_DEV_NO_ACTIVATE").is_ok_and(|value| value != "0")
+        || std::env::args().any(|arg| arg == "--no-activate")
+        || dev_park_flag(app).is_some_and(|path| path.exists())
 }
 
 /// 托盘是“关掉窗口后自动检查还能继续”的前提；不注册系统服务。
@@ -2850,13 +2947,25 @@ pub fn run() {
         // The single-instance plugin must be registered first so a second
         // launch is routed to the existing instance.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if dev_background(app) {
+                return;
+            }
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
                 let _ = window.unminimize();
                 let _ = window.set_focus();
             }
         }))
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        // Never restore "was visible": dev background mode needs the window to
+        // stay hidden until setup decides how to present it.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::all()
+                        & !tauri_plugin_window_state::StateFlags::VISIBLE,
+                )
+                .build(),
+        )
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--hidden"]),
@@ -3069,9 +3178,18 @@ pub fn run() {
                 });
             });
 
+            // Background dev stays hidden: CDP still renders and screenshots,
+            // while tao's visibility state stays false until an explicit show.
+            if !start_hidden && !dev_background(app.handle()) {
+                show_main_window(app.handle());
+            }
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            dev_show_main,
+            dev_park_main,
+            set_window_background,
             get_vault,
             chat_threads,
             chat_thread_get,
