@@ -59,8 +59,9 @@
 | --- | --- | --- |
 | `git.read` | `git:read` | `listRepos` `summary` `addRepo` `removeRepo` `status` `log` `branches` `diff` `commitFiles` `commitDiff` `gitOutput` `pickRepoFolder` |
 | `git.write` | `git:write` | `stage` `unstage` `stageAll` `unstageAll` `commit` `fetch` `pull` `gitAction` |
-| `week.read` | `git:read` | `listRecent` `inspect` `scan` `pickRepo` `listReports` `loadReport` `saveReportDraft` `deleteReport` |
+| `week.read` | `git:read` | `listRecent` `inspect` `scan` `pickRepos` `pickRepo` `listReports` `loadReport` `saveReportDraft` `deleteReport` |
 | `week.ai` | `git:read` + `ai:use` | `generate` |
+| `week.archive` | `git:read` + `notes:write:week` | `listFolders` `saveArchive` |
 | `resource.read` | `resources:read` | `snapshot` `metricsSummary` `metricsRecent` `panelSummary` `panelRecent` `plugins` |
 | `resource.write` | `resources:write` | `clear` `baseline` `benchmark` |
 | `groupferry.read` | `groupferry:read` | `health` `dashboard` `systemStatus` `clips` `assetData` `assetsData` `drafts` `draft` `groups` `batches` `batch` `events` `batchEvents` `agents` `harvest` `harvestMatches` |
@@ -80,6 +81,7 @@
 | `notes:read:current` | 命令插件只能读取当前打开的笔记；`margin.notes.read` 传入其他 id 会被宿主直接拒绝，不弹确认 |
 | `notes:read:all` | 可以读取任意笔记；每次读取当前笔记以外的内容，宿主都会弹一次“仅允许这一次”确认，拒绝后不会返回正文 |
 | `notes:read` | 旧权限，等同 `notes:read:all`（含跨笔记一次性确认）；新插件请改用上面两档 |
+| `notes:write:week` | 只给 `week.archive` 用：列出当前笔记库文件夹，并把一份周报归档写到指定文件夹；文件名去重、front matter 由宿主生成，不开放通用编辑 |
 
 一次性确认只对那一次调用有效，不写入 `state.json`、不跨命令复用。内置「江山时序」已改为 `notes:read:current`（1.0.15）。
 
@@ -253,12 +255,33 @@ npm run styles:check   # CI / 发布前检查字节漂移
 
 脚手架 `create-wensu-plugin/template` 和 `examples/example.workbench` 已自带 `src/styles/workbench-base.css`、锁和 `styles:check`；生成的新插件默认就有这套控件。校验器会检查导入路径是否真的能解析，而不仅是字符串存在，所以 `import './workbench-base.css'` 这种少一层目录的写法会直接失败。旧插件若仍有 `#f6f1e7`、`#fffaf0`、`Sora`、`clamp(30px, 5vw, 52px)`、大面积 `999px`，或自己重新定义 `20–27px` 输入框，应视为视觉漂移。
 
+### 5.3 加载态：`QuietLoad` + `.wf-quiet`
+
+插件不得再自己画多行骨架。统一使用 `plugin-sdk/quiet-load.tsx`（React 面板用 `quiet-load.react.tsx`），复制到插件仓库 `src/lib/quiet-load.tsx`；样式已在 `workbench-base.css` 的 `.wf-quiet` 里，不要在每个插件重复声明。
+
+```tsx
+import { QuietLoad } from './lib/quiet-load'
+
+{loading && <QuietLoad label="正在读取仓库…" />}
+{railLoading && <QuietLoad label="正在读取列表…" compact />}
+```
+
+固定规则：
+
+- **原地刷新 / 切 tab / 切仓库 / 最小化恢复**：保留旧内容、选中项和滚动位置；加载超过 250ms 才出现一条 **2px 不确定进度线** + 一行低对比状态文字。不得重播骨架，也不得先清空再重画。
+- **冷启动首次进入**：宿主 Boot 和插件自己的安静空壳必须**第一帧就在**，不要延迟显示。延迟显示会让 iframe 的空白底先露出来，观感就是“白闪一下”。
+- 加载态只允许一条 2px 线 + 一行低对比文字。没有多行灰条、没有居中转圈、没有整页遮罩。
+- 宿主 Boot 只有在 `pane.markPainted()`（首份真实数据已渲染）之后才撤；不要用挂载时或 rAF 一帧就报 painted。
+- 滚动容器保留 `scrollbar-gutter: stable`，避免滚动条出现时内容和右侧边缘横向跳动。
+- 表格单元格、按钮等**局部单行状态**可以继续用文字（如“读取中…”），不需要塞一个块级加载态。
+- `pane.markPainted()` 仍应在第一帧真实内容可用时调用；后台刷新不应重新挡住已经画好的面板。
+
 ## 6. 现有插件怎么接
 
 | 插件 | 目标 context | 能力 | 要改的地方 |
 | --- | --- | --- | --- |
 | GitPane | `workbench` | `git.read` + `git.write` | 0.2.0 已迁移；消息前缀 `pane:`，RPC 带 `capability` |
-| WeekPane | `workbench` | `week.read` + `week.ai` | 同上；`generate` 要同时有 `git:read` 和 `ai:use`；0.2.0 已迁移（P398） |
+| WeekPane | `workbench` | `week.read` + `week.ai` + `week.archive` | 同上；`generate` 要同时有 `git:read` 和 `ai:use`；归档保存要同时有 `git:read` 和 `notes:write:week`；0.3.1 起支持直接写入笔记库 |
 | ResourcePane | `workbench` | `resource.read` + `resource.write` | 同上；0.2.0 已迁移，可作参考实现 |
 | 常用页 / CommonPages | `workbench` | 留空 | 只用 `pane:` 主题/active/painted；存储走通用消息 |
 | 群渡 / GroupFerry | `workbench` | `groupferry.read` + `groupferry.write` + `groupferry.runner` | 0.3.0；面板只做素材、编排、群、记录和远程登录，数据在宿主；真实微信仍由独立 Python 执行端完成；[GitHub](https://github.com/bomu1121/groupferry)，已收录签名市场 |

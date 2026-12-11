@@ -26,6 +26,15 @@ Refresh Wensu, open **插件**, enable this plugin, then open the panel.
 
 `src/styles/workbench-base.css` is a byte-identical copy of the main app's control layer, imported before `src/styles.css`. It provides the shell tokens and the real controls (`.wf-input`, `.wf-btn`, `.wf-tabs`, `.wf-seg`, `.wf-check`) so inputs, tabs and buttons match the host instead of being restyled per plugin. Keep `src/styles.css` for layout and business accents only, and run `npm run styles:check` before publishing.
 
+## Loading states
+
+`src/lib/quiet-load.tsx` is the canonical panel loading primitive. Import it as `<QuietLoad label="正在读取…" />` (or `compact` inside a rail); the `.wf-quiet` styles already ship in `workbench-base.css`.
+
+- Loads under 250ms render nothing.
+- Slower loads render one 2px indeterminate line plus one low-contrast status line.
+- Never re-render row skeletons on refresh, tab switch, or minimize/restore; keep the previous content and scroll position.
+- Inline status text in a table cell or button is fine and does not need this block.
+
 ## Debug with HMR
 
 Add the loopback entry to `plugin/plugin.json` while developing:

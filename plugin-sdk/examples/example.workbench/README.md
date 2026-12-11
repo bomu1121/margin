@@ -38,6 +38,7 @@ npm run install:local
 - `pane.storage.get/set()`：插件私有 JSON 存储，按插件 id 隔离。
 - `createDevPaneClient()`：iframe 内用真实宿主，独立页面用 fixtures。
 - `npm run verify`：typecheck、SDK 字节校验、生产构建和清单断言。
+- `src/lib/quiet-load.tsx`：规范加载态；250ms 内不显示，超过后只显示一条 2px 进度线和一行状态文字。
 
 ## 边界
 

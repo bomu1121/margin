@@ -10,7 +10,49 @@
 - 插件命令按“一次运行”记录：墙钟、源码读取、Worker 冷启动、Worker 内执行、宿主 RPC、进程树 CPU、最活跃渲染进程 CPU、读写字节、私有内存变化、结果大小和错误。净启动/净执行扣除空 Worker 基线。
 - 插件面板按“一次可见会话”记录：打开时长、加载时长、树上/渲染 CPU 增量、IO、内存变化；每分钟速率按 ≥2s 会话取 p50，短会话和开发期热重载仍保留在明细与会话数里，但不放大速率。某个面板只有短会话时速率显示“—”，不做外推。
 - 提供 `tools/measure-resources.mjs`，可在真实 dev WebView2 上直接输出人类可读表或 JSON，不需要手工点页面。
-- 页面信息层级见 P467：默认只回答“哪个插件重”，插件影响用主从列表；应用占用和原始样本拆成独立视图，完整进程明细默认折叠。不要再把系统进程表放回首屏主位。
+- 页面信息层级见 P467：默认只回答“哪个插件重”，插件影响用主从列表；应用占用和原始样本拆成独立视图。P487 把视觉从「灰底 + 等权白卡」重做为 KPI 看板，完整进程明细改为直接展开，不再默认折叠；功能、RPC 和测量口径未变。
+
+## 2.1 看板样式选型（2026-12-11，P487）
+
+P467 之后页面已经分层，但视觉仍是「灰底 + 等权白卡 + 大块留白」，宿主加载骨架和成品也是两套结构。这次只改表现层。调研了 5 个真实项目并逐张截图比对：
+
+| 项目 | 形态 | 采用 / 放弃 |
+| --- | --- | --- |
+| [Beszel](https://github.com/henrygd/beszel) | 无外框卡片、大数字 + 状态点 + 极细曲线，首屏一台机器一张卡 | **采用**：KPI 带、极轻边框、细曲线 |
+| [Homarr](https://github.com/homarr-labs/homarr) | 深浅圆角 tile 网格、间隙小、图标弱化 | **采用**：紧凑 tile + hairline 分隔 |
+| [dashdot](https://github.com/MauriceNino/dashdot) | 玻璃拟态、渐变面积图 | 放弃：桌面工具里过花，和宿主壳冲突 |
+| [Uptime Kuma](https://github.com/louislam/uptime-kuma) | 状态点 + 心跳条的表格式监控 | 部分采用：排名行状态 chip 与细 bar |
+| [Grafana](https://github.com/grafana/grafana) | 深色近黑画布、工业风面板 | 放弃：过重；暗色只借了近黑画布 |
+
+落地方案：
+
+- 6 张 KPI 卡：数字 23px、meta 11px，底部 40px 放面积图或量表；`应用运行` 不再复用系统内存量表，改成最近 18 次采样的 tick 尺。
+- 左栏 `插件影响` 排名 + `CPU / 私有内存 / 进程树` 三张 64px 高曲线；右栏详情跨两行，消除左右栏高度差。
+- 颜色、字号（11–13px）、圆角（7/8/10px）全部取自 `--shell-*`；不引入图表库，面积图是 100×36 的 SVG polyline。
+- 常数序列（如进程数稳定在 8）画中线且不填充，避免整块色域被误读成负载。
+- 宿主 `ResourcePaneBoot.vue` 同步为同一套 6 KPI + split 骨架，加载态与成品不再换形。
+
+验证：插件仓库 `npm run verify` 通过（typecheck、sdk、styles、build、无头 Edge 断言），产出 light/dark/narrow/app/records 五张截图；主仓 `npm run build`、`npm run styles:check` 通过。
+
+### 首屏加载（2026-12-11，P489）
+
+用 `tools/measure-first-paint.mjs` 附着 dev WebView2（CDP 9222）实测。插件通过 `window.__rpTrace()` 上报模块、主题、首帧和各 RPC 用时；宿主 DOM 另行轮询，避免把宿主交接时间算进插件。
+
+| 路径 | 优化前 | 优化后 |
+| --- | --- | --- |
+| 路由切入（暖启动）到 `pane:painted` | ~334–394 ms | ~190–250 ms |
+| 插件内部（iframe 文档起算） | ~245–280 ms | ~120–180 ms |
+| 首屏 RPC | 6 个（含 200 条命令 + 100 条面板记录） | 4 个（快照 + 两个汇总 + 插件列表） |
+
+改动：
+
+- 原始样本移出首屏：`metricsRecent` / `panelRecent` 在首帧后由 `requestIdleCallback` 拉取，或切到「记录」时立刻拉取；记录页计数在未加载时显示 `—` 而不是 0。
+- 首次 `snapshot` 用 `force: false` 走宿主 700ms 短缓存，之后的 2s 轮询和手动刷新再强制采样。
+- `pane:painted` 从「等两个 rAF」改为「一个 rAF」；宿主骨架改为 160ms 淡出，提前一帧不会露馅。
+- `formatTime` 复用同一个 `Intl.DateTimeFormat`，避免首帧 7+ 次构造格式化器。
+- App 订阅 `active` 时用 ref 记上一次状态，SDK 重放 `active=true` 不再触发一次多余的全量快照。
+
+边界：数字来自本机 dev（48 核 / 已预热宿主），冷启动（整页重载并直接进入 `/metrics`）约 0.49s，其中约 0.36s 是宿主应用启动与插件清单加载，不属于插件可控范围；未在低配机、release 构建或首次安装（磁盘冷缓存）上复测。
 
 ## 2. GitHub 调研（2026-12-08）
 

@@ -61,6 +61,24 @@ import './styles.css'
 
 In the main app, `npm run styles:sync` copies the file, checker and lock into all plugin repos, the scaffold and the example. Every plugin's `npm run verify` runs `styles:check`; hand-editing the copy fails with a hash drift.
 
+## Loading states
+
+All panels use one loading primitive, never a stack of skeleton rows.
+
+```tsx
+import { QuietLoad } from './lib/quiet-load'
+
+{loading && <QuietLoad label="正在读取…" />}
+{railLoading && <QuietLoad label="正在读取列表…" compact />}
+```
+
+- Copy `quiet-load.tsx` (Preact) or `quiet-load.react.tsx` (React) into `src/lib/quiet-load.tsx`.
+- The markup and styles live in `workbench-base.css` as `.wf-quiet` / `.wf-quiet-line`; do not re-declare them per panel.
+- For an **in-place refresh**, loads under **250ms** render nothing; slower loads render one **2px indeterminate line** plus one low-contrast status line. For a **cold first paint**, show the quiet shell immediately (a delayed shell exposes the iframe's blank surface, which reads as a flash).
+- Do **not** replay row skeletons on refresh, tab switch, repo switch, or minimize/restore. Keep the previous content, selection and scroll position until the new data is ready.
+- A real first load of unrelated content may still use an empty shell (brand/title + `.wf-quiet`). An inline status in a table cell or button label is fine; it does not need the block primitive.
+- Keep `scrollbar-gutter: stable` on the scroll container so the arrival of a scrollbar does not shift content horizontally.
+
 ## Offline capability fixtures
 
 `wensu-pane-mock.ts` and `fixtures/` let a panel render and exercise every capability without a host or network:

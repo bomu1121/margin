@@ -438,7 +438,7 @@ Worker 生命周期：
 
 - **问题**：四个面板插件（GitPane / WeekPane / ResourcePane / CommonPages）各占一个 `context`，宿主 `PluginPanelHost.vue` 里是四组前缀、四组方法白名单、三个 `if` 分支。新做面板必须改宿主，插件侧只能靠记忆抄协议。
 - **新协议**：面板用 `context: "workbench"` + `capabilities: [...]`，消息前缀统一 `pane:`；`pane:rpc` 必须带 `capability` 字段。宿主新增 `src/lib/pluginCapabilities.ts` 注册表，能力名 → 权限集合 + 方法白名单 + 传输函数。新增只用现有能力的面板，不改 `PluginPanelHost`。
-- **能力表**：`git.read` / `git.write` / `week.read` / `week.ai` / `resource.read` / `resource.write`；`week.ai` 需要 `git:read` + `ai:use` 两项权限。Rust `CAPABILITIES` 与 TS 注册表同名，清单里未知能力或缺少对应权限会直接报错（错误显示在插件页，不再静默失败）。
+- **能力表**：`git.read` / `git.write` / `week.read` / `week.ai` / `week.archive` / `resource.read` / `resource.write`；`week.ai` 需要 `git:read` + `ai:use`，`week.archive` 需要 `git:read` + `notes:write:week`。Rust `CAPABILITIES` 与 TS 注册表同名，清单里未知能力或缺少对应权限会直接报错（错误显示在插件页，不再静默失败）。
 - **面板形态**：`capabilities` 可以为空，纯展示面板仍可用 `pane:theme/active/painted` 和通用 `host:storage-*` / `host:browser-open`；`context` 不是 `workbench` 时不允许声明能力。
 - **minAppVersion**：清单新增 `minAppVersion`（`x.y.z`，空为不限制），Rust 用 `CARGO_PKG_VERSION` 与 `tauri.conf.json` 的 `0.1.0` 对齐；高于当前宿主时插件页显示“需要文溯 x 或更高版本”。
 - **ZIP 安装**：Rust `PluginManager::install_zip` + Tauri `plugins_install_zip`；插件页新增「从 ZIP 安装」。支持根目录 `plugin.json` 或单一顶层目录；拒绝 `..`、绝对路径、反斜杠、盘符、符号链接、超过 2000 条目 / 16MiB 单文件 / 64MiB 总解压量；解压到 `.install-<uuid>` 后再换入，失败回滚备份，`state.json` 的启用状态、权限和设置保留。
@@ -569,7 +569,7 @@ P405 参考 VS Code Marketplace、Obsidian Community、Raycast、Chrome Web Stor
 ## 25. 离线能力 fixtures（2026-12-09，P415）
 
 - **SDK**：新增 `plugin-sdk/wensu-pane-mock.ts` 与三组 `fixtures/`（gitpane / weekpane / resourcepane）。`createMockPaneClient()` 实现与真实 `PaneClient` 相同的 `ready / call / onTheme / onActive / markPainted / close`；`createDevPaneClient()` 在 iframe 内用真实宿主，在独立页面用 mock。
-- **覆盖**：git 的仓库、状态、提交、分支、diff、提交文件与写操作；week 的最近仓库、扫描、报告列表/详情/草稿/删除；`week.ai.generate` 的阶段进度与 `AbortSignal` 取消；resource 的快照、指标汇总/最近记录、面板指标、插件列表与 clear/baseline/benchmark。
+- **覆盖**：git 的仓库、状态、提交、分支、diff、提交文件与写操作；week 的最近仓库、扫描、报告列表/详情/草稿/删除、笔记文件夹列表与归档保存；`week.ai.generate` 的阶段进度与 `AbortSignal` 取消；resource 的快照、指标汇总/最近记录、面板指标、插件列表与 clear/baseline/benchmark。
 - **脚手架**：生成器会把 mock 与 fixtures 复制到 `src/lib/`；模板 README 给出 `createDevPaneClient()` 的切换方式。
 - **验证**：`npx tsc --noEmit ... plugin-sdk/wensu-pane-mock.ts` 通过；`node plugin-sdk/test/mock-smoke.mjs` 覆盖三组 fixture、进度、取消和未知方法拒绝；重新生成 `test.mock` 后 `npm run verify` 通过。把模板临时切到 mock 后 Vite 构建从 18.37 kB 增至 33.40 kB（gzip 13.06 kB），产物包含 `fixture-broken`，确认 fixtures 真正进入包。
 - **边界**：fixtures 是稳定假数据，不代表真实仓库规模、模型质量或协议兼容性；mock 不进入 `sdk.lock.json`，正式插件仍应走真实宿主。
@@ -656,7 +656,7 @@ P405 参考 VS Code Marketplace、Obsidian Community、Raycast、Chrome Web Stor
 
 ## 35. 权限细化：笔记分档、联网白名单与一次性授权（2026-12-09，P425）
 
-- **笔记权限分档**：`notes:read:current` 只允许命令插件读取当前打开的笔记；`notes:read:all` 允许任意笔记，但每次读取当前笔记以外的内容都会由宿主弹出“仅允许这一次”确认。旧 `notes:read` 保留为 `notes:read:all` 的兼容别名，插件页明确标成旧权限。
+- **笔记权限分档**：`notes:read:current` 只允许命令插件读取当前打开的笔记；`notes:read:all` 允许任意笔记，但每次读取当前笔记以外的内容都会由宿主弹出“仅允许这一次”确认。旧 `notes:read` 保留为 `notes:read:all` 的兼容别名，插件页明确标成旧权限。另有窄写入权限 `notes:write:week`，只服务 `week.archive` 的归档保存，不开放通用编辑。
 - **一次性授权**：确认框由 `src/stores/pluginConsent.ts` + `src/components/PluginConsent.vue` 提供，挂在应用根节点；只对当次 `margin.notes.read` 生效，不写入 `state.json`，拒绝后宿主不返回正文。多个并发请求按队列逐个询问。
 - **联网白名单**：清单新增 `network:<host>`（域名、`*.example.com` 或 `*`），Rust 校验拒绝 IP、`localhost`、`.local` / `.internal`、scheme、端口和路径；`permissions` 最多 16 项。`plugin_site` 按插件 `plugin.json` 给站点响应加 CSP：无联网权限时 `connect-src 'self'`，有权限时只放行对应 `https/wss` 连接、图片和媒体；`script-src 'self'` 不让远程脚本进入面板，并禁止嵌套 frame、`object`、表单提交和 `<base>` 改写。
 - **内置插件**：`jiangshan.atlas` 升到 **1.0.15**，权限从 `notes:read` 收窄为 `notes:read:current`；已安装旧版不会被静默改权限，手动“安装内置插件”升级后会按权限变更流程要求重新授权。
@@ -720,3 +720,42 @@ SSH 发布（0.2.0，P439）继续沿用同一套窄边界：
 - **验证**：浅色五个插件根样式均为 `thin` + `rgba(13,13,13,.12)`；深色均为 `thin` + `rgba(255,255,255,.12)`；WeekPane `.evidence-list` 与 ResourcePane `.rp-page` gutter 均为 10px。WeekPane / CommonPages / GroupFerry / ResourcePane `npm run verify` 通过；GitPane 需 `YEBIAN_ROOT=D:\Develop\margin` 后通过（其截图脚本默认仍指向 `D:\Develop\yebian`）。
 - **本机安装**：WeekPane、CommonPages、GroupFerry、ResourcePane 已执行 `npm run install:local`，真实 dev iframe 审计生效。
 - **边界**：没有 bump 插件版本，也没有重打 Release / 刷新市场索引；市场用户要等下一版发布才会拿到修复。审计只覆盖当前可见滚动容器，隐藏容器依赖同一套全局 CSS 规则；横向 tab 条仍按规范显式隐藏。
+
+## 41. GitPane diff 双层滚动槽修复（2026-12-11，P495）
+
+- **问题**：GitPane 的 diff 面板右侧滚动条和面板右缘之间多出约 13px：外层 `.gp-detail-body.is-diff-body` 在 `overflow:hidden` 下仍保留 `scrollbar-gutter: stable`，永久空出 10px；内层 `.gp-diff-code` 也保留自己的 10px 槽位；thumb 再有 3px 透明边。
+- **修复**：在 `D:\Develop\gitpane\src\styles.css` 给 `.gp-detail-body.is-diff-body` 补 `scrollbar-gutter: auto`，只让真正滚动的 `.gp-diff-code` 预留槽位。
+- **验证**：CDP 实测 iframe `innerWidth=1607`，修复前 outer `946/936`、inner `946/936`、右缘 `1597`；修复后 outer `946/946`、inner `946/936`、右缘 `1607`。截图 `shots/gitpane-scrollbar-fix.png` 中 thumb 可见像素距右缘 3px。`npm run verify` 通过（typecheck、SDK 1.2.0、styles-check、build、全量主题/稳定性截图），已 `install:local`。
+- **边界**：只验浅色 dev WebView2 1660×1232；未验暗色、窄屏和 125% 缩放；未 bump 插件版本、未重打 Release、未提交。
+
+## 42. GitPane 历史详情紧凑列表（2026-12-11，P496）
+
+- **问题**：打开提交详情后，左侧历史列表的提交标题被分支徽章挤到 0px，行内只剩 refs 和省略号。
+- **根因**：`.gp-commit-main` 中标题可无限收缩，refs 是 `flex: none`；380px 列表里提交图占 114px，refs 总宽超过剩余空间，标题按 flex 规则被压到 0。
+- **修复**：`HistoryView` 新增 `compact` 属性，详情打开时启用 `is-compact`：隐藏列头、作者列和 refs 徽章，只保留提交图 + 标题 + 相对时间；标题补 `min-width: 6ch`；搜索框改为占满剩余宽度。
+- **验证**：CDP 实测列表 380px，标题 `0 → 180px`，行 `58px 96px 76px → 180px 54px`；宽屏未开详情时标题 314px、refs 紧跟标题，布局不变。`npm run verify` 通过（typecheck、SDK 1.2.0、styles-check、build、全量主题/稳定性截图），已 `install:local`；截图 `shots/gitpane-history-compact-v2.png`、`shots/gitpane-history-wide.png`。
+- **边界**：只验浅色 dev WebView2 1660×1232、380px 默认列表宽；300px 最小宽度下标题仍有 100px、无横向溢出，760px 宽度、暗色和 125% 缩放未验；未 bump 插件版本、未重打 Release、未提交。
+
+## 43. GitPane 最小化恢复抖动修复（2026-12-11，P497）
+
+- **问题**：从最小化还原 GitPane 时，面板内容会短暂切换分栏宽度再弹回，表现为整块内容抖动。
+- **根因**：Windows 还原动画会短暂把 WebView 视口压到 1071px 甚至 `35×14`；`matchMedia` 在 1071px 帧里把 `wideSplit` 改成 `false`，React 随即把主列从 380 扩到 640、详情从 946 缩到 693，等视口回到 1607px 再切回 `is-split`。
+- **修复**：`src/App.tsx` 给分栏媒体查询加 200ms 防抖，并忽略小于 `320×240` 的瞬时视口；中间帧只影响几何，不再提交分栏状态。
+- **验证**：Win32 `ShowWindow(..., 6/9)` 最小化/恢复一次，GitPane 几何变化从 9 次降到 3 次：1607px `is-split` 主列 380 / 详情 946 → 瞬时 1071px 仍 `is-split` 主列 380 / 详情 616 → 1607px 主列 380 / 详情 946；无类名 churn，历史列表保持 `is-compact`、`scrollTop=0`。`npm run verify` 通过（typecheck、SDK 1.2.0、styles-check、build、全量主题/稳定性截图），已 `install:local`。
+- **边界**：只验 Windows dev WebView2；暗色和 125% 缩放未验；200ms 防抖会让拖拽缩放的分栏切换略延迟；未 bump 插件版本、未重打 Release、未提交。
+
+## 44. GitPane 加载态与恢复布局收口（2026-12-11，P499）
+
+- **问题**：插件每次刷新、切回或从最小化恢复时，都会重播多行骨架；用户明确反馈讨厌“好几行灰条”。另外 P497 只稳住了分栏状态，恢复动画的 1071px 中间帧仍会让详情宽度从 946 缩到 616 再弹回。
+- **根因**：宿主五个 Boot 组件和 GitPane 内部的 `StartupSkeleton`、`RepoStatusSkeleton`、`HistoryView`、`DiffPane` 都把“有旧内容/只是刷新”当成“首次整页加载”；Windows 恢复动画经过瞬时小视口，CSS 媒体查询和 `matchMedia` 在这些帧里重新排版。
+- **实现**：新增 `src/lib/paneBoot.ts` 的 `useBootReveal(250)`，五个 Boot 组件统一改为品牌头 + 2px 不确定进度线 + 一行低对比状态文字，加载在 250ms 内完成时完全不显现；删除旧行骨架 CSS。GitPane 新增 `QuietLoad`，同样延迟 250ms，替换启动、仓库状态、历史和 diff 四处骨架；`.gp-quiet-boot` 保留 `scrollbar-gutter: stable`。恢复期在 `src/App.tsx` 记录最后稳定主列/详情宽度，命中瞬时小视口时加 `is-viewport-frozen` 并锁定 `--gp-freeze-main` / `--gp-freeze-detail`，稳定后解除。
+- **验证**：CDP 采样一次 1607 → 1071 → 1607 恢复：1071px 帧存在 `is-viewport-frozen`，`.gp-content` 始终 `is-split`，主列 380、详情 946，历史列表 5 行、`scrollTop=0`；回到 1607px 解除冻结。60ms 的 fixture 在 250ms 延迟下从未显示 `QuietLoad.is-visible`。`gitpane npm run verify` 通过（typecheck、SDK 1.2.0、styles-check、build、全量主题/稳定性截图），宿主 `npm run build` 通过，已 `install:local`。
+- **边界**：只验 Windows dev WebView2 浅色；250ms 延迟会让 250ms 内的慢加载在首四分之一秒保持空白，这是预期；暗色、125% 缩放和其他插件未逐项验收；未 bump 插件版本、未重打 Release、未提交。
+
+## 45. 插件加载态统一为安静加载条（2026-12-11，P500）
+
+- **问题**：多行骨架和居中转圈在刷新、切 tab、切仓库、最小化恢复时反复重播，读起来像每次都在重新打开页面；各插件还各自维护一套近似但不同的加载样式。
+- **规范**：SDK 新增 `plugin-sdk/quiet-load.tsx`（Preact）和 `quiet-load.react.tsx`（React），统一输出 `.wf-quiet` 标记；`workbench-base.css` 提供唯一实现：250ms 内不画，超过后只画一条 2px 不确定进度线 + 一行低对比状态文字。
+- **落地**：GitPane、CommonPages、WeekPane、GroupFerry、PackRunner 已接入；ResourcePane 没有内部多行骨架，保留宿主 Boot 的安静空壳。GroupFerry 的圆形 `Spinner`、重复 `.spinner-wrap` 和未引用的 `.side-search-skeleton` 已删除。
+- **验证**：六个插件仓 `typecheck` 通过；GitPane / WeekPane / CommonPages / GroupFerry / PackRunner / ResourcePane `npm run verify` 全通过；宿主 `npm run build` 通过；GitPane iframe 重载采样 89–298ms 只有透明 `.wf-quiet`，330ms 内容到达，期间无 skeleton/spinner。
+- **边界**：250ms 是固定起点；首帧真实内容仍由各插件调用 `pane.markPainted()`；表格单元格等局部单行文字状态不受此规范约束。

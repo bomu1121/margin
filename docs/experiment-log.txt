@@ -7512,3 +7512,38 @@ pm run install:local，宿主 iframe 改为 http://127.0.0.1:58717/groupferry.pa
 - **实现**：`production_subscriptions` 增加 `kind/media_id/auto_classify`，收藏夹订阅按收藏夹一行保存，内部用 `mid = -media_id` 复用现有 `(vault_path, mid)` 唯一键和 `seen` 账本；`production_seen_videos` 增加 `fav_time/classified_template`。收藏夹列表读 `x/v3/fav/folder/created/list-all`，内容列表用 `x/v3/fav/resource/list?order=mtime`，基线按 `fav_time` 而不是发布时间判断，避免“今天收藏老视频”被当成旧内容。检查时最多翻 5 页，直到最早一条收藏时间越过基线。新增 `production/video_classify.rs`：只看标题、作者、订阅/收藏夹名和时长，输出 `ai-note|tech-note` + confidence；低置信度、未知模板、非 JSON、模型失败都回退订阅默认模式，不阻塞任务。自动判断费用记入 `production_usage_events`，kind 为 `video-classify`。`ProductionSubscriptions.vue` 增加“添加收藏夹”、多选列表、收藏夹设置和“自动判断视频类型”开关。
 - **验证**：`cargo check --lib --no-default-features` 通过（61 条既有 warning，0 error）；`npm run build` 通过，main **959.10 kB / gzip 310.29 kB**、CSS **512.84 kB / gzip 78.71 kB**。本机测试启动器仍会以 `STATUS_ENTRYPOINT_NOT_FOUND` 退出，用 SDK `mt.exe` 给测试 exe 注入 Common Controls v6 manifest 后直接运行，全量 **545 passed / 0 failed / 13 ignored**（`production::video_classify` 6/6、`production::subscriptions` 6/6、`production::store` 29/29）。未在真实账号下完成收藏夹端到端（dev 窗口被前台全屏应用遮挡）。
 - **边界**：只读自己创建的收藏夹，不处理收藏的其他人的收藏夹；最多看前 5 页（100 条）新收藏；自动判断只看元数据，不读转写；模型对标题党/混合内容仍可能误判；收藏夹接口可能受 B 站风控；未重打安装包、未提交。
+
+2026-12-11 — P504 WeekPane 首屏收敛为公司周报短版 + 完整归档
+
+- **问题**：WeekPane 首屏同时铺项目、分支、历史、筛选、写作、纸张预览和证据三栏；中间是 Git 统计和“扫描已完成”占位，不是用户实际交付物。真实周报只有两个用途：复制简介到公司周报网站，或把完整版留在本地笔记库。
+- **实现**：首屏改为「项目 + 周期」侧栏和单个产物卡片；筛选/写作与最近生成收进 disclosure，证据栏默认关闭。公司周报短版按“栏目 + 1、2、3”输出，栏目可按仓库记忆，正文可编辑并一键复制，复制内容不含证据编号；完整归档保留本周重点、风险、下周计划与证据索引，可复制/下载 Markdown，或下载带 `格式/HTML` 标签的 `.md` HTML 笔记。宿主 `WeeklyReport` 增加 `brief`（`ReportItem[]`），每条仍必须引用有效 `E1...En`；旧历史无 `brief` 时从已校验 sections 回退。CSS 删除旧纸张、周号、统计条和空态步骤样式。
+- **验证**：插件 `npm run verify` 通过（typecheck、SDK 1.2.0、styles-check、build、verify；JS **55.43kB / gzip 20.25kB**，CSS **40.65kB / gzip 7.97kB**）；宿主 `cargo check --lib --no-default-features` 通过；`weekpane::tests` **7/7**（新增 brief 证据校验与 sections 回退；测试 exe 仍先 `mt.exe` 注入 Common Controls manifest）。Chrome headless fixture 1400×1000、900×900 与暗色：公司周报 5 条 / 176 字，完整归档、证据抽屉均无横向溢出；HTML 笔记样例 **2,729B**，frontmatter `tags: [格式/HTML]`、内联样式与正文转义正常。
+- **边界**：本轮没有用真实模型和真实仓库重新生成；插件未 `package`、未 `install:local`、未提交；HTML 笔记没有实际放进 vault 打开；宿主提示词变更需重启 dev 进程才生效。
+2026-12-11 — P505 WeekPane 多项目合并与多栏目短版
+
+- **问题**：项目只能选一个，实际跨前端后台两个仓库时要分别生成再人工拼接；首版短版只有一个“栏目”输入和平铺编号，无法直接产出用户公司格式里的“算力后台 / 算力前台”分组。
+- **实现**：宿主 `weekpane` 的 `scan/generate` 增加 `paths[]`（最多 8 个，保留旧 `path` 兼容），逐仓库扫描后按时间合并提交、按 email 合并作者、累加增删/提交/分支；提交增加 `key/repo/repoPath`，`key = repoPath::hash`，排除项同时接受新 key 和旧 hash，历史保存时也不再丢掉复合 key。前端项目区支持追加、移除、最近项目追加和主项目标记；证据按仓库标注，分支分组显示“仓库 · 分支”。短版改为 `briefGroups`，宿主提示词要求按业务栏目分组、不要用仓库目录名，前端把栏目和 `1、2、3` 条目放进同一文本框，整段可编辑复制。
+- **验证**：`npm run verify` 通过（JS **58.44kB / gzip 21.39kB**，CSS **40.82kB / gzip 8.02kB**）；宿主 `cargo check --lib --no-default-features` 通过，`weekpane::tests` **8/8**（含多仓库合并、多栏目解析、复合排除 key 持久化）。真实 dev 宿主加入 `data-element-computing-web` + `data-element-admin-web`：合并 **2 个项目 / 7 条提交 / 92 个分支引用 / +8519 −95**；移除第二项目变为 1 项目/4 提交，从最近项目加回后恢复；真实模型生成约 **17.4s**，短版 6 条，输出“算力后台 / 算力前台 / 账号与门户”；完整归档只出现一次“风险与阻塞 / 下周计划”。
+- **边界**：项目目前串行扫描，不是并行；原生文件夹选择器每次只选一个目录，仍需连续添加；旧历史没有 `briefGroups` 时从 `brief` 或 sections 回退；未重新打包、未 `install:local`、未提交。
+
+2026-12-11 — P506 WeekPane 归档直写笔记库
+
+- **问题**：完整归档只能下载 `.md` / HTML 笔记，再手工搬进笔记库；用户需要在生成后直接指定一个已有笔记文件夹保存。
+- **实现**：宿主新增窄能力 `week.archive`，只暴露 `listFolders` 和 `saveArchive`，权限为 `git:read + notes:write:week`；`weekpane_rpc` 在 `lib.rs` 拦截这两个方法，复用 `vault::walk_note_folders` 与新的 `ops::create_note_with_content`。写入前剥掉插件自带 front matter，由宿主生成 `id/标题/创建日期/tags`，再用 `create_new` + 唯一文件名写入，绝不覆盖；HTML 要求完整 `<html` 文档，正文限 512 KiB，写后调用 `index.delta_wait`。前端在完整归档工具栏下方增加保存栏：文件夹下拉（含根目录）、HTML/Markdown 格式、保存按钮、保存路径/错误提示；文件夹和格式写入 localStorage，默认优先 `待整理`。
+- **验证**：`npm run verify` 通过（JS **61.14kB / gzip 22.31kB**，CSS **42.12kB / gzip 8.21kB**）；宿主 `cargo check --lib --no-default-features` 通过；`weekpane::tests` **9/9**、`ops::tests` **4/4**（测试 exe 先 `mt.exe` 注入 manifest）。真实 dev 宿主热重启到最新构建并把 `数据要素平台双端研发周报（2026-11-30—2026-12-06）` 保存到 `sample-vault/开发测试/`：文件 **5,964 B**，`id: fab8d98e-fea0-4d8f-9efc-89b38cffca8d`，`tags: [格式/HTML, 周报]`，`list_notes` 立即可见（4,466 字），并从宿主直接打开，标题、正文和证据索引渲染正常；900/1100 宽度保存栏无横向溢出。
+- **边界**：只接受当前笔记库内已存在的文件夹；同名文件自动加序号，不覆盖、不合并；保存成功后没有自动打开笔记的路由；旧宿主需要同时升级 Rust 能力表和前端注册表，只更新插件清单会报“不支持的能力：week.archive”；未重新打包 Release、未提交。
+
+2026-12-11 — P507 WeekPane 原生目录多选
+
+- **问题**：项目区虽然能连续追加最多 8 个项目，但宿主调用的是 `blocking_pick_folder()`，原生对话框一次只能选一个目录；跨仓库操作仍要连续添加，用户担心实际会退化成分别生成再手工重组。
+- **实现**：宿主新增 `weekpane_pick_repos`，改用 `blocking_pick_folders()`，Windows 走 `FOS_PICKFOLDERS | FOS_ALLOWMULTISELECT`；旧 `weekpane_pick_repo` 保留兼容。前端能力表、legacy WeekPane 分支和 `week.read` 方法白名单加入 `pickRepos`；插件 0.3.2 新增 `rpc.pickRepos()`，批量逐项 `inspect`，重复路径跳过，非 Git 目录单独提示，最多 8 个项目，最后只扫描一次并合并成一份周报。项目区按钮文案和提示改为一次多选。
+- **验证**：插件 `npm run verify` 通过（JS **62.09kB / gzip 22.59kB**，CSS **42.12kB / gzip 8.21kB**）；宿主 `npm run build` 通过（main **947.62kB / gzip 307.21kB**，CSS **500.24kB / gzip 76.97kB**），`cargo check --lib --no-default-features` 通过（61 条既有 warning）；`weekpane_pick_repos` 已出现在新 dev 二进制中，dev 宿主重启后真实面板加载两个算力项目并显示“支持一次多选多个目录”；从最近生成载入周报后再次保存到 `sample-vault/开发测试/数据要素平台双端研发周报（2026-11-30—2026-12-06） 2.md`，文件 **5,964 B**，front matter id `9f448727…`，`格式/HTML` / `周报` 标签正常。截图 `shots/weekpane-multipick.png`、`shots/weekpane-archive-savebar-032.png`。
+- **边界**：本轮用 CDP 验证了入口、构建和真实保存链路，没有用鼠标实际完成一次多目录点选；Windows 原生多选依赖 rfd 的 `FOS_ALLOWMULTISELECT`；未重新打包 Release、未提交。
+
+2026-12-11 — P508 群渡重建支持合并/单发切换
+
+- **问题**：记录页的「重建」只能沿用原批次的合并设置。对已取消的「3 张图片」合并转发批次，用户没法把它改成逐条单发，只能回转发页重新选一遍内容。
+- **根因**：`get_batch` 渲染 `content` 时只保留 `type/text/asset`，丢掉了每个 item 的 `mode`；`rebuildBatch` 也只接收 `id`，重建时新建的 items 没有 `mode`，全部被 `sanitize_items` 默认成 `merge`。
+- **实现**：`get_batch` 的 `content` 补回 `mode`；`rebuildBatch` 增加 `mode = keep | merge | single`，keep 沿用每个 item 原来的 mode，merge/single 整体覆盖；标题先去掉重复的「· 重建 / · 重建（单发）/ · 重建（合并）」再加后缀。记录页「重建」改为弹窗，三选一：保持原设置（显示当前方式）、全部合并转发、全部逐条单发；「方式」栏按 content 显示「合并转发 / 逐条单发 / 混合 · x 条合并 / y 条单发 / 单条发送」。
+- **验证**：`cargo check --lib --no-default-features` 通过（61 条既有 warning）；插件 `npm run verify` 通过；宿主 RPC 实测 cancelled 批次 `keep` → 3×`merge`、`single` → 3×`single`，标题分别为「3 张图片 · 重建」和「3 张图片 · 重建（单发）」；UI 端到端点选「全部逐条单发」后新记录显示「逐条单发 / 待确认 / 0%」。截图 `shots/groupferry-rebuild-modal.png`。
+- **边界**：Rust 单测二进制在本机因 `STATUS_ENTRYPOINT_NOT_FOUND` 无法启动（既有环境问题，非本次改动），所以用运行中的宿主 RPC 验证；验证产生的 4 个临时批次和草稿已从本地 `groupferry.sqlite` 删除，记录列表恢复为原来的两条；未提交。
