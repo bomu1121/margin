@@ -740,42 +740,10 @@ body.is-resizing-commonpages-rail * {
 .plugin-panel.is-git-workbench .plugin-panel-loading,
 .plugin-panel.is-week-workbench .plugin-panel-loading { display: none; }
 
-.commonpages-boot-bar,
-.gitpane-boot-bar,
-.weekpane-boot-bar,
-.resourcepane-boot-bar {
-  position: relative;
-  overflow: hidden;
-}
-.commonpages-boot-bar::after,
-.gitpane-boot-bar::after,
-.weekpane-boot-bar::after,
-.resourcepane-boot-bar::after {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    100deg,
-    transparent 20%,
-    color-mix(in srgb, var(--shell-surface, #fff) 72%, transparent) 50%,
-    transparent 80%
-  );
-  content: '';
-  transform: translateX(-100%);
-  animation: plugin-boot-shimmer 1.35s ease-in-out infinite;
-}
-@keyframes plugin-boot-shimmer {
-  to { transform: translateX(100%); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .commonpages-boot-bar::after,
-  .gitpane-boot-bar::after,
-  .weekpane-boot-bar::after,
-  .resourcepane-boot-bar::after { animation: none; }
-}
-/* CommonPages boot skeleton mirrors the plugin's 58px header, 44px filter
- * bar and browser-style fixed-page tiles. The overlay is only used while the
- * iframe is booting, so the shell does not flash the old sidebar/card layout. */
-.commonpages-boot {
+/* Quiet workbench boot: only the brand header and one thin indeterminate
+ * line while an iframe paints. The old row skeletons replayed on every mount
+ * and read as a second page load, especially after a warm iframe was ready. */
+.pane-boot {
   display: flex;
   width: 100%;
   height: 100%;
@@ -783,1296 +751,139 @@ body.is-resizing-commonpages-rail * {
   flex-direction: column;
   background: var(--shell-surface);
 }
-.commonpages-boot.is-overlay {
+.pane-boot.is-overlay {
   position: absolute;
   inset: 0;
   z-index: 2;
   pointer-events: none;
 }
-.commonpages-boot-head {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 14px;
-  min-height: 58px;
-  padding: 0 24px;
-  border-bottom: 1px solid var(--shell-border);
-}
-.commonpages-boot-brand {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 9px;
-}
-.commonpages-boot-mark {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  flex: none;
-  place-items: center;
-  border-radius: 8px;
-  background: var(--shell-sidebar-bg);
-  color: var(--shell-ink-3);
-}
-.commonpages-boot-stack {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 4px;
-}
-.commonpages-boot-bar {
-  display: block;
-  height: 7px;
-  border-radius: 3px;
-  background: var(--shell-border);
-  opacity: 0.62;
-}
-.commonpages-boot-bar.is-name { width: 44px; height: 7px; }
-.commonpages-boot-bar.is-sub { width: 64px; height: 5px; opacity: 0.4; }
-.commonpages-boot-search {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  width: 100%;
-  max-width: 560px;
-  height: 34px;
-  padding: 0 11px;
-  border-radius: 10px;
-  background: var(--shell-sidebar-bg);
-  color: var(--shell-ink-3);
-}
-.commonpages-boot-meta {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-}
-.commonpages-boot-bar.is-count { width: 48px; height: 7px; }
-.commonpages-boot-badge {
-  display: block;
-  width: 64px;
-  height: 18px;
-  border-radius: 999px;
-  background: var(--shell-sidebar-bg);
-}
-.commonpages-boot-add {
-  display: inline-flex;
-  height: 32px;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  padding: 0 13px;
-  border-radius: 9px;
-  background: var(--shell-ink);
-  color: var(--shell-surface);
-  opacity: 0.86;
-}
-.commonpages-boot-add span {
-  display: block;
-  width: 22px;
-  height: 6px;
-  border-radius: 3px;
-  background: currentColor;
-  opacity: 0.72;
-}
-.commonpages-boot-filter {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 9px 24px;
-  border-bottom: 1px solid var(--shell-border-light);
-}
-.commonpages-boot-chips {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 2px;
-}
-.commonpages-boot-chip {
-  display: inline-flex;
-  height: 28px;
-  align-items: center;
-  gap: 7px;
-  padding: 0 10px;
-  border-radius: 999px;
-}
-.commonpages-boot-chip.is-active {
-  background: var(--shell-ink);
-  opacity: 0.85;
-}
-.commonpages-boot-chip.is-active .commonpages-boot-bar {
-  background: var(--shell-surface);
-  opacity: 0.7;
-}
-.commonpages-boot-dot {
-  display: block;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--shell-border);
-}
-.commonpages-boot-chip.is-active .commonpages-boot-dot {
-  background: var(--shell-surface);
-  opacity: 0.5;
-}
-.commonpages-boot-bar.is-chip { width: 38px; height: 7px; }
-.commonpages-boot-filter-right {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 10px;
-}
-.commonpages-boot-seg {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-.commonpages-boot-seg span {
-  display: block;
-  width: 36px;
-  height: 28px;
-  border-radius: 7px;
-}
-.commonpages-boot-seg span.is-active { background: var(--shell-sidebar-bg); }
-.commonpages-boot-bar.is-result { width: 28px; height: 7px; }
-.commonpages-boot-main {
-  min-width: 0;
-  min-height: 0;
-  flex: 1;
-  padding: 30px 40px 56px;
-  overflow: hidden;
-}
-.commonpages-boot-content {
-  display: flex;
-  max-width: 1180px;
-  flex-direction: column;
-  gap: 10px;
-  margin: 0 auto;
-}
-.commonpages-boot-grouphead {
-  display: flex;
-  height: 22px;
-  align-items: center;
-  gap: 7px;
-}
-.commonpages-boot-grouphead .commonpages-boot-dot { background: var(--shell-border-strong); }
-.commonpages-boot-bar.is-group { width: 34px; height: 8px; }
-.commonpages-boot-tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
-  gap: 8px;
-}
-.commonpages-boot-tile {
-  display: flex;
-  height: 108px;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 4px;
-}
-.commonpages-boot-tile-icon {
-  width: 56px;
-  height: 56px;
-  border-radius: 14px;
-  background: var(--shell-sidebar-bg);
-}
-.commonpages-boot-bar.is-tile-title {
-  width: 64%;
-  height: 8px;
-  margin-top: 2px;
-}
-@media (max-width: 760px) {
-  .commonpages-boot-head {
-    flex-wrap: wrap;
-    gap: 10px;
-    padding: 9px 14px;
-  }
-  .commonpages-boot-search {
-    order: 3;
-    flex-basis: 100%;
-    max-width: none;
-  }
-  .commonpages-boot-meta { display: none; }
-  .commonpages-boot-filter { padding: 9px 14px; }
-  .commonpages-boot-main { padding: 20px 14px 32px; }
-}
-/* P442: the boot screen mirrors the persistent fixed-page rail and the
- * separate browser window. The plugin iframe is never swapped for the page. */
-.commonpages-boot {
-  flex-direction: column;
-  background: var(--shell-surface);
-}
-.commonpages-boot.is-rail-only {
-  width: 100%;
-  height: 100%;
-  background: var(--shell-sidebar-bg);
-}
-.commonpages-boot-chrome {
-  display: flex;
-  height: 85px;
-  flex: none;
-  flex-direction: column;
-  border-bottom: 1px solid var(--shell-border);
-  background: var(--shell-sidebar-bg);
-}
-.commonpages-boot-tabs {
-  display: flex;
-  height: 41px;
-  flex: none;
-  align-items: flex-end;
-  gap: 3px;
-  padding: 7px 10px 0;
-}
-.commonpages-boot-ptab,
-.commonpages-boot-tab,
-.commonpages-boot-newtab {
-  display: flex;
-  height: 33px;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid transparent;
-  border-bottom: 0;
-  border-radius: 9px 9px 0 0;
-  background: transparent;
-}
-.commonpages-boot-ptab { width: 44px; }
-.commonpages-boot-tab {
-  width: 178px;
-  justify-content: flex-start;
-  gap: 7px;
-  padding: 0 10px;
-  border-color: var(--shell-border-light);
-  background: var(--shell-surface);
-}
-.commonpages-boot-newtab { width: 28px; color: var(--shell-ink-3); }
-.commonpages-boot-ptab i,
-.commonpages-boot-tab i {
-  display: block;
-  width: 15px;
-  height: 15px;
-  flex: none;
-  border-radius: 4px;
-  background: var(--shell-border-strong);
-  opacity: 0.5;
-}
-.commonpages-boot-tab b {
-  width: 88px;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--shell-border);
-}
-.commonpages-boot-toolbar {
-  display: flex;
-  height: 43px;
-  flex: none;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 10px 7px;
-  background: var(--shell-surface);
-}
-.commonpages-boot-nav {
-  display: flex;
-  flex: none;
-  gap: 5px;
-}
-.commonpages-boot-nav i {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--shell-sidebar-bg);
-}
-.commonpages-boot-address {
-  display: flex;
-  height: 28px;
-  min-width: 0;
-  flex: 1;
-  align-items: center;
-  gap: 7px;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: var(--shell-sidebar-bg);
-}
-.commonpages-boot-address i {
-  width: 12px;
-  height: 12px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--shell-border-strong);
-  opacity: 0.44;
-}
-.commonpages-boot-address b {
-  width: 46%;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--shell-border);
-  opacity: 0.56;
-}
-.commonpages-boot-tool {
-  width: 24px;
-  height: 24px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--shell-sidebar-bg);
-}
-.commonpages-boot-body {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-}
-.commonpages-boot-rail {
-  display: flex;
-  width: 268px;
-  min-width: 268px;
-  flex: none;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px 12px 18px;
-  border-right: 1px solid var(--shell-border);
-  background: var(--shell-sidebar-bg);
-}
-.commonpages-boot.is-rail-only .commonpages-boot-rail {
-  width: 100%;
-  min-width: 0;
-  height: 100%;
-  border-right: 0;
-}
-.commonpages-boot-rail-head {
-  display: flex;
-  height: 34px;
-  align-items: center;
-  gap: 8px;
-}
-.commonpages-boot-mark {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  flex: none;
-  place-items: center;
-  border-radius: 8px;
-  background: var(--shell-surface);
-  color: var(--shell-ink-3);
-}
-.commonpages-boot-add {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  margin-left: auto;
-  place-items: center;
-  border-radius: 8px;
-  background: var(--shell-ink);
-  color: var(--shell-surface);
-  opacity: 0.86;
-}
-.commonpages-boot-search {
-  display: flex;
-  height: 34px;
-  max-width: none;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  padding: 0 10px;
-  border: 1px solid var(--shell-border-light);
-  border-radius: 9px;
-  background: var(--shell-surface);
-  color: var(--shell-ink-3);
-}
-.commonpages-boot-search span {
-  width: 72%;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--shell-border);
-  opacity: 0.56;
-}
-.commonpages-boot-tools {
-  display: flex;
-  height: 28px;
-  align-items: center;
-  gap: 6px;
-}
-.commonpages-boot-select {
-  width: 92px;
-  height: 26px;
-  border-radius: 7px;
-  background: var(--shell-surface);
-}
-.commonpages-boot-sort {
-  display: flex;
-  margin-left: auto;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 7px;
-  background: var(--shell-surface);
-}
-.commonpages-boot-sort i {
-  width: 36px;
-  height: 22px;
-  border-radius: 5px;
-}
-.commonpages-boot-sort i:first-child { background: var(--shell-border-light); }
-.commonpages-boot-grouphead {
-  display: flex;
-  height: 24px;
-  align-items: center;
-  gap: 7px;
-  margin-top: 4px;
-}
-.commonpages-boot-rows {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: 3px;
-  overflow: hidden;
-}
-.commonpages-boot-row {
-  display: flex;
-  height: 44px;
-  flex: none;
-  align-items: center;
-  gap: 9px;
-  padding: 0 7px;
-  border-radius: 8px;
-}
-.commonpages-boot-row > i {
-  width: 26px;
-  height: 26px;
-  flex: none;
-  border-radius: 7px;
-  background: var(--shell-surface);
-}
-.commonpages-boot-copy {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: 5px;
-}
-.commonpages-boot-copy b,
-.commonpages-boot-copy small {
-  display: block;
-  height: 7px;
-  border-radius: 3px;
-  background: var(--shell-border);
-  opacity: 0.58;
-}
-.commonpages-boot-copy b { width: 62%; }
-.commonpages-boot-copy small { width: 38%; height: 5px; opacity: 0.36; }
-.commonpages-boot-split {
-  display: block;
-  width: 1px;
-  flex: none;
-  background: var(--shell-border);
-}
-.commonpages-boot-window {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  background: var(--shell-surface);
-}
-.commonpages-boot-tabbar {
-  display: flex;
-  height: 36px;
-  flex: none;
-  align-items: flex-end;
-  padding: 0 10px;
-  background: var(--shell-sidebar-bg);
-}
-.commonpages-boot-tab {
-  display: flex;
-  width: 168px;
-  height: 30px;
-  align-items: center;
-  gap: 7px;
-  padding: 0 10px;
-  border: 1px solid var(--shell-border-light);
-  border-bottom-color: var(--shell-surface);
-  border-radius: 8px 8px 0 0;
-  background: var(--shell-surface);
-}
-.commonpages-boot-tab i {
-  width: 13px;
-  height: 13px;
-  border-radius: 4px;
-  background: var(--shell-border);
-}
-.commonpages-boot-tab b {
-  width: 72px;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--shell-border);
-}
-.commonpages-boot-browserbar {
-  display: flex;
-  height: 42px;
-  flex: none;
-  align-items: center;
-  gap: 10px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--shell-border);
-}
-.commonpages-boot-nav {
-  display: flex;
-  gap: 4px;
-}
-.commonpages-boot-nav i {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  background: var(--shell-sidebar-bg);
-}
-.commonpages-boot-address {
-  height: 28px;
-  flex: 1;
-  border-radius: 8px;
-  background: var(--shell-sidebar-bg);
-}
-.commonpages-boot-tool {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  background: var(--shell-sidebar-bg);
-}
-.commonpages-boot-page {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-}
-.commonpages-boot-page-mark {
-  display: grid;
-  width: 58px;
-  height: 58px;
-  place-items: center;
-  border-radius: 15px;
-  background: var(--shell-sidebar-bg);
-  color: var(--shell-ink-3);
-}
-.commonpages-boot-bar.is-page-title { width: 130px; height: 10px; }
-.commonpages-boot-bar.is-page-copy { width: 230px; max-width: 54%; height: 6px; opacity: 0.34; }
-.commonpages-boot-page-hints {
-  display: flex;
-  gap: 6px;
-  margin-top: 8px;
-}
-.commonpages-boot-page-hints i {
-  width: 78px;
-  height: 20px;
-  border: 1px solid var(--shell-border-light);
-  border-radius: 999px;
-  background: var(--shell-sidebar-bg);
-}
-@media (max-width: 760px) {
-  .commonpages-boot-rail { width: 268px; min-width: 268px; padding: 12px 10px; }
-  .commonpages-boot-row:nth-child(n + 6) { display: none; }
-}
-/* GitPane boot skeleton: mirrors the plugin geometry (46px title bar, 38px
- * rail head, 68px repo head, 34px tabs, 32px rows) so the host placeholder and
- * the iframe's own first frame are the same picture. The overlay variant sits
- * on top of the iframe until the plugin reports its first paint. */
-.gitpane-boot {
-  display: flex;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  flex-direction: column;
-  background: var(--shell-surface);
-}
-.gitpane-boot.is-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-}
-.gitpane-boot-head {
+.pane-boot-head {
   display: flex;
   height: 46px;
   flex: none;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   padding: 0 10px 0 14px;
-  border-bottom: 1px solid var(--shell-border);
   background: var(--shell-surface);
 }
-.gitpane-boot-brand {
+.pane-boot-brand {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: 8px;
 }
-.gitpane-boot-mark {
+.pane-boot-mark {
   display: grid;
   width: 24px;
   height: 24px;
+  flex: none;
   place-items: center;
   border: 1px solid var(--shell-border);
   border-radius: 6px;
   background: var(--shell-canvas);
-  color: var(--shell-ink-2);
-}
-.gitpane-boot-name {
-  color: var(--shell-ink);
-  font-family: var(--sans);
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: -0.012em;
-}
-.gitpane-boot-context {
-  flex: 1;
-  overflow: hidden;
   color: var(--shell-ink-3);
-  font-family: var(--sans);
-  font-size: 12px;
-  text-align: center;
+}
+.pane-boot-name {
+  overflow: hidden;
+  color: var(--shell-ink);
+  font: 600 13px/1.2 var(--sans);
+  letter-spacing: -0.012em;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
-.gitpane-boot-actions {
+.pane-boot-sub {
+  overflow: hidden;
+  color: var(--shell-ink-3);
+  font: 12px/1.2 var(--sans);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pane-boot-head-end {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
+  margin-left: auto;
+  color: var(--shell-ink-3);
 }
-.gitpane-boot-iconbtn {
+.pane-boot-icon {
   display: grid;
   width: 28px;
   height: 28px;
   place-items: center;
   border-radius: 7px;
-  color: var(--shell-ink-3);
 }
-.gitpane-boot-pill {
-  display: block;
-  border-radius: 7px;
-  background: var(--shell-hover);
-}
-.gitpane-boot-body {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-}
-.gitpane-boot-rail {
-  display: flex;
-  width: 274px;
-  min-width: 232px;
+.pane-boot-line {
+  position: relative;
+  height: 2px;
   flex: none;
-  flex-direction: column;
-  border-right: 1px solid var(--shell-border);
-  background: var(--shell-sidebar-bg);
-}
-.gitpane-boot-rail-head {
-  display: flex;
-  height: 38px;
-  flex: none;
-  align-items: center;
-  gap: 7px;
-  padding: 0 8px 0 14px;
-}
-.gitpane-boot-bar {
-  display: block;
-  height: 9px;
-  border-radius: 999px;
-  background: var(--shell-hover);
-}
-.gitpane-boot-bar.is-count {
-  width: 32px;
-  height: 8px;
-}
-.gitpane-boot-pill.is-add {
-  width: 24px;
-  height: 24px;
-  margin-left: auto;
-}
-.gitpane-boot-repo {
-  display: flex;
-  min-height: 54px;
-  align-items: center;
-  gap: 9px;
-  padding: 0 9px;
-}
-.gitpane-boot-avatar {
-  width: 32px;
-  height: 32px;
-  flex: none;
-  border-radius: 8px;
-  background: var(--shell-hover);
-}
-.gitpane-boot-stack {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: 6px;
-}
-.gitpane-boot-bar.is-name {
-  width: 68%;
-  max-width: 120px;
-}
-.gitpane-boot-bar.is-branch {
-  width: 46%;
-  max-width: 86px;
-  height: 7px;
-}
-.gitpane-boot-main {
-  display: flex;
-  min-width: 0;
-  min-height: 0;
-  flex: 1;
-  flex-direction: column;
-  background: var(--shell-surface);
-}
-.gitpane-boot-repohead {
-  display: flex;
-  min-height: 68px;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  padding: 10px 16px 8px 20px;
-}
-.gitpane-boot-heading {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 8px;
-}
-.gitpane-boot-bar.is-repo-title {
-  width: 168px;
-  height: 15px;
-  border-radius: 5px;
-}
-.gitpane-boot-bar.is-repo-path {
-  width: 236px;
-  height: 8px;
-}
-.gitpane-boot-head-actions {
-  display: flex;
-  flex: none;
-  gap: 8px;
-}
-.gitpane-boot-pill.is-action {
-  width: 74px;
-  height: 30px;
-}
-.gitpane-boot-tabs {
-  display: flex;
-  height: 34px;
-  flex: none;
-  align-items: center;
-  gap: 18px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--shell-border);
-  background: var(--shell-surface);
-}
-.gitpane-boot-bar.is-tab {
-  width: 52px;
-}
-.gitpane-boot-bar.is-tab.is-second {
-  width: 62px;
-}
-.gitpane-boot-rows {
-  min-height: 0;
-  flex: 1;
   overflow: hidden;
-  padding: 5px 0 16px;
+  background: var(--shell-border-light);
 }
-.gitpane-boot-bar.is-group {
-  width: 88px;
-  height: 9px;
-  margin: 15px 14px 9px;
+.pane-boot-line::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 32%;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--blue) 45%, transparent) 30%,
+    var(--blue) 50%,
+    color-mix(in srgb, var(--blue) 45%, transparent) 70%,
+    transparent
+  );
+  content: '';
+  transform: translateX(-140%);
+  animation: pane-boot-sweep 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
-.gitpane-boot-row {
+@keyframes pane-boot-sweep {
+  to { transform: translateX(440%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pane-boot-line::after {
+    width: 100%;
+    opacity: 0.5;
+    animation: none;
+    transform: none;
+  }
+}
+.pane-boot-quiet {
   display: flex;
-  height: 32px;
-  align-items: center;
-  gap: 10px;
-  padding: 0 14px 0 22px;
-}
-.gitpane-boot-file {
-  width: 12px;
-  height: 12px;
-  flex: none;
-  border: 1px solid var(--shell-border-strong);
-  border-radius: 3px;
-  opacity: 0.7;
-}
-.gitpane-boot-bar.is-file {
-  width: min(40%, 280px);
-}
-.gitpane-boot-letter {
-  width: 9px;
-  height: 9px;
-  margin-left: auto;
-  border-radius: 2px;
-  background: var(--shell-hover);
-}
-.gitpane-boot-status {
-  display: flex;
-  height: 28px;
-  flex: none;
-  align-items: center;
-  gap: 10px;
-  padding: 0 11px;
-  border-top: 1px solid var(--shell-border);
-  background: var(--shell-sidebar-bg);
-}
-.gitpane-boot-bar.is-status {
-  width: 58px;
-  height: 7px;
-}
-.gitpane-boot-bar.is-status.is-mid {
-  width: 84px;
-}
-.gitpane-boot-bar.is-status.is-short {
-  width: 62px;
-}
-.gitpane-boot-live {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-left: auto;
+  flex: 1;
+  align-items: flex-start;
+  justify-content: center;
+  padding: clamp(40px, 12vh, 112px) 16px 0;
   color: var(--shell-ink-3);
-  font-family: var(--sans);
-  font-size: 10.5px;
+  font: 12px/1.6 var(--sans);
 }
-.gitpane-boot-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--green);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 12%, transparent);
+.pane-boot-quiet.is-rail {
+  padding-top: 18px;
+  font-size: 11.5px;
 }
-.gitpane-boot-compose {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 14px 12px;
-  border-top: 1px solid var(--shell-border);
-  background: var(--shell-canvas);
+.weekpane-boot { background: var(--shell-canvas); }
+.packpane-boot { background: var(--shell-canvas); }
+.resourcepane-boot {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--shell-surface) 62%, var(--shell-canvas)) 0,
+    var(--shell-canvas) 240px
+  ) fixed;
 }
-.gitpane-boot-pill.is-textarea {
-  height: 64px;
-  border: 1px solid var(--shell-border);
-  border-radius: 8px;
-  background: var(--shell-surface);
+.commonpages-boot { background: var(--shell-sidebar-bg); }
+.commonpages-boot .pane-boot-head {
+  height: 42px;
+  padding: 0 8px 0 12px;
+  background: transparent;
 }
-.gitpane-boot-pill.is-submit {
-  width: 86px;
-  height: 30px;
-  align-self: flex-end;
+.commonpages-boot .pane-boot-name { flex: 1; }
+.commonpages-boot .pane-boot-line { background: var(--shell-border); }
+@media (max-width: 760px) {
+  .pane-boot-sub { display: none; }
 }
 
-/* WeekPane boot skeleton: mirrors the plugin's 52px topbar, 276px setup
- * column, paper canvas and 342px evidence column while the iframe boots. */
-.weekpane-boot {
-  display: flex;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  flex-direction: column;
-  background: var(--shell-canvas);
-}
-.weekpane-boot.is-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-}
-.weekpane-boot-top {
-  display: flex;
-  height: 52px;
-  flex: none;
-  align-items: center;
-  gap: 18px;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--shell-border-light);
-  background: var(--shell-surface);
-}
-.weekpane-boot-brand {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 9px;
-}
-.weekpane-boot-mark {
-  display: grid;
-  width: 26px;
-  height: 26px;
-  place-items: center;
-  border-radius: 7px;
-  background: var(--shell-ink);
-  color: var(--shell-surface);
-}
-.weekpane-boot-name {
-  color: var(--shell-ink);
-  font-family: var(--sans);
-  font-size: 13.5px;
-  font-weight: 650;
-  letter-spacing: 0.01em;
-}
-.weekpane-boot-sub {
-  color: var(--shell-ink-3);
-  font-family: var(--sans);
-  font-size: 10.5px;
-  letter-spacing: 0.04em;
-}
-.weekpane-boot-context {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  align-items: center;
-  gap: 7px;
-  padding-left: 18px;
-  border-left: 1px solid var(--shell-border-light);
-}
-.weekpane-boot-dot {
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: var(--shell-ink-3);
-  opacity: 0.5;
-}
-.weekpane-boot-actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 7px;
-}
-.weekpane-boot-pill {
-  display: block;
-  height: 30px;
-  border: 1px solid var(--shell-border);
-  border-radius: 7px;
-  background: var(--shell-surface);
-}
-.weekpane-boot-pill.is-action { width: 64px; }
-.weekpane-boot-pill.is-primary {
-  width: 92px;
-  border-color: var(--shell-ink);
-  background: var(--shell-ink);
-  opacity: 0.82;
-}
-.weekpane-boot-body {
-  display: grid;
-  grid-template-columns: 276px minmax(0, 1fr) 342px;
-  min-height: 0;
-  flex: 1;
-}
-.weekpane-boot-setup {
-  display: flex;
-  min-height: 0;
-  flex-direction: column;
-  border-right: 1px solid var(--shell-border);
-  background: var(--shell-sidebar-bg);
-}
-.weekpane-boot-section {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  margin: 0 14px;
-  padding: 16px 0;
-  border-bottom: 1px solid var(--shell-border-light);
-}
-.weekpane-boot-repo-card {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 10px;
-  border: 1px solid var(--shell-border);
-  border-radius: 9px;
-  background: var(--shell-surface);
-}
-.weekpane-boot-repo-icon {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  flex: none;
-  place-items: center;
-  border-radius: 7px;
-  background: var(--shell-hover);
-  color: var(--shell-ink-3);
-}
-.weekpane-boot-stack {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: 6px;
-}
-.weekpane-boot-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.weekpane-boot-chip {
-  display: block;
-  width: 54px;
-  height: 17px;
-  border: 1px solid var(--shell-border-light);
-  border-radius: 999px;
-  background: var(--shell-surface);
-}
-.weekpane-boot-segmented {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 3px;
-  padding: 3px;
-  border: 1px solid var(--shell-border);
-  border-radius: 8px;
-  background: var(--shell-surface);
-}
-.weekpane-boot-segment {
-  display: block;
-  height: 22px;
-  border-radius: 5px;
-  background: var(--shell-hover);
-}
-.weekpane-boot-segment.is-active { background: var(--shell-selected); }
-.weekpane-boot-bar {
-  display: block;
-  height: 8px;
-  border-radius: 999px;
-  background: var(--shell-hover);
-}
-.weekpane-boot-bar.is-label { width: 48px; height: 7px; }
-.weekpane-boot-bar.is-repo { width: 86px; height: 8px; }
-.weekpane-boot-bar.is-range { width: 112px; height: 8px; }
-.weekpane-boot-bar.is-name { width: 68%; height: 9px; }
-.weekpane-boot-bar.is-path { width: 88%; height: 7px; }
-.weekpane-boot-bar.is-field {
-  width: 100%;
-  height: 29px;
-  border: 1px solid var(--shell-border);
-  border-radius: 7px;
-  background: var(--shell-surface);
-}
-.weekpane-boot-bar.is-field.is-tall { height: 58px; margin-top: 2px; }
-.weekpane-boot-bar.is-copy { width: 74%; height: 7px; }
-.weekpane-boot-bar.is-copy.is-short { width: 48%; }
-.weekpane-boot-report {
-  display: flex;
-  min-width: 0;
-  min-height: 0;
-  flex-direction: column;
-  background: var(--shell-canvas);
-}
-.weekpane-boot-toolbar {
-  display: flex;
-  height: 46px;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  padding: 0 14px 0 18px;
-  border-bottom: 1px solid var(--shell-border-light);
-  background: var(--shell-surface);
-}
-.weekpane-boot-status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--gold);
-}
-.weekpane-boot-bar.is-status { width: 106px; height: 7px; }
-.weekpane-boot-toolbar .weekpane-boot-pill { height: 27px; margin-left: auto; }
-.weekpane-boot-toolbar .weekpane-boot-pill.is-tool { width: 27px; }
-.weekpane-boot-toolbar .weekpane-boot-pill.is-tool.is-wide { width: 82px; margin-left: 0; }
-.weekpane-boot-scroll {
-  min-height: 0;
-  flex: 1;
-  overflow: hidden;
-  padding: 28px 30px;
-}
-.weekpane-boot-paper {
-  width: min(720px, 100%);
-  height: min(640px, 100%);
-  margin: 0 auto;
-  padding: 34px 44px 28px;
-  border: 1px solid var(--shell-border-light);
-  border-radius: 3px;
-  background: var(--shell-surface);
-  box-shadow: 0 1px 2px rgba(35, 30, 20, 0.035), 0 8px 24px rgba(35, 30, 20, 0.025);
-}
-.weekpane-boot-paper::before {
-  content: '';
-  display: block;
-  height: 1px;
-  margin: -34px -44px 32px;
-  background: var(--gold);
-  opacity: 0.55;
-}
-.weekpane-boot-paper-head {
-  display: flex;
-  gap: 20px;
-  align-items: flex-start;
-  padding-bottom: 17px;
-  border-bottom: 1px solid var(--shell-border);
-}
-.weekpane-boot-stamp {
-  display: flex;
-  width: 47px;
-  flex: none;
-  flex-direction: column;
-  gap: 5px;
-  padding-right: 13px;
-  border-right: 1px solid var(--shell-border);
-}
-.weekpane-boot-bar.is-stamp-label { width: 26px; height: 6px; }
-.weekpane-boot-bar.is-stamp-number { width: 30px; height: 28px; border-radius: 5px; }
-.weekpane-boot-heading {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: 8px;
-}
-.weekpane-boot-bar.is-kicker { width: 140px; height: 6px; }
-.weekpane-boot-bar.is-title { width: 72%; height: 24px; border-radius: 5px; }
-.weekpane-boot-bar.is-meta { width: 54%; height: 7px; }
-.weekpane-boot-stats {
-  display: flex;
-  align-items: flex-end;
-  gap: 14px;
-  padding: 13px 0 12px;
-  border-bottom: 1px solid var(--shell-border-light);
-}
-.weekpane-boot-stat {
-  display: flex;
-  min-width: 48px;
-  flex-direction: column;
-  gap: 5px;
-  padding-right: 14px;
-  border-right: 1px solid var(--shell-border-light);
-}
-.weekpane-boot-bar.is-stat-number { width: 34px; height: 12px; }
-.weekpane-boot-bar.is-stat-label { width: 26px; height: 6px; }
-.weekpane-boot-heat {
-  display: flex;
-  height: 34px;
-  flex: 1;
-  align-items: flex-end;
-  justify-content: flex-end;
-  gap: 6px;
-}
-.weekpane-boot-heat-bar {
-  display: block;
-  width: 6px;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--green) 40%, var(--shell-hover));
-}
-.weekpane-boot-body-lines {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-top: 20px;
-}
-.weekpane-boot-bar.is-lede { width: 100%; height: 8px; }
-.weekpane-boot-bar.is-lede.is-mid { width: 82%; }
-.weekpane-boot-bar.is-section-title { width: 96px; height: 11px; margin-top: 9px; }
-.weekpane-boot-bar.is-section-title.is-second { margin-top: 19px; }
-.weekpane-boot-line {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-.weekpane-boot-bullet {
-  width: 4px;
-  height: 4px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--shell-ink-3);
-  opacity: 0.55;
-}
-.weekpane-boot-bar.is-line { width: 72%; height: 7px; }
-.weekpane-boot-bar.is-line.is-line-mid { width: 58%; }
-.weekpane-boot-bar.is-line.is-line-short { width: 44%; }
-.weekpane-boot-echip {
-  width: 18px;
-  height: 14px;
-  margin-left: auto;
-  border: 1px solid var(--shell-border);
-  border-radius: 999px;
-  background: var(--shell-hover);
-}
-.weekpane-boot-evidence {
-  display: flex;
-  min-height: 0;
-  flex-direction: column;
-  border-left: 1px solid var(--shell-border);
-  background: var(--shell-sidebar-bg);
-}
-.weekpane-boot-evidence-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 15px 14px 9px;
-  color: var(--shell-ink-3);
-}
-.weekpane-boot-bar.is-evidence-count { width: 62px; height: 12px; border-radius: 4px; }
-.weekpane-boot-evidence-tools {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 0 12px 10px;
-  border-bottom: 1px solid var(--shell-border);
-}
-.weekpane-boot-search {
-  display: block;
-  height: 29px;
-  border: 1px solid var(--shell-border);
-  border-radius: 7px;
-  background: var(--shell-surface);
-}
-.weekpane-boot-bar.is-tabs { width: 102px; height: 7px; }
-.weekpane-boot-commits {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  overflow: hidden;
-  padding: 8px;
-}
-.weekpane-boot-commit {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 7px;
-  border-radius: 6px;
-}
-.weekpane-boot-commit:nth-child(3n) { background: var(--shell-hover); }
-.weekpane-boot-commit-check {
-  width: 12px;
-  height: 12px;
-  flex: none;
-  border: 1px solid var(--shell-border-strong);
-  border-radius: 3px;
-  opacity: 0.65;
-}
-.weekpane-boot-bar.is-commit { width: 76%; height: 8px; }
-.weekpane-boot-bar.is-commit-meta { width: 48%; height: 6px; }
-.weekpane-boot-bar.is-evidence-id {
-  width: 18px;
-  height: 14px;
-  border: 1px solid var(--shell-border);
-  border-radius: 999px;
-}
-@media (max-width: 1180px) {
-  .weekpane-boot-body { grid-template-columns: 252px minmax(0, 1fr); }
-  .weekpane-boot-evidence { display: none; }
-  .weekpane-boot-scroll { padding: 24px; }
-  .weekpane-boot-paper { padding: 32px 38px 28px; }
-  .weekpane-boot-paper::before { margin: -32px -38px 30px; }
-}
-@media (max-width: 760px) {
-  .weekpane-boot-body { grid-template-columns: 226px minmax(0, 1fr); }
-  .weekpane-boot-sub, .weekpane-boot-context { display: none; }
-  .weekpane-boot-scroll { padding: 16px 12px; }
-  .weekpane-boot-paper { padding: 24px 22px; }
-  .weekpane-boot-paper::before { margin: -24px -22px 22px; }
-}
 .plugin-workbench-state {
   display: flex;
   flex: 1;

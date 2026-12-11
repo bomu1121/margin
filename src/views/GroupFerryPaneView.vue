@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Puzzle } from 'lucide-vue-next'
 
+import GroupFerryBoot from '../components/GroupFerryBoot.vue'
 import PluginPanelHost from '../components/PluginPanelHost.vue'
 import { loadPlugins, plugins } from '../stores/plugins'
 
 const router = useRouter()
+
+const painted = ref(false)
+let paintFallback = 0
 
 const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true })
 
@@ -57,6 +61,29 @@ onMounted(() => {
   void loadPlugins()
 })
 
+// If the panel never reports its first frame, reveal the iframe anyway so the
+// quiet boot cannot cover a broken panel forever.
+watch(
+  hostReady,
+  (ready) => {
+    window.clearTimeout(paintFallback)
+    if (!ready || painted.value) return
+    paintFallback = window.setTimeout(() => {
+      painted.value = true
+    }, 12_000)
+  },
+  { immediate: true },
+)
+
+onBeforeUnmount(() => {
+  window.clearTimeout(paintFallback)
+})
+
+function markPainted(): void {
+  window.clearTimeout(paintFallback)
+  painted.value = true
+}
+
 function manage(): void {
   void router.push('/plugins')
 }
@@ -89,6 +116,8 @@ function close(): void {
       :params="{}"
       :active="props.active"
       @close="close"
+      @painted="markPainted"
     />
+    <GroupFerryBoot v-if="!painted" overlay />
   </section>
 </template>
