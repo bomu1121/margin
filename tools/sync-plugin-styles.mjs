@@ -30,7 +30,8 @@ const TARGETS = [
   ...LOCAL_TARGETS,
 ]
 
-const sourceText = fs.readFileSync(source, 'utf8')
+// Normalize line endings so a CRLF checkout and an LF checkout hash the same.
+const sourceText = fs.readFileSync(source, 'utf8').replace(/\r\n/g, '\n')
 const checkerText = fs.readFileSync(checkerSource, 'utf8')
 const sha256 = crypto.createHash('sha256').update(sourceText).digest('hex')
 const lock = { source: 'margin/plugin-sdk/workbench-base.css', sha256 }
@@ -52,7 +53,8 @@ for (const { name, repo } of TARGETS) {
     if (!fs.existsSync(target)) {
       problems.push('src/styles/workbench-base.css is missing')
     } else {
-      const actual = crypto.createHash('sha256').update(fs.readFileSync(target, 'utf8')).digest('hex')
+      const targetText = fs.readFileSync(target, 'utf8').replace(/\r\n/g, '\n')
+      const actual = crypto.createHash('sha256').update(targetText).digest('hex')
       if (actual !== sha256) problems.push(`style bytes differ (expected ${sha256.slice(0, 12)}, got ${actual.slice(0, 12)})`)
     }
     if (!fs.existsSync(lockPath)) {
@@ -63,7 +65,10 @@ for (const { name, repo } of TARGETS) {
         problems.push(`workbench-style.lock.json is ${String(current.sha256).slice(0, 12)}, expected ${sha256.slice(0, 12)}`)
       }
     }
-    if (!fs.existsSync(checkerPath) || fs.readFileSync(checkerPath, 'utf8') !== checkerText) {
+    const installedChecker = fs.existsSync(checkerPath)
+      ? fs.readFileSync(checkerPath, 'utf8').replace(/\r\n/g, '\n')
+      : null
+    if (installedChecker !== checkerText) {
       problems.push('tools/check-workbench-style.mjs is missing or stale')
     }
     const pkgPath = path.join(repo, 'package.json')
