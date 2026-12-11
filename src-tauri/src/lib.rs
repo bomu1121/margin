@@ -474,6 +474,29 @@ async fn weekpane_rpc(
     request_id: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let params = params.unwrap_or_else(|| serde_json::json!({}));
+    if method == "listFolders" {
+        let root = vault_root(&state)?;
+        let folders = vault::walk_note_folders(&root);
+        return serde_json::to_value(folders).map_err(|error| error.to_string());
+    }
+    if method == "saveArchive" {
+        let input: weekpane::SaveArchiveParams =
+            serde_json::from_value(params).map_err(|error| format!("参数无效：{error}"))?;
+        let (body, tags) = weekpane::archive_content(&input.content, &input.format)?;
+        let root = vault_root(&state)?;
+        let created = ops::create_note_with_content(
+            &root,
+            &input.parent,
+            &input.title,
+            &body,
+            &tags,
+        )?;
+        let abs = root.join(created.rel_path.replace('/', std::path::MAIN_SEPARATOR_STR));
+        if let Err(error) = state.index.delta_wait(&root, vec![abs]) {
+            log::warn!("index after archive save failed: {error}");
+        }
+        return serde_json::to_value(created).map_err(|error| error.to_string());
+    }
     if method == "generate" {
         // Older WeekPane builds call generate without requestId. Keep them
         // working; they simply cannot be cancelled from the new UI.
@@ -528,6 +551,27 @@ async fn weekpane_pick_repo(app: AppHandle) -> Result<Option<String>, String> {
             Ok(Some(path.to_string_lossy().to_string()))
         }
         None => Ok(None),
+    }
+}
+
+#[tauri::command(async)]
+async fn weekpane_pick_repos(app: AppHandle) -> Result<Vec<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("选择本地 Git 项目（可多选）")
+        .blocking_pick_folders();
+    match picked {
+        Some(paths) => {
+            let mut result = Vec::with_capacity(paths.len());
+            for path in paths {
+                let path = path.into_path().map_err(|error| error.to_string())?;
+                result.push(path.to_string_lossy().to_string());
+            }
+            Ok(result)
+        }
+        None => Ok(Vec::new()),
     }
 }
 
@@ -3072,6 +3116,7 @@ pub fn run() {
             gitpane_pick_folder,
             weekpane_rpc,
             weekpane_pick_repo,
+            weekpane_pick_repos,
             weekpane_cancel,
             groupferry_rpc,
             mcp_config_read,

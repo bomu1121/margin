@@ -68,11 +68,14 @@ const WEEK_READ_METHODS = [
   'inspect',
   'scan',
   'pickRepo',
+  'pickRepos',
   'listReports',
   'loadReport',
   'saveReportDraft',
   'deleteReport',
 ]
+
+const WEEK_ARCHIVE_METHODS = ['listFolders', 'saveArchive']
 
 const RESOURCE_READ_METHODS = [
   'snapshot',
@@ -321,7 +324,11 @@ const REGISTRY: Record<string, PanelCapability> = {
     permissions: ['git:read'],
     methods: WEEK_READ_METHODS,
     invoke: (method, params) =>
-      method === 'pickRepo' ? api.weekpanePickRepo() : api.weekpaneRpc(method, params),
+      method === 'pickRepos'
+        ? api.weekpanePickRepos()
+        : method === 'pickRepo'
+          ? api.weekpanePickRepo()
+          : api.weekpaneRpc(method, params),
   },
   'week.ai': {
     id: 'week.ai',
@@ -343,6 +350,12 @@ const REGISTRY: Record<string, PanelCapability> = {
     cancel: (runId) => {
       void api.weekpaneCancel(runId)
     },
+  },
+  'week.archive': {
+    id: 'week.archive',
+    permissions: ['git:read', 'notes:write:week'],
+    methods: WEEK_ARCHIVE_METHODS,
+    invoke: (method, params) => api.weekpaneRpc(method, params),
   },
   'resource.read': {
     id: 'resource.read',

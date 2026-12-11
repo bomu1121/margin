@@ -160,12 +160,14 @@ const WEEKPANE_READ_METHODS = new Set([
   'inspect',
   'scan',
   'pickRepo',
+  'pickRepos',
   'listReports',
   'loadReport',
   'saveReportDraft',
   'deleteReport',
 ])
 const WEEKPANE_AI_METHODS = new Set(['generate'])
+const WEEKPANE_ARCHIVE_METHODS = new Set(['listFolders', 'saveArchive'])
 function workbenchOrigin(): string {
   try {
     return new URL(src.value).origin
@@ -559,8 +561,16 @@ async function handleWorkbenchMessage(event: MessageEvent): Promise<void> {
   if (isWeekWorkbench.value) {
     const isRead = WEEKPANE_READ_METHODS.has(method)
     const isAi = WEEKPANE_AI_METHODS.has(method)
+    const isArchive = WEEKPANE_ARCHIVE_METHODS.has(method)
     if (isAi) {
       const capability = getCapability('week.ai')
+      if (capability) {
+        await runPaneCapability(prefix, id, capability, method, data)
+        return
+      }
+    }
+    if (isArchive) {
+      const capability = getCapability('week.archive')
       if (capability) {
         await runPaneCapability(prefix, id, capability, method, data)
         return
@@ -583,9 +593,11 @@ async function handleWorkbenchMessage(event: MessageEvent): Promise<void> {
         ? (data.params as Record<string, unknown>)
         : {}
     try {
-      const result = method === 'pickRepo'
-        ? await api.weekpanePickRepo()
-        : await api.weekpaneRpc(method, params)
+      const result = method === 'pickRepos'
+        ? await api.weekpanePickRepos()
+        : method === 'pickRepo'
+          ? await api.weekpanePickRepo()
+          : await api.weekpaneRpc(method, params)
       postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: true, result })
     } catch (cause) {
       postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: false, error: api.errorText(cause) })

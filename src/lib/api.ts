@@ -527,6 +527,10 @@ export function weekpanePickRepo(): Promise<string | null> {
   return invoke<string | null>('weekpane_pick_repo')
 }
 
+export function weekpanePickRepos(): Promise<string[]> {
+  return invoke<string[]>('weekpane_pick_repos')
+}
+
 export function packrunnerRpc(
   method: string,
   params: Record<string, unknown> = {},

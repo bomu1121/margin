@@ -184,6 +184,60 @@ pub fn create_note(root: &Path, parent_rel: &str, title: &str) -> Result<Created
     Ok(CreatedNote { rel_path, id })
 }
 
+/// Creates one note with host-owned front matter and caller-provided body.
+/// The file is opened with `create_new`, so an existing note is never
+/// overwritten even if another writer picked the same name a moment earlier.
+pub fn create_note_with_content(
+    root: &Path,
+    parent_rel: &str,
+    title: &str,
+    body: &str,
+    tags: &[&str],
+) -> Result<CreatedNote, String> {
+    let parent = resolve_rel(root, parent_rel)?;
+    ensure_dir(&parent)?;
+
+    let raw_title = if title.trim().is_empty() {
+        "未命名"
+    } else {
+        title.trim()
+    };
+    let stem = sanitize_name(&raw_title.replace(['/', '\\'], "-"))?;
+    if body.trim().is_empty() {
+        return Err("归档内容为空".into());
+    }
+    let file_name = unique_name(&parent, &stem, ".md");
+    let rel_path = join_rel(parent_rel.trim_matches('/'), &file_name);
+    let id = Uuid::new_v4().to_string();
+    let today = Local::now().format("%Y-%m-%d").to_string();
+
+    let mut content = String::from("---\n");
+    content.push_str(&format!("id: {id}\n标题: {stem}\n创建日期: {today}\n"));
+    if !tags.is_empty() {
+        content.push_str("tags:\n");
+        for tag in tags {
+            if !tag.contains(['\n', '\r']) {
+                content.push_str(&format!("  - {tag}\n"));
+            }
+        }
+    }
+    content.push_str("---\n\n");
+    content.push_str(body.trim_start_matches('\u{feff}').trim_start());
+    content.push('\n');
+
+    let abs = parent.join(&file_name);
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&abs)
+        .map_err(|error| format!("创建失败：{error}"))?;
+    use std::io::Write;
+    file.write_all(content.as_bytes())
+        .map_err(|error| format!("写入失败：{error}"))?;
+
+    Ok(CreatedNote { rel_path, id })
+}
+
 pub fn create_folder(root: &Path, parent_rel: &str, name: &str) -> Result<String, String> {
     let parent = resolve_rel(root, parent_rel)?;
     ensure_dir(&parent)?;
@@ -763,6 +817,30 @@ mod tests {
         fs::write(dir.join("笔记.md"), "x").unwrap();
         assert_eq!(unique_name(&dir, "笔记", ".md"), "笔记 2.md");
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn creates_archive_note_with_frontmatter_and_unique_name() {
+        let root = std::env::temp_dir().join(format!("yebian-test-{}", Uuid::new_v4().simple()));
+        fs::create_dir_all(root.join("周报")).unwrap();
+        let first = create_note_with_content(
+            &root,
+            "周报",
+            "测试 周报",
+            "<!doctype html><html><body>ok</body></html>",
+            &["格式/HTML", "周报"],
+        )
+        .unwrap();
+        assert_eq!(first.rel_path, "周报/测试 周报.md");
+        let content = fs::read_to_string(root.join("周报/测试 周报.md")).unwrap();
+        assert!(content.contains(&format!("id: {}", first.id)));
+        assert!(content.contains("标题: 测试 周报"));
+        assert!(content.contains("  - 格式/HTML"));
+        assert!(content.ends_with("</html>\n"));
+
+        let second = create_note_with_content(&root, "周报", "测试 周报", "正文", &["周报"]).unwrap();
+        assert_eq!(second.rel_path, "周报/测试 周报 2.md");
+        let _ = fs::remove_dir_all(root);
     }
 }
 

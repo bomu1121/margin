@@ -1,5 +1,5 @@
-//! WeekPane's host side: validate one local worktree, read commits from every
-//! ref inside a time window, and normalize them into evidence the plugin can
+//! WeekPane's host side: validate local worktrees, read commits from every ref
+//! inside a time window, and normalize them into evidence the plugin can
 //! review. The iframe never receives a path it can execute or a git shell.
 
 use std::collections::{BTreeSet, HashMap};
@@ -23,6 +23,7 @@ const MAX_PATH_CHARS: usize = 4_096;
 const MAX_REPORT_ID_CHARS: usize = 80;
 const MAX_DRAFT_CHARS: usize = 2_000_000;
 const MAX_COMMITS: usize = 6_000;
+const MAX_REPOS: usize = 8;
 const MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_BODY_CHARS: usize = 4_000;
 const MAX_FILES_PER_COMMIT: usize = 80;
@@ -78,6 +79,12 @@ pub struct AuthorInfo {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CommitEvidence {
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub repo: String,
+    #[serde(default)]
+    pub repo_path: String,
     pub hash: String,
     pub short_hash: String,
     pub author: String,
@@ -114,11 +121,32 @@ pub struct ScanResult {
     pub total: usize,
     pub truncated: bool,
     pub scanned_branches: u32,
+    #[serde(default)]
+    pub repos: Vec<RepoScan>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoScan {
+    pub path: String,
+    pub name: String,
+    pub branch: String,
+    pub head: String,
+    pub author: String,
+    pub email: String,
+    pub branches: Vec<BranchInfo>,
+    pub additions: u32,
+    pub deletions: u32,
+    pub total: usize,
+    pub truncated: bool,
+    pub scanned_branches: u32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanParams {
+    #[serde(default)]
+    pub paths: Vec<String>,
     pub path: String,
     pub since: String,
     pub until: String,
@@ -139,6 +167,8 @@ struct PathParams {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GenerateParams {
+    #[serde(default)]
+    pub paths: Vec<String>,
     pub path: String,
     pub since: String,
     pub until: String,
@@ -159,6 +189,7 @@ pub struct GenerateParams {
 impl GenerateParams {
     fn scan_params(&self) -> ScanParams {
         ScanParams {
+            paths: self.paths.clone(),
             path: self.path.clone(),
             since: self.since.clone(),
             until: self.until.clone(),
@@ -192,6 +223,10 @@ pub struct WeeklyReport {
     #[serde(default)]
     pub summary: String,
     #[serde(default)]
+    pub brief: Vec<ReportItem>,
+    #[serde(default)]
+    pub brief_groups: Vec<ReportSection>,
+    #[serde(default)]
     pub sections: Vec<ReportSection>,
     #[serde(default)]
     pub risks: Vec<ReportItem>,
@@ -203,6 +238,10 @@ pub struct WeeklyReport {
 #[serde(rename_all = "camelCase")]
 pub struct EvidenceRef {
     pub id: String,
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub repo: String,
     pub hash: String,
     pub short_hash: String,
     pub subject: String,
@@ -322,6 +361,62 @@ struct SaveDraftParams {
     id: String,
     #[serde(default)]
     markdown: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveArchiveParams {
+    #[serde(default)]
+    pub parent: String,
+    pub title: String,
+    #[serde(default)]
+    pub format: String,
+    pub content: String,
+}
+
+const MAX_ARCHIVE_BYTES: usize = 512 * 1024;
+
+fn without_front_matter(content: &str) -> &str {
+    let content = content.trim_start_matches('\u{feff}');
+    let trimmed = content.trim_start_matches(['\r', '\n']);
+    let Some(rest) = trimmed.strip_prefix("---") else {
+        return content;
+    };
+    let Some(rest) = rest.strip_prefix('\n').or_else(|| rest.strip_prefix("\r\n")) else {
+        return content;
+    };
+    let mut offset = content.len() - rest.len();
+    for line in rest.split_inclusive('\n') {
+        let marker = line.trim();
+        offset += line.len();
+        if marker == "---" {
+            return &content[offset..];
+        }
+    }
+    content
+}
+
+/// Keeps archive writes narrow: callers choose only a folder, title and
+/// format. Front matter, identity and tags are owned by the host, so a plugin
+/// cannot smuggle extra note metadata through the generated body.
+pub fn archive_content(content: &str, format: &str) -> Result<(String, Vec<&'static str>), String> {
+    if content.len() > MAX_ARCHIVE_BYTES {
+        return Err("归档内容超过 512 KiB".into());
+    }
+    let body = without_front_matter(content).trim_start();
+    if body.trim().is_empty() {
+        return Err("归档内容为空".into());
+    }
+    match format.trim().to_ascii_lowercase().as_str() {
+        "html" | "html-note" => {
+            if !body.to_ascii_lowercase().contains("<html") {
+                return Err("HTML 归档缺少完整的 html 文档".into());
+            }
+            Ok((body.to_string(), vec!["格式/HTML", "周报"]))
+        }
+        "" | "md" | "markdown" => Ok((body.to_string(), vec!["周报"])),
+        other => Err(format!("不支持的归档格式：{other}")),
+    }
 }
 
 pub struct WeekPaneService {
@@ -532,7 +627,7 @@ impl WeekPaneService {
             excluded: input
                 .excluded
                 .iter()
-                .filter(|hash| is_hex_hash(hash))
+                .filter(|key| is_commit_ref(key))
                 .cloned()
                 .collect(),
             scan: scan.clone(),
@@ -627,7 +722,6 @@ impl WeekPaneService {
     }
 
     pub async fn scan(&self, input: ScanParams) -> Result<ScanResult, String> {
-        let repo = self.inspect(&input.path).await?;
         let since = normalize_rfc3339(&input.since, false)?;
         let until = normalize_rfc3339(&input.until, true)?;
         if since > until {
@@ -637,6 +731,102 @@ impl WeekPaneService {
         if author.chars().count() > 200 || author.chars().any(|ch| ch.is_control()) {
             return Err("作者筛选条件无效".into());
         }
+        let paths = selected_paths(&input)?;
+        let mut repos = Vec::with_capacity(paths.len());
+        let mut commits = Vec::new();
+        let mut authors: HashMap<String, AuthorInfo> = HashMap::new();
+        let mut additions = 0u32;
+        let mut deletions = 0u32;
+        let mut total = 0usize;
+        let mut truncated = false;
+        for path in &paths {
+            let (repo, mut parsed, repo_authors) = self
+                .scan_one(
+                    path,
+                    &since,
+                    &until,
+                    author,
+                    input.exclude_merges,
+                    input.exclude_bots,
+                )
+                .await?;
+            additions = additions.saturating_add(repo.additions);
+            deletions = deletions.saturating_add(repo.deletions);
+            total = total.saturating_add(repo.total);
+            truncated |= repo.truncated;
+            commits.append(&mut parsed);
+            for item in repo_authors {
+                let entry =
+                    authors
+                        .entry(item.email.to_lowercase())
+                        .or_insert_with(|| AuthorInfo {
+                            name: item.name.clone(),
+                            email: item.email.clone(),
+                            commits: 0,
+                        });
+                entry.commits = entry.commits.saturating_add(item.commits);
+            }
+            repos.push(repo);
+        }
+        commits.sort_by(|left, right| right.time.cmp(&left.time));
+        if commits.len() > MAX_COMMITS {
+            commits.truncate(MAX_COMMITS);
+            truncated = true;
+        }
+        let mut days = BTreeSet::new();
+        for commit in &commits {
+            if let Ok(value) = DateTime::parse_from_rfc3339(&commit.iso) {
+                days.insert(value.with_timezone(&Local).format("%Y-%m-%d").to_string());
+            }
+        }
+        let mut authors: Vec<AuthorInfo> = authors.into_values().collect();
+        authors.sort_by(|left, right| {
+            right
+                .commits
+                .cmp(&left.commits)
+                .then_with(|| left.name.cmp(&right.name))
+        });
+        let first = repos
+            .first()
+            .ok_or_else(|| "没有可扫描的项目".to_string())?;
+        let name = repos
+            .iter()
+            .map(|repo| repo.name.as_str())
+            .collect::<Vec<_>>()
+            .join(" + ");
+        let scanned_branches = repos.iter().map(|repo| repo.scanned_branches).sum();
+        Ok(ScanResult {
+            path: first.path.clone(),
+            name,
+            branch: first.branch.clone(),
+            head: first.head.clone(),
+            author: first.author.clone(),
+            email: first.email.clone(),
+            branches: first.branches.clone(),
+            since,
+            until,
+            commits,
+            authors,
+            additions,
+            deletions,
+            active_days: days.into_iter().collect(),
+            total,
+            truncated,
+            scanned_branches,
+            repos,
+        })
+    }
+
+    async fn scan_one(
+        &self,
+        path: &str,
+        since: &str,
+        until: &str,
+        author: &str,
+        exclude_merges: bool,
+        exclude_bots: bool,
+    ) -> Result<(RepoScan, Vec<CommitEvidence>, Vec<AuthorInfo>), String> {
+        let repo = self.inspect(path).await?;
         let root = PathBuf::from(&repo.path);
         let mut args: Vec<String> = vec![
             "log".into(),
@@ -653,7 +843,7 @@ impl WeekPaneService {
             "--pretty=format:%x1e%H%x1f%h%x1f%an%x1f%ae%x1f%aI%x1f%S%x1f%P%x1f%s%x1f%b%x1d".into(),
             "--numstat".into(),
         ];
-        if input.exclude_merges {
+        if exclude_merges {
             args.push("--no-merges".into());
         }
         if !author.is_empty() {
@@ -666,22 +856,21 @@ impl WeekPaneService {
         if !output.success {
             return Err(format!("读取提交记录失败：{}", output.error_text()));
         }
-        let mut parsed = parse_scan_output(&output.stdout, input.exclude_bots);
+        let mut parsed = parse_scan_output(&output.stdout, exclude_bots);
         let truncated = parsed.commits.len() > MAX_COMMITS;
         if truncated {
             parsed.commits.truncate(MAX_COMMITS);
         }
+        for commit in &mut parsed.commits {
+            commit.repo = repo.name.clone();
+            commit.repo_path = repo.path.clone();
+            commit.key = commit_key(&repo.path, &commit.hash);
+        }
         let additions = parsed.commits.iter().map(|item| item.additions).sum();
         let deletions = parsed.commits.iter().map(|item| item.deletions).sum();
-        let mut days = BTreeSet::new();
-        for commit in &parsed.commits {
-            if let Ok(value) = DateTime::parse_from_rfc3339(&commit.iso) {
-                days.insert(value.with_timezone(&Local).format("%Y-%m-%d").to_string());
-            }
-        }
         let authors = parsed.authors;
         let scanned_branches = repo.branches.len() as u32;
-        Ok(ScanResult {
+        let repo_scan = RepoScan {
             path: repo.path,
             name: repo.name,
             branch: repo.branch,
@@ -689,17 +878,13 @@ impl WeekPaneService {
             author: repo.author,
             email: repo.email,
             branches: repo.branches,
-            since,
-            until,
-            commits: parsed.commits,
-            authors,
             additions,
             deletions,
-            active_days: days.into_iter().collect(),
             total: parsed.total,
             truncated,
             scanned_branches,
-        })
+        };
+        Ok((repo_scan, parsed.commits, authors))
     }
 
     async fn git_top_level(&self, path: &Path) -> Result<PathBuf, String> {
@@ -922,6 +1107,9 @@ fn parse_scan_output(bytes: &[u8], exclude_bots: bool) -> ParsedScan {
             });
         entry.commits += 1;
         commits.push(CommitEvidence {
+            key: String::new(),
+            repo: String::new(),
+            repo_path: String::new(),
             hash: hash.to_string(),
             short_hash: fields[1].trim().to_string(),
             author,
@@ -1039,7 +1227,7 @@ where
     let excluded: BTreeSet<String> = input
         .excluded
         .iter()
-        .filter(|hash| is_hex_hash(hash))
+        .filter(|key| is_commit_ref(key))
         .cloned()
         .collect();
     if token.is_cancelled() {
@@ -1056,7 +1244,7 @@ where
     let selected: Vec<&CommitEvidence> = scan
         .commits
         .iter()
-        .filter(|commit| !excluded.contains(&commit.hash))
+        .filter(|commit| !excluded.contains(&commit.hash) && !excluded.contains(&commit.key))
         .collect();
     if selected.is_empty() {
         return Err("这段时间没有可分析的提交；换一个时间范围或放宽筛选条件".into());
@@ -1066,6 +1254,8 @@ where
         .enumerate()
         .map(|(index, commit)| EvidenceRef {
             id: format!("E{}", index + 1),
+            key: commit.key.clone(),
+            repo: commit.repo.clone(),
             hash: commit.hash.clone(),
             short_hash: commit.short_hash.clone(),
             subject: commit.subject.clone(),
@@ -1188,13 +1378,13 @@ fn build_report_prompt(
 ) -> String {
     let ids: HashMap<&str, &str> = evidence
         .iter()
-        .map(|item| (item.hash.as_str(), item.id.as_str()))
+        .map(|item| (item.key.as_str(), item.id.as_str()))
         .collect();
     let shown = selected.len().min(MAX_PROMPT_COMMITS);
     let mut lines = Vec::with_capacity(shown);
     let mut used = 0usize;
     for commit in selected.iter().take(shown) {
-        let id = ids.get(commit.hash.as_str()).copied().unwrap_or("E?");
+        let id = ids.get(commit.key.as_str()).copied().unwrap_or("E?");
         let files = commit
             .files
             .iter()
@@ -1209,8 +1399,9 @@ fn build_report_prompt(
             .take(240)
             .collect::<String>();
         let line = format!(
-            "[{id}] {date} | {source} | {subject} | +{add}/-{del} | {author}{files}{body}\n",
+            "[{id}] {repo} · {date} | {source} | {subject} | +{add}/-{del} | {author}{files}{body}\n",
             id = id,
+            repo = if commit.repo.is_empty() { &scan.name } else { &commit.repo },
             date = commit.iso,
             source = if commit.source.is_empty() {
                 "HEAD"
@@ -1238,10 +1429,23 @@ fn build_report_prompt(
         used += line.chars().count();
         lines.push(line);
     }
-    let branches: BTreeSet<&str> = selected
+    let branches: BTreeSet<String> = selected
         .iter()
-        .map(|commit| commit.source.as_str())
-        .filter(|value| !value.is_empty())
+        .map(|commit| {
+            let branch = if commit.source.is_empty() {
+                "HEAD"
+            } else {
+                &commit.source
+            };
+            format!(
+                "{}@{branch}",
+                if commit.repo.is_empty() {
+                    &scan.name
+                } else {
+                    &commit.repo
+                }
+            )
+        })
         .collect();
     let additions: u32 = selected.iter().map(|commit| commit.additions).sum();
     let deletions: u32 = selected.iter().map(|commit| commit.deletions).sum();
@@ -1252,8 +1456,9 @@ fn build_report_prompt(
         format!("\n其余 {} 条提交未逐条展开；统计数字仍包含它们。", omitted)
     };
     format!(
-        "仓库：{repo}\n统计周期：{since} 至 {until}\n当前分支：{branch}\n扫描分支数：{branches_count}\n作者：{author}\n提交数：{commits}\n活跃天数：{days}\n代码变更：+{additions} / -{deletions}\n提交涉及引用：{refs}\n写作语气：{tone}\n\n【Git 证据】\n{evidence}\n\n【用户补充】\n{extra}\n\n请输出 JSON：\n{{\"title\":\"标题\",\"summary\":\"一句话概括本周进展\",\"sections\":[{{\"heading\":\"本周重点\",\"items\":[{{\"summary\":\"事项\",\"evidenceIds\":[\"E1\"]}}]}}],\"risks\":[{{\"summary\":\"风险\",\"evidenceIds\":[\"E2\"]}}],\"nextSteps\":[{{\"summary\":\"下周计划\",\"evidenceIds\":[]}}]}}\n要求：sections 2-4 个；section 优先使用“本周重点 / 实际完成 / 风险与阻塞”；每条 summary 一句话，最多 80 个汉字；不要输出 JSON 之外的内容。",
+        "项目：{repo}\n项目数：{repo_count}\n统计周期：{since} 至 {until}\n主项目当前分支：{branch}\n扫描分支数：{branches_count}\n作者：{author}\n提交数：{commits}\n活跃天数：{days}\n代码变更：+{additions} / -{deletions}\n提交涉及引用：{refs}\n写作语气：{tone}\n\n【Git 证据】\n{evidence}\n\n【用户补充】\n{extra}\n\n请输出 JSON：\n{{\"title\":\"标题\",\"summary\":\"一句话概括本周进展\",\"briefGroups\":[{{\"heading\":\"算力后台\",\"items\":[{{\"summary\":\"公司周报短版条目\",\"evidenceIds\":[\"E1\"]}}]}}],\"sections\":[{{\"heading\":\"本周重点\",\"items\":[{{\"summary\":\"事项\",\"evidenceIds\":[\"E1\"]}}]}}],\"risks\":[{{\"summary\":\"风险\",\"evidenceIds\":[\"E2\"]}}],\"nextSteps\":[{{\"summary\":\"下周计划\",\"evidenceIds\":[]}}]}}\n要求：briefGroups 1-4 个，按公司业务栏目归类（例如“算力后台”“算力前台”），标题不要使用仓库目录名；每组 1-8 条，每条一句话，最多 120 个汉字，只写已完成的具体改动，不写风险、计划或证据编号，且每条必须引用有效证据；sections 2-4 个；section 优先使用“本周重点 / 实际完成”，风险和下周计划分别写入 risks / nextSteps，不要重复放进 sections；每条 summary 一句话，最多 80 个汉字；不要输出 JSON 之外的内容。",
         repo = scan.name,
+        repo_count = scan.repos.len().max(1),
         since = scan.since,
         until = scan.until,
         branch = if scan.branch.is_empty() { "detached HEAD" } else { &scan.branch },
@@ -1283,11 +1488,39 @@ fn parse_report(raw: &str, valid_ids: &BTreeSet<String>) -> Result<WeeklyReport,
     if sections.is_empty() {
         return Err("没有带有效证据的段落".into());
     }
+    let mut brief_groups = parse_sections(value.get("briefGroups"), valid_ids)?;
+    let brief = if !brief_groups.is_empty() {
+        brief_groups
+            .iter()
+            .flat_map(|group| group.items.iter())
+            .take(12)
+            .cloned()
+            .collect::<Vec<_>>()
+    } else {
+        let mut items = parse_items(value.get("brief"), valid_ids, true, 12);
+        if items.is_empty() {
+            items = sections
+                .iter()
+                .flat_map(|section| section.items.iter())
+                .take(12)
+                .cloned()
+                .collect();
+        }
+        if !items.is_empty() {
+            brief_groups.push(ReportSection {
+                heading: "本周完成".into(),
+                items: items.clone(),
+            });
+        }
+        items
+    };
     let risks = parse_items(value.get("risks"), valid_ids, true, 8);
     let next_steps = parse_items(value.get("nextSteps"), valid_ids, false, 8);
     Ok(WeeklyReport {
         title,
         summary,
+        brief,
+        brief_groups,
         sections,
         risks,
         next_steps,
@@ -1406,6 +1639,11 @@ fn fallback_report(
                 .unwrap_or_default(),
         })
         .collect::<Vec<_>>();
+    let brief = items.iter().take(12).cloned().collect::<Vec<_>>();
+    let brief_groups = vec![ReportSection {
+        heading: "本周完成".into(),
+        items: brief.clone(),
+    }];
     let additions: u32 = selected.iter().map(|commit| commit.additions).sum();
     let deletions: u32 = selected.iter().map(|commit| commit.deletions).sum();
     WeeklyReport {
@@ -1423,6 +1661,8 @@ fn fallback_report(
             heading: "本周完成".into(),
             items,
         }],
+        brief,
+        brief_groups,
         risks: Vec::new(),
         next_steps: vec![
             ReportItem {
@@ -1478,9 +1718,47 @@ fn display_path(path: &Path) -> String {
     }
 }
 
+fn selected_paths(input: &ScanParams) -> Result<Vec<String>, String> {
+    let source = if input.paths.is_empty() {
+        vec![input.path.clone()]
+    } else {
+        input.paths.clone()
+    };
+    let mut paths = Vec::new();
+    let mut seen = BTreeSet::new();
+    for raw in source {
+        let path = raw.trim();
+        if path.is_empty() {
+            continue;
+        }
+        if path.chars().count() > MAX_PATH_CHARS || path.chars().any(|ch| ch.is_control()) {
+            return Err("项目路径无效".into());
+        }
+        let identity = path.replace('/', "\\").to_lowercase();
+        if seen.insert(identity) {
+            paths.push(path.to_string());
+        }
+    }
+    if paths.is_empty() {
+        return Err("还没有选择项目".into());
+    }
+    if paths.len() > MAX_REPOS {
+        return Err(format!("一次最多同时扫描 {MAX_REPOS} 个项目"));
+    }
+    Ok(paths)
+}
+
+fn commit_key(path: &str, hash: &str) -> String {
+    format!("{path}::{hash}")
+}
+
 fn is_hex_hash(value: &str) -> bool {
     let len = value.len();
     (7..=64).contains(&len) && value.chars().all(|ch| ch.is_ascii_hexdigit())
+}
+
+fn is_commit_ref(value: &str) -> bool {
+    value.rsplit("::").next().map(is_hex_hash).unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -1531,6 +1809,68 @@ mod tests {
     }
 
     #[test]
+    fn archive_body_owns_frontmatter_and_keeps_html_tag() {
+        let html = "---\ntitle: old\ntags:\n  - 格式/HTML\n---\n\n<!doctype html><html><body>x</body></html>\n";
+        let (body, tags) = archive_content(html, "html").unwrap();
+        assert!(body.starts_with("<!doctype html>"));
+        assert_eq!(tags, vec!["格式/HTML", "周报"]);
+
+        let (body, tags) = archive_content("# 周报\n\n正文", "markdown").unwrap();
+        assert_eq!(body, "# 周报\n\n正文");
+        assert_eq!(tags, vec!["周报"]);
+        assert!(archive_content("plain", "html").is_err());
+        assert!(archive_content("   ", "markdown").is_err());
+    }
+
+    #[test]
+    fn validates_brief_against_evidence_and_falls_back_to_sections() {
+        let ids = BTreeSet::from(["E1".to_string()]);
+        let raw = r#"{
+            "title": "demo",
+            "summary": "done",
+            "brief": [
+                {"summary": "kept", "evidenceIds": ["E1"]},
+                {"summary": "dropped", "evidenceIds": ["E9"]},
+                {"summary": "no evidence"}
+            ],
+            "sections": [
+                {"heading": "本周重点", "items": [{"summary": "section item", "evidenceIds": ["E1"]}]}
+            ]
+        }"#;
+        let report = parse_report(raw, &ids).expect("parse report");
+        assert_eq!(report.brief.len(), 1);
+        assert_eq!(report.brief[0].summary, "kept");
+
+        let without_brief = r#"{
+            "title": "demo",
+            "summary": "done",
+            "sections": [
+                {"heading": "本周重点", "items": [{"summary": "section item", "evidenceIds": ["E1"]}]}
+            ]
+        }"#;
+        let report = parse_report(without_brief, &ids).expect("parse report without brief");
+        assert_eq!(report.brief.len(), 1);
+        assert_eq!(report.brief[0].summary, "section item");
+
+        let grouped = r#"{
+            "title": "demo",
+            "summary": "done",
+            "briefGroups": [
+                {"heading": "算力后台", "items": [{"summary": "后台事项", "evidenceIds": ["E1"]}]},
+                {"heading": "算力前台", "items": [{"summary": "前台事项", "evidenceIds": ["E1"]}]}
+            ],
+            "sections": [
+                {"heading": "本周重点", "items": [{"summary": "section item", "evidenceIds": ["E1"]}]}
+            ]
+        }"#;
+        let report = parse_report(grouped, &ids).expect("parse grouped brief");
+        assert_eq!(report.brief_groups.len(), 2);
+        assert_eq!(report.brief_groups[0].heading, "算力后台");
+        assert_eq!(report.brief_groups[1].heading, "算力前台");
+        assert_eq!(report.brief.len(), 2);
+    }
+
+    #[test]
     fn strips_windows_extended_path_prefix_for_display() {
         assert_eq!(
             display_path(Path::new(r"\\?\D:\Develop\yebian")),
@@ -1575,17 +1915,22 @@ mod tests {
             total: 1,
             truncated: false,
             scanned_branches: 1,
+            repos: Vec::new(),
         };
         let result = GenerateResult {
             report: WeeklyReport {
                 title: "demo 工作周报".into(),
                 summary: "完成一条提交".into(),
+                brief: Vec::new(),
+                brief_groups: Vec::new(),
                 sections: Vec::new(),
                 risks: Vec::new(),
                 next_steps: Vec::new(),
             },
             evidence: vec![EvidenceRef {
                 id: "E1".into(),
+                key: "demo::a1b2c3d4".into(),
+                repo: "demo".into(),
                 hash: "a1b2c3d4".into(),
                 short_hash: "a1b2c3d".into(),
                 subject: "feat: demo".into(),
@@ -1601,13 +1946,14 @@ mod tests {
             saved_at: now_seconds(),
         };
         let input = GenerateParams {
+            paths: Vec::new(),
             path: scan.path.clone(),
             since: scan.since.clone(),
             until: scan.until.clone(),
             author: "Ada".into(),
             exclude_merges: false,
             exclude_bots: true,
-            excluded: Vec::new(),
+            excluded: vec![format!("{}::a1b2c3d4", scan.path)],
             extra_context: "补充验收结论".into(),
             tone: "standard".into(),
         };
@@ -1630,6 +1976,7 @@ mod tests {
         assert_eq!(loaded.scan.name, "demo");
         assert_eq!(loaded.markdown, "# demo 工作周报\n\n手改后的验收结论");
         assert_eq!(loaded.result.history_id, "wr-test");
+        assert_eq!(loaded.excluded, vec![format!("{}::a1b2c3d4", scan.path)]);
         assert!(reopened.delete_report("wr-test").expect("delete report"));
         assert!(reopened.load_report("wr-test").is_err());
         let _ = fs::remove_dir_all(&base);
@@ -1706,6 +2053,7 @@ mod tests {
         let service = WeekPaneService::open(base.join("state"));
         let result = service
             .scan(ScanParams {
+                paths: Vec::new(),
                 path: repo.to_string_lossy().to_string(),
                 since: "2026-11-30T00:00:00+08:00".into(),
                 until: "2026-12-06T23:59:59+08:00".into(),
@@ -1719,23 +2067,110 @@ mod tests {
         assert_eq!(result.commits.len(), 2);
         assert_eq!(result.scanned_branches, 2);
         assert!(result.commits.iter().any(|commit| commit.source == "main"));
-        assert!(
+        assert!(result
+            .commits
+            .iter()
+            .any(|commit| commit.source == "feature/report"));
+        assert!(!result
+            .commits
+            .iter()
+            .any(|commit| commit.subject.contains("outside")));
+        assert!(!result
+            .commits
+            .iter()
+            .any(|commit| commit.subject.contains("stash-only")));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn scans_multiple_repos_into_one_evidence_set() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|value| value.as_nanos())
+            .unwrap_or(0);
+        let base = std::env::temp_dir().join(format!(
+            "yebian-weekpane-multi-{}-{stamp}",
+            std::process::id()
+        ));
+
+        fn make_repo(repo: &Path, name: &str, email: &str, subject: &str, date: &str) {
+            fs::create_dir_all(repo).expect("create repo");
+            let run = |args: &[&str]| {
+                let output = std::process::Command::new("git")
+                    .args(args)
+                    .current_dir(repo)
+                    .env("GIT_AUTHOR_DATE", date)
+                    .env("GIT_COMMITTER_DATE", date)
+                    .output()
+                    .expect("run git");
+                assert!(
+                    output.status.success(),
+                    "git {:?} failed: {}",
+                    args,
+                    String::from_utf8_lossy(&output.stderr)
+                );
+            };
+            run(&["init", "-b", "main"]);
+            run(&["config", "user.email", email]);
+            run(&["config", "user.name", name]);
+            fs::write(repo.join("README.md"), subject).expect("write file");
+            run(&["add", "README.md"]);
+            run(&["commit", "-m", subject]);
+        }
+
+        let alpha = base.join("alpha");
+        let beta = base.join("beta");
+        make_repo(
+            &alpha,
+            "Ada",
+            "ada@example.test",
+            "feat: alpha",
+            "2026-12-01T10:00:00+08:00",
+        );
+        make_repo(
+            &beta,
+            "Lin",
+            "lin@example.test",
+            "feat: beta",
+            "2026-12-02T10:00:00+08:00",
+        );
+
+        let service = WeekPaneService::open(base.join("state"));
+        let result = service
+            .scan(ScanParams {
+                paths: vec![
+                    alpha.to_string_lossy().to_string(),
+                    beta.to_string_lossy().to_string(),
+                ],
+                path: alpha.to_string_lossy().to_string(),
+                since: "2026-11-30T00:00:00+08:00".into(),
+                until: "2026-12-06T23:59:59+08:00".into(),
+                author: String::new(),
+                exclude_merges: true,
+                exclude_bots: true,
+            })
+            .await
+            .expect("scan both repos");
+
+        assert_eq!(result.repos.len(), 2);
+        assert_eq!(result.name, "alpha + beta");
+        assert_eq!(result.scanned_branches, 2);
+        assert_eq!(result.commits.len(), 2);
+        assert_eq!(result.authors.len(), 2);
+        assert!(result.commits.iter().any(|commit| commit.repo == "alpha"));
+        assert!(result.commits.iter().any(|commit| commit.repo == "beta"));
+        assert!(result
+            .commits
+            .iter()
+            .all(|commit| commit.key == commit_key(&commit.repo_path, &commit.hash)));
+        let excluded = result.commits[0].key.clone();
+        assert_eq!(
             result
                 .commits
                 .iter()
-                .any(|commit| commit.source == "feature/report")
-        );
-        assert!(
-            !result
-                .commits
-                .iter()
-                .any(|commit| commit.subject.contains("outside"))
-        );
-        assert!(
-            !result
-                .commits
-                .iter()
-                .any(|commit| commit.subject.contains("stash-only"))
+                .filter(|commit| commit.key != excluded)
+                .count(),
+            1
         );
         let _ = fs::remove_dir_all(&base);
     }

@@ -36,7 +36,7 @@ const blocked = computed(() => {
   if (plugin.value.needsPermission) {
     return {
       title: 'WeekPane 缺少权限',
-      detail: '需要授予“读取本机 Git 仓库”和“使用当前 AI 模型”两项权限。',
+      detail: '需要授予“读取本机 Git 仓库”“使用当前 AI 模型”和“把周报归档写入笔记库”三项权限。',
     }
   }
   if (!panel.value) {
