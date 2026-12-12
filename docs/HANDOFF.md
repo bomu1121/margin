@@ -23,10 +23,11 @@ P509–P512 制作台三屏、自动化页和检查通知已通过 dev/CDP 的 1
 - Windows release 构建需要 NASM；全局 `AWS_LC_SYS_NO_ASM=1` 只适用于 debug，已在本次构建修复中移除。
 - 群渡远端登录、群头像和真实发送仍有既定的真机链路限制。远端 runner 更新后必须重启计划任务，重新配对后必须同步更新固定房间参数。
 
-## 当前下一步
+## 本轮交付
 
-1. 提交盲测结果与最小契约改动，再运行 `verify:agent`、`verify:perf` 和插件回归。
-2. 推送分支并确认 GitHub Actions 的 `Agent policy` 工作流通过。
+- 执行器、复跑保护、最小活动契约与回归测试提交为 `846545c`。
+- 实测结果、报告与交接文档提交为 `be55f19`，预提交后的 `Agent policy` GitHub Actions 运行已成功。
+- 后续规则改动运行 `npm run verify:agent`；构建或运行路径改动再运行 `npm run verify:perf`，涉及启动/渲染时追加 `npm run perf:runtime:check`。
 
 ## 不能误改的边界
 
