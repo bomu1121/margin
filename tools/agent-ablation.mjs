@@ -4,7 +4,7 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { findRepoRoot, readJson } from "./lib/agent-policy.mjs";
 
 export const ABLATION_CONFIG = ".agents/ablation.json";
@@ -78,6 +78,10 @@ export function validateAblationConfig(config) {
   for (const task of config.tasks ?? []) {
     if (!task.id || !task.prompt || !Array.isArray(task.objectiveChecks)) {
       errors.push(`任务 ${task.id ?? "(missing id)"} 缺少 id/prompt/objectiveChecks`);
+    }
+    if (task.judgeSourceFiles !== undefined &&
+      !Array.isArray(task.judgeSourceFiles)) {
+      errors.push(`任务 ${task.id ?? "(missing id)"} 的 judgeSourceFiles 必须是数组`);
     }
   }
   const taskIds = (config.tasks ?? []).map((task) => task.id);
@@ -336,6 +340,7 @@ function checkCommand(root) {
       (condition) => condition.instructionFiles ?? [],
     ),
     ...config.tasks.flatMap((task) => task.domainFiles ?? []),
+    ...config.tasks.flatMap((task) => task.judgeSourceFiles ?? []),
   ];
   const missing = [...new Set(referencedFiles)].filter(
     (file) => !existsSync(join(root, file)),
@@ -352,22 +357,33 @@ function checkCommand(root) {
 function scoreCommand(root) {
   const planIndex = process.argv.indexOf("--plan");
   const scoresIndex = process.argv.indexOf("--scores");
+  const operatorKeyIndex = process.argv.indexOf("--operator-key");
   if (planIndex === -1 || scoresIndex === -1) {
     process.stderr.write(
-      "usage: npm run agent:ablation -- score --plan <plan.json> --scores <scores.json>\n",
+      "usage: npm run agent:ablation -- score --plan <plan.json> --scores <scores.json> [--operator-key <operator-key.json>]\n",
     );
     process.exit(2);
   }
 
-  const planPath = join(root, process.argv[planIndex + 1]);
-  const scoresPath = join(root, process.argv[scoresIndex + 1]);
-  if (!existsSync(planPath) || !existsSync(scoresPath)) {
-    process.stderr.write("plan 或 scores 文件不存在\n");
+  const planPath = resolve(root, process.argv[planIndex + 1]);
+  const scoresPath = resolve(root, process.argv[scoresIndex + 1]);
+  const operatorKeyPath = operatorKeyIndex === -1
+    ? join(dirname(planPath), "operator-key.json")
+    : resolve(root, process.argv[operatorKeyIndex + 1]);
+  if (
+    !existsSync(planPath) ||
+    !existsSync(scoresPath) ||
+    !existsSync(operatorKeyPath)
+  ) {
+    process.stderr.write("plan、scores 或 operator-key 文件不存在\n");
     process.exit(2);
   }
 
   const config = loadConfig(root);
-  const plan = readJson(planPath);
+  const plan = {
+    ...readJson(planPath),
+    operatorKey: readJson(operatorKeyPath),
+  };
   const scores = readJson(scoresPath);
   const result = evaluateBlindScores(config, plan, scores.runs ?? scores);
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);

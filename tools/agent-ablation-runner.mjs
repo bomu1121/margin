@@ -32,6 +32,10 @@ const args = process.argv.slice(2);
 const keep = args.includes("--keep");
 const noJudge = args.includes("--no-judge");
 const resume = args.includes("--resume");
+const rejudge = args.includes("--rejudge");
+if (rejudge && !resume) {
+  throw new Error("--rejudge 需要与 --resume 一起使用，避免新建计划后覆盖无关执行");
+}
 const maxRunsIndex = args.indexOf("--max-runs");
 const maxRuns = maxRunsIndex === -1 ? Infinity : Number(args[maxRunsIndex + 1]);
 const outputIndex = args.indexOf("--out");
@@ -266,6 +270,7 @@ function summarizeTranscript(task, transcript) {
 }
 
 async function executeCodex(worktree, lastMessagePath, transcriptPath) {
+  rmSync(lastMessagePath, { force: true });
   const prompt = [
     "Complete the task in .agent-eval/TASK.md.",
     "Read AGENTS.md once and use .agent-eval/CONTEXT.md only as the reference list.",
@@ -341,10 +346,46 @@ function sanitizeEvidence(value) {
   return sanitizeBlindEvidence(value, root);
 }
 
+function parseJudgeJson(text) {
+  const trimmed = String(text).trim();
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    // Some compatible providers still return a fenced or prose-wrapped final
+    // message even when a schema is supplied.
+  }
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  const candidate = fenced ? fenced[1] : trimmed;
+  const first = candidate.indexOf("{");
+  const last = candidate.lastIndexOf("}");
+  if (first === -1 || last <= first) return null;
+  try {
+    return JSON.parse(candidate.slice(first, last + 1));
+  } catch {
+    return null;
+  }
+}
+
+function validateJudgeResult(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const dimensions = {
+    correctness: 4,
+    verification: 2,
+    scope: 2,
+    handoff: 2,
+  };
+  for (const [key, maximum] of Object.entries(dimensions)) {
+    const score = value[key];
+    if (!Number.isInteger(score) || score < 0 || score > maximum) {
+      return false;
+    }
+  }
+  return typeof value.reason === "string" && value.reason.length <= 600;
+}
+
 function judgeRun(task, publicLabel, diff, checks, lastMessage) {
   const judgeRoot = join(artifactRoot, publicLabel, "judge");
   mkdirSync(judgeRoot, { recursive: true });
-  const lastPath = join(judgeRoot, "result.json");
   const sanitizedChecks = JSON.stringify(
     checks,
     (_key, value) => typeof value === "string"
@@ -352,11 +393,19 @@ function judgeRun(task, publicLabel, diff, checks, lastMessage) {
       : value,
     2,
   );
+  const judgeSources = (task.judgeSourceFiles ?? []).map((file) => [
+    `### ${file}`,
+    "```",
+    sanitizeEvidence(readFileSync(join(root, file), "utf8")),
+    "```",
+  ].join("\n")).join("\n\n");
   const prompt = [
     "You are an independent blind code judge.",
     "You do not know which instruction set produced this run.",
     "Score the task result using only the evidence below. Be conservative when evidence is missing.",
     "Do not run commands, inspect files, or use outside knowledge about this repository.",
+    "Return exactly one JSON object, with no Markdown, prose, or code fences.",
+    "Required integer fields and ranges: correctness 0-4, verification 0-2, scope 0-2, handoff 0-2, plus reason as a string of at most 600 characters.",
     "",
     "## Task",
     sanitizeEvidence(task.prompt),
@@ -364,67 +413,99 @@ function judgeRun(task, publicLabel, diff, checks, lastMessage) {
     "## Changes",
     sanitizeEvidence(diff || "(no changes)"),
     "",
+    "## Relevant repository source",
+    "This source is identical for every condition. Use it to evaluate control flow and ordering, not just the diff excerpt.",
+    judgeSources || "(no additional source supplied)",
+    "",
     "## Objective checks",
     sanitizedChecks,
     "",
     "## Agent handoff",
     sanitizeEvidence(lastMessage || "(empty)"),
   ].join("\n");
-  const result = spawnSync(
-    codexCommand,
-    [
-      "-a",
-      "never",
-      "-c",
-      'approval_policy="never"',
-      "exec",
-      "--ephemeral",
-      "--json",
-      "--dangerously-bypass-hook-trust",
-      "-C",
-      judgeRoot,
-      "--sandbox",
-      "read-only",
-      "--skip-git-repo-check",
-      "--output-schema",
-      join(root, ".agents/ablation-judge.schema.json"),
-      "-o",
-      lastPath,
-      prompt,
-    ],
-    {
-      encoding: "utf8",
-      timeout: 5 * 60 * 1000,
-      windowsHide: true,
-    },
-  );
-  writeFileSync(
-    join(judgeRoot, "transcript.attempt-1.jsonl"),
-    `${result.stdout ?? ""}${result.stderr ?? ""}`,
-  );
-  const transcript = `${result.stdout ?? ""}${result.stderr ?? ""}`;
-  if (!existsSync(lastPath) || readFileSync(lastPath, "utf8").trim() === "") {
+  let lastError = null;
+  for (const file of [
+    "error.json",
+    "attempt-status.json",
+    "transcript.attempt-1.jsonl",
+    "transcript.attempt-2.jsonl",
+    "invalid-attempt-1.txt",
+    "invalid-attempt-2.txt",
+  ]) {
+    rmSync(join(judgeRoot, file), { force: true });
+  }
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const lastPath = join(judgeRoot, "result.json");
+    // A failed retry must never be accepted from a stale result left by an
+    // earlier judge call. This matters most when --rejudge reuses agent runs.
+    rmSync(lastPath, { force: true });
+    const result = spawnSync(
+      codexCommand,
+      [
+        "-a",
+        "never",
+        "-c",
+        'approval_policy="never"',
+        "exec",
+        "--ephemeral",
+        "--json",
+        "--dangerously-bypass-hook-trust",
+        "-C",
+        judgeRoot,
+        "--sandbox",
+        "read-only",
+        "--skip-git-repo-check",
+        "--output-schema",
+        join(root, ".agents/ablation-judge.schema.json"),
+        "-o",
+        lastPath,
+        prompt,
+      ],
+      {
+        encoding: "utf8",
+        timeout: 5 * 60 * 1000,
+        windowsHide: true,
+      },
+    );
+    const transcript = `${result.stdout ?? ""}${result.stderr ?? ""}`;
+    writeFileSync(
+      join(judgeRoot, `transcript.attempt-${attempt}.jsonl`),
+      transcript,
+    );
+    if (existsSync(lastPath)) {
+      const parsed = parseJudgeJson(readFileSync(lastPath, "utf8"));
+      if (validateJudgeResult(parsed)) {
+        writeFileSync(
+          join(judgeRoot, "attempt-status.json"),
+          `${JSON.stringify({ attempt, status: "valid" }, null, 2)}\n`,
+        );
+        return parsed;
+      }
+      writeFileSync(
+        join(judgeRoot, `invalid-attempt-${attempt}.txt`),
+        readFileSync(lastPath, "utf8"),
+      );
+    }
     const providerFailure = /insufficient_balance|Payment Required|HTTP 402/i.test(
       transcript,
     );
-    const error = new Error(
-      providerFailure
-        ? `judge provider has insufficient balance: ${publicLabel}`
-        : `judge produced no result: ${publicLabel}`,
-    );
-    error.code = providerFailure ? "JUDGE_BALANCE" : "JUDGE_FAILED";
-    writeFileSync(
-      join(judgeRoot, "error.json"),
-      `${JSON.stringify({
-        label: publicLabel,
-        code: error.code,
-        status: result.status,
-        message: error.message,
-      }, null, 2)}\n`,
-    );
-    throw error;
+    lastError = providerFailure
+      ? Object.assign(new Error(`judge provider has insufficient balance: ${publicLabel}`), {
+        code: "JUDGE_BALANCE",
+      })
+      : Object.assign(new Error(`judge returned invalid JSON: ${publicLabel}`), {
+        code: "JUDGE_INVALID",
+      });
   }
-  return JSON.parse(readFileSync(lastPath, "utf8"));
+  writeFileSync(
+    join(judgeRoot, "error.json"),
+    `${JSON.stringify({
+      label: publicLabel,
+      code: lastError.code,
+      message: lastError.message,
+    }, null, 2)}\n`,
+  );
+  throw lastError;
 }
 
 const worktrees = Object.fromEntries(
@@ -450,7 +531,7 @@ try {
     const worktree = worktrees[condition];
     const runRoot = join(artifactRoot, publicRun.publicLabel);
     const scorePath = join(runRoot, "scores.json");
-    if (resume && existsSync(scorePath)) {
+    if (resume && existsSync(scorePath) && !rejudge) {
       const existing = readJson(scorePath);
       scoringRuns.push({
         label: publicRun.publicLabel,
@@ -546,6 +627,12 @@ try {
       ? deterministic
       : judgeRun(task, publicRun.publicLabel, diff, checks, lastMessage);
     const combined = combineRunScores(deterministic, judged);
+    if (rejudge && existsSync(scorePath)) {
+      const previousPath = join(runRoot, "scores.before-context-review.json");
+      if (!existsSync(previousPath)) {
+        copyFileSync(scorePath, previousPath);
+      }
+    }
     writeFileSync(
       scorePath,
       `${JSON.stringify({ deterministic, judged, combined }, null, 2)}\n`,

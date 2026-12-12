@@ -44,7 +44,6 @@ const policy = loadPolicy(root);
 const report = validatePolicy(root, policy);
 const status = git(root, ["status", "--short"]);
 const statusLines = status ? status.split(/\r?\n/) : [];
-const handoff = readFileSync(join(root, "docs/HANDOFF.md"), "utf8").trim();
 const readme = readFileSync(join(root, policy.activeLimitSource.file), "utf8");
 const limits = extractMarkdownSection(readme, policy.activeLimitSource.heading);
 
@@ -65,7 +64,6 @@ const baseline = {
     status: statusLines,
   },
   recentExperiments: recentExperimentHeadings(root),
-  handoff,
   activeLimits: limits?.text ?? null,
   policy: report,
 };
@@ -108,8 +106,6 @@ const lines = [
       (group) => `- untracked ${group.path}: ${group.count}`,
     )
     : ["- clean"]),
-  "",
-  handoff,
   "",
   limits?.text ?? "## 没做完的 / 已知限制\n\nMISSING",
   "",

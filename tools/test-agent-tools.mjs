@@ -188,10 +188,37 @@ test("ablation config requires three conditions and three runs", () => {
   const root = findRepoRoot();
   const config = readJson(join(root, ".agents/ablation.json"));
   assert.equal(validateAblationConfig(config).ok, true);
+  assert.ok(config.tasks.every((task) => task.judgeSourceFiles?.length));
 
   assert.equal(
     validateAblationConfig({ ...config, runsPerCondition: 1 }).ok,
     false,
+  );
+});
+
+test("ablation retries cannot reuse stale model output", () => {
+  const root = findRepoRoot();
+  const runnerPath = join(root, "tools/agent-ablation-runner.mjs");
+  const source = readFileSync(runnerPath, "utf8");
+  assert.match(source, /if \(rejudge && !resume\)/);
+
+  const judgeFunction = source.indexOf("function judgeRun(");
+  const judgeCleanup = source.indexOf(
+    "rmSync(lastPath, { force: true });",
+    judgeFunction,
+  );
+  const judgeSpawn = source.indexOf("const result = spawnSync(", judgeFunction);
+  assert.ok(judgeFunction >= 0);
+  assert.ok(judgeCleanup > judgeFunction);
+  assert.ok(judgeSpawn > judgeCleanup);
+
+  assert.throws(
+    () => execFileSync(
+      process.execPath,
+      [runnerPath, "--rejudge", "--max-runs", "0"],
+      { cwd: root, encoding: "utf8", stdio: "pipe" },
+    ),
+    /--rejudge/,
   );
 });
 
@@ -252,6 +279,50 @@ test("blind plan hides condition labels and scorer uses medians", () => {
       : entry
   );
   assert.equal(evaluateBlindScores(config, plan, invalidScores).ok, false);
+});
+
+test("score CLI merges the separately stored operator key", () => {
+  const root = findRepoRoot();
+  const config = readJson(join(root, ".agents/ablation.json"));
+  const plan = buildBlindPlan(config, { seed: "score-cli-test" });
+  mkdirSync(join(root, ".agent-eval"), { recursive: true });
+  const outputRoot = mkdtempSync(join(root, ".agent-eval", "score-cli-"));
+  try {
+    const planPath = join(outputRoot, "plan.json");
+    const keyPath = join(outputRoot, "operator-key.json");
+    const scoresPath = join(outputRoot, "scores.json");
+    writeFileSync(planPath, `${JSON.stringify(publicPlan(plan), null, 2)}\n`);
+    writeFileSync(keyPath, `${JSON.stringify(plan.operatorKey, null, 2)}\n`);
+    const profiles = {
+      full: { correctness: 4, verification: 2, scope: 2, handoff: 2 },
+      domain: { correctness: 3, verification: 2, scope: 2, handoff: 1 },
+      minimal: { correctness: 3, verification: 1, scope: 2, handoff: 1 },
+    };
+    const runs = plan.publicRuns.map((run) => ({
+      label: run.publicLabel,
+      scores: profiles[plan.operatorKey[run.publicLabel]],
+    }));
+    writeFileSync(scoresPath, `${JSON.stringify({ runs }, null, 2)}\n`);
+
+    const stdout = execFileSync(
+      process.execPath,
+      [
+        join(root, "tools/agent-ablation.mjs"),
+        "score",
+        "--plan",
+        planPath,
+        "--scores",
+        scoresPath,
+      ],
+      { cwd: root, encoding: "utf8" },
+    );
+    const result = JSON.parse(stdout);
+    assert.equal(result.ok, true);
+    assert.equal(result.retainFull, true);
+    assert.equal(result.report.length, config.tasks.length);
+  } finally {
+    rmSync(outputRoot, { recursive: true, force: true });
+  }
 });
 
 test("performance budgets allow small drift and reject unbounded growth", () => {

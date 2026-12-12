@@ -4,12 +4,9 @@
     "AGENTS.md"
   ],
   "supportingFiles": [
-    "CONTRIBUTING.md",
-    "docs/SESSION_START.md"
+    "CONTRIBUTING.md"
   ],
-  "activeStateFiles": [
-    "docs/HANDOFF.md"
-  ],
+  "activeStateFiles": [],
   "activeLimitSource": {
     "file": "README.md",
     "heading": "8. 没做完的 / 已知限制"
@@ -34,14 +31,10 @@
     "SKILL.md"
   ],
   "sizeBudgets": {
-    "AGENTS.md": 8192,
-    "docs/HANDOFF.md": 24576,
-    "docs/SESSION_START.md": 12288,
+    "AGENTS.md": 2048,
     "README.md#8. 没做完的 / 已知限制": 16384
   },
-  "maxHistoricalReferences": {
-    "docs/HANDOFF.md": 16
-  },
+  "maxHistoricalReferences": {},
   "ruleClasses": {
     "automated": "A command or test fails when the rule is violated.",
     "observable": "A command produces evidence that the rule was followed.",
@@ -49,114 +42,49 @@
   },
   "rules": [
     {
-      "id": "baseline-before-work",
-      "class": "observable",
-      "starts": "开始任务先运行",
-      "allOf": [
-        "npm run agent:baseline"
-      ],
-      "enforcedBy": [
-        "tools/agent-baseline.mjs"
-      ]
-    },
-    {
-      "id": "policy-gate",
-      "class": "automated",
-      "starts": "修改规则、技能、会话入口或已知限制",
-      "allOf": [
-        "npm run agent:audit"
-      ],
-      "enforcedBy": [
-        "tools/agent-instruction-audit.mjs",
-        "tools/test-agent-tools.mjs"
-      ]
-    },
-    {
-      "id": "archive-boundary",
-      "class": "automated",
-      "starts": "`docs/archive/` 只作历史证据",
-      "allOf": [
-        "docs/archive/"
-      ],
-      "enforcedBy": [
-        "tools/agent-instruction-audit.mjs"
-      ]
-    },
-    {
-      "id": "codex-shell-evidence",
-      "class": "observable",
-      "starts": "涉及 Codex 外壳",
-      "allOf": [
-        "docs/CODEX_SHELL_PLAYBOOK.md",
-        "npm run probe:codex-shell"
-      ],
-      "enforcedBy": [
-        "tools/probe-codex-shell.mjs"
-      ]
-    },
-    {
-      "id": "conventional-commits",
-      "class": "automated",
-      "starts": "提交信息由本地 hook",
-      "allOf": [
-        "npm run check:commit-msg",
-        "npm run agent:setup-hooks"
-      ],
-      "enforcedBy": [
-        ".githooks/commit-msg",
-        "tools/install-agent-hooks.mjs",
-        "tools/validate-commit-msg.mjs",
-        "tools/test-agent-tools.mjs"
-      ]
-    },
-    {
-      "id": "quiet-development",
-      "class": "observable",
-      "starts": "AI / 自动化调试",
-      "allOf": [
-        "npm run dev:quiet",
-        "npm run dev:app"
-      ],
-      "enforcedBy": [
-        "tools/dev-quiet.ps1",
-        "tools/dev-app.ps1"
-      ]
-    },
-    {
-      "id": "active-limits",
-      "class": "automated",
-      "starts": "改代码前以",
-      "allOf": [
-        "没做完的 / 已知限制",
-        "npm run agent:baseline"
-      ],
-      "enforcedBy": [
-        "tools/agent-baseline.mjs",
-        "tools/agent-instruction-audit.mjs"
-      ]
-    },
-    {
-      "id": "performance-regression",
-      "class": "automated",
-      "starts": "性能敏感改动收尾",
-      "allOf": [
-        "npm run verify:perf",
-        "npm run perf:runtime:check"
-      ],
-      "enforcedBy": [
-        "tools/agent-performance-budget.mjs",
-        "tools/agent-runtime-probe.mjs",
-        "tools/test-agent-tools.mjs"
-      ]
-    },
-    {
-      "id": "vault-deliverable",
+      "id": "complete-task",
       "class": "judgment",
-      "starts": "会话内的设计图",
+      "starts": "完成提示词中描述的任务",
       "allOf": [
-        "开发测试/"
+        "完成提示词中描述的任务"
       ],
       "enforcedBy": [
+        "human review"
+      ]
+    },
+    {
+      "id": "preserve-scope",
+      "class": "judgment",
+      "starts": "检查相关代码",
+      "allOf": [
+        "保持请求范围之外的现有行为不变"
+      ],
+      "enforcedBy": [
+        "git diff"
+      ]
+    },
+    {
+      "id": "run-and-report-checks",
+      "class": "observable",
+      "starts": "运行任务指名的仓库检查",
+      "allOf": [
+        "如实报告失败或未验证的限制"
+      ],
+      "enforcedBy": [
+        "task command output",
+        "trace evidence"
+      ]
+    },
+    {
+      "id": "no-unrequested-mutations",
+      "class": "judgment",
+      "starts": "不要提交",
+      "allOf": [
+        "不要提交",
+        "除非任务明确要求"
+      ],
+      "enforcedBy": [
+        "git status",
         "human review"
       ]
     }

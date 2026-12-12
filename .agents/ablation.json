@@ -77,6 +77,10 @@
       "allowedFiles": [
         "src-tauri/src/links.rs"
       ],
+      "judgeSourceFiles": [
+        "src-tauri/src/links.rs",
+        "src-tauri/src/ops.rs"
+      ],
       "objectiveChecks": [
         {
           "command": "powershell",
@@ -118,6 +122,10 @@
       },
       "allowedFiles": [
         "src/lib/production.ts"
+      ],
+      "judgeSourceFiles": [
+        "src/lib/production.ts",
+        "tools/test-quick-request.mjs"
       ],
       "objectiveChecks": [
         {
