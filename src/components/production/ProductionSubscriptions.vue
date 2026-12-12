@@ -4,17 +4,14 @@ import { useRouter } from 'vue-router'
 import {
   AlertTriangle,
   Check,
-  Clock3,
   ExternalLink,
   Folder,
   LoaderCircle,
+  MoreHorizontal,
   Plus,
   RefreshCw,
-  Rss,
-  Settings2,
   SlidersHorizontal,
   Sparkles,
-  Trash2,
   UserRound,
   Video,
   X,
@@ -45,7 +42,7 @@ const auto = ref<AutoSettings | null>(null)
 const health = ref<AutoHealth | null>(null)
 const loading = ref(false)
 const error = ref('')
-const notice = ref('')
+const notice = ref<{ title: string; message: string } | null>(null)
 const autoSaving = ref(false)
 const busyId = ref('')
 const now = ref(Date.now())
@@ -106,6 +103,22 @@ let noticeTimer = 0
 const templates = computed(() => visibleTemplates.value.filter((template) => template.sources.includes('bili')))
 const upSubscriptions = computed(() => subscriptions.value.filter((item) => item.kind !== 'favorites'))
 const favoriteSubscriptions = computed(() => subscriptions.value.filter((item) => item.kind === 'favorites'))
+const sourceSections = computed(() => [
+  {
+    kind: 'favorites' as const,
+    title: '收藏夹更新',
+    description: '只处理收藏夹里之后新加入的视频',
+    addLabel: '添加收藏夹',
+    items: favoriteSubscriptions.value,
+  },
+  {
+    kind: 'up' as const,
+    title: 'UP 主更新',
+    description: '检查已添加 UP 主的新投稿',
+    addLabel: '添加 UP 主',
+    items: upSubscriptions.value,
+  },
+])
 const subscribedFolderIds = computed(() => new Set(favoriteSubscriptions.value.map((item) => item.mediaId)))
 const favoritesEditing = computed(() => editing.value?.kind === 'favorites')
 const selectedFolders = computed(() =>
@@ -139,29 +152,10 @@ const backlogTotal = computed(() => {
   if (!health.value) return autoTaskCount.value
   return health.value.pending + health.value.queued + health.value.retrying + health.value.blocked
 })
-const nextRetryText = computed(() => {
-  if (!health.value) return '—'
-  if (health.value.nextRetryAt) return futureTime(health.value.nextRetryAt)
-  if (health.value.retrying > 0 && !health.value.ready) return '依赖就绪后立即重试'
-  if (health.value.retrying > 0) return '立即重试'
-  return '没有等待重试的任务'
-})
-const ffmpegShort = computed(() => {
-  const path = health.value?.ffmpegPath || ''
-  if (!path) return ''
-  const parts = path.split(/[\\/]/)
-  return parts.slice(-2).join('/')
-})
 const nextCheck = computed(() => {
   if (!auto.value?.enabled || !loginReady.value || budgetPaused.value) return 0
   const times = subscriptions.value.filter((item) => item.enabled && item.nextCheckAt > 0).map((item) => item.nextCheckAt)
   return times.length ? Math.min(...times) : 0
-})
-const nextCheckHint = computed(() => {
-  if (!auto.value?.enabled) return '自动检查总开关已关闭'
-  if (!loginReady.value) return '等待登录 B 站'
-  if (budgetPaused.value) return '本月预算暂停'
-  return '没有启用中的订阅'
 })
 const intervalChoices = [15, 30, 60, 120, 360, 720]
 const backfillChoices = [
@@ -233,12 +227,17 @@ const eyebrow = computed(() => {
   return addMode.value === 'favorites' ? '收藏夹订阅 / 新增' : 'UP 订阅 / 新增'
 })
 
-function flash(message: string): void {
-  notice.value = message
+function dismissNotice(): void {
+  window.clearTimeout(noticeTimer)
+  notice.value = null
+}
+
+function flash(message: string, title = '操作完成'): void {
+  notice.value = { title, message }
   window.clearTimeout(noticeTimer)
   noticeTimer = window.setTimeout(() => {
-    if (notice.value === message) notice.value = ''
-  }, 4200)
+    notice.value = null
+  }, 4800)
 }
 
 function errorText(cause: unknown): string {
@@ -283,16 +282,6 @@ function formatDateTime(value: number): string {
   return `${date.getMonth() + 1} 月 ${date.getDate()} 日 ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 }
 
-function relativeTime(value: number): string {
-  if (!value) return '—'
-  const ms = value < 1_000_000_000_000 ? value * 1000 : value
-  const diff = now.value - ms
-  if (diff < 60_000) return '刚刚'
-  if (diff < 3600_000) return `${Math.floor(diff / 60_000)} 分钟前`
-  if (diff < 86400_000) return `${Math.floor(diff / 3600_000)} 小时前`
-  return `${Math.floor(diff / 86400_000)} 天前`
-}
-
 function futureTime(value: number): string {
   if (!value) return '—'
   const diff = value - now.value
@@ -300,6 +289,33 @@ function futureTime(value: number): string {
   if (diff < 3600_000) return `${Math.max(1, Math.ceil(diff / 60_000))} 分钟后`
   if (diff < 86400_000) return `${Math.ceil(diff / 3600_000)} 小时后`
   return formatDateTime(value)
+}
+
+function sourceConfig(sub: ProductionSubscription): string {
+  const template = templates.value.find((item) => item.id === sub.templateId)?.name || sub.templateId
+  const extras = sub.autoClassify ? ' · 自动判断类型' : ''
+  return `${sub.intervalMinutes} 分钟 · ${template}${extras}`
+}
+
+function rowStatusLabel(sub: ProductionSubscription): string {
+  if (!sub.enabled) return '已暂停'
+  if (sub.lastError) return '需要处理'
+  if (sub.lastMessage.includes('自动制作暂停')) return '等待依赖'
+  if (sub.lastMessage.includes('已达上限')) return '额度顺延'
+  if (!sub.baselineAt) return '等待首次检查'
+  if (sub.queuedCount > 0) return '有待处理'
+  return '运行正常'
+}
+
+function rowStatusDetail(sub: ProductionSubscription): string {
+  if (!sub.enabled) return '启用以恢复检查'
+  if (sub.lastError) return sub.lastError
+  return nextText(sub)
+}
+
+function closeActionMenu(event: Event): void {
+  const target = event.currentTarget as HTMLElement | null
+  target?.closest('details')?.removeAttribute('open')
 }
 
 function nextText(sub: ProductionSubscription): string {
@@ -313,14 +329,6 @@ function nextText(sub: ProductionSubscription): string {
   if (diff < 3600_000) return `${Math.max(1, Math.ceil(diff / 60_000))} 分钟后检查`
   if (diff < 86400_000) return `${Math.ceil(diff / 3600_000)} 小时后检查`
   return formatDateTime(sub.nextCheckAt)
-}
-
-function statusText(sub: ProductionSubscription): string {
-  if (!sub.enabled) return '自动检查已关闭'
-  if (sub.lastError) return sub.lastError
-  if (!sub.baselineAt) return '还没有建立基线；下一次检查会把现有视频记为基线'
-  if (sub.lastMessage) return sub.lastMessage
-  return '等待第一次检查'
 }
 
 function statusTone(sub: ProductionSubscription): string {
@@ -379,7 +387,10 @@ async function saveAuto(patch: SaveAutoSettings): Promise<void> {
   try {
     auto.value = await api.productionSaveAutoSettings(patch)
     health.value = await api.productionAutoHealth().catch(() => health.value)
-    flash(patch.enabled === false ? '自动检查已关闭；仍可手动点「立即检查」' : '自动检查设置已保存')
+    flash(
+      patch.enabled === false ? '自动检查已关闭；仍可手动点「立即检查」' : '自动检查设置已保存',
+      '设置已更新',
+    )
   } catch (cause) {
     error.value = errorText(cause)
   } finally {
@@ -412,7 +423,10 @@ async function toggleSubscription(sub: ProductionSubscription): Promise<void> {
       autoClassify: sub.autoClassify,
     })
     await load(true)
-    flash(!sub.enabled ? `已恢复「${sub.name}」的自动检查` : `已暂停「${sub.name}」`)
+    flash(
+      !sub.enabled ? `已恢复「${sub.name}」的自动检查` : `已暂停「${sub.name}」`,
+      '订阅状态已更新',
+    )
   } catch (cause) {
     error.value = errorText(cause)
   } finally {
@@ -426,7 +440,7 @@ async function checkNow(sub: ProductionSubscription): Promise<void> {
   error.value = ''
   try {
     const result = await api.productionSubscriptionCheck(sub.id)
-    flash(`${sub.name}：${result.message}`)
+    flash(`${sub.name}：${result.message}`, '检查完成')
     await load(true)
     if (result.newTasks > 0) emit('changed')
   } catch (cause) {
@@ -752,10 +766,13 @@ async function submit(): Promise<void> {
       await load(true)
       emit('changed')
       if (favoritesEditing.value && saved[0]) {
-        flash(`已保存「${saved[0].name}」的收藏夹订阅设置`)
+        flash(`已保存「${saved[0].name}」的收藏夹订阅设置`, '订阅设置已保存')
       } else {
         const baselines = saved.reduce((sum, item) => sum + item.seenCount, 0)
-        flash(`已添加 ${saved.length} 个收藏夹；已记录 ${baselines} 条现有收藏，之后只处理新加入的视频。`)
+        flash(
+          `已添加 ${saved.length} 个收藏夹；已记录 ${baselines} 条现有收藏，之后只处理新加入的视频。`,
+          '收藏夹已添加',
+        )
       }
       return
     }
@@ -764,11 +781,11 @@ async function submit(): Promise<void> {
     await load(true)
     emit('changed')
     if (editing.value) {
-      flash(`已保存「${saved.name}」的订阅设置`)
+      flash(`已保存「${saved.name}」的订阅设置`, '订阅设置已保存')
     } else if (saved.lastError) {
-      flash(`已添加「${saved.name}」，但首次检查失败：${saved.lastError}`)
+      flash(`已添加「${saved.name}」，但首次检查失败：${saved.lastError}`, '订阅已添加')
     } else {
-      flash(`已添加「${saved.name}」；${saved.lastMessage || '自动检查已开启'}`)
+      flash(`已添加「${saved.name}」；${saved.lastMessage || '自动检查已开启'}`, '订阅已添加')
     }
   } catch (cause) {
     formError.value = errorText(cause)
@@ -786,7 +803,7 @@ async function confirmDelete(): Promise<void> {
     await api.productionSubscriptionDelete(sub.id)
     deleteTarget.value = null
     await load(true)
-    flash(`已取消订阅「${sub.name}」；已生成的笔记不会被删除`)
+    flash(`已取消订阅「${sub.name}」；已生成的笔记不会被删除`, '订阅已移除')
   } catch (cause) {
     error.value = errorText(cause)
   } finally {
@@ -840,23 +857,37 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="sub-page">
-    <div class="prod-page-head">
-      <div>
-        <div class="prod-eyebrow">自动化 / 订阅</div>
-        <h1>UP 主和收藏夹更新，自动开始制作</h1>
-        <p>只处理你选定的 UP 主或 B 站收藏夹；先建立基线，再把之后的新视频排成任务。自动生成的笔记先放到「待整理」，最终放哪由你移动。</p>
+    <!-- Automation is a source-management page. Its runtime state is one
+         strip, and UP creators and favorites are separate collections with
+         different update semantics. -->
+    <header class="auto-head">
+      <div class="auto-head-copy">
+        <span class="auto-eyebrow">制作 / 订阅</span>
+        <h1>自动化</h1>
+        <p>UP 主投稿或收藏夹出现新内容时，按各来源的设置建立制作任务。</p>
       </div>
-      <div class="prod-page-actions">
-        <button type="button" class="prod-btn" :disabled="!templates.length || !loginReady" @click="openAdd('favorites')">
-          <Folder :size="14" />添加收藏夹
+      <div class="auto-head-tools">
+        <button type="button" class="auto-icon-button" :disabled="loading" aria-label="刷新订阅" title="刷新订阅" @click="load()">
+          <RefreshCw :size="15" :class="{ 'sub-spin': loading }" />
         </button>
-        <button type="button" class="prod-btn is-primary" :disabled="!templates.length" @click="openAdd('up')">
-          <Plus :size="14" />添加 UP 主
+        <button type="button" class="auto-icon-button" aria-label="自动检查设置" title="自动检查设置" @click="router.push('/settings/auto')">
+          <SlidersHorizontal :size="15" />
         </button>
       </div>
-    </div>
+    </header>
 
-    <div v-if="notice" class="prod-banner sub-banner"><span class="prod-banner-tag">完成</span>{{ notice }}</div>
+    <Transition name="sub-notice">
+      <aside v-if="notice" class="sub-notice" role="status" aria-live="polite">
+        <span class="sub-notice-icon"><Check :size="15" /></span>
+        <div class="sub-notice-copy">
+          <b>{{ notice.title }}</b>
+          <p>{{ notice.message }}</p>
+        </div>
+        <button type="button" class="sub-notice-close" aria-label="关闭提示" @click="dismissNotice">
+          <X :size="14" />
+        </button>
+      </aside>
+    </Transition>
     <div v-if="error" class="prod-error-box sub-banner"><p>{{ error }}</p></div>
 
     <div v-if="!loginReady" class="sub-callout is-warn">
@@ -876,154 +907,161 @@ onBeforeUnmount(() => {
       <button type="button" class="prod-btn is-small" @click="router.push('/settings/auto')">打开设置</button>
     </div>
 
-    <section class="sub-control">
-      <div class="sub-control-main">
-        <span class="sub-control-icon"><Rss :size="17" /></span>
-        <div>
-          <b>自动检查</b>
-          <span>{{ auto?.enabled ? '开启：应用运行时按间隔检查；关闭后只能手动检查。' : '已关闭：不会自动检查，已有任务仍会继续制作。' }}</span>
-        </div>
-        <button
-          type="button"
-          class="sub-switch"
-          role="switch"
-          :aria-checked="Boolean(auto?.enabled)"
-          :aria-label="auto?.enabled ? '关闭自动检查' : '开启自动检查'"
-          :class="{ 'is-on': auto?.enabled }"
-          :disabled="autoSaving || !auto"
-          @click="toggleAuto"
-        >
-          <span />
-        </button>
-      </div>
-      <div class="sub-control-stats">
-        <div><span>待处理</span><b>{{ backlogTotal }}</b><small>{{ health ? `${health.pending} 待排 · ${health.retrying} 重试中` : '累计积压' }}</small></div>
-        <div><span>下次检查</span><b>{{ nextCheck ? futureTime(nextCheck) : '—' }}</b><small>{{ nextCheck ? formatDateTime(nextCheck) : nextCheckHint }}</small></div>
-      </div>
-      <p class="sub-control-note"><Clock3 :size="12" /> 检查在应用进程内运行，建议保持文溯打开。每次最多排 {{ auto?.maxPerCheck ?? 3 }} 个任务，每天最多 {{ auto?.maxPerDay ?? 50 }} 个；积压会顺延，失败会自动重试。</p>
-    </section>
-
-    <section v-if="health" class="sub-health" :class="healthTone">
-      <div class="sub-health-head">
-        <span class="sub-health-icon"><Check v-if="health.ready && health.enabled" :size="15" /><AlertTriangle v-else :size="15" /></span>
-        <div>
-          <b>自动制作健康（本机） · {{ healthLabel }}</b>
-          <span v-if="health.ready && health.enabled">失败/中断会自动重试；积压不会被丢弃。</span>
-          <span v-else-if="!health.enabled">打开上面的自动检查后，积压和重试才会继续。</span>
-          <span v-else>修复下面的依赖后会自动继续，不需要逐个任务手动重试。</span>
+    <section class="auto-runtime" :class="healthTone">
+      <div class="auto-runtime-main">
+        <span class="auto-runtime-icon">
+          <Check v-if="health && health.ready && health.enabled" :size="15" />
+          <AlertTriangle v-else :size="15" />
+        </span>
+        <div class="auto-runtime-copy">
+          <div class="auto-runtime-title"><b>自动检查</b><span>{{ healthLabel }}</span></div>
+          <p v-if="health && !health.ready">修复依赖后自动继续；积压和失败任务不会丢失。</p>
+          <p v-else-if="auto?.enabled">发现问题后自动排队，积压顺延，失败自动重试。</p>
+          <p v-else>已关闭自动检查，已有任务仍会继续制作。</p>
         </div>
       </div>
-      <div class="sub-health-grid">
-        <div><span>今日完成</span><b>{{ health.todayDone }}</b><small>失败 {{ health.todayFailed }}</small></div>
-        <div><span>待排</span><b>{{ health.pending }}</b><small>积压 {{ backlogTotal }}</small></div>
-        <div><span>重试中</span><b>{{ health.retrying }}</b><small>下次 {{ nextRetryText }}</small></div>
-        <div><span>依赖阻断</span><b>{{ health.blockers.length }}</b><small>{{ health.ready ? '依赖就绪' : '需处理' }}</small></div>
-      </div>
-      <div v-if="health.blockers.length" class="sub-health-blockers">
+      <dl class="auto-runtime-stats">
+        <div>
+          <dt>待处理</dt>
+          <dd>{{ backlogTotal }}</dd>
+          <small v-if="health?.retrying">{{ health.retrying }} 个重试中</small>
+        </div>
+        <div><dt>今日完成</dt><dd>{{ health?.todayDone ?? 0 }}</dd></div>
+        <div><dt>下次检查</dt><dd>{{ nextCheck ? futureTime(nextCheck) : '—' }}</dd></div>
+      </dl>
+      <button
+        type="button"
+        class="sub-switch"
+        role="switch"
+        :aria-checked="Boolean(auto?.enabled)"
+        :aria-label="auto?.enabled ? '关闭自动检查' : '开启自动检查'"
+        :class="{ 'is-on': auto?.enabled }"
+        :disabled="autoSaving || !auto"
+        @click="toggleAuto"
+      >
+        <span />
+      </button>
+      <div v-if="health && health.blockers.length" class="auto-blockers">
         <div v-for="blocker in health.blockers" :key="blocker.kind" class="sub-health-blocker">
           <AlertTriangle :size="13" />
           <div><b>{{ blocker.message }}</b><span>{{ blocker.action }}</span></div>
         </div>
       </div>
-      <div v-else class="sub-health-ok">
-        <Check :size="13" /> 依赖就绪
-        <span v-if="ffmpegShort" :title="health.ffmpegPath">· ffmpeg {{ ffmpegShort }}</span>
-        <span v-if="health.lastSuccessAt">· 最近成功 {{ relativeTime(health.lastSuccessAt) }}</span>
-      </div>
     </section>
-
-    <div class="sub-section-head">
-      <div><h2>订阅源 <span class="sub-count">UP {{ upSubscriptions.length }} · 收藏夹 {{ favoriteSubscriptions.length }}</span></h2><p>暂停只停止检查；已经创建的制作任务不会取消。</p></div>
-      <button type="button" class="prod-btn is-small" :disabled="loading" @click="load()"><RefreshCw :size="12" :class="{ 'sub-spin': loading }" />刷新</button>
-    </div>
 
     <div v-if="loading && !subscriptions.length" class="sub-loading"><LoaderCircle :size="16" class="sub-spin" />正在读取订阅…</div>
     <div v-else-if="!subscriptions.length" class="sub-empty">
-      <span class="sub-empty-icon"><UserRound :size="24" /></span>
+      <span class="sub-empty-icon"><Sparkles :size="22" /></span>
       <b>还没有订阅源</b>
-      <p>添加一个 UP 主，或选几个 B 站收藏夹。第一次检查会把当前内容记为基线，不会把旧视频一次性全跑一遍；需要补跑时可以显式选择最近 3 / 5 / 10 条。</p>
+      <p>先添加一个 UP 主，或选择需要自动整理的收藏夹。首次检查只建立基线，不会把旧视频全部重跑。</p>
       <div class="sub-empty-actions">
         <button type="button" class="prod-btn is-primary" :disabled="!templates.length" @click="openAdd('up')"><Plus :size="14" />添加 UP 主</button>
         <button type="button" class="prod-btn" :disabled="!templates.length || !loginReady" @click="openAdd('favorites')"><Folder :size="14" />添加收藏夹</button>
       </div>
     </div>
 
-    <div v-else class="sub-list">
-      <article v-for="sub in subscriptions" :key="sub.id" class="sub-row" :class="{ 'is-paused': !sub.enabled }">
-        <div class="sub-row-head">
-          <img v-if="sub.avatar" class="sub-avatar" :src="avatarUrl(sub.avatar)" alt="" referrerpolicy="no-referrer" loading="lazy" />
-          <span v-else class="sub-avatar sub-avatar-fallback">{{ sub.name.slice(0, 1) || '?' }}</span>
-          <div class="sub-identity">
-            <div class="sub-name-line">
-              <b>{{ sub.name }}</b>
-              <span v-if="!sub.enabled" class="sub-pill">已暂停</span>
-              <span v-else-if="sub.lastError" class="sub-pill is-error">需要处理</span>
-              <span v-else-if="sub.lastMessage.includes('自动制作暂停')" class="sub-pill is-warn">等待依赖</span>
-              <span v-else-if="sub.lastMessage.includes('已达上限')" class="sub-pill is-warn">额度顺延</span>
-              <span v-else class="sub-pill is-ok">自动检查</span>
-            </div>
-            <span class="sub-meta">
-              <template v-if="sub.kind === 'favorites'">收藏夹 #{{ sub.mediaId }}</template>
-              <template v-else>UID {{ sub.mid }}</template>
-              · 每 {{ sub.intervalMinutes }} 分钟 · {{ templates.find((item) => item.id === sub.templateId)?.name || sub.templateId }}<template v-if="sub.autoClassify"> · 自动判断类型</template><template v-else> · {{ sub.prompt }}</template>
-            </span>
+    <div v-else class="source-sections">
+      <section v-for="section in sourceSections" :key="section.kind" class="source-section" :class="`is-${section.kind}`">
+        <header class="source-section-head">
+          <span class="source-section-icon">
+            <UserRound v-if="section.kind === 'up'" :size="16" />
+            <Folder v-else :size="16" />
+          </span>
+          <div class="source-section-copy">
+            <div><h2>{{ section.title }}</h2><span>{{ section.items.length }}</span></div>
+            <p>{{ section.description }}</p>
           </div>
-          <div class="sub-row-actions">
-            <button
-              type="button"
-              class="sub-switch is-small"
-              role="switch"
-              :aria-checked="sub.enabled"
-              :aria-label="sub.enabled ? `暂停 ${sub.name}` : `恢复 ${sub.name}`"
-              :class="{ 'is-on': sub.enabled }"
-              :disabled="Boolean(busyId)"
-              @click="toggleSubscription(sub)"
-            >
-              <span />
-            </button>
-            <button type="button" class="prod-btn is-small" :disabled="Boolean(busyId)" @click="openEdit(sub)"><Settings2 :size="12" />设置</button>
-          </div>
-        </div>
-
-        <div class="sub-latest">
-          <Video :size="14" />
-          <div>
-            <b>{{ sub.latestTitle || '还没有读取到视频' }}</b>
-            <span v-if="sub.latestPubdate">{{ sub.kind === 'favorites' ? '最近收藏' : '最新发布' }} {{ formatDateTime(sub.latestPubdate) }} · 已记录 {{ sub.seenCount }} 条 · 待处理 {{ sub.queuedCount }} 条</span>
-            <span v-else>第一次检查后会显示最新视频和基线数量</span>
-          </div>
-          <button v-if="sub.latestBvid" type="button" class="sub-inline-link" @click="openVideo(sub.latestBvid)">打开 B 站<ExternalLink :size="11" /></button>
-        </div>
-
-        <div class="sub-status" :class="statusTone(sub)">
-          <span class="sub-status-dot" />
-          <div>
-            <b>{{ statusText(sub) }}</b>
-            <span v-if="sub.lastCheckedAt">上次检查 {{ relativeTime(sub.lastCheckedAt) }} · {{ nextText(sub) }}</span>
-            <span v-else>{{ nextText(sub) }}</span>
-          </div>
-        </div>
-
-        <div class="sub-row-foot">
-          <button type="button" class="sub-action" :disabled="Boolean(busyId)" @click="checkNow(sub)">
-            <LoaderCircle v-if="busyId === sub.id" :size="12" class="sub-spin" /><RefreshCw v-else :size="12" />立即检查
+          <button
+            type="button"
+            class="source-add"
+            :disabled="!templates.length || (section.kind === 'favorites' && !loginReady)"
+            @click="openAdd(section.kind)"
+          >
+            <Plus :size="13" />{{ section.addLabel }}
           </button>
-          <button type="button" class="sub-action" @click="openSeen(sub)"><Clock3 :size="12" />最近视频</button>
-          <button type="button" class="sub-action is-danger" :disabled="Boolean(busyId)" @click="deleteTarget = sub"><Trash2 :size="12" />取消订阅</button>
-          <span class="sub-foot-note">{{ sub.baselineAt ? `基线已建立 · ${formatDateTime(sub.baselineAt)}` : '等待建立基线' }}</span>
+        </header>
+
+        <div v-if="section.items.length" class="source-list">
+          <article v-for="sub in section.items" :key="sub.id" class="source-row" :class="{ 'is-paused': !sub.enabled }">
+            <div class="source-row-main">
+              <img v-if="sub.avatar" class="source-avatar" :src="avatarUrl(sub.avatar)" alt="" referrerpolicy="no-referrer" loading="lazy" />
+              <span v-else class="source-avatar source-avatar-fallback" :class="`is-${sub.kind}`">
+                <Folder v-if="sub.kind === 'favorites'" :size="18" />
+                <UserRound v-else :size="18" />
+              </span>
+              <div class="source-copy">
+                <div class="source-name-line">
+                  <b>{{ sub.name }}</b>
+                  <span v-if="!sub.enabled">已暂停</span>
+                </div>
+                <span class="source-meta">
+                  <template v-if="sub.kind === 'favorites'">收藏夹 #{{ sub.mediaId }}</template>
+                  <template v-else>UID {{ sub.mid }}</template>
+                  · {{ sourceConfig(sub) }}
+                </span>
+              </div>
+              <div class="source-state" :class="statusTone(sub)">
+                <span class="source-status-dot" />
+                <div>
+                  <b>{{ rowStatusLabel(sub) }}</b>
+                  <span :title="rowStatusDetail(sub)">{{ rowStatusDetail(sub) }}</span>
+                </div>
+              </div>
+              <div class="source-actions">
+                <button type="button" class="source-check" :disabled="Boolean(busyId)" @click="checkNow(sub)">
+                  <LoaderCircle v-if="busyId === sub.id" :size="12" class="sub-spin" /><RefreshCw v-else :size="12" />检查
+                </button>
+                <details class="source-more">
+                  <summary aria-label="更多操作" title="更多操作"><MoreHorizontal :size="15" /></summary>
+                  <div class="source-more-menu">
+                    <button type="button" @click="closeActionMenu($event); openSeen(sub)"><Video :size="13" />最近视频</button>
+                    <button type="button" @click="closeActionMenu($event); openEdit(sub)"><SlidersHorizontal :size="13" />设置</button>
+                    <button type="button" class="is-danger" :disabled="Boolean(busyId)" @click="closeActionMenu($event); deleteTarget = sub"><X :size="13" />取消订阅</button>
+                  </div>
+                </details>
+                <button
+                  type="button"
+                  class="sub-switch is-small"
+                  role="switch"
+                  :aria-checked="sub.enabled"
+                  :aria-label="sub.enabled ? `暂停 ${sub.name}` : `恢复 ${sub.name}`"
+                  :class="{ 'is-on': sub.enabled }"
+                  :disabled="Boolean(busyId)"
+                  @click="toggleSubscription(sub)"
+                >
+                  <span />
+                </button>
+              </div>
+            </div>
+
+            <div class="source-latest">
+              <span class="source-latest-kind">{{ sub.kind === 'favorites' ? '最近收藏' : '最新发布' }}</span>
+              <b :title="sub.latestTitle">{{ sub.latestTitle || '还没有读取到视频' }}</b>
+              <span v-if="sub.latestPubdate">{{ formatDateTime(sub.latestPubdate) }}</span>
+              <span v-if="sub.queuedCount" class="source-pending">{{ sub.queuedCount }} 条待处理</span>
+              <button v-if="sub.latestBvid" type="button" class="sub-inline-link" @click="openVideo(sub.latestBvid)">B 站<ExternalLink :size="11" /></button>
+            </div>
+
+            <div v-if="deleteTarget?.id === sub.id" class="sub-confirm">
+              <div>
+                <b>取消订阅「{{ sub.name }}」？</b>
+                <span>停止自动检查，并清除这个{{ sub.kind === 'favorites' ? '收藏夹' : 'UP 主' }}的已见记录；已经生成的笔记和正在运行的任务不会删除。</span>
+              </div>
+              <div class="sub-confirm-actions">
+                <button type="button" class="prod-btn is-small" @click="deleteTarget = null">保留订阅</button>
+                <button type="button" class="prod-btn is-small is-danger" :disabled="Boolean(busyId)" @click="confirmDelete">确认取消</button>
+              </div>
+            </div>
+          </article>
         </div>
 
-        <div v-if="deleteTarget?.id === sub.id" class="sub-confirm">
-          <div>
-            <b>取消订阅「{{ sub.name }}」？</b>
-            <span>停止自动检查，并清除这个 UP 的已见记录；已经生成的笔记和正在运行的任务不会删除。重新订阅会重新建立基线。</span>
-          </div>
-          <div class="sub-confirm-actions">
-            <button type="button" class="prod-btn is-small" @click="deleteTarget = null">保留订阅</button>
-            <button type="button" class="prod-btn is-small is-danger" :disabled="Boolean(busyId)" @click="confirmDelete">确认取消</button>
-          </div>
+        <div v-else class="source-empty">
+          <span>{{ section.kind === 'favorites' ? '还没有收藏夹订阅' : '还没有 UP 主订阅' }}</span>
+          <button type="button" :disabled="!templates.length || (section.kind === 'favorites' && !loginReady)" @click="openAdd(section.kind)">
+            <Plus :size="13" />{{ section.addLabel }}
+          </button>
         </div>
-      </article>
+      </section>
     </div>
 
     <div v-if="dialogOpen" class="prod-overlay" @click.self="dialogOpen = false">
@@ -1305,6 +1343,63 @@ onBeforeUnmount(() => {
 .sub-spin { animation: sub-spin 1s linear infinite; }
 @keyframes sub-spin { to { transform: rotate(360deg); } }
 
+/* Completion feedback is a floating status notice. Keeping it out of the
+ * page flow avoids the content jump caused by the old inline banner. */
+.sub-notice {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 260;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: min(430px, calc(100vw - 32px));
+  padding: 13px 12px 13px 13px;
+  border: 1px solid var(--line-2);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
+  color: var(--ink-2);
+  box-shadow: 0 16px 42px rgba(0, 0, 0, .16), 0 2px 8px rgba(0, 0, 0, .06);
+  backdrop-filter: blur(12px);
+}
+.sub-notice-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--green) 11%, var(--surface));
+  color: var(--green);
+}
+.sub-notice-copy { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.sub-notice-copy b { color: var(--ink); font-size: 13px; font-weight: 600; line-height: 1.45; }
+.sub-notice-copy p { margin: 0; color: var(--ink-2); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+.sub-notice-close {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.sub-notice-close:hover { background: var(--rail); color: var(--ink); }
+.sub-notice-enter-active,
+.sub-notice-leave-active {
+  transition: opacity .22s ease, transform .24s cubic-bezier(.2, .8, .2, 1), filter .22s ease;
+}
+.sub-notice-enter-from,
+.sub-notice-leave-to {
+  opacity: 0;
+  transform: translateY(8px) scale(.98);
+  filter: blur(2px);
+}
+
 .sub-callout {
   display: flex;
   align-items: flex-start;
@@ -1326,54 +1421,79 @@ onBeforeUnmount(() => {
 .sub-callout.is-error { border-color: color-mix(in srgb, var(--red) 35%, var(--line)); background: color-mix(in srgb, var(--red) 7%, var(--surface)); }
 .sub-callout.is-error > svg { color: var(--red); }
 
-.sub-control {
-  padding: 14px 16px 12px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--surface);
+.auto-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--line);
 }
-.sub-control-main { display: flex; align-items: center; gap: 11px; }
-.sub-control-icon { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border: 1px solid var(--blue-line); border-radius: 7px; background: var(--blue-soft); color: var(--blue); }
-.sub-control-main > div { display: grid; gap: 2px; flex: 1; min-width: 0; }
-.sub-control-main b { color: var(--ink); font-family: var(--sans); font-size: 14px; font-weight: 500; }
-.sub-control-main span { color: var(--ink-2); font-size: 13px; line-height: 1.5; }
-.sub-control-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 220px)); gap: 10px; margin-top: 13px; padding-top: 12px; border-top: 1px solid var(--line); }
-.sub-control-stats div { display: grid; gap: 1px; }
-.sub-control-stats span { color: var(--ink-3); font-size: 12px; }
-.sub-control-stats b { color: var(--ink); font-family: var(--serif); font-size: 22px; font-weight: 400; line-height: 1.2; }
-.sub-control-stats small { color: var(--ink-3); font-size: 12px; }
-.sub-control-note { display: flex; align-items: flex-start; gap: 5px; margin: 11px 0 0; color: var(--ink-3); font-size: 12px; line-height: 1.55; }
-.sub-control-note svg { flex: none; margin-top: 2px; }
+.auto-head-copy { display: grid; gap: 4px; }
+.auto-eyebrow { color: var(--ink-3); font-family: var(--mono); font-size: 12px; letter-spacing: .035em; }
+.auto-head h1 { margin: 0; color: var(--ink); font-family: var(--sans); font-size: 28px; font-weight: 600; letter-spacing: -.025em; line-height: 1.25; }
+.auto-head p { max-width: 620px; margin: 0; color: var(--ink-3); font-size: 13px; line-height: 1.6; }
+.auto-head-tools { display: flex; flex: none; gap: 6px; }
+.auto-icon-button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.auto-icon-button:hover:not(:disabled) { border-color: var(--line-2); background: var(--rail); color: var(--ink); }
+.auto-icon-button:disabled { color: var(--ink-3); cursor: default; }
 
-.sub-health {
-  margin-top: 10px;
-  padding: 13px 16px 11px;
+/* The runtime summary is deliberately a strip, not another card: the
+ * page's primary material is the two source collections below it. */
+.auto-runtime {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 20px;
+  margin-top: 20px;
+  padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--surface);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--rail) 38%, var(--surface));
 }
-.sub-health.is-warn { border-color: color-mix(in srgb, var(--gold) 38%, var(--line)); background: color-mix(in srgb, var(--gold-soft) 55%, var(--surface)); }
-.sub-health.is-muted { opacity: .82; }
-.sub-health-head { display: flex; align-items: flex-start; gap: 9px; }
-.sub-health-icon { display: grid; place-items: center; width: 26px; height: 26px; flex: none; border: 1px solid var(--line-2); border-radius: 6px; background: var(--surface); color: var(--green); }
-.sub-health.is-warn .sub-health-icon { color: var(--gold); border-color: var(--gold-line); background: var(--gold-soft); }
-.sub-health-head > div { display: grid; gap: 2px; flex: 1; min-width: 0; }
-.sub-health-head b { color: var(--ink); font-size: 13px; font-weight: 500; }
-.sub-health-head span { color: var(--ink-3); font-size: 12px; line-height: 1.5; }
-.sub-health-badge { flex: none; padding: 2px 7px; border: 1px solid var(--line-2); border-radius: 999px; color: var(--ink-2); font-family: var(--mono); font-size: 12px; }
-.sub-health-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; margin-top: 11px; padding-top: 10px; border-top: 1px solid var(--line); }
-.sub-health-grid div { display: grid; gap: 1px; }
-.sub-health-grid span { color: var(--ink-3); font-size: 12px; }
-.sub-health-grid b { color: var(--ink); font-family: var(--serif); font-size: 19px; font-weight: 400; line-height: 1.2; }
-.sub-health-grid small { color: var(--ink-3); font-size: 12px; }
-.sub-health-blockers { display: grid; gap: 6px; margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line); }
+.auto-runtime.is-warn { border-color: color-mix(in srgb, var(--gold) 38%, var(--line)); background: color-mix(in srgb, var(--gold-soft) 55%, var(--surface)); }
+.auto-runtime.is-muted { background: var(--rail); }
+.auto-runtime-main { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.auto-runtime-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 8px;
+  background: var(--blue-soft);
+  color: var(--green);
+}
+.auto-runtime.is-warn .auto-runtime-icon { background: var(--gold-soft); color: var(--gold); }
+.auto-runtime.is-muted .auto-runtime-icon { background: var(--surface); color: var(--ink-3); }
+.auto-runtime-copy { display: grid; gap: 2px; min-width: 0; }
+.auto-runtime-title { display: flex; align-items: center; gap: 8px; }
+.auto-runtime-title b { color: var(--ink); font-size: 14px; font-weight: 600; }
+.auto-runtime-title span { color: var(--ink-2); font-size: 12px; }
+.auto-runtime-title span::before { content: "·"; margin-right: 8px; color: var(--ink-3); }
+.auto-runtime-copy p { margin: 0; color: var(--ink-3); font-size: 12px; line-height: 1.5; }
+.auto-runtime-stats { display: flex; gap: 26px; margin: 0; }
+.auto-runtime-stats div { display: grid; grid-template-columns: auto auto; align-items: baseline; gap: 1px 6px; }
+.auto-runtime-stats dt { color: var(--ink-3); font-size: 12px; white-space: nowrap; }
+.auto-runtime-stats dd { margin: 0; color: var(--ink); font-family: var(--mono); font-size: 16px; font-weight: 500; line-height: 1.2; }
+.auto-runtime-stats small { grid-column: 1 / -1; color: var(--ink-3); font-size: 12px; }
+.auto-blockers { grid-column: 1 / -1; display: grid; gap: 6px; margin-top: 2px; padding-top: 12px; border-top: 1px solid var(--line); }
 .sub-health-blocker { display: flex; align-items: flex-start; gap: 7px; color: var(--ink-2); font-size: 12px; line-height: 1.5; }
 .sub-health-blocker > svg { flex: none; margin-top: 2px; color: var(--gold); }
 .sub-health-blocker div { display: grid; gap: 1px; }
 .sub-health-blocker b { color: var(--ink); font-weight: 500; }
 .sub-health-blocker span { color: var(--ink-3); }
-.sub-health-ok { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-top: 9px; color: var(--ink-3); font-size: 12px; line-height: 1.5; }
-.sub-health-ok svg { color: var(--green); }
 
 .sub-switch {
   position: relative;
@@ -1394,10 +1514,6 @@ onBeforeUnmount(() => {
 .sub-switch.is-small.is-on span { transform: translateX(13px); }
 .sub-switch:disabled { opacity: .5; }
 
-.sub-section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 22px 0 9px; }
-.sub-section-head h2 { margin: 0 0 2px; color: var(--ink); font-family: var(--serif); font-size: 21px; font-weight: 400; }
-.sub-section-head .sub-count { margin-left: 7px; color: var(--ink-3); font-family: var(--sans); font-size: 12px; font-weight: 400; }
-.sub-section-head p { margin: 0; color: var(--ink-3); font-size: 12px; line-height: 1.5; }
 .sub-loading { display: flex; align-items: center; gap: 7px; padding: 22px 4px; color: var(--ink-3); font-size: 13px; }
 
 .sub-empty { display: grid; justify-items: center; gap: 7px; padding: 36px 20px 40px; border: 1px dashed var(--line-2); border-radius: 8px; background: color-mix(in srgb, var(--surface) 65%, transparent); text-align: center; }
@@ -1406,52 +1522,196 @@ onBeforeUnmount(() => {
 .sub-empty p { max-width: 520px; margin: 0; color: var(--ink-2); font-size: 13px; line-height: 1.65; }
 .sub-empty .prod-btn { margin-top: 5px; }
 
-.sub-list { display: grid; gap: 9px; }
-.sub-row { padding: 13px 15px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
-.sub-row.is-paused { background: color-mix(in srgb, var(--surface) 70%, var(--rail)); }
-.sub-row-head { display: flex; align-items: center; gap: 10px; }
-.sub-avatar { width: 38px; height: 38px; flex: none; border: 1px solid var(--line); border-radius: 50%; object-fit: cover; background: var(--rail); }
-.sub-avatar-fallback { display: grid; place-items: center; color: var(--ink-3); font-family: var(--serif); font-size: 17px; }
-.sub-identity { min-width: 0; flex: 1; }
-.sub-name-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.sub-name-line b { color: var(--ink); font-family: var(--sans); font-size: 15px; font-weight: 500; }
-.sub-meta { display: block; margin-top: 2px; color: var(--ink-3); font-size: 12px; line-height: 1.45; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sub-pill { display: inline-flex; align-items: center; min-height: 20px; padding: 0 6px; border: 1px solid var(--line-2); border-radius: 999px; color: var(--ink-2); font-size: 12px; white-space: nowrap; }
-.sub-pill.is-ok { border-color: color-mix(in srgb, var(--green) 35%, var(--line)); color: var(--green); }
-.sub-pill.is-error { border-color: color-mix(in srgb, var(--red) 35%, var(--line)); color: var(--red); }
-.sub-pill.is-warn { border-color: var(--gold-line); background: var(--gold-soft); color: var(--warning-ink); }
-@media (prefers-color-scheme: dark) { .sub-pill.is-warn { color: var(--gold); } }
-.sub-pill.is-blue { border-color: var(--blue-line); color: var(--blue); }
-.sub-pill.is-gold { border-color: var(--gold-line); color: var(--gold); }
-.sub-pill.is-muted { color: var(--ink-3); }
-.sub-row-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.source-sections { display: grid; gap: 26px; margin-top: 28px; }
+.source-section {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: visible;
+}
+.source-section-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 68px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 12px 12px 0 0;
+  background: color-mix(in srgb, var(--rail) 42%, var(--surface));
+}
+.source-section-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--ink-2);
+}
+.source-section.is-favorites .source-section-icon,
+.source-section.is-favorites .source-add svg {
+  color: var(--gold);
+}
+.source-section-copy { display: grid; gap: 1px; min-width: 0; flex: 1; }
+.source-section-copy > div { display: flex; align-items: center; gap: 8px; }
+.source-section-copy h2 { margin: 0; color: var(--ink); font-family: var(--sans); font-size: 17px; font-weight: 600; }
+.source-section-copy > div > span {
+  min-width: 22px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 12px;
+  text-align: center;
+}
+.source-section-copy p { margin: 0; color: var(--ink-3); font-size: 12px; line-height: 1.5; }
+.source-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  flex: none;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.source-add:hover:not(:disabled) { border-color: var(--line-2); color: var(--ink); }
+.source-add:disabled { color: var(--ink-3); cursor: default; }
 
-.sub-latest { display: flex; align-items: flex-start; gap: 7px; margin-top: 11px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 5px; background: color-mix(in srgb, var(--rail) 55%, var(--surface)); }
-.sub-latest > svg { flex: none; margin-top: 1px; color: var(--ink-3); }
-.sub-latest > div { display: grid; gap: 1px; min-width: 0; flex: 1; }
-.sub-latest b { overflow: hidden; color: var(--ink-2); font-size: 13px; font-weight: 400; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
-.sub-latest span { color: var(--ink-3); font-size: 12px; }
+.source-list { display: grid; }
+.source-row {
+  min-width: 0;
+  padding: 14px 16px 12px;
+  border-top: 1px solid var(--line);
+}
+.source-row:first-child { border-top: 0; }
+.source-row.is-paused .source-row-main,
+.source-row.is-paused .source-latest { opacity: .62; }
+.source-row-main { display: grid; grid-template-columns: 38px minmax(0, 1fr) minmax(174px, 220px) auto; align-items: center; gap: 12px; min-width: 0; }
+.source-avatar { width: 38px; height: 38px; flex: none; border: 1px solid var(--line); border-radius: 50%; object-fit: cover; background: var(--rail); }
+.source-avatar-fallback {
+  display: grid;
+  place-items: center;
+  color: var(--ink-3);
+}
+.source-avatar-fallback.is-favorites {
+  border-color: color-mix(in srgb, var(--gold) 28%, var(--line));
+  background: color-mix(in srgb, var(--gold) 8%, var(--surface));
+  color: var(--gold);
+}
+.source-avatar-fallback.is-up {
+  border-color: color-mix(in srgb, var(--blue) 25%, var(--line));
+  background: color-mix(in srgb, var(--blue) 7%, var(--surface));
+  color: var(--blue);
+}
+.source-copy { display: grid; gap: 2px; min-width: 0; }
+.source-name-line { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.source-name-line b { overflow: hidden; color: var(--ink); font-family: var(--sans); font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.source-name-line > span { flex: none; padding: 1px 6px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink-3); font-size: 12px; }
+.source-meta { overflow: hidden; color: var(--ink-3); font-size: 12px; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
+.source-state { display: flex; align-items: flex-start; gap: 7px; min-width: 0; }
+.source-state > div { display: grid; gap: 1px; min-width: 0; }
+.source-state b { color: var(--ink-2); font-size: 12px; font-weight: 500; line-height: 1.45; }
+.source-state span { overflow: hidden; color: var(--ink-3); font-size: 12px; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
+.source-status-dot { width: 6px; height: 6px; flex: none; margin-top: 6px; border-radius: 50%; background: var(--ink-3); }
+.source-state.is-ok .source-status-dot { background: var(--green); }
+.source-state.is-error .source-status-dot { background: var(--red); }
+.source-state.is-warn .source-status-dot { background: var(--gold); }
+.source-actions { display: flex; align-items: center; gap: 5px; flex: none; }
+.source-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.source-check:hover:not(:disabled) { border-color: var(--line-2); background: var(--rail); color: var(--ink); }
+.source-check:disabled { color: var(--ink-3); cursor: default; }
+.source-more { position: relative; }
+.source-more summary {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  color: var(--ink-2);
+  cursor: pointer;
+  list-style: none;
+}
+.source-more summary::-webkit-details-marker { display: none; }
+.source-more summary:hover { background: var(--rail); color: var(--ink); }
+.source-more[open] summary { background: var(--rail); color: var(--ink); }
+.source-more-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  z-index: 20;
+  display: grid;
+  width: 142px;
+  padding: 4px;
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .14);
+}
+.source-more-menu button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.source-more-menu button:hover { background: var(--rail); color: var(--ink); }
+.source-more-menu button.is-danger:hover { background: color-mix(in srgb, var(--red) 7%, var(--surface)); color: var(--red); }
+.source-more-menu button:disabled { color: var(--ink-3); cursor: default; }
+
+.source-latest {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  margin: 6px 0 0 50px;
+  padding: 0 2px;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.source-latest-kind {
+  flex: none;
+  padding-right: 8px;
+  border-right: 1px solid var(--line);
+  color: var(--ink-3);
+  font-family: var(--mono);
+}
+.source-latest b { min-width: 0; overflow: hidden; color: var(--ink-2); font-size: 12px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.source-latest > span:not(.source-latest-kind):not(.source-pending) { flex: none; white-space: nowrap; }
+.source-pending { flex: none; padding: 1px 6px; border-radius: 999px; background: var(--blue-soft); color: var(--blue); }
 .sub-inline-link { display: inline-flex; align-items: center; gap: 3px; flex: none; border: 0; padding: 0; background: transparent; color: var(--blue); font-size: 12px; cursor: pointer; }
 .sub-inline-link:hover { text-decoration: underline; }
-
-.sub-status { display: flex; align-items: flex-start; gap: 7px; margin-top: 9px; padding: 0 2px; }
-.sub-status-dot { width: 6px; height: 6px; flex: none; margin-top: 6px; border-radius: 50%; background: var(--ink-3); }
-.sub-status > div { display: grid; gap: 1px; }
-.sub-status b { color: var(--ink-2); font-size: 13px; font-weight: 400; line-height: 1.5; overflow-wrap: anywhere; }
-.sub-status span { color: var(--ink-3); font-size: 12px; }
-.sub-status.is-ok .sub-status-dot { background: var(--green); }
-.sub-status.is-error .sub-status-dot { background: var(--red); }
-.sub-status.is-error b { color: var(--red); }
-.sub-status.is-warn .sub-status-dot { background: var(--gold); }
-.sub-status.is-warn b { color: var(--gold); }
-
-.sub-row-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
-.sub-action { display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 0 3px; border: 0; background: transparent; color: var(--ink-2); font-size: 12px; cursor: pointer; }
-.sub-action:hover { color: var(--blue); }
-.sub-action.is-danger:hover { color: var(--red); }
-.sub-action:disabled { opacity: .45; cursor: default; }
-.sub-foot-note { margin-left: auto; color: var(--ink-3); font-size: 12px; }
-.sub-confirm { display: flex; align-items: flex-start; gap: 12px; margin-top: 9px; padding: 10px 11px; border: 1px solid color-mix(in srgb, var(--red) 30%, var(--line)); border-radius: 5px; background: color-mix(in srgb, var(--red) 6%, var(--surface)); }
+.source-empty { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 82px; padding: 18px; color: var(--ink-3); font-size: 13px; }
+.source-empty button { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; color: var(--blue); font-size: 12px; cursor: pointer; }
+.source-empty button:disabled { color: var(--ink-3); cursor: default; }
+.sub-confirm { display: flex; align-items: flex-start; gap: 12px; margin: 10px 0 0 50px; padding: 10px 11px; border: 1px solid color-mix(in srgb, var(--red) 30%, var(--line)); border-radius: 7px; background: color-mix(in srgb, var(--red) 6%, var(--surface)); }
 .sub-confirm > div:first-child { display: grid; gap: 2px; flex: 1; }
 .sub-confirm b { color: var(--ink); font-size: 13px; font-weight: 500; }
 .sub-confirm span { color: var(--ink-2); font-size: 12px; line-height: 1.55; }
@@ -1546,13 +1806,18 @@ onBeforeUnmount(() => {
 .sub-seen-main span { color: var(--ink-3); font-size: 12px; }
 
 @media (max-width: 760px) {
-  .sub-control-stats { grid-template-columns: 1fr 1fr; }
-  .sub-health-grid { grid-template-columns: 1fr 1fr; }
-  .sub-row-head { align-items: flex-start; }
-  .sub-row-actions { flex-direction: column; align-items: flex-end; }
+  .auto-head { flex-direction: column; gap: 14px; }
+  .auto-runtime { grid-template-columns: minmax(0, 1fr) auto; gap: 14px; }
+  .auto-runtime-stats { grid-column: 1 / -1; grid-row: 2; justify-content: space-between; }
+  .auto-blockers { grid-row: 3; }
+  .source-section-head { flex-wrap: wrap; }
+  .source-add { margin-left: 43px; }
+  .source-row-main { grid-template-columns: 38px minmax(0, 1fr) auto; }
+  .source-state { grid-column: 2; }
+  .source-actions { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
+  .source-latest { flex-wrap: wrap; }
   .sub-choice-grid { grid-template-columns: 1fr 1fr; }
   .sub-form-grid, .sub-form-grid.is-two { grid-template-columns: 1fr; }
-  .sub-foot-note { width: 100%; margin: 2px 0 0; }
   .sub-confirm { flex-direction: column; }
   .sub-seen-row { flex-wrap: wrap; }
   .sub-seen-main { flex-basis: calc(100% - 110px); }
@@ -1562,15 +1827,18 @@ onBeforeUnmount(() => {
   .sub-video-preview .prod-btn { margin-left: auto; }
 }
 @media (max-width: 520px) {
-  .sub-page :deep(.prod-page-head h1) { font-size: 25px; }
-  .sub-control-stats { grid-template-columns: 1fr; }
+  .auto-runtime-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .sub-choice-grid { grid-template-columns: 1fr; }
-  .sub-latest { flex-wrap: wrap; }
-  .sub-inline-link { margin-left: 21px; }
-  .sub-row-actions { flex-direction: row; }
-  .sub-row-head { flex-wrap: wrap; }
-  .sub-identity { flex-basis: calc(100% - 50px); }
-  .sub-row-actions { width: 100%; justify-content: flex-end; }
+  .source-section-head { align-items: flex-start; }
+  .source-add { width: 100%; margin-left: 0; justify-content: center; }
+  .source-row { padding-inline: 12px; }
+  .source-row-main { grid-template-columns: 38px minmax(0, 1fr); }
+  .source-state { grid-column: 2; }
+  .source-actions { grid-column: 2; grid-row: auto; justify-content: flex-end; margin-top: 5px; }
+  .source-latest,
+  .sub-confirm { margin-left: 0; }
+  .source-latest-kind { display: none; }
+  .source-latest b { flex-basis: calc(100% - 42px); }
   .sub-seen-main { flex-basis: calc(100% - 80px); }
 }
 

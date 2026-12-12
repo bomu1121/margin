@@ -132,8 +132,12 @@ const sidebarPreferredWidth = ref(storedNumber(
 const sidebarWidth = computed(() => Math.min(sidebarPreferredWidth.value, sidebarMaxWidth()))
 const sidebarCollapsed = ref(window.localStorage.getItem('yebian.shell.sidebar.collapsed') === '1')
 const sidebarResizing = ref(false)
+// The production workbench ships its own fixed navigation column; it must not
+// inherit the library tree's draggable width, which is tuned for file rows and
+// squeezes the workbench content column at 1440.
+const STUDIO_SIDEBAR_WIDTH = 232
 const bodyStyle = computed(() => ({
-  '--shell-sidebar-width': `${sidebarWidth.value}px`,
+  '--shell-sidebar-width': `${isStudio.value ? STUDIO_SIDEBAR_WIDTH : sidebarWidth.value}px`,
 }))
 const isNarrow = computed(() => viewportWidth.value <= 760)
 
@@ -986,6 +990,7 @@ onBeforeUnmount(() => {
       'is-route-switching': routeMotionOff,
       'is-narrow': isNarrow,
       'is-rail-open': railOpen,
+      'is-studio': isStudio,
     }"
   >
     <header
@@ -1248,7 +1253,7 @@ onBeforeUnmount(() => {
       </aside>
 
       <div
-        v-if="hasSidebar && !sidebarCollapsed"
+        v-if="hasSidebar && !sidebarCollapsed && !isStudio"
         class="shell-sidebar-resizer"
         :style="{ left: `calc(var(--shell-rail) + ${sidebarWidth}px)` }"
         role="separator"
@@ -1328,7 +1333,7 @@ onBeforeUnmount(() => {
         </div>
       </main>
 
-      <div v-if="isNarrow && hasSidebar && !sidebarCollapsed" class="shell-scrim" @click="toggleSidebar" />
+      <div v-if="isNarrow && hasSidebar && !sidebarCollapsed && !isStudio" class="shell-scrim" @click="toggleSidebar" />
     </div>
 
     <CommandPalette

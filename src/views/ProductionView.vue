@@ -13,11 +13,11 @@ import {
   ListVideo,
   LoaderCircle,
   Plus,
-  Rss,
   ScanText,
   Settings2,
   Sparkles,
   Star,
+  Video,
   X,
 } from 'lucide-vue-next'
 
@@ -29,7 +29,7 @@ import ProductionTaskDialog from '../components/production/ProductionTaskDialog.
 import ProductionWizard from '../components/production/ProductionWizard.vue'
 import TemplateCard from '../components/production/TemplateCard.vue'
 import * as api from '../lib/api'
-import { ENGINE_PRESETS, engineTemplates, legacyTemplates, promptByName } from '../lib/productionEngine'
+import { ENGINE_PRESETS, engineTemplates, legacyTemplates, pipelineFor, promptByName } from '../lib/productionEngine'
 import {
   buildQuickBiliRequest,
   extractBiliLink,
@@ -103,6 +103,46 @@ const sourceCards = [
   { kind: 'text', icon: ClipboardPaste, title: '粘贴文稿', desc: '已有转写稿、文章或会议记录，直接交给引擎。', meta: '最快 · 不消耗转写' },
 ]
 
+// Home is a start surface, not a status dashboard. Everything below feeds the
+// first fold: what the engine is doing right now, and what it produced.
+const homeStats = computed(() => {
+  const jobs = production.jobs
+  const running = jobs.filter((job) => job.status === 'running' || job.status === 'queued')
+  const failed = jobs.filter((job) => job.status === 'error' || job.status === 'interrupted')
+  let tokens = 0
+  let cost = 0
+  for (const job of jobs) {
+    tokens += job.usage.promptTokens + job.usage.completionTokens
+    cost += job.usage.estimatedCost || 0
+  }
+  const today = new Date()
+  const todayKey = `${today.getFullYear()}-${today.getMonth()}-${today.getDate()}`
+  const todayDone = jobs.filter((job) => {
+    if (job.status !== 'success') return false
+    const date = new Date(job.updatedAt)
+    return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}` === todayKey
+  }).length
+  return { running, failed, tokens, cost, todayDone }
+})
+
+const recentJobs = computed(() => production.jobs.slice(0, 6))
+const quickModeId = ref<'ai-note' | 'tech-note'>('ai-note')
+const dayLabel = (timestamp: number): string => {
+  if (!timestamp) return '更早'
+  const date = new Date(timestamp)
+  const now = new Date()
+  const key = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+  if (key(date) === key(now)) return '今天'
+  const yesterday = new Date(now)
+  yesterday.setDate(now.getDate() - 1)
+  if (key(date) === key(yesterday)) return '昨天'
+  return `${date.getMonth() + 1} 月 ${date.getDate()} 日`
+}
+function modeSteps(id: string): string[] {
+  const template = production.templates.find((item) => item.id === id)
+  return template ? pipelineFor(template, 'bili') : []
+}
+
 const templateIcons: Record<string, unknown> = {
   'video-note': BookOpen,
   'text-note': FileText,
@@ -174,6 +214,20 @@ const filteredJobs = computed(() => {
   if (taskFilter.value === 'failed') return production.jobs.filter((job) => ['error', 'cancelled', 'interrupted'].includes(job.status))
   if (taskFilter.value === 'auto') return production.jobs.filter((job) => job.options.auto)
   return production.jobs.filter((job) => (taskFilter.value === 'running' ? ['running', 'queued'].includes(job.status) : job.status === taskFilter.value))
+})
+// The task log is grouped by day so a hundred runs read as a history instead of
+// one flat table: the newest day is what you came for, the rest scrolls away.
+// Jobs are sorted by creation, so the group key has to be creation too, or the
+// same day shows up twice when a retried job was updated on a later day.
+const jobGroups = computed(() => {
+  const groups: { label: string; jobs: ProductionJob[] }[] = []
+  for (const job of filteredJobs.value) {
+    const label = dayLabel(job.createdAt)
+    const last = groups[groups.length - 1]
+    if (last && last.label === label) last.jobs.push(job)
+    else groups.push({ label, jobs: [job] })
+  }
+  return groups
 })
 const totals = computed(() => {
   let prompt = 0
@@ -321,6 +375,7 @@ async function startQuick(): Promise<void> {
       prompt: quickPromptName.value,
       noteTask: quickPromptSystem.value,
       searchProvider: production.settings?.searchProvider ?? 'deepseek',
+      templateId: quickModeId.value,
     })
     const conflict = await api.productionConflictCheck(request)
     if (conflict) {
@@ -595,7 +650,15 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="prod-layout" :class="{ 'is-architecture': productionUi.view === 'architecture', 'is-engine': isEngineView }">
+  <div
+    class="prod-layout"
+    :class="{
+      'is-architecture': productionUi.view === 'architecture',
+      'is-engine': isEngineView,
+      'is-home': productionUi.view === 'home',
+      'is-subscriptions': productionUi.view === 'subscriptions',
+    }"
+  >
     <div ref="mainScroller" class="prod-main">
       <div class="prod-main-inner">
         <nav v-if="isEngineView" class="prod-engine-tabs" aria-label="引擎分区">
@@ -608,144 +671,154 @@ onMounted(async () => {
       <div v-if="notice" class="prod-banner" style="margin-bottom: 12px"><span class="prod-banner-tag">提示</span>{{ notice }}</div>
 
       <template v-if="productionUi.view === 'home'">
-        <div class="prod-page-head">
-          <div>
-            <div class="prod-eyebrow">制作台 / 本地引擎</div>
+        <!-- Home is one question and one answer: paste a link, pick how to
+             write, start. Mode and source are choices inside that flow, not
+             separate sections of the page. -->
+        <section class="home-start">
+          <header class="home-start-head">
             <h1>把素材交给引擎</h1>
-            <p>引擎在本机读素材、调工具、写整篇笔记；你只需要选模式和进料口。</p>
-          </div>
-          <div class="prod-page-actions">
-            <button type="button" class="prod-btn" @click="openWizard('favorites')"><Star :size="14" />从 B 站收藏开始</button>
-            <button type="button" class="prod-btn" @click="productionUi.view = 'subscriptions'"><Rss :size="14" />UP 订阅</button>
-          </div>
-        </div>
+            <p>粘贴一条 B 站链接，选怎么写，直接开始。引擎在本机读素材、调工具、写整篇笔记。</p>
+          </header>
 
-        <section class="prod-quick" :class="{ 'is-ready': quickReady }">
-          <div class="prod-quick-main">
-            <span class="prod-quick-mark"><Sparkles :size="16" /></span>
-            <div class="prod-quick-copy">
-              <div class="prod-quick-kicker">
-                <span>快捷制作</span>
-                <span v-if="quickSource === 'clipboard'" class="prod-quick-chip">来自剪贴板</span>
-                <span class="prod-quick-chip is-muted">AI 成稿引擎</span>
-              </div>
-              <p class="prod-quick-question">
-                <template v-if="quickResolving">正在解析这个 B 站链接…</template>
-                <template v-else-if="quickPreview">检测到《{{ quickPreview.title }}》，直接用 AI 成稿开始？</template>
-                <template v-else-if="quickUrl.trim()">这个链接还不能识别，检查一下再开始</template>
-                <template v-else>粘贴 B 站链接，直接开始做笔记</template>
-              </p>
-              <p class="prod-quick-sub">
-                <template v-if="quickPreview">
-                  {{ quickPreview.author }} · {{ quickPreview.pages.length > 1 ? `${quickPreview.pages.length} 个分P` : '公开视频' }} · 使用「{{ quickPromptName }}」
-                </template>
-                <template v-else>不用选参数；引擎直接成稿进「待整理」，之后还能整理归档。</template>
-              </p>
-            </div>
-            <span v-if="quickPreview" class="prod-quick-thumb">
-              <img v-if="quickPreview.cover" :src="mediaUrl(quickPreview.cover)" alt="" referrerpolicy="no-referrer" loading="lazy" />
-              <span v-else>B站</span>
-            </span>
-          </div>
-          <div class="prod-quick-bar">
-            <label class="prod-quick-field">
-              <Link2 :size="14" />
-              <input
-                :value="quickUrl"
-                type="text"
-                spellcheck="false"
-                placeholder="BV… / av… / b23.tv / bilibili.com/video"
-                aria-label="快捷制作的 B 站链接"
-                @input="onQuickInput(($event.target as HTMLInputElement).value)"
-                @keydown.enter.prevent="startQuick"
-              />
-              <button v-if="quickUrl" type="button" aria-label="清空快捷链接" @click="clearQuick"><X :size="13" /></button>
-            </label>
+          <div class="home-url">
+            <Link2 :size="18" />
+            <input
+              :value="quickUrl"
+              type="text"
+              spellcheck="false"
+              placeholder="粘贴 B 站链接：BV… / av… / b23.tv / bilibili.com/video"
+              aria-label="快捷制作的 B 站链接"
+              @input="onQuickInput(($event.target as HTMLInputElement).value)"
+              @keydown.enter.prevent="startQuick"
+            />
+            <button v-if="quickUrl" type="button" class="home-url-clear" aria-label="清空链接" @click="clearQuick"><X :size="14" /></button>
             <button
               type="button"
-              class="prod-btn is-primary prod-quick-start"
+              class="home-go"
               :disabled="quickStarting || quickResolving || !quickUrl.trim()"
               @click="startQuick"
             >
-              <LoaderCircle v-if="quickStarting || quickResolving" :size="14" class="prod-spin" />
-              <Sparkles v-else :size="14" />
-              {{ quickButtonLabel }}
-            </button>
-            <button
-              type="button"
-              class="prod-btn prod-quick-config"
-              :disabled="!quickUrl.trim()"
-              @click="quickToWizard"
-            >
-              完整配置
+              <LoaderCircle v-if="quickStarting || quickResolving" :size="16" class="prod-spin" />
+              <span>{{ quickButtonLabel }}</span>
             </button>
           </div>
-          <div v-if="quickError" class="prod-quick-error" role="alert">
+
+          <div v-if="quickPreview || quickResolving" class="home-detected">
+            <span class="home-detected-thumb">
+              <img v-if="quickPreview?.cover" :src="mediaUrl(quickPreview.cover)" alt="" referrerpolicy="no-referrer" loading="lazy" />
+              <Video v-else :size="18" />
+            </span>
+            <div class="home-detected-copy">
+              <b>{{ quickResolving ? '正在解析这个链接…' : quickPreview?.title }}</b>
+              <span v-if="quickPreview">
+                {{ quickPreview.author }} · {{ quickPreview.pages.length > 1 ? `${quickPreview.pages.length} 个分P` : '公开视频' }}
+                <template v-if="quickSource === 'clipboard'"> · 来自剪贴板</template>
+              </span>
+            </div>
+            <button type="button" class="home-detected-config" :disabled="!quickUrl.trim()" @click="quickToWizard">完整配置</button>
+          </div>
+          <div v-else class="home-url-foot">
+            <span>不用选参数；成稿先进「待整理」，之后可以再归档。</span>
+            <button type="button" class="home-detected-config" :disabled="!quickUrl.trim()" @click="quickToWizard">完整配置</button>
+          </div>
+
+          <div v-if="quickError" class="home-error" role="alert">
             <span>{{ quickError }}</span>
             <button v-if="quickConflict" type="button" @click="quickToWizard">去完整配置处理</button>
           </div>
+
+          <div class="home-modes" role="radiogroup" aria-label="写作方式">
+            <button
+              v-for="item in engineModeCards"
+              :key="item.preset.id"
+              type="button"
+              role="radio"
+              :aria-checked="quickModeId === item.preset.id"
+              class="home-mode"
+              :class="{ 'is-on': quickModeId === item.preset.id }"
+              @click="quickModeId = item.preset.id as 'ai-note' | 'tech-note'"
+            >
+              <span class="home-mode-top">
+                <component :is="item.preset.id === 'ai-note' ? Sparkles : ScanText" :size="16" />
+                <b>{{ item.template.name }}</b>
+                <span v-if="item.preset.id === production.settings?.defaultTemplate" class="home-mode-tag">默认</span>
+              </span>
+              <span class="home-mode-role">{{ item.preset.role }}</span>
+              <span class="home-mode-desc">{{ item.preset.description }}</span>
+              <span class="home-mode-steps">
+                <template v-for="(step, index) in modeSteps(item.preset.id)" :key="step">
+                  <i v-if="index" aria-hidden="true" />{{ step }}
+                </template>
+              </span>
+            </button>
+          </div>
+          <p class="home-modes-note">
+            两种写法共用同一个引擎，只换读什么、怎么写。<button type="button" class="prod-link" @click="openEngine">看引擎怎么跑 →</button>
+          </p>
         </section>
 
-        <div class="prod-section-head">
-          <div>
-            <h2>引擎模式</h2>
-            <span class="prod-section-note">引擎自己决定怎么读、怎么写；模式只换配方、上下文和产物。</span>
-          </div>
-          <div class="prod-section-actions">
-            <button type="button" class="prod-link" @click="openEngine">看引擎怎么跑 →</button>
-            <button type="button" class="prod-link" @click="productionUi.view = 'templates'">全部模式 →</button>
-          </div>
-        </div>
-        <div class="prod-engine-mode-grid">
-          <button
-            v-for="item in engineModeCards"
-            :key="item.preset.id"
-            type="button"
-            class="prod-engine-mode"
-            :class="`is-${item.preset.accent}`"
-            @click="openWizard(templateSource(item.template), item.preset.id)"
-          >
-            <span class="prod-engine-mode-top">
-              <span class="prod-engine-mode-icon">
-                <component :is="item.preset.id === 'ai-note' ? Sparkles : ScanText" :size="15" />
+        <section class="home-other">
+          <h2>别的进料口</h2>
+          <div class="home-sources">
+            <button
+              v-for="source in sourceCards.filter((item) => item.kind !== 'bili')"
+              :key="source.kind"
+              type="button"
+              class="home-source"
+              @click="openWizard(source.kind, quickModeId)"
+            >
+              <component :is="source.icon" :size="16" />
+              <span class="home-source-copy">
+                <b>{{ source.title }}</b>
+                <span>{{ source.meta }}</span>
               </span>
-              <b>{{ item.template.name }}</b>
-              <span class="prod-mode-chip">{{ item.preset.role }}</span>
-              <span v-if="item.preset.id === production.settings?.defaultTemplate" class="prod-mode-chip is-default">默认</span>
-            </span>
-            <span class="prod-engine-mode-desc">{{ item.preset.description }}</span>
-            <span class="prod-engine-mode-rows">
-              <span class="prod-engine-mode-row"><b>写作</b><span>{{ item.preset.instruction }}</span></span>
-              <span class="prod-engine-mode-row"><b>上下文</b><span>{{ item.preset.context }}</span></span>
-              <span class="prod-engine-mode-row"><b>工具</b><span>{{ item.preset.tools }}</span></span>
-              <span class="prod-engine-mode-row"><b>产物</b><span>{{ item.preset.output }}</span></span>
-            </span>
-            <span class="prod-engine-mode-go">用这个模式开始 →</span>
-          </button>
-          <div v-if="!engineModeCards.length" class="prod-empty">正在读取引擎模式…</div>
-        </div>
-
-        <div class="prod-section-head">
-          <div>
-            <h2>素材</h2>
-            <span class="prod-section-note">同一个引擎，换进料口。</span>
+            </button>
           </div>
-        </div>
-        <div class="prod-source-grid is-compact">
-          <button v-for="source in sourceCards" :key="source.kind" type="button" class="prod-source-card" @click="openWizard(source.kind)">
-            <span class="prod-source-icon"><component :is="source.icon" :size="15" /></span>
-            <span class="prod-source-title">{{ source.title }}</span>
-            <span class="prod-source-desc">{{ source.desc }}</span>
-            <span class="prod-source-meta">{{ source.meta }}</span>
-          </button>
-        </div>
+        </section>
+
+        <section class="home-work">
+          <header class="home-work-head">
+            <h2>正在做和刚做完的</h2>
+            <div class="home-work-stats">
+              <span><b>{{ homeStats.running.length }}</b>进行中</span>
+              <span><b>{{ homeStats.todayDone }}</b>今天完成</span>
+              <span><b>{{ formatTokens(homeStats.tokens) }}</b>累计 tokens</span>
+            </div>
+            <button type="button" class="prod-link" @click="productionUi.view = 'tasks'">全部任务 →</button>
+          </header>
+
+          <div v-if="homeStats.running.length" class="home-running">
+            <button v-for="job in homeStats.running" :key="job.id" type="button" class="home-run" @click="openTask(job)">
+              <span class="home-run-head">
+                <b>{{ job.title }}</b>
+                <span>{{ jobStatusLabel(job) }} · {{ progressOf(job) }}%</span>
+              </span>
+              <span class="home-run-bar"><i :style="{ width: `${progressOf(job)}%` }" /></span>
+              <span class="home-run-step">进行到「{{ job.currentStep || '准备' }}」</span>
+            </button>
+          </div>
+
+          <div v-if="recentJobs.length" class="home-recent">
+            <button v-for="job in recentJobs" :key="job.id" type="button" class="home-recent-row" @click="openTask(job)">
+              <i class="prod-dot" :class="statusClass(job.status) === 'is-success' ? 'is-green' : statusClass(job.status) === 'is-error' ? 'is-red' : statusClass(job.status) === 'is-gold' ? 'is-gold' : 'is-blue'" />
+              <span class="home-recent-title" :title="job.title">
+                {{ job.title }}
+                <span v-if="job.options.auto" class="prod-auto-badge">自动</span>
+              </span>
+              <span class="home-recent-meta">{{ jobChainLabel(job) }}</span>
+              <span class="home-recent-status" :class="statusClass(job.status)">{{ jobStatusLabel(job) }}</span>
+              <span class="home-recent-time">{{ formatDate(job.updatedAt) }}</span>
+            </button>
+          </div>
+          <div v-else class="prod-empty">还没有制作任务。粘贴一条 B 站链接开始第一条。</div>
+        </section>
 
         <details v-if="legacyModeTemplates.length" class="prod-legacy">
           <summary>
             <span>旧式流水线</span>
             <em>{{ legacyModeTemplates.length }} 个 · 单次生成，不走 Agent 循环</em>
           </summary>
-          <p class="prod-legacy-note">这些是硬编码阶段的单次 LLM 生成；仍可用，但不会读取工具结果或自行改写段落。新制作优先用上面的引擎模式。</p>
+          <p class="prod-legacy-note">这些是硬编码阶段的单次 LLM 生成；仍可用，但不会读取工具结果或自行改写段落。新制作优先用上面的两种写法。</p>
           <div class="prod-template-grid">
             <TemplateCard
               v-for="template in legacyModeTemplates"
@@ -756,46 +829,61 @@ onMounted(async () => {
             />
           </div>
         </details>
-
-        <div class="prod-section-head">
-          <div><h2>最近制作</h2></div>
-          <button type="button" class="prod-link" @click="productionUi.view = 'tasks'">全部任务 →</button>
-        </div>
-        <div class="prod-list">
-          <button v-for="job in production.jobs.slice(0, 5)" :key="job.id" type="button" class="prod-task-row" @click="openTask(job)">
-            <i class="prod-dot" :class="statusClass(job.status) === 'is-success' ? 'is-green' : statusClass(job.status) === 'is-error' ? 'is-red' : statusClass(job.status) === 'is-gold' ? 'is-gold' : 'is-blue'" />
-            <span>
-              <span class="prod-task-title" :title="job.title">{{ job.title }}<span v-if="job.options.auto" class="prod-auto-badge">自动</span></span>
-              <span class="prod-task-sub"><span>{{ jobChainLabel(job) }}</span><span>{{ sourceSummary(job.source) }}</span><span>{{ formatDate(job.updatedAt) }}</span></span>
-            </span>
-            <span class="prod-task-status" :class="statusClass(job.status)">
-              <span v-if="job.status === 'running' || job.status === 'queued'" class="prod-task-progress"><i :style="{ width: `${progressOf(job)}%` }" /></span>
-              {{ jobStatusLabel(job) }}
-            </span>
-            <span class="prod-task-tokens">{{ formatTokens(job.usage.promptTokens + job.usage.completionTokens) }}</span>
-          </button>
-          <div v-if="!production.jobs.length" class="prod-empty">还没有制作任务。从上面的素材或模式开始。</div>
-        </div>
       </template>
 
       <template v-else-if="productionUi.view === 'tasks'">
-        <div class="prod-page-head">
-          <div><div class="prod-eyebrow">引擎 / 任务</div><h1>任务</h1></div>
-        </div>
-        <div class="prod-filterbar">
-          <button v-for="filter in taskFilters" :key="filter.id" type="button" :class="{ 'is-active': taskFilter === filter.id }" @click="taskFilter = filter.id">{{ filter.label }} <span class="prod-filter-count">{{ taskFilterCounts[filter.id] }}</span></button>
-        </div>
-        <div class="prod-table-head"><span>任务</span><span>模式</span><span>来源</span><span>状态</span><span>用量</span><span>更新</span></div>
-        <div class="prod-list">
-          <button v-for="job in filteredJobs" :key="job.id" type="button" class="prod-table-row" @click="openTask(job)">
-            <span class="prod-task-cell"><span class="prod-task-title" :title="job.title">{{ job.title }}<span v-if="job.options.auto" class="prod-auto-badge">自动</span></span><span v-if="job.status === 'running' || job.error" class="prod-task-sub"><span v-if="job.status === 'running'">进行到「{{ job.currentStep || '准备' }}」</span><span v-else class="prod-task-error" :title="job.error">{{ displayError(job.error) }}</span></span></span>
-            <span class="prod-task-sub" :title="jobChainLabel(job)">{{ templateName(job.templateId) }}</span>
-            <span class="prod-task-sub" :title="sourceSummary(job.source)">{{ sourceSummary(job.source) }}</span>
-            <span class="prod-task-status" :class="statusClass(job.status)"><i class="prod-dot" :class="statusClass(job.status) === 'is-success' ? 'is-green' : statusClass(job.status) === 'is-error' ? 'is-red' : statusClass(job.status) === 'is-gold' ? 'is-gold' : 'is-blue'" />{{ jobStatusLabel(job) }}</span>
-            <span class="prod-task-tokens">{{ formatTokens(job.usage.promptTokens + job.usage.completionTokens) }}</span>
-            <span class="prod-task-sub">{{ formatDate(job.updatedAt) }}</span>
+        <!-- Tasks is a log, not a spreadsheet: filter, then read day by day.
+             Every row is one job with its own status and cost; the day header
+             is the only thing that groups them. -->
+        <header class="log-head">
+          <h1>任务</h1>
+          <div class="log-filters" role="tablist" aria-label="筛选任务">
+            <button
+              v-for="filter in taskFilters"
+              :key="filter.id"
+              type="button"
+              role="tab"
+              :aria-selected="taskFilter === filter.id"
+              :class="{ 'is-active': taskFilter === filter.id }"
+              @click="taskFilter = filter.id"
+            >
+              {{ filter.label }}
+              <span>{{ taskFilterCounts[filter.id] }}</span>
+            </button>
+          </div>
+        </header>
+
+        <div v-if="!filteredJobs.length" class="log-empty">{{ taskEmptyText }}</div>
+
+        <div v-for="group in jobGroups" :key="group.label" class="log-day">
+          <div class="log-day-head">
+            <b>{{ group.label }}</b>
+            <span>{{ group.jobs.length }} 个</span>
+          </div>
+          <button v-for="job in group.jobs" :key="job.id" type="button" class="log-row" @click="openTask(job)">
+            <i class="prod-dot" :class="statusClass(job.status) === 'is-success' ? 'is-green' : statusClass(job.status) === 'is-error' ? 'is-red' : statusClass(job.status) === 'is-gold' ? 'is-gold' : 'is-blue'" />
+            <span class="log-main">
+              <span class="log-title" :title="job.title">
+                {{ job.title }}
+                <span v-if="job.options.auto" class="prod-auto-badge">自动</span>
+              </span>
+              <span class="log-meta">
+                {{ jobChainLabel(job) }} · {{ sourceSummary(job.source) }}
+                <template v-if="job.status === 'running'"> · 进行到「{{ job.currentStep || '准备' }}」</template>
+              </span>
+              <span v-if="job.status !== 'running' && job.error" class="log-error" :title="job.error">{{ displayError(job.error) }}</span>
+            </span>
+            <span class="log-side">
+              <span class="log-status" :class="statusClass(job.status)">
+                <span v-if="job.status === 'running' || job.status === 'queued'" class="log-progress"><i :style="{ width: `${progressOf(job)}%` }" /></span>
+                {{ jobStatusLabel(job) }}
+              </span>
+              <span class="log-numbers">
+                <span>{{ formatTokens(job.usage.promptTokens + job.usage.completionTokens) }}</span>
+                <span>{{ formatDate(job.updatedAt) }}</span>
+              </span>
+            </span>
           </button>
-          <div v-if="!filteredJobs.length" class="prod-empty">{{ taskEmptyText }}</div>
         </div>
       </template>
 
