@@ -7235,22 +7235,47 @@
     "context": {
       "previousHandoffBytes": 466306,
       "previousReadmeLimitsBytes": 273659,
-      "activeAgentsRules": 9,
-      "nodeTests": "13/13",
-      "ablationProtocol": "2 tasks x 3 conditions x 3 runs = 18",
+      "activeAgentsRules": 4,
+      "nodeTests": "15/15",
+      "ablationProtocol": "2 tasks x 3 conditions x 3 runs = 18 completed",
       "prePush": "npm run agent:prepush runs verify:agent and verify:perf",
-      "ci": "GitHub Actions runs verify:agent and verify:perf on relevant pushes and pull requests"
+      "ci": "GitHub Actions runs verify:agent and verify:perf on relevant pushes and pull requests",
+      "agentsBytes": 301
     },
     "experiment": {
-      "status": "blocked",
-      "attemptedRuns": 1,
-      "validObjectiveRuns": 0,
-      "validBlindScores": 0,
-      "judgeFailure": "HTTP 402 Insufficient Balance",
-      "firstRunEnvironmentFailure": "isolated checkout lacked ignored sample-vault/.yebian-vault marker",
-      "resultFile": null,
-      "statusRecord": "docs/agent-context-experiment-status.json",
-      "decision": "No rule set was retained or removed from an effect estimate."
+      "status": "completed",
+      "completedRuns": 18,
+      "validBlindScores": 18,
+      "objectiveChecks": "36/36",
+      "thresholdPoints": 2,
+      "retainFull": false,
+      "decisions": [
+        {
+          "taskId": "wikilink-rename",
+          "medians": {
+            "full": 10,
+            "domain": 10,
+            "minimal": 9
+          },
+          "bestShorter": 10,
+          "delta": 0,
+          "decision": "remove-full"
+        },
+        {
+          "taskId": "quick-link-extraction",
+          "medians": {
+            "full": 10,
+            "domain": 10,
+            "minimal": 10
+          },
+          "bestShorter": 10,
+          "delta": 0,
+          "decision": "remove-full"
+        }
+      ],
+      "validityReview": "The initial judge saw only the diff and misread the quick-link control flow. All nine quick-link diffs were byte-identical. Previous scores were preserved and the same agent executions were re-judged with identical relevant source context supplied to every condition.",
+      "resultRecord": "docs/agent-context-experiment-status.json",
+      "artifactRoot": ".agent-eval/blind-20261212-v2"
     },
     "performance": {
       "staticTolerancePercent": 2,
@@ -7284,10 +7309,10 @@
             "resourceTransferBytes": 41100
           },
           "check": {
-            "domContentLoadedMs": 168,
-            "loadEventMs": 177,
+            "domContentLoadedMs": 174,
+            "loadEventMs": 182,
             "nodes": 277,
-            "jsHeapUsedBytes": 28699136,
+            "jsHeapUsedBytes": 28701632,
             "resourceCount": 173,
             "resourceTransferBytes": 41100,
             "status": "PASS"
@@ -7303,10 +7328,10 @@
             "resourceTransferBytes": 1759174
           },
           "check": {
-            "domContentLoadedMs": 83,
-            "loadEventMs": 91,
+            "domContentLoadedMs": 49,
+            "loadEventMs": 53,
             "nodes": 251,
-            "jsHeapUsedBytes": 16068896,
+            "jsHeapUsedBytes": 16047448,
             "resourceCount": 25,
             "resourceTransferBytes": 1759174,
             "status": "PASS"
@@ -7322,11 +7347,11 @@
       "installed": "NSIS package installed; production home, tasks and automation at the 1040 logical window: 0 text nodes below floor, 0 document/.prod-main overflow; edit modal and a real check notification opened"
     },
     "limits": [
-      "No valid blind score exists because the independent judge provider returned HTTP 402.",
-      "The first run also exposed a missing ignored test resource; the runner now copies it before execution.",
-      "Three runs per task and condition are useful for gross failure detection but not statistical significance.",
+      "The experiment covers two repository-specific code tasks, not all coding work.",
+      "Three runs per task and condition can detect gross failure modes but do not establish statistical significance.",
+      "The final zero-point deltas support removing the expanded bundle, but the experiment does not attribute its effect to any individual former AGENTS.md sentence.",
       "Runtime baselines are separate for dev and installed because their DOM and resource-loading profiles differ.",
-      "Empty and dependency-blocked subscription states were verified in dev by isolated reactive state injection; production builds strip the Vue component handle required for that test, so the installed package checked those strings in the build but did not inject backend-less states."
+      "Empty and dependency-blocked subscription states were verified in dev by isolated reactive state injection; production builds strip the Vue component handle required for that test, so the installed package did not inject backend-less states."
     ],
     "packageBuild": {
       "firstFailure": "aws-lc-sys rejected global AWS_LC_SYS_NO_ASM=1 in release profile",
@@ -7344,6 +7369,12 @@
         "testedPhysical": "1560x1020",
         "webviewCssViewport": "1026x672"
       }
+    },
+    "activeContextAfterExperiment": {
+      "agents": "301 B / 4 rules",
+      "handoff": "not registered as active context",
+      "sessionStart": "not registered as supporting context",
+      "enforcement": "commit-msg, pre-push, GitHub Actions, static performance budget, dev/install runtime probes"
     }
   }
 }

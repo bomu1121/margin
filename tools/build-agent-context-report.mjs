@@ -36,6 +36,9 @@ const experimentStatus = readJson(
 const reportData = readJson(
   join(root, "docs/agent-context-report-data.json"),
 );
+const measured = readJson(join(root, "docs/measured.json"));
+const measuredPerformance =
+  measured.agentContextGovernanceP51320261212?.performance;
 const ablation = ablationPath && existsSync(ablationPath)
   ? readJson(ablationPath)
   : null;
@@ -44,6 +47,9 @@ const hasAblationResult = Boolean(
   Array.isArray(ablation.report) &&
   ablation.report.length > 0,
 );
+const completedExperiment = experimentStatus.status === "completed"
+  ? experimentStatus.result
+  : null;
 const commits = execFileSync(
   "git",
   ["log", "-8", "--oneline", "--decorate"],
@@ -63,29 +69,37 @@ const context = report.files.map((file) => ({
   ...file,
   percent: percent(file.bytes, file.budget),
 }));
+const agentsBudget = context.find((file) => file.file === "AGENTS.md");
+const limitBudget = context.find((file) => file.file.includes("README.md#"));
 const staticSamples = performance.staticBudget.samples;
 const devRuntimeSamples = performance.runtimeBudget.profiles.dev.samples;
 const installedRuntimeSamples =
   performance.runtimeBudget.profiles.installed.samples;
+const devRuntimeCheck =
+  measuredPerformance?.runtimeProfiles?.dev?.check ?? devRuntimeSamples;
+const installedRuntimeCheck =
+  measuredPerformance?.runtimeProfiles?.installed?.check ??
+  installedRuntimeSamples;
 
-const ablationSection = hasAblationResult
+const ablationSection = hasAblationResult || completedExperiment
   ? (() => {
-    const rows = ablation.report.map((item) => `
+    const result = hasAblationResult ? ablation : completedExperiment;
+    const rows = result.report.map((item) => `
       <tr>
         <td>${escape(item.taskId)}</td>
         <td><strong>${item.medians.full}</strong></td>
         <td>${item.medians.domain}</td>
         <td>${item.medians.minimal}</td>
-        <td class="${item.delta >= ablation.thresholdPoints ? "good" : "bad"}">${item.delta > 0 ? "+" : ""}${item.delta}</td>
+        <td class="${item.delta >= result.thresholdPoints ? "good" : "bad"}">${item.delta > 0 ? "+" : ""}${item.delta}</td>
         <td>${item.decision === "retain-full" ? "保留完整上下文" : "删除较大上下文"}</td>
       </tr>`).join("");
     return `
       <section id="ablation" class="section">
         <div class="section-kicker">04 / 真实消融</div>
         <h2>18 次盲运行后，按预登记门槛裁决</h2>
-        <div class="verdict ${ablation.retainFull ? "is-good" : "is-bad"}">
-          <span>${ablation.retainFull ? "PASS" : "REMOVE"}</span>
-          <strong>${ablation.retainFull ? "完整上下文达到 2 分门槛" : "完整上下文未达到 2 分门槛"}</strong>
+        <div class="verdict ${result.retainFull ? "is-good" : "is-bad"}">
+          <span>${result.retainFull ? "PASS" : "REMOVE"}</span>
+          <strong>${result.retainFull ? "完整上下文达到 2 分门槛" : "完整上下文未达到 2 分门槛"}</strong>
           <p>每组每任务 3 次，使用各条件中位数比较完整上下文与两个较短条件中较强的一组。</p>
         </div>
         <div class="table-wrap">
@@ -93,6 +107,11 @@ const ablationSection = hasAblationResult
             <thead><tr><th>任务</th><th>full 中位数</th><th>domain 中位数</th><th>minimal 中位数</th><th>差值</th><th>裁决</th></tr></thead>
             <tbody>${rows}</tbody>
           </table>
+        </div>
+        <div class="step-grid">
+          <article><small>完成运行</small><strong>${experimentStatus.completedRuns} / ${experimentStatus.plannedRuns}</strong><p>两份任务的所有执行均完成，条件映射在评分结束后才合并。</p></article>
+          <article><small>客观检查</small><strong>${experimentStatus.objectiveChecks.passed} / ${experimentStatus.objectiveChecks.total}</strong><p>每次运行都执行聚焦测试与 diff 检查，没有测试假通过。</p></article>
+          <article><small>效度复核</small><strong>${experimentStatus.validityReview.evidence}</strong><p>首次 judge 缺少源代码上下文，已保留旧分数并用相同执行重评。</p></article>
         </div>
       </section>`;
   })()
@@ -286,18 +305,18 @@ const html = `<!doctype html>
       <div class="hero-meta">
         <span class="chip">分支 feat/native-production-facts-ui</span>
         <span class="chip">${report.activeRuleCount} 条根规则 · ${report.rules.length} 个策略</span>
-        <span class="chip">${hasAblationResult ? (ablation.retainFull ? "消融通过" : "消融要求精简") : `盲评阻断 · ${experimentStatus.attempt.httpStatus}`}</span>
+        <span class="chip">${completedExperiment ? (completedExperiment.retainFull ? "消融通过" : "消融要求精简") : (hasAblationResult ? (ablation.retainFull ? "消融通过" : "消融要求精简") : "消融待完成")}</span>
       </div>
       <div class="hero-stamp">PASS<br>POLICY<br>RATCHET</div>
     </header>
 
     <section id="overview" class="section">
       <div class="section-kicker">01 / 全貌</div>
-      <h2>上下文预算下降，执行证据增加</h2>
-      <p class="lead">旧交接卡有 ${byte(466306)} 字节，README 旧限制有 ${byte(273659)} 字节。历史仍有价值，但不应在每次新会话默认加载。</p>
+      <h2>完整活动包未过线，最小契约保留</h2>
+      <p class="lead">旧交接卡有 ${byte(466306)} 字节，README 旧限制有 ${byte(273659)} 字节。18 次盲跑后，完整活动包相对较强短组没有达到 2 分，因此根活动指令收缩为四条通用判断。</p>
       <div class="metric-grid">
-        <article class="metric"><small>Handoff</small><strong>${kb(2792)}</strong><span>从 ${kb(466306)} 压缩，历史保留在归档</span></article>
-        <article class="metric"><small>README limits</small><strong>${kb(3008)}</strong><span>只保留当前仍有效的限制</span></article>
+        <article class="metric"><small>AGENTS</small><strong>${byte(agentsBudget.bytes)} B</strong><span>4 条根规则，${agentsBudget.percent}% 预算</span></article>
+        <article class="metric"><small>README limits</small><strong>${kb(limitBudget.bytes)}</strong><span>当前限制，${limitBudget.percent}% 预算</span></article>
         <article class="metric"><small>Agent gate</small><strong>${report.rules.filter((item) => item.matched).length}/${report.rules.length}</strong><span>根规则全部登记并可审计</span></article>
         <article class="metric"><small>Static budget</small><strong>${performance.tolerancePercent}%</strong><span>JS/CSS 与上下文预算的容忍棘轮</span></article>
       </div>
@@ -305,11 +324,11 @@ const html = `<!doctype html>
 
     <section id="before-after" class="section">
       <div class="section-kicker">02 / 改动前后</div>
-      <h2>历史不再冒充当前状态</h2>
+      <h2>默认加载只剩最小契约</h2>
       <div class="before-after">
         <article class="panel">
           <h3>活动上下文</h3>
-          <p>默认读取现状与执行入口，历史按需检索。</p>
+          <p>任务目标、范围、检查和禁止越权四条规则；运行手册与历史按需检索。</p>
           <div class="bar-stack">
             ${context.map((file) => `
               <div class="bar-row">
@@ -321,7 +340,7 @@ const html = `<!doctype html>
         </article>
         <article class="panel">
           <h3>归档证据</h3>
-          <p>旧交接和旧限制保留完整字节，但默认不进入会话上下文。</p>
+          <p>旧交接、旧限制、实验日志与评分原件继续保留，但默认不进入会话上下文。</p>
           <div class="bar-stack">
             <div class="bar-row"><code>旧 HANDOFF</code><div class="bar-track"><div class="bar-fill" style="width:100%"></div></div><span class="bar-value">466 KB</span></div>
             <div class="bar-row"><code>旧限制</code><div class="bar-track"><div class="bar-fill" style="width:59%"></div></div><span class="bar-value">274 KB</span></div>
@@ -336,7 +355,7 @@ const html = `<!doctype html>
       <div class="section-kicker">03 / 执行结构</div>
       <h2>五层闭环，而不是五份更长的说明</h2>
       <div class="flow">
-        <article class="flow-step"><b>01</b><h3>基线</h3><p><code>agent:baseline</code> 生成真实分支、工作区、交接与活动限制。</p></article>
+        <article class="flow-step"><b>01</b><h3>基线</h3><p><code>agent:baseline</code> 生成真实分支、工作区、最近实验与活动限制。</p></article>
         <article class="flow-step"><b>02</b><h3>分类</h3><p>重复信息删除，机械约束迁移，判断性内容保留最短规格。</p></article>
         <article class="flow-step"><b>03</b><h3>执行</h3><p>策略 JSON、Node 测试、提交 hook、GitHub Actions 共同执行规则。</p></article>
         <article class="flow-step"><b>04</b><h3>盲法</h3><p>18 个随机标签运行，条件映射隐藏，独立评分后计算中位数。</p></article>
@@ -360,14 +379,14 @@ const html = `<!doctype html>
       <div class="metric-grid">
         <article class="metric"><small>main JS · gzip</small><strong>${kb(staticSamples.mainJs.gzipBytes)}</strong><span>${byte(staticSamples.mainJs.rawBytes)} B raw；总 JS ${kb(staticSamples.allJs.gzipBytes)} gzip</span></article>
         <article class="metric"><small>main CSS · gzip</small><strong>${kb(staticSamples.mainCss.gzipBytes)}</strong><span>${byte(staticSamples.mainCss.rawBytes)} B raw；总 CSS ${kb(staticSamples.allCss.gzipBytes)} gzip</span></article>
-        <article class="metric"><small>dev load</small><strong>${devRuntimeSamples.loadEventMs} ms</strong><span>${devRuntimeSamples.domContentLoadedMs} ms DOMContentLoaded · ${(devRuntimeSamples.jsHeapUsedBytes / 1048576).toFixed(1)} MB heap</span></article>
-        <article class="metric"><small>installed load</small><strong>${installedRuntimeSamples.loadEventMs} ms</strong><span>${installedRuntimeSamples.domContentLoadedMs} ms DOMContentLoaded · ${(installedRuntimeSamples.jsHeapUsedBytes / 1048576).toFixed(1)} MB heap</span></article>
+        <article class="metric"><small>dev current</small><strong>${devRuntimeCheck.loadEventMs} ms</strong><span>${devRuntimeCheck.domContentLoadedMs} ms DOMContentLoaded · ${(devRuntimeCheck.jsHeapUsedBytes / 1048576).toFixed(1)} MB heap · 基线 ${devRuntimeSamples.loadEventMs} ms</span></article>
+        <article class="metric"><small>installed current</small><strong>${installedRuntimeCheck.loadEventMs} ms</strong><span>${installedRuntimeCheck.domContentLoadedMs} ms DOMContentLoaded · ${(installedRuntimeCheck.jsHeapUsedBytes / 1048576).toFixed(1)} MB heap · 基线 ${installedRuntimeSamples.loadEventMs} ms</span></article>
       </div>
       <div class="step-grid">
         <article><small>all JS</small><strong>${kb(staticSamples.allJs.gzipBytes)} gzip</strong><p>${byte(staticSamples.allJs.rawBytes)} B raw，整体预算容忍 ${performance.tolerancePercent}%。</p></article>
         <article><small>all CSS</small><strong>${kb(staticSamples.allCss.gzipBytes)} gzip</strong><p>${byte(staticSamples.allCss.rawBytes)} B raw，构建后与基线逐项比较。</p></article>
-        <article><small>dev runtime</small><strong>${devRuntimeSamples.nodes} nodes</strong><p>${devRuntimeSamples.resourceCount} resources · ${byte(devRuntimeSamples.resourceTransferBytes)} B transfer，独立预算。</p></article>
-        <article><small>installed runtime</small><strong>${installedRuntimeSamples.nodes} nodes</strong><p>${installedRuntimeSamples.resourceCount} resources · ${byte(installedRuntimeSamples.resourceTransferBytes)} B transfer，独立预算。</p></article>
+        <article><small>dev runtime</small><strong>${devRuntimeCheck.nodes} nodes</strong><p>${devRuntimeCheck.resourceCount} resources · ${byte(devRuntimeCheck.resourceTransferBytes)} B transfer，独立预算。</p></article>
+        <article><small>installed runtime</small><strong>${installedRuntimeCheck.nodes} nodes</strong><p>${installedRuntimeCheck.resourceCount} resources · ${byte(installedRuntimeCheck.resourceTransferBytes)} B transfer，独立预算。</p></article>
         <article><small>runtime gate</small><strong>${performance.runtimeTolerancePercent}%</strong><p>两条 profile 都在稳定路由 <code>${escape(performance.runtimeBudget.route)}</code> 上测 5 次，不混用 dev 与安装包。</p></article>
       </div>
       <div class="budget-list">

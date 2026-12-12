@@ -90,10 +90,10 @@ Codex 从全局到项目目录建立 `AGENTS.md` 指令链，越靠近当前目�
 
 `.agents/policy.json` 当前限制：
 
-- 根 `AGENTS.md` 不超过 8 KiB；
-- 当前 `docs/HANDOFF.md` 不超过 24 KiB；
-- 会话流程不超过 12 KiB；
+- 根 `AGENTS.md` 不超过 2 KiB；
 - README 当前限制章节不超过 16 KiB。
+
+真实消融后，根 `AGENTS.md` 只保留完成、范围、验证、禁止越权四条判断，当前约 301 B。`docs/HANDOFF.md` 与 `docs/SESSION_START.md` 不再登记为活动状态或支持指令，只在明确查阅运行手册和历史时读取。
 
 这些预算是项目治理阈值，不是模型能力的科学常数。超出时优先归档历史、迁移执行逻辑或定点检索，不直接提高预算。
 
@@ -103,7 +103,6 @@ Codex 从全局到项目目录建立 `AGENTS.md` 指令链，越靠近当前目�
 - 根规则引用的 npm 脚本、Node 文件和相对链接必须存在；
 - 根规则不得写入本机绝对路径；
 - 新发现的未登记 `AGENTS.md`、`AGENTS.override.md`、`SKILL.md` 或 Cursor 规则会让审计失败；
-- 当前交接回流过多 P 编号会让审计失败；
 - 提交首行由 `.githooks/commit-msg` 检查；
 - pre-push 运行 `npm run agent:prepush`，包含 `verify:agent` 与静态性能门禁；
 - GitHub Actions 在相关文件变化时运行 `verify:agent` 和 `verify:perf`；
@@ -129,20 +128,30 @@ Codex 从全局到项目目录建立 `AGENTS.md` 指令链，越靠近当前目�
 6. 记录失败、超时、越权、无关改动和测试假通过；
 7. 结论同时报告原始分数、中位数、离散程度、样本数和未满足的限制。
 
-P513 已尝试启动真实实验，但没有得到可裁决结果。第 1 个隔离运行产生了完整的 agent 轨迹，客观检查却因 Tauri 构建脚本要求一个被 Git 忽略的 `sample-vault/.yebian-vault` 资源标记而失败；执行器已改为在每次隔离 checkout 中自动复制该运行资源。独立 judge 随后收到模型代理返回的 **HTTP 402 Insufficient Balance**，因此 18 次计划运行中有效盲评分数为 **0**。失败轨迹保留在本地 `.agent-eval/full-20261212/`，脱敏后的状态记录在 [`agent-context-experiment-status.json`](agent-context-experiment-status.json)。
+P513 最终完成 18 次真实运行。第一次尝试曾因缺少被忽略的 `sample-vault/.yebian-vault` 测试资源而失败，随后又被模型代理的 **HTTP 402 Insufficient Balance** 阻断；执行器修复后从当前 HEAD 重新运行，18 次 agent 执行和 36 个客观检查全部完成且通过。完整记录在 [`agent-context-experiment-status.json`](agent-context-experiment-status.json)。
 
-执行器随后补上了四项协议要求：
+执行器随后补上了这些协议要求：
 
 - 条件 worktree 使用 `cohort-a/b/c`，不把 `full/domain/minimal` 暴露在运行路径里；
-- judge 只接收 task、diff、客观检查和 handoff，路径与 checkout 名会被脱敏，并禁止运行命令或读取文件；
+- judge 只接收 task、diff、所有条件完全相同的相关源代码、客观检查和 handoff，路径与 checkout 名会被脱敏，并禁止运行命令或读取文件；
 - 客观检查是评分上限，judge 不能绕过失败测试给出正确性满分；
 - 每次运行分阶段保存 `execution.json`、`transcript.jsonl`、`trace.json`、`checks.json`、`changes.diff` 和 `scores.json`，`--resume` 只复用已完成执行并续跑缺失评分。
+- `--rejudge` 必须和 `--resume` 一起使用；每次 agent 或 judge 重试前先删除旧输出，失败不会误读上一次成功结果；评分 CLI 默认从公开计划同目录读取独立 `operator-key.json`，也可显式传路径。
 
-这个结果只能证明协议和失败处理可运行，不能证明完整规则集优于精简规则。恢复模型额度后应沿用原计划、同一组任务和 2 分门槛继续，不应因为先前失败而改选更有利的任务。
+第一次 judge 只看到单行 diff，把 `quick-link-extraction` 的误判归给上下文条件；效度复核发现该任务的 9 份 diff 字节完全相同。旧分数保留在 `scores.before-context-review.json`，随后用相同 agent 执行、增加所有条件共享的源代码上下文重评。任务、门槛和执行没有更换。
+
+最终中位数：
+
+| 任务 | full | domain | minimal | full 相对较强短组 |
+| --- | ---: | ---: | ---: | ---: |
+| `wikilink-rename` | 10 | 10 | 9 | 0 |
+| `quick-link-extraction` | 10 | 10 | 10 | 0 |
+
+两个任务都没有达到预登记的 2 分门槛，因此 `retainFull=false`。项目把根活动层收缩为最小契约，没有用旧 judge 噪声或单任务增益保留完整活动包。
 
 ### 5.5 小样本能回答什么
 
-每组每个任务 3 次运行适合发现明显的系统性失败、标签泄漏、命令不遵循和测试假通过。它不足以给接近门槛的差异建立统计显著性，也无法覆盖一般代码任务。若恢复实验后出现 `1` 到 `3` 分之间且样本互相矛盾的差值，正确动作是增加预先登记的运行次数或报告不确定。
+每组每个任务 3 次运行适合发现明显的系统性失败、标签泄漏、命令不遵循和测试假通过。它不足以给接近门槛的差异建立统计显著性，也无法覆盖一般代码任务。本次两个差值都是 0，因此无需靠扩大样本才能作出“完整包没有展示增益”的保守删除决定。
 
 四个评分维度合计 10 分：
 
@@ -167,7 +176,7 @@ P513 已尝试启动真实实验，但没有得到可裁决结果。第 1 个隔
 ## 7. 诚实边界
 
 - 没有直接证据证明某个英文术语对所有中文模型、代码库或任务都优于详细说明。
-- 本项目有一次 A/B/C 实验尝试，但没有有效盲评分数，因此仍无法给出现有规则集的具体收益。
+- 本项目完成了 18 次 A/B/C 实验，但样本只覆盖两类代码任务，不能证明某个术语或某条判断规则对所有任务都有收益。
 - 文档预算和 3 次运行来自治理取舍与原素材转述，不是统计上证明的最优值。
 - 自动审计只能验证结构、路径、命令和预算，不能判断一条判断性规则是否真的有用。
 - 独立评分模型降低标签偏差，不自动消除同族模型偏差、任务选择偏差或评分尺度漂移。

@@ -171,47 +171,37 @@
       <p>P513 把规则文档从“不断追加”改成短活动层、机器策略、真实盲法和性能棘轮。重点不在删文字本身，而在让每条约束能找到执行证据。</p>
       <div class="hero-meta">
         <span class="chip">分支 feat/native-production-facts-ui</span>
-        <span class="chip">9 条根规则 · 9 个策略</span>
-        <span class="chip">盲评阻断 · 402</span>
+        <span class="chip">4 条根规则 · 4 个策略</span>
+        <span class="chip">消融要求精简</span>
       </div>
       <div class="hero-stamp">PASS<br>POLICY<br>RATCHET</div>
     </header>
 
     <section id="overview" class="section">
       <div class="section-kicker">01 / 全貌</div>
-      <h2>上下文预算下降，执行证据增加</h2>
-      <p class="lead">旧交接卡有 466,306 字节，README 旧限制有 273,659 字节。历史仍有价值，但不应在每次新会话默认加载。</p>
+      <h2>完整活动包未过线，最小契约保留</h2>
+      <p class="lead">旧交接卡有 466,306 字节，README 旧限制有 273,659 字节。18 次盲跑后，完整活动包相对较强短组没有达到 2 分，因此根活动指令收缩为四条通用判断。</p>
       <div class="metric-grid">
-        <article class="metric"><small>Handoff</small><strong>2.7 KB</strong><span>从 455.4 KB 压缩，历史保留在归档</span></article>
-        <article class="metric"><small>README limits</small><strong>2.9 KB</strong><span>只保留当前仍有效的限制</span></article>
-        <article class="metric"><small>Agent gate</small><strong>9/9</strong><span>根规则全部登记并可审计</span></article>
+        <article class="metric"><small>AGENTS</small><strong>301 B</strong><span>4 条根规则，15% 预算</span></article>
+        <article class="metric"><small>README limits</small><strong>3.3 KB</strong><span>当前限制，21% 预算</span></article>
+        <article class="metric"><small>Agent gate</small><strong>4/4</strong><span>根规则全部登记并可审计</span></article>
         <article class="metric"><small>Static budget</small><strong>2%</strong><span>JS/CSS 与上下文预算的容忍棘轮</span></article>
       </div>
     </section>
 
     <section id="before-after" class="section">
       <div class="section-kicker">02 / 改动前后</div>
-      <h2>历史不再冒充当前状态</h2>
+      <h2>默认加载只剩最小契约</h2>
       <div class="before-after">
         <article class="panel">
           <h3>活动上下文</h3>
-          <p>默认读取现状与执行入口，历史按需检索。</p>
+          <p>任务目标、范围、检查和禁止越权四条规则；运行手册与历史按需检索。</p>
           <div class="bar-stack">
             
               <div class="bar-row">
                 <code>AGENTS.md</code>
-                <div class="bar-track"><div class="bar-fill accent" style="width:27%"></div></div>
-                <span class="bar-value">27%</span>
-              </div>
-              <div class="bar-row">
-                <code>docs/HANDOFF.md</code>
-                <div class="bar-track"><div class="bar-fill accent" style="width:16%"></div></div>
-                <span class="bar-value">16%</span>
-              </div>
-              <div class="bar-row">
-                <code>docs/SESSION_START.md</code>
-                <div class="bar-track"><div class="bar-fill accent" style="width:30%"></div></div>
-                <span class="bar-value">30%</span>
+                <div class="bar-track"><div class="bar-fill accent" style="width:15%"></div></div>
+                <span class="bar-value">15%</span>
               </div>
               <div class="bar-row">
                 <code>8. 没做完的 / 已知限制</code>
@@ -222,7 +212,7 @@
         </article>
         <article class="panel">
           <h3>归档证据</h3>
-          <p>旧交接和旧限制保留完整字节，但默认不进入会话上下文。</p>
+          <p>旧交接、旧限制、实验日志与评分原件继续保留，但默认不进入会话上下文。</p>
           <div class="bar-stack">
             <div class="bar-row"><code>旧 HANDOFF</code><div class="bar-track"><div class="bar-fill" style="width:100%"></div></div><span class="bar-value">466 KB</span></div>
             <div class="bar-row"><code>旧限制</code><div class="bar-track"><div class="bar-fill" style="width:59%"></div></div><span class="bar-value">274 KB</span></div>
@@ -237,7 +227,7 @@
       <div class="section-kicker">03 / 执行结构</div>
       <h2>五层闭环，而不是五份更长的说明</h2>
       <div class="flow">
-        <article class="flow-step"><b>01</b><h3>基线</h3><p><code>agent:baseline</code> 生成真实分支、工作区、交接与活动限制。</p></article>
+        <article class="flow-step"><b>01</b><h3>基线</h3><p><code>agent:baseline</code> 生成真实分支、工作区、最近实验与活动限制。</p></article>
         <article class="flow-step"><b>02</b><h3>分类</h3><p>重复信息删除，机械约束迁移，判断性内容保留最短规格。</p></article>
         <article class="flow-step"><b>03</b><h3>执行</h3><p>策略 JSON、Node 测试、提交 hook、GitHub Actions 共同执行规则。</p></article>
         <article class="flow-step"><b>04</b><h3>盲法</h3><p>18 个随机标签运行，条件映射隐藏，独立评分后计算中位数。</p></article>
@@ -247,7 +237,7 @@
         
           <div class="change-row">
             <span>01</span>
-            <div><b>活动上下文缩成短状态层</b><p>交接卡、会话入口和 README 当前限制只保留仍在使用的信息，历史原文归档并按关键词检索。</p></div>
+            <div><b>活动上下文收缩到四条最小契约</b><p>真实盲法消融后，完整活动包未达到 2 分门槛。根 AGENTS.md 从 2,219 B 收缩到 301 B，只保留任务、范围、验证和禁止越权四类判断。</p></div>
           </div>
           <div class="change-row">
             <span>02</span>
@@ -259,7 +249,7 @@
           </div>
           <div class="change-row">
             <span>04</span>
-            <div><b>盲法执行器可隔离、续跑和追迹</b><p>条件使用不透明 worktree，评分移除路径和条件名；每次运行保留 diff、检查、轨迹和错误，已完成执行可在 --resume 时复用。</p></div>
+            <div><b>盲法执行器可隔离、续跑和追迹</b><p>条件使用不透明 worktree，评分移除路径和条件名；每次运行保留 diff、检查、轨迹和错误。--resume 只复用已完成执行，--rejudge 必须配合它，所有重试先清旧输出，评分 CLI 从独立 operator-key.json 恢复条件映射。</p></div>
           </div>
           <div class="change-row">
             <span>05</span>
@@ -273,20 +263,42 @@
     </section>
 
     
-    <section id="ablation" class="section">
-      <div class="section-kicker">04 / 真实消融</div>
-      <h2>协议已可执行，真盲评被外部额度阻断</h2>
-      <div class="pending-panel is-blocked">
-        <b>0 / 18 个有效盲评分数</b>
-        <p>第 1 个运行产生了执行轨迹，但隔离 checkout 缺少被忽略的运行时资源标记，客观检查无效；独立 judge 随后收到模型代理的 HTTP 402 与“Insufficient Balance”。没有用空结果或自评分补位。</p>
-        <p>执行器已补齐资源注入、GC 后运行时测量、失败隔离、条件名清洗、续跑和逐次持久化。恢复额度后应使用同一个 2 分门槛重跑，不能事后更换任务。</p>
-      </div>
-      <div class="step-grid">
-        <article><small>预先登记</small><strong>2 任务 × 3 条件 × 3 次</strong><p>运行数固定为 18，任务与门槛不随结果调整。</p></article>
-        <article><small>隔离</small><strong>cohort-a / b / c</strong><p>条件映射单独保存，judge 只看到 diff、客观检查和脱敏路径。</p></article>
-        <article><small>当前裁决</small><strong>暂无</strong><p>没有完整分数时，完整规则既不保留为“有效”，也不删除为“无效”。</p></article>
-      </div>
-    </section>
+      <section id="ablation" class="section">
+        <div class="section-kicker">04 / 真实消融</div>
+        <h2>18 次盲运行后，按预登记门槛裁决</h2>
+        <div class="verdict is-bad">
+          <span>REMOVE</span>
+          <strong>完整上下文未达到 2 分门槛</strong>
+          <p>每组每任务 3 次，使用各条件中位数比较完整上下文与两个较短条件中较强的一组。</p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>任务</th><th>full 中位数</th><th>domain 中位数</th><th>minimal 中位数</th><th>差值</th><th>裁决</th></tr></thead>
+            <tbody>
+      <tr>
+        <td>wikilink-rename</td>
+        <td><strong>10</strong></td>
+        <td>10</td>
+        <td>9</td>
+        <td class="bad">0</td>
+        <td>删除较大上下文</td>
+      </tr>
+      <tr>
+        <td>quick-link-extraction</td>
+        <td><strong>10</strong></td>
+        <td>10</td>
+        <td>10</td>
+        <td class="bad">0</td>
+        <td>删除较大上下文</td>
+      </tr></tbody>
+          </table>
+        </div>
+        <div class="step-grid">
+          <article><small>完成运行</small><strong>18 / 18</strong><p>两份任务的所有执行均完成，条件映射在评分结束后才合并。</p></article>
+          <article><small>客观检查</small><strong>36 / 36</strong><p>每次运行都执行聚焦测试与 diff 检查，没有测试假通过。</p></article>
+          <article><small>效度复核</small><strong>All 9 quick-link diffs are byte-identical; distinct SHA256 count=1.</strong><p>首次 judge 缺少源代码上下文，已保留旧分数并用相同执行重评。</p></article>
+        </div>
+      </section>
 
     <section id="performance" class="section">
       <div class="section-kicker">05 / 性能棘轮</div>
@@ -295,8 +307,8 @@
       <div class="metric-grid">
         <article class="metric"><small>main JS · gzip</small><strong>297.3 KB</strong><span>946,649 B raw；总 JS 375.2 KB gzip</span></article>
         <article class="metric"><small>main CSS · gzip</small><strong>77.0 KB</strong><span>517,382 B raw；总 CSS 98.3 KB gzip</span></article>
-        <article class="metric"><small>dev load</small><strong>178 ms</strong><span>169 ms DOMContentLoaded · 27.4 MB heap</span></article>
-        <article class="metric"><small>installed load</small><strong>83 ms</strong><span>75 ms DOMContentLoaded · 15.3 MB heap</span></article>
+        <article class="metric"><small>dev current</small><strong>182 ms</strong><span>174 ms DOMContentLoaded · 27.4 MB heap · 基线 178 ms</span></article>
+        <article class="metric"><small>installed current</small><strong>53 ms</strong><span>49 ms DOMContentLoaded · 15.3 MB heap · 基线 83 ms</span></article>
       </div>
       <div class="step-grid">
         <article><small>all JS</small><strong>375.2 KB gzip</strong><p>1,176,507 B raw，整体预算容忍 2%。</p></article>
@@ -309,18 +321,8 @@
         
           <div class="budget">
             <code>AGENTS.md</code>
-            <div class="budget-meter"><i style="width:27%"></i></div>
-            <strong>27%</strong>
-          </div>
-          <div class="budget">
-            <code>docs/HANDOFF.md</code>
-            <div class="budget-meter"><i style="width:16%"></i></div>
-            <strong>16%</strong>
-          </div>
-          <div class="budget">
-            <code>docs/SESSION_START.md</code>
-            <div class="budget-meter"><i style="width:30%"></i></div>
-            <strong>30%</strong>
+            <div class="budget-meter"><i style="width:15%"></i></div>
+            <strong>15%</strong>
           </div>
           <div class="budget">
             <code>README.md#8. 没做完的 / 已知限制</code>
@@ -334,7 +336,7 @@
       <div class="section-kicker">06 / 提交与验证</div>
       <h2>每层独立，验证可复跑</h2>
       <div class="commit-list">
-        <div class="commit"><code>6f9e475</code><span>(HEAD -&gt; feat/native-production-facts-ui) fix(report): 区分开发与安装版运行基线</span></div><div class="commit"><code>f1a0b6a</code><span>chore(agent): 完成续跑盲测与性能棘轮</span></div><div class="commit"><code>d7e4ef6</code><span>fix(plugin): 市场列表显示插件图标</span></div><div class="commit"><code>c94696c</code><span>fix(chat): 默认按当前笔记范围提问</span></div><div class="commit"><code>1ef942f</code><span>fix(build): 恢复 release 加密汇编构建</span></div><div class="commit"><code>8b77ddb</code><span>test(agent): 增加真实盲法消融执行器</span></div><div class="commit"><code>5f9b1b4</code><span>docs(context): 归档历史上下文并记录规则治理</span></div><div class="commit"><code>9a96401</code><span>chore(tools): 加入智能体策略与性能棘轮</span></div>
+        <div class="commit"><code>9f5745b</code><span>(HEAD -&gt; feat/native-production-facts-ui, origin/feat/native-production-facts-ui) docs(context): 记录实测、安装验收与总览</span></div><div class="commit"><code>6f9e475</code><span>fix(report): 区分开发与安装版运行基线</span></div><div class="commit"><code>f1a0b6a</code><span>chore(agent): 完成续跑盲测与性能棘轮</span></div><div class="commit"><code>d7e4ef6</code><span>fix(plugin): 市场列表显示插件图标</span></div><div class="commit"><code>c94696c</code><span>fix(chat): 默认按当前笔记范围提问</span></div><div class="commit"><code>1ef942f</code><span>fix(build): 恢复 release 加密汇编构建</span></div><div class="commit"><code>8b77ddb</code><span>test(agent): 增加真实盲法消融执行器</span></div><div class="commit"><code>5f9b1b4</code><span>docs(context): 归档历史上下文并记录规则治理</span></div>
       </div>
       <div class="limits">
         <div class="limit"><b>Agent policy</b><p><code>npm run verify:agent</code> 覆盖规则、预算、负例、提交格式和消融协议。</p></div>

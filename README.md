@@ -304,7 +304,7 @@ Store 微基准每篇正文 1521 个中文字符（真实样例正文）。切�
 
 > 本节只记录当前仍然有效的限制。2026-12-12 之前的 273,659 B 历史验收条目已归档到 [`docs/archive/README-known-limits-2026-12-12.md`](docs/archive/README-known-limits-2026-12-12.md)，具体历史数字继续以 `docs/experiment-log.txt` 和 `docs/measured.json` 为准。
 
-- **智能体上下文治理（P513，2026-12-12）**：根规则、当前交接和活动限制已成为短上下文层，历史交接与旧 README 限制已归档。`agent:baseline` 输出实时基线，`verify:agent` 检查规则登记、文档预算、命令路径、hook 和消融协议，pre-push 与 GitHub Actions 复用同一门禁；静态 JS/CSS 和真实 WebView 导航、DOM、GC 后堆、资源数均设棘轮。**边界**：真实 A/B/C 实验被模型代理 `HTTP 402 Insufficient Balance` 阻断，当前 **0/18 有效盲评分**，没有证明任何规则能带来 2 分增益，也没有删除未通过门槛的活动规则。恢复额度后必须沿用同一任务与门槛。
+- **智能体上下文治理（P513，2026-12-12）**：真实 A/B/C 实验完成 **18/18** 次运行，客观检查 **36/36** 通过。`wikilink-rename` 的 full/domain/minimal 中位数为 **10/10/9**，`quick-link-extraction` 为 **10/10/10**；完整活动包相对较强短组均提升 **0**，没有达到预登记 2 分门槛，因此根 `AGENTS.md` 已收缩为 **301 B / 4 条规则**，交接卡与会话入口退出默认活动层。`agent:baseline`、`verify:agent`、pre-push、GitHub Actions 与 dev/install 双运行性能棘轮继续执行。**边界**：两类代码任务不能证明这些规则对所有工作都有收益；当前结论只支持删除完整活动包。
 - **制作台 P509–P512 安装版边界**：三屏重设计、自动化页和右下角通知已通过 dev/CDP 的 1440 / 1040 检查；新 NSIS 包也在真实 1040×680 逻辑窗口复核首页、任务、自动化、编辑弹窗和检查通知。空订阅与依赖阻断的生产构建没有残留 Vue 调试句柄，因此只在 dev 中用隔离 UI 状态复核。P510 的独立视觉评审曾连续返回 `429`；760 档不是真实窗口验收。
 - **外壳数值必须重新取证**：当前 Codex 版本下 `probe-codex-shell.mjs` 曾返回 `css: 0 files`。没有当前探针输出时不能沿用旧版 Codex 颜色、间距或 token。
 - **链式叙事尚未实现**：全库关系图和 BFS 找路径已落地，但 06 原型里的主题串联、链式讲解还没移植。

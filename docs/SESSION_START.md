@@ -6,7 +6,7 @@
 npm run agent:baseline
 ```
 
-输出包含真实分支、HEAD、最近提交、工作区改动、最近实验、当前交接和活动已知限制。规则有问题时命令会直接失败。不要在会话开始时手工读取 `docs/archive/`、`docs/experiment-log.txt` 全文或 README 的历史验收记录。
+输出包含真实分支、HEAD、最近提交、工作区改动、最近实验和活动已知限制。`docs/HANDOFF.md` 与本文只供按需查阅，不再进入默认活动上下文。规则有问题时命令会直接失败。不要在会话开始时手工读取 `docs/archive/`、`docs/experiment-log.txt` 全文或 README 的历史验收记录。
 
 ## 1. 基线复述
 
@@ -32,7 +32,7 @@ npm run agent:baseline
 | 索引、同步、插件、白板 | 对应专项文档与当前代码/测试 |
 | 旧决策和历史验收 | `docs/experiment-log.txt` 按关键词或 P 编号定点检索 |
 
-`docs/HANDOFF.md` 只保存当前快照，历史交接在 `docs/archive/HANDOFF-2026-12-12.md`。`README.md` 第 8 节只写当前仍有效的限制，旧条目在 `docs/archive/README-known-limits-2026-12-12.md`。
+`docs/HANDOFF.md` 只保存当前快照，历史交接在 `docs/archive/HANDOFF-2026-12-12.md`。`README.md` 第 8 节只写当前仍有效的限制，旧条目在 `docs/archive/README-known-limits-2026-12-12.md`。两者都不由基线命令自动注入，需要相关上下文时再打开。
 
 ## 3. 开发入口
 

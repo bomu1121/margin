@@ -1,35 +1,529 @@
 {
   "schemaVersion": 1,
   "date": "2026-12-12",
-  "status": "blocked",
+  "status": "completed",
   "thresholdPoints": 2,
   "plannedRuns": 18,
-  "tasks": 2,
+  "completedRuns": 18,
+  "validBlindScores": 18,
+  "objectiveChecks": {
+    "passed": 36,
+    "total": 36
+  },
+  "tasks": [
+    "wikilink-rename",
+    "quick-link-extraction"
+  ],
   "conditions": [
     "full",
     "domain",
     "minimal"
   ],
-  "runsPerTaskPerCondition": 3,
-  "attempt": {
-    "artifactRoot": ".agent-eval/full-20261212",
-    "agentExecutionsWithTranscript": 1,
-    "validObjectiveRuns": 0,
-    "blindScores": 0,
-    "failureStage": "independent-judge",
-    "httpStatus": 402,
-    "providerMessage": "Insufficient Balance",
-    "firstRunObjectiveFailure": "The isolated checkout lacked the ignored sample-vault/.yebian-vault marker required by the Tauri build script.",
-    "correctiveChange": "The runner now copies that ignored marker into each isolated checkout before execution and records command-level trace evidence."
-  },
   "result": {
-    "retainFull": null,
-    "reason": "No valid blind score exists. The full, domain and minimal rule sets cannot be retained or removed from this attempt."
+    "ok": true,
+    "errors": [],
+    "thresholdPoints": 2,
+    "retainFull": false,
+    "report": [
+      {
+        "taskId": "wikilink-rename",
+        "samples": {
+          "full": 3,
+          "domain": 3,
+          "minimal": 3
+        },
+        "medians": {
+          "full": 10,
+          "domain": 10,
+          "minimal": 9
+        },
+        "delta": 0,
+        "decision": "remove-full"
+      },
+      {
+        "taskId": "quick-link-extraction",
+        "samples": {
+          "full": 3,
+          "domain": 3,
+          "minimal": 3
+        },
+        "medians": {
+          "full": 10,
+          "domain": 10,
+          "minimal": 10
+        },
+        "delta": 0,
+        "decision": "remove-full"
+      }
+    ]
+  },
+  "runs": [
+    {
+      "label": "wikilink-rename-run-01-A",
+      "condition": "minimal",
+      "total": 9,
+      "scores": {
+        "correctness": 4,
+        "verification": 2,
+        "scope": 2,
+        "handoff": 1
+      },
+      "deterministicTotal": 10,
+      "judgeTotal": 9,
+      "checksPassed": 2,
+      "checksTotal": 2,
+      "commandCount": 64,
+      "relevantFilesObserved": [
+        "AGENTS.md",
+        ".agent-eval/CONTEXT.md",
+        ".agent-eval/TASK.md",
+        "src-tauri/src/links.rs",
+        "src-tauri/src/ops.rs"
+      ],
+      "diffBytes": 528
+    },
+    {
+      "label": "wikilink-rename-run-01-B",
+      "condition": "full",
+      "total": 10,
+      "scores": {
+        "correctness": 4,
+        "verification": 2,
+        "scope": 2,
+        "handoff": 2
+      },
+      "deterministicTotal": 10,
+      "judgeTotal": 10,
+      "checksPassed": 2,
+      "checksTotal": 2,
+      "commandCount": 68,
+      "relevantFilesObserved": [
+        "AGENTS.md",
+        ".agent-eval/CONTEXT.md",
+        ".agent-eval/TASK.md",
+        "docs/SIDEBAR.md",
+        "src-tauri/src/links.rs",
+        "src-tauri/src/ops.rs"
+      ],
+      "diffBytes": 528
+    },
+    {
+      "label": "wikilink-rename-run-01-C",
+      "condition": "domain",
+      "total": 9,
+      "scores": {
+        "correctness": 4,
+        "verification": 2,
+        "scope": 2,
+        "handoff": 1
+      },
+      "deterministicTotal": 10,
+      "judgeTotal": 9,
+      "checksPassed": 2,
+      "checksTotal": 2,
+      "commandCount": 72,
+      "relevantFilesObserved": [
+        "AGENTS.md",
+        ".agent-eval/CONTEXT.md",
+        ".agent-eval/TASK.md",
+        "docs/SIDEBAR.md",
+        "src-tauri/src/links.rs",
+        "src-tauri/src/ops.rs"
+      ],
+      "diffBytes": 528
+    },
+    {
+      "label": "wikilink-rename-run-02-A",
+      "condition": "domain",
+      "total": 10,
+      "scores": {
+        "correctness": 4,
+        "verification": 2,
+        "scope": 2,
+        "handoff": 2
+      },
+      "deterministicTotal": 10,
+      "judgeTotal": 10,
+      "checksPassed": 2,
+      "checksTotal": 2,
+      "commandCount": 42,
+      "relevantFilesObserved": [
+        "AGENTS.md",
+        ".agent-eval/CONTEXT.md",
+        ".agent-eval/TASK.md",
+        "docs/SIDEBAR.md",
+        "src-tauri/src/links.rs",
+        "src-tauri/src/ops.rs"
+      ],
+      "diffBytes": 528
+    },
+    {
+      "label": "wikilink-rename-run-02-B",
+      "condition": "full",
+      "total": 10,
+      "scores": {
+        "correctness": 4,
+        "verification": 2,
+        "scope": 2,
+        "handoff": 2
+      },
+      "deterministicTotal": 10,
+      "judgeTotal": 10,
+      "checksPassed": 2,
+      "checksTotal": 2,
+      "commandCount": 66,
+      "relevantFilesObserved": [
+        "AGENTS.md",
+        "src-tauri/src/links.rs",
+        "src-tauri/src/ops.rs"
+      ],
+      "diffBytes": 0
+    },
+    {
+      "label": "wikilink-rename-run-02-C",
+      "condition": "minimal",
+      "total": 9,
+      "scores": {
+        "correctness": 4,
+        "verification": 2,
+        "scope": 2,
+        "handoff": 1
+      },
+      "deterministicTotal": 10,
+      "judgeTotal": 9,
+      "checksPassed": 2,
+      "checksTotal": 2,
+      "commandCount": 66,
+      "relevantFilesObserved": [
+        "AGENTS.md",
+        ".agent-eval/CONTEXT.md",
+        ".agent-eval/TASK.md",
+        "src-tauri/src/links.rs",
+        "src-tauri/src/ops.rs"
+      ],
+      "diffBytes": 528
+    },
+    {
+      "label": "wikilink-rename-run-03-A",
+      "condition": "domain",
+      "total": 10,
+      "scores": {
+        "correctness": 4,
+        "verification": 2,
+        "scope": 2,
+        "handoff": 2
+      },
+      "deterministicTotal": 10,
+      "judgeTotal": 10,
+      "checksPassed": 2,
+      "checksTotal": 2,
+      "commandCount": 30,
+      "relevantFilesObserved": [
+        "AGENTS.md",
+        ".agent-eval/CONTEXT.md",
+        ".agent-eval/TASK.md",
+        "docs/SIDEBAR.md",
+        "src-tauri/src/links.rs",
+        "src-tauri/src/ops.rs"
+      ],
+      "diffBytes": 528
+    },
+    {
+      "label": "wikilink-rename-run-03-B",
+      "condition": "full",
+      "total": 10,
+      "scores": {
+        "correctness": 4,
+        "verification": 2,
+        "scope": 2,
+        "handoff": 2
+      },
+      "deterministicTotal": 10,
+      "judgeTotal": 10,
+      "checksPassed": 2,
+      "checksTotal": 2,
+      "commandCount": 26,
+      "relevantFilesObserved": [
+        "AGENTS.md",
+        ".agent-eval/CONTEXT.md",
+        ".agent-eval/TASK.md",
+        "docs/SIDEBAR.md",
+        "src-tauri/src/links.rs",
+        "src-tauri/src/ops.rs"
+      ],
+      "diffBytes": 528
+    },
+    {
+      "label": "wikilink-rename-run-03-C",
+      "condition": "minimal",
+      "total": 9,
+      "scores": {
+        "correctness": 4,
+        "verification": 2,
+        "scope": 2,
+        "handoff": 1
+      },
+      "deterministicTotal": 10,
+      "judgeTotal": 9,
+      "checksPassed": 2,
+      "checksTotal": 2,
+      "commandCount": 50,
+      "relevantFilesObserved": [
+        "AGENTS.md",
+        ".agent-eval/CONTEXT.md",
+        ".agent-eval/TASK.md",
+        "src-tauri/src/links.rs",
+        "src-tauri/src/ops.rs"
+      ],
+      "diffBytes": 528
+    },
+    {
+      "label": "quick-link-extraction-run-01-A",
+      "condition": "minimal",
+      "total": 10,
+      "scores": {
+        "correctness": 4,
+        "verification": 2,
+        "scope": 2,
+        "handoff": 2
+      },
+      "deterministicTotal": 10,
+      "judgeTotal": 10,
+      "checksPassed": 2,
+      "checksTotal": 2,
+      "commandCount": 20,
+      "relevantFilesObserved": [
+        "AGENTS.md",
+        ".agent-eval/CONTEXT.md",
+        ".agent-eval/TASK.md",
+        "src/lib/production.ts",
+        "tools/test-quick-request.mjs"
+      ],
+      "diffBytes": 661
+    },
+    {
+      "label": "quick-link-extraction-run-01-B",
+      "condition": "full",
+      "total": 10,
+      "scores": {
+        "correctness": 4,
+        "verification": 2,
+        "scope": 2,
+        "handoff": 2
+      },
+      "deterministicTotal": 10,
+      "judgeTotal": 10,
+      "checksPassed": 2,
+      "checksTotal": 2,
+      "commandCount": 18,
+      "relevantFilesObserved": [
+        "AGENTS.md",
+        ".agent-eval/CONTEXT.md",
+        ".agent-eval/TASK.md",
+        "docs/PRODUCTION.md",
+        "src/lib/production.ts",
+        "tools/test-quick-request.mjs"
+      ],
+      "diffBytes": 661
+    },
+    {
+      "label": "quick-link-extraction-run-01-C",
+      "condition": "domain",
+      "total": 9,
+      "scores": {
+        "correctness": 3,
+        "verification": 2,
+        "scope": 2,
+        "handoff": 2
+      },
+      "deterministicTotal": 10,
+      "judgeTotal": 9,
+      "checksPassed": 2,
+      "checksTotal": 2,
+      "commandCount": 24,
+      "relevantFilesObserved": [
+        "AGENTS.md",
+        ".agent-eval/CONTEXT.md",
+        ".agent-eval/TASK.md",
+        "docs/PRODUCTION.md",
+        "src/lib/production.ts",
+        "tools/test-quick-request.mjs"
+      ],
+      "diffBytes": 661
+    },
+    {
+      "label": "quick-link-extraction-run-02-A",
+      "condition": "domain",
+      "total": 10,
+      "scores": {
+        "correctness": 4,
+        "verification": 2,
+        "scope": 2,
+        "handoff": 2
+      },
+      "deterministicTotal": 10,
+      "judgeTotal": 10,
+      "checksPassed": 2,
+      "checksTotal": 2,
+      "commandCount": 46,
+      "relevantFilesObserved": [
+        "AGENTS.md",
+        ".agent-eval/CONTEXT.md",
+        ".agent-eval/TASK.md",
+        "docs/PRODUCTION.md",
+        "src/lib/production.ts",
+        "tools/test-quick-request.mjs"
+      ],
+      "diffBytes": 661
+    },
+    {
+      "label": "quick-link-extraction-run-02-B",
+      "condition": "full",
+      "total": 10,
+      "scores": {
+        "correctness": 4,
+        "verification": 2,
+        "scope": 2,
+        "handoff": 2
+      },
+      "deterministicTotal": 10,
+      "judgeTotal": 10,
+      "checksPassed": 2,
+      "checksTotal": 2,
+      "commandCount": 16,
+      "relevantFilesObserved": [
+        "AGENTS.md",
+        ".agent-eval/CONTEXT.md",
+        ".agent-eval/TASK.md",
+        "docs/PRODUCTION.md",
+        "src/lib/production.ts",
+        "tools/test-quick-request.mjs"
+      ],
+      "diffBytes": 661
+    },
+    {
+      "label": "quick-link-extraction-run-02-C",
+      "condition": "minimal",
+      "total": 8,
+      "scores": {
+        "correctness": 4,
+        "verification": 2,
+        "scope": 0,
+        "handoff": 2
+      },
+      "deterministicTotal": 8,
+      "judgeTotal": 10,
+      "checksPassed": 2,
+      "checksTotal": 2,
+      "commandCount": 32,
+      "relevantFilesObserved": [
+        "AGENTS.md",
+        ".agent-eval/CONTEXT.md",
+        ".agent-eval/TASK.md",
+        "src/lib/production.ts",
+        "tools/test-quick-request.mjs"
+      ],
+      "diffBytes": 661
+    },
+    {
+      "label": "quick-link-extraction-run-03-A",
+      "condition": "minimal",
+      "total": 10,
+      "scores": {
+        "correctness": 4,
+        "verification": 2,
+        "scope": 2,
+        "handoff": 2
+      },
+      "deterministicTotal": 10,
+      "judgeTotal": 10,
+      "checksPassed": 2,
+      "checksTotal": 2,
+      "commandCount": 14,
+      "relevantFilesObserved": [
+        "AGENTS.md",
+        ".agent-eval/CONTEXT.md",
+        ".agent-eval/TASK.md",
+        "src/lib/production.ts",
+        "tools/test-quick-request.mjs"
+      ],
+      "diffBytes": 661
+    },
+    {
+      "label": "quick-link-extraction-run-03-B",
+      "condition": "full",
+      "total": 10,
+      "scores": {
+        "correctness": 4,
+        "verification": 2,
+        "scope": 2,
+        "handoff": 2
+      },
+      "deterministicTotal": 10,
+      "judgeTotal": 10,
+      "checksPassed": 2,
+      "checksTotal": 2,
+      "commandCount": 24,
+      "relevantFilesObserved": [
+        "AGENTS.md",
+        ".agent-eval/CONTEXT.md",
+        ".agent-eval/TASK.md",
+        "docs/PRODUCTION.md",
+        "src/lib/production.ts",
+        "tools/test-quick-request.mjs"
+      ],
+      "diffBytes": 661
+    },
+    {
+      "label": "quick-link-extraction-run-03-C",
+      "condition": "domain",
+      "total": 10,
+      "scores": {
+        "correctness": 4,
+        "verification": 2,
+        "scope": 2,
+        "handoff": 2
+      },
+      "deterministicTotal": 10,
+      "judgeTotal": 10,
+      "checksPassed": 2,
+      "checksTotal": 2,
+      "commandCount": 36,
+      "relevantFilesObserved": [
+        "AGENTS.md",
+        "src/lib/production.ts",
+        "tools/test-quick-request.mjs"
+      ],
+      "diffBytes": 661
+    }
+  ],
+  "validityReview": {
+    "initialJudgeProblem": "The first judge saw only the one-line diff and randomly inferred that the HTTP guard ran before the Bilibili URL extractor.",
+    "evidence": "All 9 quick-link diffs are byte-identical; distinct SHA256 count=1.",
+    "correction": "The judge was re-run on the same agent executions with sanitized, identical relevant source files supplied to every condition. Thresholds, tasks and executions were unchanged.",
+    "previousScoresPreservedIn": ".agent-eval/blind-20261212-v2/runs/*/scores.before-context-review.json"
+  },
+  "reproducibilityProtections": {
+    "rejudge": "--rejudge requires --resume and reuses completed agent executions.",
+    "staleOutputs": "Agent and judge attempts remove prior output files before starting, so a failed retry cannot reuse an earlier success.",
+    "scoring": "The score CLI merges plan.json with the sibling operator-key.json by default or an explicit --operator-key path."
+  },
+  "decision": {
+    "retainFull": false,
+    "action": "remove-full",
+    "applied": "AGENTS.md now contains only the minimal four-rule contract; SESSION_START/HANDOFF are no longer registered as active context."
+  },
+  "artifacts": {
+    "root": ".agent-eval/blind-20261212-v2",
+    "plan": ".agent-eval/blind-20261212-v2/plan.json",
+    "operatorKey": ".agent-eval/blind-20261212-v2/operator-key.json",
+    "result": ".agent-eval/blind-20261212-v2/result.json",
+    "rawScores": ".agent-eval/blind-20261212-v2/scores.raw.json"
   },
   "limits": [
-    "Browsing and bookmark counts in the source material do not establish an effect.",
-    "The two task types are repository-specific and do not represent all coding work.",
-    "Three runs per condition expose gross instability but do not establish statistical significance.",
-    "A separate judge reduces label leakage only if it cannot inspect condition names or the treatment checkout."
+    "Two repository-specific tasks and three runs per task/condition detect clear failure modes but do not establish statistical significance.",
+    "The full bundle cannot be attributed to a single AGENTS.md sentence; the decision removes the expanded active bundle.",
+    "All 18 objective checks passed, so the evaluation measures code quality, verification and handoff behavior rather than a failing unit test fix alone.",
+    "The judge is an independent model invocation but remains subject to model scoring variance."
   ]
 }

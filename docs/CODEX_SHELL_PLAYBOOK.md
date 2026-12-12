@@ -140,7 +140,7 @@ npm run build
 ## 9. 新会话开场模板
 
 ```text
-按 docs/SESSION_START.md 开始，先运行 npm run agent:baseline，并只看输出中的当前交接和活动限制。
+按 docs/SESSION_START.md 开始，先运行 npm run agent:baseline，并只看输出中的最近实验和活动限制。需要当前交接时再打开 docs/HANDOFF.md。
 这次只做：<一句话任务，例如“把右侧栏对齐 Codex 的收起/展开”>。
 先读 docs/CODEX_SHELL_PLAYBOOK.md，跑
 node tools/probe-codex-shell.mjs --diff docs/codex-shell-baseline.json，
