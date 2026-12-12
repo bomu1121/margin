@@ -356,7 +356,7 @@ const html = `<!doctype html>
     <section id="performance" class="section">
       <div class="section-kicker">05 / 性能棘轮</div>
       <h2>继续 Vibecoding，也不能悄悄变慢</h2>
-      <p class="lead">静态门禁在每次 CI 构建后比较 main JS/CSS 的 raw 与 gzip 大小。真实运行探针在本机 dev 宿主上重复重载，比较导航、DOM、堆和资源指标。</p>
+      <p class="lead">静态门禁在每次 CI 构建后比较 main JS/CSS 的 raw 与 gzip 大小。真实运行探针分别在本机 dev 与安装版中重载稳定路由，比较导航、DOM、堆和资源指标。</p>
       <div class="metric-grid">
         <article class="metric"><small>main JS · gzip</small><strong>${kb(staticSamples.mainJs.gzipBytes)}</strong><span>${byte(staticSamples.mainJs.rawBytes)} B raw；总 JS ${kb(staticSamples.allJs.gzipBytes)} gzip</span></article>
         <article class="metric"><small>main CSS · gzip</small><strong>${kb(staticSamples.mainCss.gzipBytes)}</strong><span>${byte(staticSamples.mainCss.rawBytes)} B raw；总 CSS ${kb(staticSamples.allCss.gzipBytes)} gzip</span></article>
