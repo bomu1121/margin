@@ -1882,7 +1882,13 @@ onBeforeUnmount(() => {
               @click="selectCatalog(entry.id)"
             >
               <span class="plugin-avatar is-small" :class="avatarTone({ id: entry.id } as PluginInfo)">
-                <span class="plugin-avatar-letter">{{ pluginInitial({ id: entry.id, name: entry.name } as PluginInfo) }}</span>
+                <img
+                  v-if="assets[entry.id]?.icon"
+                  :src="assets[entry.id].icon"
+                  alt=""
+                  @error="iconFailed(entry.id)"
+                />
+                <span v-else class="plugin-avatar-letter">{{ pluginInitial({ id: entry.id, name: entry.name } as PluginInfo) }}</span>
               </span>
               <span class="plugin-row-body">
                 <span class="plugin-row-title">
@@ -1909,7 +1915,13 @@ onBeforeUnmount(() => {
         <section v-if="catalogSelected" class="plugin-detail">
           <header class="plugin-detail-head">
             <span class="plugin-avatar is-large" :class="avatarTone({ id: catalogSelected.id } as PluginInfo)">
-              <span class="plugin-avatar-letter">{{ pluginInitial({ id: catalogSelected.id, name: catalogSelected.name } as PluginInfo) }}</span>
+              <img
+                v-if="assets[catalogSelected.id]?.icon"
+                :src="assets[catalogSelected.id].icon"
+                alt=""
+                @error="iconFailed(catalogSelected.id)"
+              />
+              <span v-else class="plugin-avatar-letter">{{ pluginInitial({ id: catalogSelected.id, name: catalogSelected.name } as PluginInfo) }}</span>
             </span>
             <div class="plugin-detail-title">
               <div class="plugin-title-line">
