@@ -1,5 +1,6 @@
 param(
   [Parameter(Mandatory = $true)]
+  [AllowEmptyString()]
   [string]$Filter
 )
 
@@ -11,7 +12,10 @@ Push-Location $crate
 try {
   $previousErrorAction = $ErrorActionPreference
   $ErrorActionPreference = 'Continue'
-  $output = & cargo test --lib $Filter --no-run 2>&1
+  $testArgs = @('test', '--lib')
+  if ($Filter) { $testArgs += $Filter }
+  $testArgs += '--no-run'
+  $output = & cargo @testArgs 2>&1
   $exit = $LASTEXITCODE
   $ErrorActionPreference = $previousErrorAction
   $output | ForEach-Object { Write-Host $_ }
@@ -50,7 +54,11 @@ try {
 
   & $mtPath -nologo -manifest $manifest "-outputresource:$exe;#1"
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-  & $exe $Filter
+  if ($Filter) {
+    & $exe $Filter
+  } else {
+    & $exe
+  }
   exit $LASTEXITCODE
 } finally {
   Pop-Location

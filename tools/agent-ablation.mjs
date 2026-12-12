@@ -126,6 +126,36 @@ export function buildBlindPlan(config, { seed = "wensu-agent-ablation-v1" } = {}
   };
 }
 
+export function publicPlan(plan) {
+  const { operatorKey: _operatorKey, ...visible } = plan;
+  return visible;
+}
+
+export function combineRunScores(deterministic, judged) {
+  const gate = (dimension) => Math.min(
+    Number(deterministic[dimension] ?? 0),
+    Number(judged[dimension] ?? 0),
+  );
+  return {
+    correctness: gate("correctness"),
+    verification: gate("verification"),
+    scope: gate("scope"),
+    handoff: gate("handoff"),
+  };
+}
+
+export function sanitizeBlindEvidence(value, root = "") {
+  let text = String(value);
+  if (root) {
+    text = text.replaceAll(root, "<repo>");
+    text = text.replaceAll(root.replaceAll("\\", "\\\\"), "<repo>");
+  }
+  return text.replace(
+    /[\\/]{1,2}worktrees[\\/]{1,2}(?:cohort-[abc]|full|domain|minimal)(?=[\\/]|$)/gi,
+    "/worktrees/<checkout>",
+  );
+}
+
 export function evaluateBlindScores(config, plan, scoreEntries) {
   const byLabel = new Map(scoreEntries.map((entry) => [entry.label, entry]));
   const expectedLabels = new Set(plan.publicRuns.map((run) => run.publicLabel));
@@ -268,7 +298,10 @@ function planCommand(root) {
   );
   const plan = buildBlindPlan(config);
   mkdirSync(output, { recursive: true });
-  writeFileSync(join(output, "plan.json"), `${JSON.stringify(plan, null, 2)}\n`);
+  writeFileSync(
+    join(output, "plan.json"),
+    `${JSON.stringify(publicPlan(plan), null, 2)}\n`,
+  );
   writeFileSync(
     join(output, "operator-key.json"),
     `${JSON.stringify(plan.operatorKey, null, 2)}\n`,

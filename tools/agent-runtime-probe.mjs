@@ -23,6 +23,19 @@ const cdp = await connectCdp(Number(process.env.CDP_PORT || 9222));
 await cdp.send("Page.enable");
 await cdp.send("Runtime.enable");
 await cdp.send("Performance.enable");
+await cdp.send("HeapProfiler.enable");
+const profile = await cdp.evaluate(
+  `location.host === 'tauri.localhost' ? 'installed' : 'dev'`,
+);
+const route = config.runtimeBudget.route || "/settings/about";
+const metricNames = [
+  "domContentLoadedMs",
+  "loadEventMs",
+  "nodes",
+  "jsHeapUsedBytes",
+  "resourceCount",
+  "resourceTransferBytes",
+];
 
 async function metricMap() {
   const { metrics } = await cdp.send("Performance.getMetrics");
@@ -60,7 +73,7 @@ async function waitForStableDom(timeoutMs = 15_000) {
 
 const samples = [];
 for (let run = 1; run <= runs; run += 1) {
-  await cdp.evaluate(`location.hash = '#/note'`);
+  await cdp.evaluate(`location.hash = ${JSON.stringify(`#${route}`)}`);
   await cdp.send("Page.reload", { ignoreCache: false });
   await waitForShell();
   const nodes = await waitForStableDom();
@@ -76,6 +89,8 @@ for (let run = 1; run <= runs; run += 1) {
       resourceTransferBytes: resources.reduce((sum, item) => sum + (item.transferSize || 0), 0),
     }
   })()`);
+  await cdp.send("HeapProfiler.collectGarbage");
+  await sleep(250);
   const metrics = await metricMap();
   samples.push({
     run,
@@ -93,9 +108,10 @@ cdp.close();
 const current = {
   capturedAt: new Date().toISOString(),
   runs,
-  route: "/note",
+  profile,
+  route,
   samples: Object.fromEntries(
-    Object.keys(config.runtimeBudget.samples).map((name) => [
+    metricNames.map((name) => [
       name,
       Math.round(median(samples.map((sample) => sample[name]))),
     ]),
@@ -104,9 +120,12 @@ const current = {
 };
 
 if (capture) {
-  config.runtimeBudget = current;
+  config.runtimeBudget.profiles ??= {};
+  config.runtimeBudget.profiles[profile] = current;
   writeFileSync(join(root, PERFORMANCE_PATH), `${JSON.stringify(config, null, 2)}\n`);
-  process.stdout.write(`runtime performance budget captured: ${JSON.stringify(current.samples)}\n`);
+  process.stdout.write(
+    `runtime performance budget captured (${profile}): ${JSON.stringify(current.samples)}\n`,
+  );
 } else {
   const result = compareRuntimeBudget(config, current);
   process.stdout.write(`${JSON.stringify({ ...result, samples: current.samples }, null, 2)}\n`);

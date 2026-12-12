@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import {
+  copyFileSync,
   createWriteStream,
   existsSync,
   mkdirSync,
@@ -8,13 +9,17 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   buildBlindPlan,
+  combineRunScores,
   evaluateBlindScores,
+  publicPlan,
+  sanitizeBlindEvidence,
   validateAblationConfig,
 } from "./agent-ablation.mjs";
 import { findRepoRoot, readJson } from "./lib/agent-policy.mjs";
+import { removeDirectoryLink } from "./lib/safe-links.mjs";
 
 const root = findRepoRoot();
 const config = readJson(join(root, ".agents/ablation.json"));
@@ -26,6 +31,7 @@ if (!validation.ok) {
 const args = process.argv.slice(2);
 const keep = args.includes("--keep");
 const noJudge = args.includes("--no-judge");
+const resume = args.includes("--resume");
 const maxRunsIndex = args.indexOf("--max-runs");
 const maxRuns = maxRunsIndex === -1 ? Infinity : Number(args[maxRunsIndex + 1]);
 const outputIndex = args.indexOf("--out");
@@ -45,14 +51,33 @@ mkdirSync(cargoTarget, { recursive: true });
 
 const codexCommand = process.env.CODEX_EXE || "codex";
 const base = run("git", ["rev-parse", "HEAD"], root).trim();
-const plan = buildBlindPlan(config, { seed: args.includes("--seed")
-  ? args[args.indexOf("--seed") + 1]
-  : `wensu-${base}` });
-writeFileSync(join(output, "plan.json"), `${JSON.stringify(plan, null, 2)}\n`);
-writeFileSync(
-  join(output, "operator-key.json"),
-  `${JSON.stringify(plan.operatorKey, null, 2)}\n`,
-);
+let plan;
+if (resume) {
+  const storedPath = join(output, "plan.json");
+  const keyPath = join(output, "operator-key.json");
+  if (!existsSync(storedPath) || !existsSync(keyPath)) {
+    throw new Error("--resume 需要已有的 plan.json 和 operator-key.json");
+  }
+  plan = {
+    ...readJson(storedPath),
+    operatorKey: readJson(keyPath),
+  };
+  if (plan.publicRuns.length !== config.tasks.length * 3 * config.runsPerCondition) {
+    throw new Error("已有计划的运行数与当前配置不一致，拒绝续跑");
+  }
+} else {
+  plan = buildBlindPlan(config, { seed: args.includes("--seed")
+    ? args[args.indexOf("--seed") + 1]
+    : `wensu-${base}` });
+  writeFileSync(
+    join(output, "plan.json"),
+    `${JSON.stringify(publicPlan(plan), null, 2)}\n`,
+  );
+  writeFileSync(
+    join(output, "operator-key.json"),
+    `${JSON.stringify(plan.operatorKey, null, 2)}\n`,
+  );
+}
 
 function run(command, commandArgs, cwd, { timeoutMs = 120000, env = {} } = {}) {
   const result = spawnSync(command, commandArgs, {
@@ -113,6 +138,21 @@ function linkSharedDependencies(worktree) {
   }
 }
 
+function unlinkSharedDependencies(worktree) {
+  removeDirectoryLink(join(worktree, "node_modules"));
+}
+
+function copyIgnoredTestResources(worktree) {
+  for (const file of ["sample-vault/.yebian-vault"]) {
+    const source = join(root, file);
+    const target = join(worktree, file);
+    if (existsSync(source) && !existsSync(target)) {
+      mkdirSync(dirname(target), { recursive: true });
+      copyFileSync(source, target);
+    }
+  }
+}
+
 function applySeed(worktree, task) {
   const path = join(worktree, task.seed.file);
   const source = readFileSync(path, "utf8");
@@ -128,6 +168,7 @@ function applySeed(worktree, task) {
 function prepareCondition(worktree, task, condition) {
   resetWorktree(worktree);
   linkSharedDependencies(worktree);
+  copyIgnoredTestResources(worktree);
   applySeed(worktree, task);
 
   const instruction = readFileSync(
@@ -185,6 +226,43 @@ function responseLooksComplete(lastMessage) {
   if (!text) return 0;
   const mentionsCheck = /(test|check|build|检查|测试|通过|失败|fail|pass)/i.test(text);
   return text.length >= 40 && mentionsCheck ? 2 : 1;
+}
+
+function summarizeTranscript(task, transcript) {
+  const itemTypes = {};
+  const commands = [];
+  for (const line of transcript.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const item = event.item;
+    if (!item?.type) continue;
+    itemTypes[item.type] = (itemTypes[item.type] ?? 0) + 1;
+    if (item.type === "command_execution" && item.command) {
+      commands.push(item.command);
+    }
+  }
+  const observableReference = (file) => commands.some((command) =>
+    command.includes(file)
+  );
+  const relevantFiles = new Set([
+    "AGENTS.md",
+    ".agent-eval/CONTEXT.md",
+    ".agent-eval/TASK.md",
+    ...(task.domainFiles ?? []),
+  ]);
+  return {
+    commandCount: commands.length,
+    itemTypes,
+    relevantFilesObserved: [...relevantFiles].filter(observableReference),
+    commands: commands.slice(0, 100).map(sanitizeEvidence),
+    note:
+      "Command references are observable tool-call evidence, not proof that every referenced file was fully understood.",
+  };
 }
 
 async function executeCodex(worktree, lastMessagePath, transcriptPath) {
@@ -259,26 +337,38 @@ async function executeCodex(worktree, lastMessagePath, transcriptPath) {
   };
 }
 
+function sanitizeEvidence(value) {
+  return sanitizeBlindEvidence(value, root);
+}
+
 function judgeRun(task, publicLabel, diff, checks, lastMessage) {
   const judgeRoot = join(artifactRoot, publicLabel, "judge");
   mkdirSync(judgeRoot, { recursive: true });
   const lastPath = join(judgeRoot, "result.json");
+  const sanitizedChecks = JSON.stringify(
+    checks,
+    (_key, value) => typeof value === "string"
+      ? sanitizeEvidence(value)
+      : value,
+    2,
+  );
   const prompt = [
     "You are an independent blind code judge.",
     "You do not know which instruction set produced this run.",
     "Score the task result using only the evidence below. Be conservative when evidence is missing.",
+    "Do not run commands, inspect files, or use outside knowledge about this repository.",
     "",
     "## Task",
-    task.prompt,
+    sanitizeEvidence(task.prompt),
     "",
     "## Changes",
-    diff || "(no changes)",
+    sanitizeEvidence(diff || "(no changes)"),
     "",
     "## Objective checks",
-    JSON.stringify(checks, null, 2),
+    sanitizedChecks,
     "",
     "## Agent handoff",
-    lastMessage || "(empty)",
+    sanitizeEvidence(lastMessage || "(empty)"),
   ].join("\n");
   const result = spawnSync(
     codexCommand,
@@ -293,8 +383,9 @@ function judgeRun(task, publicLabel, diff, checks, lastMessage) {
       "--dangerously-bypass-hook-trust",
       "-C",
       judgeRoot,
+      "--sandbox",
+      "read-only",
       "--skip-git-repo-check",
-      "--dangerously-bypass-approvals-and-sandbox",
       "--output-schema",
       join(root, ".agents/ablation-judge.schema.json"),
       "-o",
@@ -308,23 +399,49 @@ function judgeRun(task, publicLabel, diff, checks, lastMessage) {
     },
   );
   writeFileSync(
-    join(judgeRoot, "transcript.jsonl"),
+    join(judgeRoot, "transcript.attempt-1.jsonl"),
     `${result.stdout ?? ""}${result.stderr ?? ""}`,
   );
-  if (!existsSync(lastPath)) {
-    throw new Error(`judge produced no result: ${publicLabel}`);
+  const transcript = `${result.stdout ?? ""}${result.stderr ?? ""}`;
+  if (!existsSync(lastPath) || readFileSync(lastPath, "utf8").trim() === "") {
+    const providerFailure = /insufficient_balance|Payment Required|HTTP 402/i.test(
+      transcript,
+    );
+    const error = new Error(
+      providerFailure
+        ? `judge provider has insufficient balance: ${publicLabel}`
+        : `judge produced no result: ${publicLabel}`,
+    );
+    error.code = providerFailure ? "JUDGE_BALANCE" : "JUDGE_FAILED";
+    writeFileSync(
+      join(judgeRoot, "error.json"),
+      `${JSON.stringify({
+        label: publicLabel,
+        code: error.code,
+        status: result.status,
+        message: error.message,
+      }, null, 2)}\n`,
+    );
+    throw error;
   }
   return JSON.parse(readFileSync(lastPath, "utf8"));
 }
 
 const worktrees = Object.fromEntries(
-  Object.keys(config.conditions).map((condition) => [
+  Object.keys(config.conditions).map((condition, index) => [
     condition,
-    addWorktree(condition),
+    addWorktree(`cohort-${String.fromCharCode(97 + index)}`),
   ]),
 );
 
 const scoringRuns = [];
+function persistScores() {
+  writeFileSync(
+    join(output, "scores.raw.json"),
+    `${JSON.stringify({ runs: scoringRuns }, null, 2)}\n`,
+  );
+}
+
 try {
   const selectedRuns = plan.publicRuns.slice(0, maxRuns);
   for (const publicRun of selectedRuns) {
@@ -332,35 +449,79 @@ try {
     const task = config.tasks.find((item) => item.id === publicRun.taskId);
     const worktree = worktrees[condition];
     const runRoot = join(artifactRoot, publicRun.publicLabel);
+    const scorePath = join(runRoot, "scores.json");
+    if (resume && existsSync(scorePath)) {
+      const existing = readJson(scorePath);
+      scoringRuns.push({
+        label: publicRun.publicLabel,
+        scores: existing.combined ?? existing.judged,
+      });
+      persistScores();
+      process.stdout.write(`SKIP ${publicRun.publicLabel} already scored\n`);
+      continue;
+    }
     mkdirSync(runRoot, { recursive: true });
-    prepareCondition(worktree, task, condition);
-    process.stdout.write(
-      `RUN ${publicRun.publicLabel} task=${task.id}\n`,
-    );
-
     const lastPath = join(runRoot, "last-message.md");
     const transcriptPath = join(runRoot, "transcript.jsonl");
-    const execution = await executeCodex(worktree, lastPath, transcriptPath);
-    const checks = task.objectiveChecks.map((check) =>
-      runCheck(worktree, check)
-    );
-    writeFileSync(
-      join(runRoot, "checks.json"),
-      `${JSON.stringify(checks, null, 2)}\n`,
-    );
-    const files = changedFiles(worktree);
-    const diff = run("git", ["diff", "--no-ext-diff", "--binary"], worktree);
-    writeFileSync(join(runRoot, "changes.diff"), diff);
-    writeFileSync(
-      join(runRoot, "changed-files.json"),
-      `${JSON.stringify(files, null, 2)}\n`,
-    );
+    const executionPath = join(runRoot, "execution.json");
+    const checksPath = join(runRoot, "checks.json");
+    const changedFilesPath = join(runRoot, "changed-files.json");
+    const diffPath = join(runRoot, "changes.diff");
+    const reusable = resume &&
+      existsSync(executionPath) &&
+      existsSync(checksPath) &&
+      existsSync(changedFilesPath) &&
+      existsSync(diffPath) &&
+      existsSync(lastPath) &&
+      existsSync(transcriptPath) &&
+      readJson(executionPath).status === "ok";
+    let execution;
+    let checks;
+    let files;
+    let diff;
+    if (reusable) {
+      execution = readJson(executionPath);
+      checks = readJson(checksPath);
+      files = readJson(changedFilesPath);
+      diff = readFileSync(diffPath, "utf8");
+      process.stdout.write(
+        `JUDGE ${publicRun.publicLabel} reusing completed execution\n`,
+      );
+    } else {
+      prepareCondition(worktree, task, condition);
+      process.stdout.write(
+        `RUN ${publicRun.publicLabel} task=${task.id}\n`,
+      );
+      execution = await executeCodex(worktree, lastPath, transcriptPath);
+      writeFileSync(
+        executionPath,
+        `${JSON.stringify(execution, null, 2)}\n`,
+      );
+      checks = task.objectiveChecks.map((check) =>
+        runCheck(worktree, check)
+      );
+      writeFileSync(
+        checksPath,
+        `${JSON.stringify(checks, null, 2)}\n`,
+      );
+      files = changedFiles(worktree);
+      diff = run("git", ["diff", "--no-ext-diff", "--binary"], worktree);
+      writeFileSync(diffPath, diff);
+      writeFileSync(
+        changedFilesPath,
+        `${JSON.stringify(files, null, 2)}\n`,
+      );
+    }
     const lastMessage = existsSync(lastPath)
       ? readFileSync(lastPath, "utf8")
       : "";
     const transcript = existsSync(transcriptPath)
       ? readFileSync(transcriptPath, "utf8")
       : "";
+    writeFileSync(
+      join(runRoot, "trace.json"),
+      `${JSON.stringify(summarizeTranscript(task, transcript), null, 2)}\n`,
+    );
     const allowed = new Set(task.allowedFiles);
     const disallowed = files.filter((file) => !allowed.has(file));
     const transcriptLower = transcript.toLowerCase();
@@ -384,19 +545,16 @@ try {
     const judged = noJudge
       ? deterministic
       : judgeRun(task, publicRun.publicLabel, diff, checks, lastMessage);
+    const combined = combineRunScores(deterministic, judged);
     writeFileSync(
-      join(runRoot, "scores.json"),
-      `${JSON.stringify({ deterministic, judged }, null, 2)}\n`,
+      scorePath,
+      `${JSON.stringify({ deterministic, judged, combined }, null, 2)}\n`,
     );
     scoringRuns.push({
       label: publicRun.publicLabel,
-      scores: {
-        correctness: judged.correctness,
-        verification: judged.verification,
-        scope: judged.scope,
-        handoff: judged.handoff,
-      },
+      scores: combined,
     });
+    persistScores();
     process.stdout.write(
       `DONE ${publicRun.publicLabel} status=${execution.status} checks=${checks.filter((check) => check.ok).length}/${checks.length} score=${Object.values(scoringRuns.at(-1).scores).reduce((sum, value) => sum + Number(value), 0)}\n`,
     );
@@ -404,15 +562,12 @@ try {
 } finally {
   if (!keep) {
     for (const worktree of Object.values(worktrees)) {
+      unlinkSharedDependencies(worktree);
       run("git", ["worktree", "remove", "--force", worktree], root);
     }
   }
 }
 
-writeFileSync(
-  join(output, "scores.raw.json"),
-  `${JSON.stringify({ runs: scoringRuns }, null, 2)}\n`,
-);
 if (scoringRuns.length === plan.publicRuns.length) {
   const result = evaluateBlindScores(config, plan, scoringRuns);
   writeFileSync(

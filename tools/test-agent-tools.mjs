@@ -3,14 +3,19 @@ import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import test from "node:test";
 import {
   buildBlindPlan,
+  combineRunScores,
   evaluateBlindScores,
+  publicPlan,
+  sanitizeBlindEvidence,
   validateAblationConfig,
 } from "./agent-ablation.mjs";
 import {
@@ -30,6 +35,7 @@ import {
 } from "./lib/agent-policy.mjs";
 import { validateCommitMessage } from "./validate-commit-msg.mjs";
 import { join } from "node:path";
+import { removeDirectoryLink } from "./lib/safe-links.mjs";
 
 test("root AGENTS.md is completely classified", () => {
   const root = findRepoRoot();
@@ -148,6 +154,36 @@ test("commit message validation follows the repository convention", () => {
   );
 });
 
+test("local hooks gate commit messages and pushes", () => {
+  const root = findRepoRoot();
+  const commitHook = readFileSync(
+    join(root, ".githooks/commit-msg"),
+    "utf8",
+  );
+  const prepushHook = readFileSync(
+    join(root, ".githooks/pre-push"),
+    "utf8",
+  );
+  assert.match(commitHook, /validate-commit-msg\.mjs/);
+  assert.match(prepushHook, /npm run agent:prepush/);
+});
+
+test("removing a shared dependency link preserves the target directory", () => {
+  const root = mkdtempSync(join(tmpdir(), "wensu-safe-link-"));
+  try {
+    const target = join(root, "node_modules");
+    const linkedCheckout = join(root, "checkout");
+    mkdirSync(target);
+    mkdirSync(linkedCheckout);
+    writeFileSync(join(target, "keep.txt"), "keep\n");
+    symlinkSync(target, join(linkedCheckout, "node_modules"), "junction");
+    assert.equal(removeDirectoryLink(join(linkedCheckout, "node_modules")), true);
+    assert.equal(readFileSync(join(target, "keep.txt"), "utf8"), "keep\n");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("ablation config requires three conditions and three runs", () => {
   const root = findRepoRoot();
   const config = readJson(join(root, ".agents/ablation.json"));
@@ -165,6 +201,20 @@ test("blind plan hides condition labels and scorer uses medians", () => {
   const plan = buildBlindPlan(config, { seed: "test-seed" });
   assert.equal(plan.publicRuns.length, config.tasks.length * 3 * 3);
   assert.equal(plan.publicRuns.some((run) => "hiddenCondition" in run), false);
+  assert.equal("operatorKey" in publicPlan(plan), false);
+  assert.deepEqual(
+    combineRunScores(
+      { correctness: 0, verification: 2, scope: 2, handoff: 1 },
+      { correctness: 4, verification: 1, scope: 2, handoff: 2 },
+    ),
+    { correctness: 0, verification: 1, scope: 2, handoff: 1 },
+  );
+  const escapedPath = JSON.stringify(
+    String.raw`D:\repo\.agent-eval\run\worktrees\domain\tools\check.mjs`,
+  );
+  const sanitized = sanitizeBlindEvidence(escapedPath, String.raw`D:\repo`);
+  assert.equal(sanitized.includes("domain"), false);
+  assert.match(sanitized, /<checkout>/);
 
   const scoreProfiles = {
     full: { correctness: 4, verification: 2, scope: 2, handoff: 2 },
@@ -250,4 +300,30 @@ test("performance budgets allow small drift and reject unbounded growth", () => 
     false,
   );
   assert.equal(median([3, 1, 2, 4]), 2.5);
+
+  const profiledRuntime = {
+    tolerancePercent: 2,
+    runtimeTolerancePercent: 10,
+    runtimeBudget: {
+      profiles: {
+        installed: {
+          samples: { nodes: 100, resourceCount: 20 },
+        },
+      },
+    },
+  };
+  assert.equal(
+    compareRuntimeBudget(profiledRuntime, {
+      profile: "installed",
+      samples: { nodes: 104, resourceCount: 20 },
+    }).ok,
+    true,
+  );
+  assert.equal(
+    compareRuntimeBudget(profiledRuntime, {
+      profile: "dev",
+      samples: { nodes: 104, resourceCount: 20 },
+    }).ok,
+    false,
+  );
 });

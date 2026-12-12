@@ -24,63 +24,131 @@
     }
   },
   "runtimeBudget": {
-    "capturedAt": "2026-12-12T09:36:51.818Z",
     "runs": 5,
-    "route": "/note",
-    "samples": {
-      "domContentLoadedMs": 174,
-      "loadEventMs": 183,
-      "nodes": 1023,
-      "jsHeapUsedBytes": 51780552,
-      "resourceCount": 189,
-      "resourceTransferBytes": 41700
-    },
-    "raw": [
-      {
-        "run": 1,
-        "domContentLoadedMs": 186,
-        "loadEventMs": 196,
-        "nodes": 1023,
-        "jsHeapUsedBytes": 49725600,
-        "resourceCount": 189,
-        "resourceTransferBytes": 41700
+    "route": "/settings/about",
+    "profiles": {
+      "installed": {
+        "capturedAt": "2026-12-12T10:28:01.160Z",
+        "runs": 5,
+        "profile": "installed",
+        "route": "/settings/about",
+        "samples": {
+          "domContentLoadedMs": 75,
+          "loadEventMs": 83,
+          "nodes": 251,
+          "jsHeapUsedBytes": 16068896,
+          "resourceCount": 25,
+          "resourceTransferBytes": 1759174
+        },
+        "raw": [
+          {
+            "run": 1,
+            "domContentLoadedMs": 119,
+            "loadEventMs": 131,
+            "nodes": 251,
+            "jsHeapUsedBytes": 16069260,
+            "resourceCount": 26,
+            "resourceTransferBytes": 1761151
+          },
+          {
+            "run": 2,
+            "domContentLoadedMs": 75,
+            "loadEventMs": 83,
+            "nodes": 251,
+            "jsHeapUsedBytes": 16069412,
+            "resourceCount": 25,
+            "resourceTransferBytes": 1759174
+          },
+          {
+            "run": 3,
+            "domContentLoadedMs": 84,
+            "loadEventMs": 94,
+            "nodes": 251,
+            "jsHeapUsedBytes": 16068884,
+            "resourceCount": 25,
+            "resourceTransferBytes": 1759174
+          },
+          {
+            "run": 4,
+            "domContentLoadedMs": 75,
+            "loadEventMs": 83,
+            "nodes": 251,
+            "jsHeapUsedBytes": 16068896,
+            "resourceCount": 25,
+            "resourceTransferBytes": 1759174
+          },
+          {
+            "run": 5,
+            "domContentLoadedMs": 75,
+            "loadEventMs": 80,
+            "nodes": 251,
+            "jsHeapUsedBytes": 16068896,
+            "resourceCount": 25,
+            "resourceTransferBytes": 1759174
+          }
+        ]
       },
-      {
-        "run": 2,
-        "domContentLoadedMs": 172,
-        "loadEventMs": 178,
-        "nodes": 1023,
-        "jsHeapUsedBytes": 88877376,
-        "resourceCount": 189,
-        "resourceTransferBytes": 41700
-      },
-      {
-        "run": 3,
-        "domContentLoadedMs": 168,
-        "loadEventMs": 173,
-        "nodes": 1023,
-        "jsHeapUsedBytes": 51523232,
-        "resourceCount": 189,
-        "resourceTransferBytes": 41700
-      },
-      {
-        "run": 4,
-        "domContentLoadedMs": 174,
-        "loadEventMs": 183,
-        "nodes": 1023,
-        "jsHeapUsedBytes": 89005976,
-        "resourceCount": 189,
-        "resourceTransferBytes": 41700
-      },
-      {
-        "run": 5,
-        "domContentLoadedMs": 176,
-        "loadEventMs": 220,
-        "nodes": 1023,
-        "jsHeapUsedBytes": 51780552,
-        "resourceCount": 189,
-        "resourceTransferBytes": 41700
+      "dev": {
+        "capturedAt": "2026-12-12T10:30:46.060Z",
+        "runs": 5,
+        "profile": "dev",
+        "route": "/settings/about",
+        "samples": {
+          "domContentLoadedMs": 169,
+          "loadEventMs": 178,
+          "nodes": 277,
+          "jsHeapUsedBytes": 28696124,
+          "resourceCount": 173,
+          "resourceTransferBytes": 41100
+        },
+        "raw": [
+          {
+            "run": 1,
+            "domContentLoadedMs": 210,
+            "loadEventMs": 220,
+            "nodes": 277,
+            "jsHeapUsedBytes": 20762104,
+            "resourceCount": 173,
+            "resourceTransferBytes": 41100
+          },
+          {
+            "run": 2,
+            "domContentLoadedMs": 169,
+            "loadEventMs": 178,
+            "nodes": 277,
+            "jsHeapUsedBytes": 28695368,
+            "resourceCount": 173,
+            "resourceTransferBytes": 41100
+          },
+          {
+            "run": 3,
+            "domContentLoadedMs": 179,
+            "loadEventMs": 187,
+            "nodes": 277,
+            "jsHeapUsedBytes": 28696124,
+            "resourceCount": 173,
+            "resourceTransferBytes": 41100
+          },
+          {
+            "run": 4,
+            "domContentLoadedMs": 167,
+            "loadEventMs": 178,
+            "nodes": 277,
+            "jsHeapUsedBytes": 28697128,
+            "resourceCount": 173,
+            "resourceTransferBytes": 41100
+          },
+          {
+            "run": 5,
+            "domContentLoadedMs": 157,
+            "loadEventMs": 168,
+            "nodes": 277,
+            "jsHeapUsedBytes": 28696672,
+            "resourceCount": 173,
+            "resourceTransferBytes": 41100
+          }
+        ]
       }
-    ]
+    }
   }
 }

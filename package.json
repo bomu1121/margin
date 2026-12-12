@@ -8,6 +8,8 @@
     "agent:audit": "node tools/agent-instruction-audit.mjs",
     "agent:ablation": "node tools/agent-ablation.mjs",
     "agent:ablation:run": "node tools/agent-ablation-runner.mjs",
+    "agent:prepush": "npm run verify:agent && npm run verify:perf",
+    "agent:report": "node tools/build-agent-context-report.mjs",
     "agent:setup-hooks": "node tools/install-agent-hooks.mjs",
     "check:commit-msg": "node tools/validate-commit-msg.mjs",
     "test:agent-tools": "node --test tools/test-agent-tools.mjs",

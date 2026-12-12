@@ -194,8 +194,20 @@ export function compareRuntimeBudget(config, current) {
   const compared = {};
   const tolerancePercent = config.runtimeTolerancePercent ??
     config.tolerancePercent;
+  const budget = current.profile
+    ? config.runtimeBudget?.profiles?.[current.profile]
+    : config.runtimeBudget;
+  if (!budget) {
+    return {
+      ok: false,
+      profile: current.profile ?? null,
+      tolerancePercent,
+      compared,
+      errors: [`运行时预算未捕获：profile ${current.profile}`],
+    };
+  }
   for (const [name, baseline] of Object.entries(
-    config.runtimeBudget?.samples ?? {},
+    budget.samples ?? {},
   )) {
     if (baseline === null) {
       errors.push(`运行时预算未捕获：${name}`);
@@ -215,6 +227,7 @@ export function compareRuntimeBudget(config, current) {
   }
   return {
     ok: errors.length === 0,
+    profile: current.profile ?? null,
     tolerancePercent,
     compared,
     errors,

@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - ".agents/**"
+      - ".cargo/**"
       - ".githooks/**"
       - ".gitattributes"
       - ".github/workflows/agent-policy.yml"
@@ -12,9 +13,13 @@ on:
       - "README.md"
       - "docs/HANDOFF.md"
       - "docs/SESSION_START.md"
+      - "docs/AGENT_CONTEXT_POLICY.md"
+      - "docs/agent-context-*.json"
+      - "docs/agent-context-policy-report.html"
       - "docs/archive/**"
       - "package.json"
       - "tools/agent-*.mjs"
+      - "tools/build-agent-context-report.mjs"
       - "tools/install-agent-hooks.mjs"
       - "tools/lib/agent-policy.mjs"
       - "tools/test-agent-tools.mjs"
@@ -23,16 +28,19 @@ on:
       - "src-tauri/src/**"
       - "vite.config.ts"
   push:
-    branches:
-      - main
     paths:
       - ".agents/**"
+      - ".cargo/**"
       - ".gitattributes"
       - "AGENTS.md"
       - "docs/HANDOFF.md"
       - "docs/SESSION_START.md"
+      - "docs/AGENT_CONTEXT_POLICY.md"
+      - "docs/agent-context-*.json"
+      - "docs/agent-context-policy-report.html"
       - "package.json"
       - "tools/agent-*.mjs"
+      - "tools/build-agent-context-report.mjs"
       - "tools/install-agent-hooks.mjs"
       - "tools/lib/agent-policy.mjs"
       - "tools/test-agent-tools.mjs"
