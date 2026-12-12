@@ -1,4 +1,0 @@
-[env]
-# russh 0.66 默认使用 aws-lc-rs。Windows 上若未安装 NASM，汇编构建会直接失败；
-# 关闭汇编后仍用同一套 C 实现，只是没有汇编优化。SSH 发布场景不受影响。
-AWS_LC_SYS_NO_ASM = "1"
