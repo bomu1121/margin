@@ -1,12 +1,13 @@
 # AGENTS.md
 
-项目级约定，与其他说明冲突时以本文件为准：
+项目级约定。根指令只保留长期有效的操作边界，详细历史不进入活动上下文。
 
-- 新会话先按 [docs/SESSION_START.md](docs/SESSION_START.md) 做基线复述，并读 [docs/HANDOFF.md](docs/HANDOFF.md) 的当前状态，再动代码。
-- 涉及 Codex 外壳 / 侧栏视觉对齐时，先读 [docs/CODEX_SHELL_PLAYBOOK.md](docs/CODEX_SHELL_PLAYBOOK.md)，并跑 `node tools/probe-codex-shell.mjs --diff docs/codex-shell-baseline.json`；不要凭记忆写 Codex 数值。
-- 提交信息遵循 [CONTRIBUTING.md](CONTRIBUTING.md)。
-- 提交按层分组：Rust 后端、前端页面、图谱、工具、文档分开；不把无关改动塞进同一个 commit。
-- 日常开发迭代用 `npm run dev:app`（Tauri dev + Vite HMR），不要每次改完都 `tauri build` 再安装；只有用户明确要安装包验收或发布时才构建安装。运行 dev 前先关掉已安装版，避免 single-instance 插件把 dev 实例顶掉。
-- AI / 自动化调试一律用 `npm run dev:quiet`：窗口隐藏、可 CDP 截图，不抢前台焦点；静默状态会写 `dev-parked` 标记，Rust 热重启和换会话后继续生效。发现已有实例时先经 CDP 把旧实例收进静默并沿用它的 Vite / Rust 监听，不另起窗口；接管失败才报错。需要亲眼看界面时运行 `npm run dev:show`（或点托盘「打开文溯」）。`npm run dev:app` 只用于人主动查看，它会清掉该标记并保留 CDP 9222，方便下一个会话接管。
-- 改代码前先看 README 的「没做完的 / 已知限制」，不要把手动设的上限当成 bug 直接改掉。
-- 会话内交付的设计图 / 架构图 / 方案，除了会话内可视化，还要在笔记库的 `开发测试/` 留一份：交互图用带 `格式/HTML` 标签的整页 HTML 笔记，文档用 Markdown（结论 + 诚实边界）；笔记库内容不提交。
+- 开始任务先运行 `npm run agent:baseline`，用输出中的真实分支、工作区、当前交接和「没做完的 / 已知限制」复述基线；基线失败先修规则或工具，再动代码。
+- 修改规则、技能、会话入口或已知限制时，开始前先运行 `npm run agent:audit`，修改后再运行一次；所有根规则必须登记在 `.agents/policy.json`，新增未登记指令或超预算文档会让检查失败。
+- `docs/archive/` 只作历史证据，不进入新会话的默认阅读集合；需要旧验收细节时按编号或关键词定点检索，避免把历史日志重新灌回活动上下文。
+- 涉及 Codex 外壳 / 侧栏视觉对齐时，先读 [docs/CODEX_SHELL_PLAYBOOK.md](docs/CODEX_SHELL_PLAYBOOK.md)，并运行 `npm run probe:codex-shell -- --diff docs/codex-shell-baseline.json`；Codex 数值只取当前探针结果，不凭记忆填写。
+- 提交信息由本地 hook 和 `npm run check:commit-msg -- --message "<message>"` 检查；新 clone 先运行 `npm run agent:setup-hooks`，提交按 Rust 后端、前端页面、图谱、工具、文档分层，不把无关改动放进同一个 commit。
+- AI / 自动化调试使用 `npm run dev:quiet`，需要人工查看时使用 `npm run dev:app`；已有实例先按 [docs/SESSION_START.md](docs/SESSION_START.md) 走静默接管，只有接管失败才新起窗口。
+- 改代码前以 `npm run agent:baseline` 输出的「没做完的 / 已知限制」为准，不把手动上限、未安装的未提交改动或已知环境问题当成 bug 直接改掉。
+- 性能敏感改动收尾运行 `npm run verify:perf`；改动启动或渲染路径时，再用 `npm run perf:runtime:check` 对比运行基线。只有确认增长有明确收益并记录原因后，才运行 `perf:capture` 或 `perf:runtime:capture` 更新棘轮。
+- 会话内的设计图、架构图或方案，除会话中展示外还要在笔记库 `开发测试/` 留一份；交互图用带 `格式/HTML` 标签的整页 HTML 笔记，文档用 Markdown，写明结论和诚实边界，笔记库内容不提交。

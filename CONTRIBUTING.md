@@ -34,3 +34,13 @@ docs: 补充最终 release 的启动与内存数据
 ```
 
 以后新增的提交也按这个来。
+
+提交前可直接运行：
+
+```powershell
+npm run check:commit-msg -- --message "chore(tools): 增加智能体规则审计"
+```
+
+本仓库启用 `.githooks/commit-msg` 时，同一检查会在提交阶段自动执行。
+
+新 clone 可运行 `npm run agent:setup-hooks` 启用本地 hook。

@@ -7181,5 +7181,51 @@
       "the audit covers visible containers; hidden containers rely on the same document-level CSS rules",
       "horizontal tab strips remain intentionally hidden"
     ]
+  },
+  "agentContextPolicy20261212": {
+    "date": "2026-12-12",
+    "entry": "AGENTS.md + .agents/policy.json + docs/HANDOFF.md + docs/SESSION_START.md + README.md section 8 + tools/agent-*.mjs",
+    "problem": "the root instruction was small, but the mandated startup path loaded a 466,306 B handoff and treated a 273,659 B mixed history/current-limits section as active context; no policy inventory, budget, command-reference check or ablation protocol existed",
+    "implementation": "short active docs plus archive; a machine-readable policy manifest classifies every root rule; agent:baseline generates live state; agent:audit verifies rule registration, referenced scripts/files/links, local absolute paths, context budgets, historical-reference backflow and unregistered AGENTS/SKILL/Cursor instructions; verify:agent runs tests and the ablation protocol; a commit-msg hook validates Conventional Commits",
+    "contextBytes": {
+      "AGENTS": {
+        "before": 1867,
+        "after": 1950,
+        "budget": 8192
+      },
+      "HANDOFF": {
+        "before": 466306,
+        "after": 2792,
+        "budget": 24576
+      },
+      "SESSION_START": {
+        "before": 7332,
+        "after": 3719,
+        "budget": 12288
+      },
+      "README": {
+        "before": 314681,
+        "after": 44222
+      },
+      "READMEKnownLimitsSection": {
+        "before": 273659,
+        "after": 3008,
+        "budget": 16384
+      }
+    },
+    "verification": {
+      "agentTests": "10/10 Node tests; negative cases cover an unregistered AGENTS rule, an over-budget active document and incomplete ablation scoring",
+      "policy": "8/8 root rules registered; active budgets AGENTS 24%, HANDOFF 11%, SESSION_START 30%, README limits 18%",
+      "baseline": "8,353 B / 122 lines after grouping untracked paths; refuses output when policy validation fails",
+      "ablationProtocol": "2 tasks x 3 conditions x 3 runs = 18 blinded public labels; score validation rejects missing dimensions/runs and applies a pre-registered 2-point median threshold",
+      "build": "npm run build passed; main 946.64 kB / gzip 307.07 kB, CSS 517.38 kB / gzip 79.76 kB",
+      "plugins": "npm run test:plugins passed 22/22",
+      "rust": "cargo test --lib compiled; direct test exe still hit STATUS_ENTRYPOINT_NOT_FOUND; after injecting the existing Common Controls v6 manifest with mt.exe, 552 passed / 0 failed / 13 ignored"
+    },
+    "limits": [
+      "no real-model A/B/C ablation, independent judge scores or open/read trace review was run; the repository proves the protocol and scoring logic, not a prompt effect",
+      "the 2-point threshold and document byte budgets are governance choices, not statistically established optima",
+      "the original social-post view counts are secondary-source popularity signals, not effectiveness evidence"
+    ]
   }
 }
