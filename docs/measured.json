@@ -7227,5 +7227,123 @@
       "the 2-point threshold and document byte budgets are governance choices, not statistically established optima",
       "the original social-post view counts are secondary-source popularity signals, not effectiveness evidence"
     ]
+  },
+  "agentContextGovernanceP51320261212": {
+    "date": "2026-12-12",
+    "entry": "docs/experiment-log.txt P513",
+    "problem": "The active context had grown to a 466,306 B handoff plus a 273,659 B README limits section, while rules had no ownership, executable evidence, blind-evaluation protocol or performance ratchet.",
+    "context": {
+      "previousHandoffBytes": 466306,
+      "previousReadmeLimitsBytes": 273659,
+      "activeAgentsRules": 9,
+      "nodeTests": "13/13",
+      "ablationProtocol": "2 tasks x 3 conditions x 3 runs = 18",
+      "prePush": "npm run agent:prepush runs verify:agent and verify:perf",
+      "ci": "GitHub Actions runs verify:agent and verify:perf on relevant pushes and pull requests"
+    },
+    "experiment": {
+      "status": "blocked",
+      "attemptedRuns": 1,
+      "validObjectiveRuns": 0,
+      "validBlindScores": 0,
+      "judgeFailure": "HTTP 402 Insufficient Balance",
+      "firstRunEnvironmentFailure": "isolated checkout lacked ignored sample-vault/.yebian-vault marker",
+      "resultFile": null,
+      "statusRecord": "docs/agent-context-experiment-status.json",
+      "decision": "No rule set was retained or removed from an effect estimate."
+    },
+    "performance": {
+      "staticTolerancePercent": 2,
+      "runtimeTolerancePercent": 15,
+      "mainJs": {
+        "rawBytes": 946649,
+        "gzipBytes": 304464
+      },
+      "mainCss": {
+        "rawBytes": 517382,
+        "gzipBytes": 78870
+      },
+      "allJs": {
+        "rawBytes": 1176507,
+        "gzipBytes": 384218
+      },
+      "allCss": {
+        "rawBytes": 639022,
+        "gzipBytes": 100653
+      },
+      "runtimeRoute": "/settings/about",
+      "runtimeRuns": 5,
+      "runtimeProfiles": {
+        "dev": {
+          "baseline": {
+            "domContentLoadedMs": 169,
+            "loadEventMs": 178,
+            "nodes": 277,
+            "jsHeapUsedBytes": 28696124,
+            "resourceCount": 173,
+            "resourceTransferBytes": 41100
+          },
+          "check": {
+            "domContentLoadedMs": 168,
+            "loadEventMs": 177,
+            "nodes": 277,
+            "jsHeapUsedBytes": 28699136,
+            "resourceCount": 173,
+            "resourceTransferBytes": 41100,
+            "status": "PASS"
+          }
+        },
+        "installed": {
+          "baseline": {
+            "domContentLoadedMs": 75,
+            "loadEventMs": 83,
+            "nodes": 251,
+            "jsHeapUsedBytes": 16068896,
+            "resourceCount": 25,
+            "resourceTransferBytes": 1759174
+          },
+          "check": {
+            "domContentLoadedMs": 83,
+            "loadEventMs": 91,
+            "nodes": 251,
+            "jsHeapUsedBytes": 16068896,
+            "resourceCount": 25,
+            "resourceTransferBytes": 1759174,
+            "status": "PASS"
+          }
+        }
+      }
+    },
+    "uiVerification": {
+      "production": "1440 and 1040 dev/CDP: 0 text nodes below 12px or 4.5:1 in the production scope; document and .prod-main horizontal overflow 0",
+      "states": "empty subscriptions, dependency blocker, edit modal and bottom-right notice inspected with isolated Vue state injection; original 9 subscriptions, health and notice restored and no backend data written",
+      "chat": "note route defaults to note scope; empty title and input placeholder both say ask this note",
+      "plugins": "7 avatar slots: 4 icon images, 3 letter fallbacks, 0 broken images",
+      "installed": "NSIS package installed; production home, tasks and automation at the 1040 logical window: 0 text nodes below floor, 0 document/.prod-main overflow; edit modal and a real check notification opened"
+    },
+    "limits": [
+      "No valid blind score exists because the independent judge provider returned HTTP 402.",
+      "The first run also exposed a missing ignored test resource; the runner now copies it before execution.",
+      "Three runs per task and condition are useful for gross failure detection but not statistical significance.",
+      "Runtime baselines are separate for dev and installed because their DOM and resource-loading profiles differ.",
+      "Empty and dependency-blocked subscription states were verified in dev by isolated reactive state injection; production builds strip the Vue component handle required for that test, so the installed package checked those strings in the build but did not inject backend-less states."
+    ],
+    "packageBuild": {
+      "firstFailure": "aws-lc-sys rejected global AWS_LC_SYS_NO_ASM=1 in release profile",
+      "fix": "removed the debug-only global Cargo environment and relied on the installed NASM toolchain",
+      "installerBytes": 21419324,
+      "installerMiB": 20.43,
+      "installerSHA256": "BC9B4F3AC781A0D4C30D3861D43C2A3114904EF0C59634F9889F4438D34DA4AE",
+      "executableBytes": 36057600,
+      "executableSHA256": "401BCFDD3267FA848F007C4256D99F81F975EB8690266694BE4C0AB2516FC374",
+      "installationPath": "C:\\Users\\Administrator\\AppData\\Local\\文溯\\yebian.exe",
+      "nativeMinimumWindow": {
+        "configuredLogical": "1040x680",
+        "dpi": 1.5,
+        "minTrackPhysical": "1560x1020",
+        "testedPhysical": "1560x1020",
+        "webviewCssViewport": "1026x672"
+      }
+    }
   }
 }

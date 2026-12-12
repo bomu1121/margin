@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "changes": [
+    {
+      "title": "活动上下文缩成短状态层",
+      "detail": "交接卡、会话入口和 README 当前限制只保留仍在使用的信息，历史原文归档并按关键词检索。"
+    },
+    {
+      "title": "规则逐条登记并绑定执行证据",
+      "detail": "根规则必须出现在策略清单中，命令、文件、链接和预算由 Node 审计验证；未登记指令会直接让检查失败。"
+    },
+    {
+      "title": "本地与 CI 共享同一门禁",
+      "detail": "commit-msg 检查提交格式，pre-push 运行智能体与静态性能门禁，GitHub Actions 在相关文件变化时复跑。"
+    },
+    {
+      "title": "盲法执行器可隔离、续跑和追迹",
+      "detail": "条件使用不透明 worktree，评分移除路径和条件名；每次运行保留 diff、检查、轨迹和错误，已完成执行可在 --resume 时复用。"
+    },
+    {
+      "title": "性能棘轮覆盖构建与运行",
+      "detail": "JS/CSS raw 与 gzip 各设 2% 容忍；dev 与安装版在稳定路由 /settings/about 分别以 5 次 GC 后中位数比较导航、DOM、资源与堆，运行时容忍为 15%。"
+    },
+    {
+      "title": "修复 release 构建的加密配置",
+      "detail": "移除全局 `AWS_LC_SYS_NO_ASM=1`，该开关只适用于 debug 且会阻止 aws-lc-sys 的 release 构建；构建机改用可用 NASM 的原生汇编配置。"
+    }
+  ]
+}

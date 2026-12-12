@@ -556,7 +556,7 @@ groupferry-runner（Windows 微信 4.2.1 视觉执行端）
 - 本轮只有 Rust 单元测试与编译验证，**尚未对真实 SSH 服务器完成一次 live 部署**；指纹校验、密码/私钥认证、SFTP 上传、远端 `sha256sum` / `unzip` / `mv` 的真实服务器兼容性仍需首次联调确认。
 - 已用默认 `#[ignore]` 的网络冒烟测试对 `github.com:22` 完成一次真实 SSH 握手并读回 `SHA256:` 指纹（不认证、不上传），证明 `russh` / aws-lc 在 Windows 能运行；这不等于发布链路已验证。
 - 依赖远端存在 POSIX shell、`sha256sum`、`unzip`、`cp` 和可写的父目录；不支持 Windows OpenSSH 服务器或没有 SFTP 子系统的环境。
-- `russh` 0.66 默认使用 aws-lc-rs。仓库根 `.cargo/config.toml` 设置 `AWS_LC_SYS_NO_ASM=1`，这样 Windows 未安装 NASM 也能构建；代价是加密实现没有汇编优化。
+- `russh` 0.66 默认使用 aws-lc-rs。此前仓库级 `.cargo/config.toml` 全局设置 `AWS_LC_SYS_NO_ASM=1`，但 `aws-lc-sys` 只允许该开关用于 debug，导致 Windows release 安装包无法构建。该全局配置已移除；发布构建需要 NASM，本机已通过 `winget` 安装的 WinLibs 提供。只有临时 debug 环境缺 NASM 时，才应在单个进程设置该变量。
 - 部署运行被宿主串行化，同一时间只允许一个部署或回滚；面板不提供并发发布。
 
 验证记录：插件 `npm run verify` 通过（0.2.0，JS **57.83 kB / gzip 19.31 kB**，CSS **23.39 kB / gzip 4.84 kB**，SDK **1.2.0 / `4e20c9984765`**）；宿主 `npx vue-tsc -b`、`cargo check --lib --no-default-features` 通过；`packrunner` 单元测试 **7/7**，覆盖改名/只保留目标环境、保留其他环境、ZIP 外层、目录名穿越、Node 版本固定、预清理范围，以及扁平布局仅 193 预设清理 `dist-portal-auth-sdk`；`deploy` 单元测试 **10/10**，覆盖 ZIP 路径安全、符号链接拒绝、ZIP 层级、远端目录、脚本路径和 DPAPI 往返；另有 `github.com:22` 真实 SSH 握手冒烟 **1/1**。真实子进程 PATH 已验证管理端 `node16` 返回 Node 16.20.2 / npm 8.19.4，算力端 Node 22.12.0 / npm 10.9.0。真实 dev 浅色 `/pack` 已实拍管理端 Node 16.20.2 + `build:test-193:clean`、算力端 Node 22.12.0 + `build:prod-193`，截图 `shots/packrunner-final-admin.png` / `shots/packrunner-final-computing.png`。**没有由插件实际执行一次 `npm run build:*`**，也**没有对真实服务器执行一次 SSH 部署**；Windows-only、固定路径、硬编码预设和固定产物即是设计边界。

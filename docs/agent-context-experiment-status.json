@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-12",
+  "status": "blocked",
+  "thresholdPoints": 2,
+  "plannedRuns": 18,
+  "tasks": 2,
+  "conditions": [
+    "full",
+    "domain",
+    "minimal"
+  ],
+  "runsPerTaskPerCondition": 3,
+  "attempt": {
+    "artifactRoot": ".agent-eval/full-20261212",
+    "agentExecutionsWithTranscript": 1,
+    "validObjectiveRuns": 0,
+    "blindScores": 0,
+    "failureStage": "independent-judge",
+    "httpStatus": 402,
+    "providerMessage": "Insufficient Balance",
+    "firstRunObjectiveFailure": "The isolated checkout lacked the ignored sample-vault/.yebian-vault marker required by the Tauri build script.",
+    "correctiveChange": "The runner now copies that ignored marker into each isolated checkout before execution and records command-level trace evidence."
+  },
+  "result": {
+    "retainFull": null,
+    "reason": "No valid blind score exists. The full, domain and minimal rule sets cannot be retained or removed from this attempt."
+  },
+  "limits": [
+    "Browsing and bookmark counts in the source material do not establish an effect.",
+    "The two task types are repository-specific and do not represent all coding work.",
+    "Three runs per condition expose gross instability but do not establish statistical significance.",
+    "A separate judge reduces label leakage only if it cannot inspect condition names or the treatment checkout."
+  ]
+}
