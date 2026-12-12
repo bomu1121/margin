@@ -1,0 +1,54 @@
+name: Agent policy
+
+on:
+  pull_request:
+    paths:
+      - ".agents/**"
+      - ".githooks/**"
+      - ".gitattributes"
+      - ".github/workflows/agent-policy.yml"
+      - "AGENTS.md"
+      - "CONTRIBUTING.md"
+      - "README.md"
+      - "docs/HANDOFF.md"
+      - "docs/SESSION_START.md"
+      - "docs/archive/**"
+      - "package.json"
+      - "tools/agent-*.mjs"
+      - "tools/install-agent-hooks.mjs"
+      - "tools/lib/agent-policy.mjs"
+      - "tools/test-agent-tools.mjs"
+      - "tools/validate-commit-msg.mjs"
+      - "src/**"
+      - "src-tauri/src/**"
+      - "vite.config.ts"
+  push:
+    branches:
+      - main
+    paths:
+      - ".agents/**"
+      - ".gitattributes"
+      - "AGENTS.md"
+      - "docs/HANDOFF.md"
+      - "docs/SESSION_START.md"
+      - "package.json"
+      - "tools/agent-*.mjs"
+      - "tools/install-agent-hooks.mjs"
+      - "tools/lib/agent-policy.mjs"
+      - "tools/test-agent-tools.mjs"
+      - "tools/validate-commit-msg.mjs"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run verify:agent
+      - run: npm run verify:perf

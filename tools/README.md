@@ -11,11 +11,18 @@ WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9222" \
 Then:
 
 ```bash
+npm run agent:baseline
+npm run verify:agent
 npm run verify:resume
 npm run verify:cleanup
 npm run verify:anchor
 ```
 
+- `agent:baseline` prints live branch/worktree state, recent experiments, the short handoff and active limits. It refuses to run when `.agents/policy.json` fails validation.
+- `verify:agent` runs the Node policy tests, checks registered root rules, context budgets, command/path references, archive boundaries, commit-message parsing and the pre-registered A/B/C ablation protocol. It does not execute a model ablation.
+- `agent:ablation -- plan` writes blind public labels under `.agent-eval/` and keeps `operator-key.json` separate. `agent:ablation -- score --plan <file> --scores <file>` validates every score dimension and applies the configured median threshold.
+- `verify:perf` compares built JS/CSS raw and gzip sizes plus every active agent-context budget against `.agents/performance-budget.json`. `perf:capture` is the explicit baseline update.
+- `perf:runtime:capture` and `perf:runtime:check` require the dev app on CDP 9222. They reload `/note` three times and compare median navigation, DOM-node, JS-heap, layout and style-recalculation metrics.
 - `verify:resume` uses a temporary vault, a local OpenAI-compatible mock and a
   saved DeepSeek key. It checks: failed usage is kept, resume only repeats the
   missing call, final usage is 2M/2M ¥80, full retry clears checkpoints, and the

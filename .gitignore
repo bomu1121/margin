@@ -60,3 +60,6 @@ wg*.conf
 # Agent scratch files
 .codex-anchor.patch
 template_ref.txt
+
+# Local agent-policy experiment plans and score files
+.agent-eval/

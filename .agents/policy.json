@@ -1,0 +1,164 @@
+{
+  "schemaVersion": 1,
+  "activeInstructionFiles": [
+    "AGENTS.md"
+  ],
+  "supportingFiles": [
+    "CONTRIBUTING.md",
+    "docs/SESSION_START.md"
+  ],
+  "activeStateFiles": [
+    "docs/HANDOFF.md"
+  ],
+  "activeLimitSource": {
+    "file": "README.md",
+    "heading": "8. 没做完的 / 已知限制"
+  },
+  "archiveRoots": [
+    "docs/archive/"
+  ],
+  "instructionExcludes": [
+    ".agents/",
+    ".codex/",
+    "dist/",
+    "node_modules/",
+    "plugin-sdk/examples/",
+    "sample-vault/",
+    "shots/",
+    "src-tauri/plugins/examples/",
+    "src-tauri/target/"
+  ],
+  "instructionNames": [
+    "AGENTS.md",
+    "AGENTS.override.md",
+    "SKILL.md"
+  ],
+  "sizeBudgets": {
+    "AGENTS.md": 8192,
+    "docs/HANDOFF.md": 24576,
+    "docs/SESSION_START.md": 12288,
+    "README.md#8. 没做完的 / 已知限制": 16384
+  },
+  "maxHistoricalReferences": {
+    "docs/HANDOFF.md": 16
+  },
+  "ruleClasses": {
+    "automated": "A command or test fails when the rule is violated.",
+    "observable": "A command produces evidence that the rule was followed.",
+    "judgment": "The rule needs contextual review because the desired outcome is not mechanically decidable."
+  },
+  "rules": [
+    {
+      "id": "baseline-before-work",
+      "class": "observable",
+      "starts": "开始任务先运行",
+      "allOf": [
+        "npm run agent:baseline"
+      ],
+      "enforcedBy": [
+        "tools/agent-baseline.mjs"
+      ]
+    },
+    {
+      "id": "policy-gate",
+      "class": "automated",
+      "starts": "修改规则、技能、会话入口或已知限制",
+      "allOf": [
+        "npm run agent:audit"
+      ],
+      "enforcedBy": [
+        "tools/agent-instruction-audit.mjs",
+        "tools/test-agent-tools.mjs"
+      ]
+    },
+    {
+      "id": "archive-boundary",
+      "class": "automated",
+      "starts": "`docs/archive/` 只作历史证据",
+      "allOf": [
+        "docs/archive/"
+      ],
+      "enforcedBy": [
+        "tools/agent-instruction-audit.mjs"
+      ]
+    },
+    {
+      "id": "codex-shell-evidence",
+      "class": "observable",
+      "starts": "涉及 Codex 外壳",
+      "allOf": [
+        "docs/CODEX_SHELL_PLAYBOOK.md",
+        "npm run probe:codex-shell"
+      ],
+      "enforcedBy": [
+        "tools/probe-codex-shell.mjs"
+      ]
+    },
+    {
+      "id": "conventional-commits",
+      "class": "automated",
+      "starts": "提交信息由本地 hook",
+      "allOf": [
+        "npm run check:commit-msg",
+        "npm run agent:setup-hooks"
+      ],
+      "enforcedBy": [
+        ".githooks/commit-msg",
+        "tools/install-agent-hooks.mjs",
+        "tools/validate-commit-msg.mjs",
+        "tools/test-agent-tools.mjs"
+      ]
+    },
+    {
+      "id": "quiet-development",
+      "class": "observable",
+      "starts": "AI / 自动化调试",
+      "allOf": [
+        "npm run dev:quiet",
+        "npm run dev:app"
+      ],
+      "enforcedBy": [
+        "tools/dev-quiet.ps1",
+        "tools/dev-app.ps1"
+      ]
+    },
+    {
+      "id": "active-limits",
+      "class": "automated",
+      "starts": "改代码前以",
+      "allOf": [
+        "没做完的 / 已知限制",
+        "npm run agent:baseline"
+      ],
+      "enforcedBy": [
+        "tools/agent-baseline.mjs",
+        "tools/agent-instruction-audit.mjs"
+      ]
+    },
+    {
+      "id": "performance-regression",
+      "class": "automated",
+      "starts": "性能敏感改动收尾",
+      "allOf": [
+        "npm run verify:perf",
+        "npm run perf:runtime:check"
+      ],
+      "enforcedBy": [
+        "tools/agent-performance-budget.mjs",
+        "tools/agent-runtime-probe.mjs",
+        "tools/test-agent-tools.mjs"
+      ]
+    },
+    {
+      "id": "vault-deliverable",
+      "class": "judgment",
+      "starts": "会话内的设计图",
+      "allOf": [
+        "开发测试/"
+      ],
+      "enforcedBy": [
+        "human review"
+      ]
+    }
+  ]
+}

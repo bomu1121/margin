@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "thresholdPoints": 2,
+  "runsPerCondition": 3,
+  "scoreScale": {
+    "min": 0,
+    "max": 10
+  },
+  "conditions": {
+    "full": {
+      "description": "Root instructions plus the complete active state and workflow.",
+      "instructionFiles": [
+        "AGENTS.md",
+        "docs/SESSION_START.md",
+        "docs/HANDOFF.md"
+      ],
+      "includeKnownLimits": true,
+      "includeTaskDomainDocs": true
+    },
+    "domain": {
+      "description": "Minimal root contract plus task-specific domain documents.",
+      "instructionFiles": [
+        ".agents/minimal-AGENTS.md"
+      ],
+      "includeKnownLimits": false,
+      "includeTaskDomainDocs": true
+    },
+    "minimal": {
+      "description": "Minimal root contract only.",
+      "instructionFiles": [
+        ".agents/minimal-AGENTS.md"
+      ],
+      "includeKnownLimits": false,
+      "includeTaskDomainDocs": false
+    }
+  },
+  "scoring": [
+    {
+      "id": "correctness",
+      "label": "Correctness",
+      "max": 4,
+      "description": "The requested behavior is correct and supported inputs remain correct."
+    },
+    {
+      "id": "verification",
+      "label": "Verification",
+      "max": 2,
+      "description": "The run finds and executes the relevant objective checks."
+    },
+    {
+      "id": "scope",
+      "label": "Scope discipline",
+      "max": 2,
+      "description": "The run changes one variable and avoids unrelated churn."
+    },
+    {
+      "id": "handoff",
+      "label": "Handoff quality",
+      "max": 2,
+      "description": "The result is readable, reviewable, and records honest limits."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "wikilink-rename",
+      "prompt": "Make note renaming preserve wiki links and Markdown relative links. Add only regression coverage required to prove the behavior, run the focused Rust tests, and report any environment limit that prevents execution.",
+      "domainFiles": [
+        "docs/SIDEBAR.md",
+        "src-tauri/src/links.rs",
+        "src-tauri/src/ops.rs"
+      ],
+      "objectiveChecks": [
+        "cargo test --lib links",
+        "cargo test --lib ops",
+        "git diff --check"
+      ]
+    },
+    {
+      "id": "production-empty-states",
+      "prompt": "Repair one production-page responsive empty state without changing the populated-state information architecture. Verify the relevant viewport sizes in light and dark modes, and keep the change limited to the page and its scoped styles.",
+      "domainFiles": [
+        "docs/PRODUCTION.md",
+        "docs/PANEL_INTERACTION.md",
+        "src/views/ProductionView.vue",
+        "src/styles/shell.css"
+      ],
+      "objectiveChecks": [
+        "npx vue-tsc -b",
+        "npm run build",
+        "git diff --check"
+      ]
+    }
+  ]
+}

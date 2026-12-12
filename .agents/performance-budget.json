@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "tolerancePercent": 2,
+  "runtimeTolerancePercent": 15,
+  "staticBudget": {
+    "capturedAt": "2026-12-12T09:35:48.012Z",
+    "samples": {
+      "mainJs": {
+        "rawBytes": 946649,
+        "gzipBytes": 304464
+      },
+      "mainCss": {
+        "rawBytes": 517382,
+        "gzipBytes": 78870
+      },
+      "allJs": {
+        "rawBytes": 1176507,
+        "gzipBytes": 384218
+      },
+      "allCss": {
+        "rawBytes": 639022,
+        "gzipBytes": 100653
+      }
+    }
+  },
+  "runtimeBudget": {
+    "capturedAt": "2026-12-12T09:36:51.818Z",
+    "runs": 5,
+    "route": "/note",
+    "samples": {
+      "domContentLoadedMs": 174,
+      "loadEventMs": 183,
+      "nodes": 1023,
+      "jsHeapUsedBytes": 51780552,
+      "resourceCount": 189,
+      "resourceTransferBytes": 41700
+    },
+    "raw": [
+      {
+        "run": 1,
+        "domContentLoadedMs": 186,
+        "loadEventMs": 196,
+        "nodes": 1023,
+        "jsHeapUsedBytes": 49725600,
+        "resourceCount": 189,
+        "resourceTransferBytes": 41700
+      },
+      {
+        "run": 2,
+        "domContentLoadedMs": 172,
+        "loadEventMs": 178,
+        "nodes": 1023,
+        "jsHeapUsedBytes": 88877376,
+        "resourceCount": 189,
+        "resourceTransferBytes": 41700
+      },
+      {
+        "run": 3,
+        "domContentLoadedMs": 168,
+        "loadEventMs": 173,
+        "nodes": 1023,
+        "jsHeapUsedBytes": 51523232,
+        "resourceCount": 189,
+        "resourceTransferBytes": 41700
+      },
+      {
+        "run": 4,
+        "domContentLoadedMs": 174,
+        "loadEventMs": 183,
+        "nodes": 1023,
+        "jsHeapUsedBytes": 89005976,
+        "resourceCount": 189,
+        "resourceTransferBytes": 41700
+      },
+      {
+        "run": 5,
+        "domContentLoadedMs": 176,
+        "loadEventMs": 220,
+        "nodes": 1023,
+        "jsHeapUsedBytes": 51780552,
+        "resourceCount": 189,
+        "resourceTransferBytes": 41700
+      }
+    ]
+  }
+}
