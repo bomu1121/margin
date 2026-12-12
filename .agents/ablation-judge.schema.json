@@ -1,0 +1,37 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "correctness",
+    "verification",
+    "scope",
+    "handoff",
+    "reason"
+  ],
+  "properties": {
+    "correctness": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4
+    },
+    "verification": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2
+    },
+    "scope": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2
+    },
+    "handoff": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 600
+    }
+  }
+}

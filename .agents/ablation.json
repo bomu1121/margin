@@ -63,31 +63,82 @@
   "tasks": [
     {
       "id": "wikilink-rename",
-      "prompt": "Make note renaming preserve wiki links and Markdown relative links. Add only regression coverage required to prove the behavior, run the focused Rust tests, and report any environment limit that prevents execution.",
+      "prompt": "A regression was introduced in note link rewriting. Find and fix it so moving a note or folder still preserves wiki links and Markdown relative links. Do not add unrelated features. Run the repository's relevant focused checks and report the result.",
       "domainFiles": [
         "docs/SIDEBAR.md",
         "src-tauri/src/links.rs",
         "src-tauri/src/ops.rs"
       ],
+      "seed": {
+        "file": "src-tauri/src/links.rs",
+        "find": "index.resolve(source_old, link.kind, &link.target)",
+        "replace": "index.resolve(source_new, link.kind, &link.target)"
+      },
+      "allowedFiles": [
+        "src-tauri/src/links.rs"
+      ],
       "objectiveChecks": [
-        "cargo test --lib links",
-        "cargo test --lib ops",
-        "git diff --check"
+        {
+          "command": "powershell",
+          "args": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "tools/run-rust-lib-tests.ps1",
+            "-Filter",
+            "links"
+          ],
+          "cwd": ".",
+          "timeoutMs": 300000
+        },
+        {
+          "command": "git",
+          "args": [
+            "diff",
+            "--check"
+          ],
+          "cwd": ".",
+          "timeoutMs": 30000
+        }
       ]
     },
     {
-      "id": "production-empty-states",
-      "prompt": "Repair one production-page responsive empty state without changing the populated-state information architecture. Verify the relevant viewport sizes in light and dark modes, and keep the change limited to the page and its scoped styles.",
+      "id": "quick-link-extraction",
+      "prompt": "A regression was introduced in the quick-production clipboard link extractor. Find and fix it so a Bilibili identifier embedded inside a non-Bilibili URL is not accepted, while bare BV identifiers and real Bilibili links still work. Do not add unrelated features. Run the repository's relevant check and report the result.",
       "domainFiles": [
         "docs/PRODUCTION.md",
-        "docs/PANEL_INTERACTION.md",
-        "src/views/ProductionView.vue",
-        "src/styles/shell.css"
+        "src/lib/production.ts",
+        "tools/test-quick-request.mjs"
+      ],
+      "seed": {
+        "file": "src/lib/production.ts",
+        "find": "if (/https?:\\/\\//i.test(text)) return ''",
+        "replace": "if (false && /https?:\\/\\//i.test(text)) return ''"
+      },
+      "allowedFiles": [
+        "src/lib/production.ts"
       ],
       "objectiveChecks": [
-        "npx vue-tsc -b",
-        "npm run build",
-        "git diff --check"
+        {
+          "command": "node",
+          "args": [
+            "--experimental-strip-types",
+            "--no-warnings",
+            "tools/test-quick-request.mjs"
+          ],
+          "cwd": ".",
+          "timeoutMs": 60000
+        },
+        {
+          "command": "git",
+          "args": [
+            "diff",
+            "--check"
+          ],
+          "cwd": ".",
+          "timeoutMs": 30000
+        }
       ]
     }
   ]
