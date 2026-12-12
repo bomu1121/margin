@@ -67,7 +67,7 @@ interface ChatStepEvent {
 const threads = ref<ChatThread[]>([])
 const thread = ref<ChatThread | null>(null)
 const messages = ref<ViewMessage[]>([])
-const scope = ref<ChatScope>('library')
+const scope = ref<ChatScope>(props.noteId ? 'note' : 'library')
 const question = ref('')
 const sending = ref(false)
 const stopping = ref(false)
@@ -215,7 +215,7 @@ async function bootstrap(): Promise<void> {
     } else {
       thread.value = null
       messages.value = []
-      scope.value = 'library'
+      scope.value = props.noteId ? 'note' : 'library'
     }
   } catch (cause) {
     error.value = api.errorText(cause)
@@ -235,7 +235,7 @@ function newThread(): void {
   openActivities.value = []
   openSources.value = []
   error.value = ''
-  scope.value = 'library'
+  scope.value = props.noteId ? 'note' : 'library'
   showHistory.value = false
   pinned.value = true
   void nextTick(() => inputEl.value?.focus({ preventScroll: true }))
@@ -797,7 +797,13 @@ watch(
           v-model="question"
           rows="1"
           class="chat-input"
-          :placeholder="ragBlocked ? '请先配置 RAG 检索后再提问…' : '问笔记库里的任何事…'"
+          :placeholder="
+            ragBlocked
+              ? '请先配置 RAG 检索后再提问…'
+              : scope === 'note'
+                ? '问这篇笔记里的任何事…'
+                : '问笔记库里的任何事…'
+          "
           aria-label="问笔记"
           :disabled="sending || ragBlocked"
           @input="onInput"
