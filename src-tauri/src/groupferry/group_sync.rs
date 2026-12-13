@@ -21,6 +21,7 @@ struct Inner {
     error: String,
     names: Vec<String>,
     agent_id: String,
+    complete: bool,
 }
 
 impl Inner {
@@ -78,6 +79,7 @@ impl Inner {
             "last_sync": if self.reported_at.is_empty() { Value::Null } else { Value::String(self.reported_at.clone()) },
             "last_error": self.last_error(),
             "agent_id": self.agent_id,
+            "complete": self.complete,
         })
     }
 }
@@ -87,6 +89,7 @@ impl GroupSync {
         let mut inner = self.inner.lock().unwrap_or_else(|error| error.into_inner());
         inner.requested_at = now_iso();
         inner.error.clear();
+        inner.complete = false;
         inner.snapshot()
     }
 
@@ -98,11 +101,18 @@ impl GroupSync {
         })
     }
 
-    pub fn report(&self, names: &[String], agent_id: &str, error: &str) -> Value {
+    pub fn report(
+        &self,
+        names: &[String],
+        agent_id: &str,
+        error: &str,
+        complete: bool,
+    ) -> Value {
         let mut inner = self.inner.lock().unwrap_or_else(|error| error.into_inner());
         inner.reported_at = now_iso();
         inner.agent_id = agent_id.chars().take(100).collect();
         inner.error = error.chars().take(300).collect();
+        inner.complete = error.is_empty() && complete;
         inner.names = names
             .iter()
             .map(|name| name.trim().chars().take(MAX_GROUP_NAME).collect::<String>())
@@ -131,9 +141,15 @@ mod tests {
         assert_eq!(requested["state"], json!("requested"));
         assert_eq!(sync.agent_request()["requested"], json!(true));
 
-        let reported = sync.report(&["群一".into(), "  ".into()], "agent-1", "");
+        let reported = sync.report(
+            &["群一".into(), "  ".into()],
+            "agent-1",
+            "",
+            true,
+        );
         assert_eq!(reported["state"], json!("done"));
         assert_eq!(reported["group_count"], json!(1));
+        assert_eq!(reported["complete"], json!(true));
         assert_eq!(sync.agent_request()["requested"], json!(false));
     }
 
@@ -141,9 +157,10 @@ mod tests {
     fn report_keeps_the_last_error() {
         let sync = GroupSync::default();
         sync.request();
-        let reported = sync.report(&[], "agent-1", "微信未登录");
+        let reported = sync.report(&[], "agent-1", "微信未登录", false);
         assert_eq!(reported["state"], json!("error"));
         assert_eq!(reported["last_error"], json!("微信未登录"));
+        assert_eq!(reported["complete"], json!(false));
     }
 
     #[test]
@@ -160,7 +177,7 @@ mod tests {
         assert_eq!(status["last_error"], json!(TIMEOUT_ERROR));
         // A late runner may still complete the request; the next report wins.
         assert_eq!(sync.agent_request()["requested"], json!(true));
-        let reported = sync.report(&["群一".into()], "agent-1", "");
+        let reported = sync.report(&["群一".into()], "agent-1", "", true);
         assert_eq!(reported["state"], json!("done"));
         assert_eq!(reported["running"], json!(false));
         assert_eq!(reported["last_error"], json!(""));

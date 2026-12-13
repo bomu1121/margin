@@ -221,6 +221,7 @@ impl Store {
         if self.get_setting("harvest.enabled")?.trim().is_empty() {
             self.set_setting("harvest.enabled", "1")?;
         }
+        self.retire_legacy_simulated_batches()?;
         self.recover_stale_jobs(20)?;
         Ok(())
     }

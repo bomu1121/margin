@@ -9,7 +9,8 @@ $trigger = New-ScheduledTaskTrigger -AtStartup
 $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
 $settings = New-ScheduledTaskSettingsSet `
   -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-  -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+  -StartWhenAvailable `
+  -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
 $settings.ExecutionTimeLimit = 'PT0S'
 
 Register-ScheduledTask `
@@ -24,4 +25,9 @@ try {
 } catch {
   Write-Output "health check failed: $_"
   Get-ScheduledTaskInfo -TaskName $taskName | Format-List
+}
+
+$watchdog = Join-Path $root 'windows-watchdog.ps1'
+if (Test-Path -LiteralPath $watchdog) {
+  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $watchdog -Install -Root $root
 }

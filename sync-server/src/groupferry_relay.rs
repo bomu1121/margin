@@ -5,18 +5,19 @@
 //! bodies, and never sees the host's local agent token.
 
 use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use axum::Json;
 use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+use axum::Json;
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use rand::Rng;
-use serde::Deserialize;
-use serde_json::{Value, json};
-use tokio::sync::{Mutex, Notify, oneshot};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tokio::sync::{oneshot, Mutex, Notify};
 
 use crate::AppState;
 
@@ -25,18 +26,30 @@ const HOST_WAIT: Duration = Duration::from_secs(25);
 const RUNNER_WAIT: Duration = Duration::from_secs(45);
 const MAX_BODY: usize = 12 * 1024 * 1024;
 
-#[derive(Default)]
 pub struct GroupFerryRelay {
     rooms: Mutex<HashMap<String, Room>>,
+    state_path: Option<PathBuf>,
 }
 
 struct Room {
     host_token: String,
     runner_code: String,
-    created_at: Instant,
+    last_active_at: SystemTime,
     queue: VecDeque<Pending>,
     inflight: HashMap<String, oneshot::Sender<RelayReply>>,
     notify: Arc<Notify>,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+struct PersistedRelay {
+    rooms: HashMap<String, PersistedRoom>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct PersistedRoom {
+    host_token: String,
+    runner_code: String,
+    last_active_unix_ms: u64,
 }
 
 struct Pending {
@@ -107,13 +120,119 @@ fn allowed_path(path: &str) -> bool {
         && !path.contains("..")
 }
 
+fn unix_millis(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis().min(u128::from(u64::MAX)) as u64)
+        .unwrap_or(0)
+}
+
+fn system_time_from_millis(value: u64) -> SystemTime {
+    UNIX_EPOCH + Duration::from_millis(value)
+}
+
+fn room_is_expired(room: &Room) -> bool {
+    SystemTime::now()
+        .duration_since(room.last_active_at)
+        .map(|idle| idle >= ROOM_TTL)
+        .unwrap_or(false)
+}
+
+fn persisted_rooms(rooms: &HashMap<String, Room>) -> PersistedRelay {
+    PersistedRelay {
+        rooms: rooms
+            .iter()
+            .map(|(id, room)| {
+                (
+                    id.clone(),
+                    PersistedRoom {
+                        host_token: room.host_token.clone(),
+                        runner_code: room.runner_code.clone(),
+                        last_active_unix_ms: unix_millis(room.last_active_at),
+                    },
+                )
+            })
+            .collect(),
+    }
+}
+
+impl Default for GroupFerryRelay {
+    fn default() -> Self {
+        Self {
+            rooms: Mutex::new(HashMap::new()),
+            state_path: None,
+        }
+    }
+}
+
+impl GroupFerryRelay {
+    /// Load relay credentials from disk so an active pairing survives a
+    /// server restart. Queued requests are intentionally not persisted.
+    pub fn load(path: impl AsRef<Path>) -> Self {
+        let path = path.as_ref().to_path_buf();
+        let mut rooms = HashMap::new();
+        if let Ok(bytes) = std::fs::read(&path) {
+            if let Ok(saved) = serde_json::from_slice::<PersistedRelay>(&bytes) {
+                for (id, room) in saved.rooms {
+                    if !clean_room(&id) || room.host_token.is_empty() || room.runner_code.is_empty()
+                    {
+                        continue;
+                    }
+                    let last_active_at = system_time_from_millis(room.last_active_unix_ms);
+                    let idle = SystemTime::now()
+                        .duration_since(last_active_at)
+                        .unwrap_or_default();
+                    if idle >= ROOM_TTL {
+                        continue;
+                    }
+                    rooms.insert(
+                        id,
+                        Room {
+                            host_token: room.host_token,
+                            runner_code: room.runner_code,
+                            last_active_at,
+                            queue: VecDeque::new(),
+                            inflight: HashMap::new(),
+                            notify: Arc::new(Notify::new()),
+                        },
+                    );
+                }
+            }
+        }
+        Self {
+            rooms: Mutex::new(rooms),
+            state_path: Some(path),
+        }
+    }
+
+    fn persist(&self, rooms: &HashMap<String, Room>) {
+        let Some(path) = self.state_path.as_ref() else {
+            return;
+        };
+        if let Some(parent) = path.parent() {
+            if std::fs::create_dir_all(parent).is_err() {
+                return;
+            }
+        }
+        let Ok(bytes) = serde_json::to_vec(&persisted_rooms(rooms)) else {
+            return;
+        };
+        let temporary = path.with_extension("json.tmp");
+        if std::fs::write(&temporary, bytes).is_err() {
+            return;
+        }
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::rename(temporary, path);
+    }
+}
+
 pub async fn create_room(
     State(state): State<AppState>,
     Json(body): Json<CreateRoomBody>,
 ) -> Response {
     let mut rooms = state.relay.rooms.lock().await;
-    rooms.retain(|_, room| room.created_at.elapsed() < ROOM_TTL);
+    rooms.retain(|_, room| !room_is_expired(room));
     if rooms.len() >= 64 {
+        state.relay.persist(&rooms);
         return error(StatusCode::TOO_MANY_REQUESTS, "中继房间已满，请稍后再试");
     }
     let room_id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
@@ -124,12 +243,13 @@ pub async fn create_room(
         Room {
             host_token: host_token.clone(),
             runner_code: runner_code.clone(),
-            created_at: Instant::now(),
+            last_active_at: SystemTime::now(),
             queue: VecDeque::new(),
             inflight: HashMap::new(),
             notify: Arc::new(Notify::new()),
         },
     );
+    state.relay.persist(&rooms);
     let label = body.name.trim().chars().take(60).collect::<String>();
     Json(json!({
         "ok": true,
@@ -157,13 +277,15 @@ pub async fn host_poll(
             let Some(room) = rooms.get_mut(&room_id) else {
                 return error(StatusCode::NOT_FOUND, "房间不存在或已过期");
             };
-            if room.created_at.elapsed() >= ROOM_TTL {
+            if room_is_expired(room) {
                 rooms.remove(&room_id);
+                state.relay.persist(&rooms);
                 return error(StatusCode::NOT_FOUND, "房间已过期");
             }
             if room.host_token != body.host_token {
                 return error(StatusCode::UNAUTHORIZED, "宿主配对凭证无效");
             }
+            room.last_active_at = SystemTime::now();
             if let Some(pending) = room.queue.pop_front() {
                 let id = pending.id.clone();
                 let request = json!({
@@ -179,6 +301,10 @@ pub async fn host_poll(
                 Some((Value::Null, room.notify.clone()))
             }
         };
+        {
+            let rooms = state.relay.rooms.lock().await;
+            state.relay.persist(&rooms);
+        }
         let Some((request, notify)) = maybe else {
             return error(StatusCode::INTERNAL_SERVER_ERROR, "中继房间不可用");
         };
@@ -213,8 +339,13 @@ pub async fn host_reply(
         if room.host_token != body.host_token {
             return error(StatusCode::UNAUTHORIZED, "宿主配对凭证无效");
         }
+        room.last_active_at = SystemTime::now();
         room.inflight.remove(&body.request_id)
     };
+    {
+        let rooms = state.relay.rooms.lock().await;
+        state.relay.persist(&rooms);
+    }
     match responder {
         Some(sender) => {
             let _ = sender.send(RelayReply {
@@ -254,13 +385,15 @@ pub async fn runner_call(
         let Some(room) = rooms.get_mut(&room_id) else {
             return error(StatusCode::NOT_FOUND, "房间不存在或已过期");
         };
-        if room.created_at.elapsed() >= ROOM_TTL {
+        if room_is_expired(room) {
             rooms.remove(&room_id);
+            state.relay.persist(&rooms);
             return error(StatusCode::NOT_FOUND, "房间已过期");
         }
         if room.runner_code != body.code {
             return error(StatusCode::UNAUTHORIZED, "执行端配对码无效");
         }
+        room.last_active_at = SystemTime::now();
         if room.queue.len() >= 8 || room.inflight.len() >= 8 {
             return error(StatusCode::TOO_MANY_REQUESTS, "宿主尚未处理上一条请求");
         }
@@ -275,6 +408,10 @@ pub async fn runner_call(
         });
         (rx, room.notify.clone())
     };
+    {
+        let rooms = state.relay.rooms.lock().await;
+        state.relay.persist(&rooms);
+    }
     notify.notify_waiters();
 
     match tokio::time::timeout(RUNNER_WAIT, rx).await {
@@ -310,5 +447,43 @@ mod tests {
         assert!(!clean_room(""));
         assert!(!clean_room("../escape"));
         assert!(!clean_room(&"a".repeat(33)));
+    }
+
+    #[test]
+    fn persisted_rooms_load_and_expire_by_idle_time() {
+        let root = std::env::temp_dir().join(format!(
+            "groupferry-relay-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let path = root.join("relay.json");
+        let fresh = PersistedRelay {
+            rooms: HashMap::from([
+                (
+                    "fresh-room".to_string(),
+                    PersistedRoom {
+                        host_token: "host-token".to_string(),
+                        runner_code: "123456".to_string(),
+                        last_active_unix_ms: unix_millis(SystemTime::now()),
+                    },
+                ),
+                (
+                    "old-room".to_string(),
+                    PersistedRoom {
+                        host_token: "old-host".to_string(),
+                        runner_code: "654321".to_string(),
+                        last_active_unix_ms: unix_millis(SystemTime::now() - ROOM_TTL * 2),
+                    },
+                ),
+            ]),
+        };
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(&path, serde_json::to_vec(&fresh).unwrap()).unwrap();
+
+        let relay = GroupFerryRelay::load(&path);
+        let rooms = relay.rooms.blocking_lock();
+        assert!(rooms.contains_key("fresh-room"));
+        assert!(!rooms.contains_key("old-room"));
+        drop(rooms);
+        let _ = std::fs::remove_dir_all(root);
     }
 }

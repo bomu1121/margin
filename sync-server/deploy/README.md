@@ -119,6 +119,7 @@ ssh Administrator@SERVER_IP `
 
 # 4) 注册开机任务（SYSTEM 运行）
 scp sync-server/deploy/windows-install.ps1 Administrator@SERVER_IP:C:/YebianSync/
+scp sync-server/deploy/windows-watchdog.ps1 Administrator@SERVER_IP:C:/YebianSync/
 ssh Administrator@SERVER_IP `
   'powershell -NoProfile -ExecutionPolicy Bypass -File C:\YebianSync\windows-install.ps1'
 ```
@@ -136,7 +137,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File sync-server/deploy/windows-t
 
 ### 群渡远程执行端中继
 
-同一个二进制同时提供群渡请求中继，不需要另开端口或另建服务。只要客户端能访问 `http://10.88.0.1:8787`（WireGuard）或域名 HTTPS，就可以在群渡「群」页填写该地址并生成配对码。中继房间只存在内存，12 小时过期；它只转发 `/api/runner/*`，不保存二维码、正文或宿主执行端令牌。
+同一个二进制同时提供群渡请求中继，不需要另开端口或另建服务。只要客户端能访问 `http://10.88.0.1:8787`（WireGuard）或域名 HTTPS，就可以在群渡「群」页填写该地址并生成配对码。中继只转发 `/api/runner/*`，不保存二维码、正文或宿主执行端令牌。
+
+配对凭证会写入 `C:\YebianSync\data\groupferry-relay.json`，服务重启后自动恢复。房间按“12 小时无活动”过期，宿主或执行端持续连接时会自动续期，因此正常使用不需要每 12 小时重新生成配对。`windows-install.ps1` 会同时注册每分钟一次的 `YebianSyncWatchdog`；监听进程异常退出时，它会自动重启服务并记录到 `C:\YebianSync\watchdog.log`。
 
 部署新版本后无需额外配置；旧二进制没有 `/v1/groupferry/*` 路由，需要替换 `yebian-sync-server.exe` 并重启 `YebianSync` 任务。
 

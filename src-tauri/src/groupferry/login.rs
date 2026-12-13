@@ -111,7 +111,7 @@ impl LoginSession {
         *inner = LoginInner {
             session_id: new_id("login"),
             status: "waiting_agent".into(),
-            message: "等待执行端接收登录请求".into(),
+            message: "执行端正在读取微信登录窗口".into(),
             started_at: now_iso(),
             updated_at: now_iso(),
             ..Default::default()

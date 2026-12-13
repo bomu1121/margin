@@ -2,8 +2,8 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-use serde_json::{Value, json};
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+use serde_json::{json, Value};
 
 use super::*;
 
@@ -62,7 +62,7 @@ impl GroupFerryService {
         let connected = config.enabled
             && parse_iso(&last_ok)
                 .map(|time| (Utc::now() - time).num_seconds() <= 70)
-            .unwrap_or(false);
+                .unwrap_or(false);
         let last_error = self
             .relay_runtime
             .last_error
@@ -163,14 +163,41 @@ impl GroupFerryService {
             return Err("请先填写中继地址，例如 http://10.88.0.1:8787".into());
         }
         let client = reqwest::blocking::Client::builder()
-            .timeout(Duration::from_secs(20))
+            .timeout(Duration::from_secs(10))
             .build()
             .map_err(|error| error.to_string())?;
-        let response = client
-            .post(endpoint(&config.url, "/v1/groupferry/rooms"))
-            .json(&json!({ "name": name.chars().take(60).collect::<String>() }))
-            .send()
-            .map_err(|error| format!("连接中继失败：{error}"))?;
+        let request_url = endpoint(&config.url, "/v1/groupferry/rooms");
+        let request_body = json!({ "name": name.chars().take(60).collect::<String>() });
+        let mut last_error = String::new();
+        let mut response = None;
+
+        // The sync server watchdog can take up to a minute to recover a dead
+        // listener. Retry transient transport and gateway failures in-place so
+        // a normal pairing click heals without another manual attempt.
+        for attempt in 0..4 {
+            match client.post(&request_url).json(&request_body).send() {
+                Ok(next) if next.status().is_success() => {
+                    response = Some(next);
+                    break;
+                }
+                Ok(next) if matches!(next.status().as_u16(), 502 | 503 | 504) && attempt < 3 => {
+                    last_error = format!("中继暂时不可用：HTTP {}", next.status());
+                }
+                Ok(next) => {
+                    response = Some(next);
+                    break;
+                }
+                Err(error) if attempt < 3 => {
+                    last_error = format!("连接中继失败：{error}");
+                }
+                Err(error) => {
+                    last_error = format!("连接中继失败：{error}");
+                }
+            }
+            std::thread::sleep(Duration::from_millis(500 * (1 << attempt)));
+        }
+        let response = response
+            .ok_or_else(|| format!("{last_error}；已自动重试 3 次，服务器可能仍在恢复或未启动"))?;
         if !response.status().is_success() {
             if response.status().as_u16() == 404 {
                 return Err(
@@ -178,7 +205,15 @@ impl GroupFerryService {
                         .into(),
                 );
             }
-            return Err(format!("中继拒绝创建房间：HTTP {}", response.status()));
+            return Err(format!(
+                "中继拒绝创建房间：HTTP {}{}",
+                response.status(),
+                if last_error.is_empty() {
+                    String::new()
+                } else {
+                    format!("（{last_error}）")
+                }
+            ));
         }
         let body: Value = response.json().map_err(|error| error.to_string())?;
         let room = body

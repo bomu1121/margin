@@ -521,7 +521,12 @@ async fn groups_report(
     }
     let snapshot = service
         .groups_sync
-        .report(&body.names, &body.agent_id, &body.error);
+        .report(
+            &body.names,
+            &body.agent_id,
+            &body.error,
+            body.complete,
+        );
     ok(json!({ "ok": true, "sync": snapshot }))
 }
 

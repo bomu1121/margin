@@ -12,6 +12,7 @@ fn main() {
     let mut bind = "127.0.0.1:8787".to_string();
     let mut admin_token = std::env::var("SYNC_ADMIN_TOKEN").unwrap_or_default();
     let mut name = "default".to_string();
+    let mut relay_state: Option<PathBuf> = None;
 
     let mut index = 0;
     while index < args.len() {
@@ -30,6 +31,10 @@ fn main() {
             }
             "--admin-token" if index + 1 < args.len() => {
                 admin_token = args[index + 1].clone();
+                index += 2;
+            }
+            "--relay-state" if index + 1 < args.len() => {
+                relay_state = Some(PathBuf::from(&args[index + 1]));
                 index += 2;
             }
             value if command == "create-vault" && value != "create-vault" => {
@@ -69,11 +74,12 @@ fn main() {
         .build()
         .expect("tokio runtime");
     runtime.block_on(async move {
+        let relay_state = relay_state.unwrap_or_else(|| db.with_file_name("groupferry-relay.json"));
         let state = AppState {
             store,
             admin_token,
             relay: std::sync::Arc::new(
-                yebian_sync_server::groupferry_relay::GroupFerryRelay::default(),
+                yebian_sync_server::groupferry_relay::GroupFerryRelay::load(relay_state),
             ),
         };
         let listener = match tokio::net::TcpListener::bind(&bind).await {

@@ -754,7 +754,7 @@ impl Store {
                     .execute(
                         "INSERT INTO target_groups
                             (id, name, note, enabled, source, created_at, last_seen_at)
-                         VALUES (?1, ?2, '从微信会话自动同步', 1, 'wechat', ?3, ?3)",
+                         VALUES (?1, ?2, '微信 · 自动同步', 1, 'wechat', ?3, ?3)",
                         params![new_id("grp"), clean, now],
                     )
                     .map_err(json_error)?;
@@ -2071,6 +2071,70 @@ impl Store {
         }
         Ok(ids.len())
     }
+
+    /// Simulated sending was removed from the panel in GroupFerry 0.3.1.
+    /// Finish its abandoned batches so upgrades do not leave a permanent queue.
+    pub fn retire_legacy_simulated_batches(&self) -> GfResult<usize> {
+        let mut connection = self.conn()?;
+        let transaction = connection.transaction().map_err(json_error)?;
+        let batches = {
+            let mut statement = transaction
+                .prepare(
+                    "SELECT id FROM batches
+                     WHERE execution_mode = 'simulated'
+                       AND status NOT IN ('done', 'partial', 'cancelled')
+                     ORDER BY created_at",
+                )
+                .map_err(json_error)?;
+            let mut rows = statement.query([]).map_err(json_error)?;
+            let mut ids = Vec::new();
+            while let Some(row) = rows.next().map_err(json_error)? {
+                ids.push(row_string(row, "id"));
+            }
+            ids
+        };
+        if batches.is_empty() {
+            return Ok(0);
+        }
+
+        let now = now_iso();
+        for batch_id in &batches {
+            transaction
+                .execute(
+                    "UPDATE jobs
+                     SET status = 'cancelled',
+                         finished_at = ?1,
+                         updated_at = ?1,
+                         error = CASE
+                             WHEN error IS NULL OR error = '' THEN '旧版演练任务已停用'
+                             ELSE error
+                         END
+                     WHERE batch_id = ?2
+                       AND status NOT IN ('sent', 'failed', 'cancelled')",
+                    params![&now, batch_id],
+                )
+                .map_err(json_error)?;
+            transaction
+                .execute(
+                    "UPDATE batches
+                     SET status = 'cancelled', completed_at = ?1
+                     WHERE id = ?2",
+                    params![&now, batch_id],
+                )
+                .map_err(json_error)?;
+            self.insert_event(
+                &transaction,
+                Some(batch_id),
+                None,
+                "warning",
+                "batch.legacy_simulated_cancelled",
+                "旧版演练任务已停用，未执行发送",
+                &json!({ "reason": "simulated_mode_removed" }),
+            )?;
+        }
+        transaction.commit().map_err(json_error)?;
+        Ok(batches.len())
+    }
 }
 
 impl Store {
@@ -3110,6 +3174,78 @@ mod tests {
         let rejected = store.rpc("rebuildBatch", &json!({ "id": batch_id, "mode": "bulk" }));
         assert!(rejected.is_err());
 
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn reopening_store_cancels_legacy_simulated_batches_only() {
+        let (store, root) = test_store();
+        let group = store
+            .rpc(
+                "createGroup",
+                &json!({ "name": "升级迁移群", "note": "", "enabled": true }),
+            )
+            .expect("create group");
+        let group_id = group["id"].as_str().expect("group id").to_string();
+        store
+            .rpc("setAllowLive", &json!({ "enabled": true }))
+            .expect("enable live switch");
+        let old = store
+            .rpc(
+                "send",
+                &json!({
+                    "items": [{ "type": "text", "text": "旧版演练", "mode": "merge" }],
+                    "group_ids": [group_id.clone()],
+                    "execution_mode": "simulated"
+                }),
+            )
+            .expect("create legacy simulated batch");
+        let live = store
+            .rpc(
+                "send",
+                &json!({
+                    "items": [{ "type": "text", "text": "当前真实发送", "mode": "merge" }],
+                    "group_ids": [group_id],
+                    "execution_mode": "live"
+                }),
+            )
+            .expect("create live batch");
+        let old_id = old["id"].as_str().expect("old batch id").to_string();
+        let live_id = live["id"].as_str().expect("live batch id").to_string();
+        drop(store);
+
+        let store = Store::open(root.clone()).expect("reopen store");
+        let old = store
+            .get_batch(&old_id, true)
+            .expect("read old batch")
+            .expect("old batch exists");
+        assert_eq!(old["status"], json!("cancelled"));
+        assert_eq!(old["jobs"][0]["status"], json!("cancelled"));
+        let events = store
+            .rpc("batchEvents", &json!({ "id": old_id, "limit": 20 }))
+            .expect("old events");
+        assert!(events["items"]
+            .as_array()
+            .expect("event items")
+            .iter()
+            .any(|item| item["type"] == json!("batch.legacy_simulated_cancelled")));
+
+        let live = store
+            .get_batch(&live_id, false)
+            .expect("read live batch")
+            .expect("live batch exists");
+        assert!(matches!(
+            live["status"].as_str(),
+            Some("queued") | Some("scheduled")
+        ));
+        assert_eq!(
+            store
+                .retire_legacy_simulated_batches()
+                .expect("repeat migration"),
+            0
+        );
+
+        drop(store);
         let _ = std::fs::remove_dir_all(root);
     }
 
