@@ -163,10 +163,29 @@ const engineModeCards = computed(() => ENGINE_PRESETS.map((preset) => ({
 
 const engineModeTemplates = computed(() => engineTemplates(visibleTemplates.value))
 const legacyModeTemplates = computed(() => legacyTemplates(visibleTemplates.value))
+const MODE_SOURCE_LABELS: Record<string, string> = {
+  bili: 'B站',
+  favorites: '收藏',
+  file: '本地文件',
+  text: '文稿',
+}
+const selectedEngineModeId = ref<'ai-note' | 'tech-note'>('ai-note')
+const selectedEngineMode = computed(() => (
+  engineModeTemplates.value.find((template) => template.id === selectedEngineModeId.value)
+  ?? engineModeTemplates.value[0]
+))
+const selectedEnginePreset = computed(() => (
+  ENGINE_PRESETS.find((preset) => preset.id === selectedEngineMode.value?.id)
+  ?? ENGINE_PRESETS[0]
+))
 const defaultModeName = computed(() => {
   const id = production.settings?.defaultTemplate
   return (id ? templateById(production.templates, id)?.name : '') || 'AI 成稿'
 })
+
+watch(() => production.settings?.defaultTemplate, (id) => {
+  if (id === 'ai-note' || id === 'tech-note') selectedEngineModeId.value = id
+}, { immediate: true })
 
 const ENGINE_VIEWS = ['architecture', 'templates', 'prompts', 'capabilities'] as const
 const isEngineView = computed(() => (ENGINE_VIEWS as readonly string[]).includes(productionUi.view))
@@ -666,9 +685,10 @@ onMounted(async () => {
           <button type="button" :class="{ 'is-active': productionUi.view === 'templates' }" @click="productionUi.view = 'templates'">模式</button>
           <button type="button" :class="{ 'is-active': productionUi.view === 'prompts' }" @click="productionUi.view = 'prompts'">配方</button>
           <button type="button" :class="{ 'is-active': productionUi.view === 'capabilities' }" @click="productionUi.view = 'capabilities'">能力</button>
-          <span class="prod-engine-tabs-note">Rust 进程内 · 100 回合 · 6 工具</span>
         </nav>
-      <div v-if="notice" class="prod-banner" style="margin-bottom: 12px"><span class="prod-banner-tag">提示</span>{{ notice }}</div>
+      <div v-if="notice" class="prod-banner is-toast" role="status" aria-live="polite">
+        <span class="prod-banner-tag">提示</span>{{ notice }}
+      </div>
 
       <template v-if="productionUi.view === 'home'">
         <!-- Home is one question and one answer: paste a link, pick how to
@@ -888,46 +908,133 @@ onMounted(async () => {
       </template>
 
       <template v-else-if="productionUi.view === 'templates'">
-        <div class="prod-page-head">
+        <div class="prod-page-head mode-page-head">
           <div>
             <div class="prod-eyebrow">引擎 / 模式</div>
-            <h1>模式</h1>
-            <p>模式是引擎的预设：换配方、上下文和产物，不换运行时和循环。旧式流水线留在下方兼容。</p>
+            <h1>选择制作模式</h1>
+            <p>两种模式共用同一个 Rust Agent 循环。切换只改变素材准备、写作要求和产物处理。</p>
           </div>
           <div class="prod-page-actions"><button type="button" class="prod-btn" @click="openWizard()"><Plus :size="14" />新建制作</button></div>
         </div>
 
-        <div class="prod-section-head">
-          <div><h2>引擎模式</h2><span class="prod-section-note">{{ engineModeTemplates.length }} 个 · 走 Agent 循环</span></div>
-          <button type="button" class="prod-link" @click="openEngine">看六层框架 →</button>
-        </div>
-        <div class="prod-template-grid">
-          <TemplateCard
-            v-for="template in engineModeTemplates"
-            :key="template.id"
-            :template="template"
-            :icon="iconFor(template.id)"
-            :class="{ 'is-primary': template.id === production.settings?.defaultTemplate }"
-            :badge="template.id === production.settings?.defaultTemplate ? '默认' : '引擎'"
-            @select="openWizard(templateSource(template), template.id)"
-          />
-        </div>
+        <section class="prod-mode-workbench">
+          <nav class="prod-mode-picker" aria-label="选择引擎模式">
+            <header>
+              <b>引擎模式</b>
+              <span>{{ engineModeTemplates.length }} 个可用</span>
+            </header>
+            <button
+              v-for="template in engineModeTemplates"
+              :key="template.id"
+              type="button"
+              :aria-pressed="selectedEngineMode?.id === template.id"
+              :class="{ 'is-active': selectedEngineMode?.id === template.id }"
+              @click="selectedEngineModeId = template.id as 'ai-note' | 'tech-note'"
+            >
+              <span class="prod-mode-picker-icon"><component :is="iconFor(template.id)" :size="16" /></span>
+              <span class="prod-mode-picker-copy">
+                <span>
+                  <b>{{ template.name }}</b>
+                  <em v-if="template.id === production.settings?.defaultTemplate">默认</em>
+                </span>
+                <small>{{ ENGINE_PRESETS.find((preset) => preset.id === template.id)?.role }}</small>
+                <span>{{ template.description }}</span>
+              </span>
+              <ArrowUpRight v-if="selectedEngineMode?.id === template.id" :size="14" />
+            </button>
+            <footer>
+              <span>同一运行时</span>
+              <span>同一循环</span>
+              <span>只换插件</span>
+            </footer>
+          </nav>
 
-        <div class="prod-section-head">
-          <div><h2>旧式流水线</h2><span class="prod-section-note">{{ legacyModeTemplates.length }} 个 · 单次生成，不走 Agent 循环</span></div>
-        </div>
-        <p class="prod-legacy-note">这些旧式流水线按固定阶段调用一次或几次模型；没有工具调用、观察和自行改写。保留是为了兼容旧订阅和旧任务。</p>
-        <div class="prod-template-grid">
-          <TemplateCard
-            v-for="template in legacyModeTemplates"
-            :key="template.id"
-            :template="template"
-            :icon="iconFor(template.id)"
-            :class="{ 'is-primary': template.id === production.settings?.defaultTemplate }"
-            :badge="template.id === production.settings?.defaultTemplate ? '默认' : undefined"
-            @select="openWizard(templateSource(template), template.id)"
-          />
-        </div>
+          <article v-if="selectedEngineMode" class="prod-mode-detail">
+            <header class="prod-mode-detail-head">
+              <div>
+                <span>当前模式 · {{ selectedEnginePreset.role }}</span>
+                <h2>{{ selectedEngineMode.name }}</h2>
+              </div>
+              <span v-if="selectedEngineMode.id === production.settings?.defaultTemplate" class="prod-mode-default">默认模式</span>
+            </header>
+            <p class="prod-mode-description">{{ selectedEnginePreset.description }}</p>
+
+            <dl class="prod-mode-properties">
+              <div>
+                <dt>写作要求</dt>
+                <dd>{{ selectedEnginePreset.instruction }}</dd>
+              </div>
+              <div>
+                <dt>上下文</dt>
+                <dd>{{ selectedEnginePreset.context }}</dd>
+              </div>
+              <div>
+                <dt>工具</dt>
+                <dd>{{ selectedEnginePreset.tools }}</dd>
+              </div>
+              <div>
+                <dt>产物</dt>
+                <dd>{{ selectedEnginePreset.output }}</dd>
+              </div>
+            </dl>
+
+            <div class="prod-mode-flow">
+              <span class="prod-mode-flow-label">处理流程</span>
+              <div>
+                <template v-for="(step, index) in selectedEngineMode.pipeline" :key="step">
+                  <span>{{ step }}</span>
+                  <i v-if="index < selectedEngineMode.pipeline.length - 1">→</i>
+                </template>
+              </div>
+            </div>
+
+            <footer class="prod-mode-detail-foot">
+              <span>来源 · {{ selectedEngineMode.sources.map((source) => MODE_SOURCE_LABELS[source] ?? source).join(' · ') }}</span>
+              <button type="button" class="prod-btn is-primary" @click="openWizard(templateSource(selectedEngineMode), selectedEngineMode.id)">
+                用此模式开始 <ArrowUpRight :size="13" />
+              </button>
+            </footer>
+          </article>
+
+          <aside class="prod-mode-runtime">
+            <span class="prod-mode-runtime-kicker">共享运行时</span>
+            <b>Rust Agent</b>
+            <p>模型在本机读取素材、调用工具并根据观察继续写作。模式不会启动第二套循环。</p>
+            <dl>
+              <div><dt>本地工具</dt><dd>6 个</dd></div>
+              <div><dt>回合上限</dt><dd>100</dd></div>
+              <div><dt>进程</dt><dd>1 个</dd></div>
+            </dl>
+            <button type="button" class="prod-link" @click="openEngine">查看六层框架 <ArrowUpRight :size="12" /></button>
+          </aside>
+        </section>
+
+        <details class="prod-mode-legacy">
+          <summary>
+            <span>
+              <b>兼容旧任务的流水线</b>
+              <small>固定阶段单次生成，不走 Agent 循环</small>
+            </span>
+            <em>{{ legacyModeTemplates.length }} 个</em>
+          </summary>
+          <p>保留这些入口只为继续运行旧订阅和旧任务。新制作优先使用上方的引擎模式。</p>
+          <div class="prod-mode-legacy-list">
+            <button
+              v-for="template in legacyModeTemplates"
+              :key="template.id"
+              type="button"
+              @click="openWizard(templateSource(template), template.id)"
+            >
+              <span class="prod-mode-legacy-icon"><component :is="iconFor(template.id)" :size="15" /></span>
+              <span>
+                <b>{{ template.name }}</b>
+                <small>{{ template.description }}</small>
+              </span>
+              <span class="prod-mode-legacy-flow">{{ template.pipeline.join(' → ') }}</span>
+              <em>使用 →</em>
+            </button>
+          </div>
+        </details>
       </template>
 
       <template v-else-if="productionUi.view === 'prompts'">

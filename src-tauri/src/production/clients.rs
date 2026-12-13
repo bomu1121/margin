@@ -74,6 +74,8 @@ pub struct BiliVideoPreview {
     #[serde(default)]
     pub description: String,
     pub pages: Vec<BiliPage>,
+    #[serde(default)]
+    pub is_charge_exclusive: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -727,6 +729,20 @@ fn parse_bili_length(value: &str) -> i64 {
     total
 }
 
+fn bili_json_truthy(value: Option<&Value>) -> bool {
+    match value {
+        Some(Value::Bool(value)) => *value,
+        Some(Value::Number(value)) => value.as_i64().unwrap_or(0) != 0,
+        _ => false,
+    }
+}
+
+fn is_charge_exclusive(value: &Value) -> bool {
+    ["is_upower_exclusive", "is_charging_arc"]
+        .iter()
+        .any(|key| bili_json_truthy(value.get(*key)))
+}
+
 pub async fn fetch_bili_up_videos(
     cookies: &str,
     mid: i64,
@@ -826,6 +842,7 @@ pub async fn fetch_bili_up_videos(
                     .unwrap_or_default(),
                 cid: 0,
                 fav_time: 0,
+                is_charge_exclusive: is_charge_exclusive(item),
             })
         })
         .collect::<Vec<_>>();
@@ -959,6 +976,7 @@ pub async fn fetch_bili_preview(input: &str) -> Result<BiliVideoPreview, String>
             .unwrap_or_default()
             .to_string(),
         pages,
+        is_charge_exclusive: is_charge_exclusive(&data),
     })
 }
 
@@ -1277,6 +1295,7 @@ pub async fn fetch_bili_folder_videos(
                     .unwrap_or_default()
                     .to_string(),
                 cid: 0,
+                is_charge_exclusive: is_charge_exclusive(item),
             })
         })
         .collect();
@@ -1329,6 +1348,7 @@ pub async fn fetch_bili_watch_later(cookies: &str) -> Result<Vec<BiliVideoRef>, 
                     .to_string(),
                 cid: item.get("cid").and_then(Value::as_i64).unwrap_or(0),
                 fav_time: 0,
+                is_charge_exclusive: is_charge_exclusive(item),
             })
         })
         .collect())
@@ -1386,6 +1406,7 @@ pub async fn fetch_bili_history(cookies: &str) -> Result<Vec<BiliVideoRef>, Stri
                     .to_string(),
                 cid: history.get("cid").and_then(Value::as_i64).unwrap_or(0),
                 fav_time: 0,
+                is_charge_exclusive: is_charge_exclusive(&item) || is_charge_exclusive(history),
             });
             if items.len() >= MAX_ITEMS {
                 break;
@@ -2965,6 +2986,14 @@ mod tests {
             Some("BV1DTWw6UE1y".into())
         );
         assert_eq!(find_bvid("https://example.com/nope"), None);
+    }
+
+    #[test]
+    fn detects_charge_exclusive_from_space_and_view_fields() {
+        assert!(is_charge_exclusive(&json!({"is_charging_arc": true})));
+        assert!(is_charge_exclusive(&json!({"is_upower_exclusive": true})));
+        assert!(!is_charge_exclusive(&json!({"is_chargeable_season": true})));
+        assert!(!is_charge_exclusive(&json!({"is_pay": 0})));
     }
 
     #[test]

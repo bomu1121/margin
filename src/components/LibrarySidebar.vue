@@ -97,6 +97,7 @@ const visibleSearchNotes = computed(() =>
 
 const treeRef = ref<HTMLElement | null>(null)
 const treeScrollRef = ref<HTMLElement | null>(null)
+const newListRef = ref<HTMLElement | null>(null)
 const focusedKey = ref('')
 const folders = ref<string[]>([])
 const seenLocal = ref(new Set<string>())
@@ -737,7 +738,13 @@ function setContextFolder(path: string): void {
 function openNote(note: NoteMeta, options: { key?: string; select?: boolean } = {}): void {
   if (options.select) setSelection(options.key ?? `n:${note.id}`)
   setContextFolder(parentOf(note.relPath))
-  if (isNew(note)) markSeen(note.id)
+  const markingUnread = isNew(note)
+  const unreadRows =
+    markingUnread && newOnly.value && !filtering.value
+      ? captureNewListRows()
+      : null
+  if (markingUnread) markSeen(note.id)
+  if (unreadRows) void nextTick(() => animateNewListChange(unreadRows))
   void router.push(`/note/${note.id}`)
 }
 
@@ -778,6 +785,7 @@ function toggleAll(): void {
 const TREE_MOVE = { duration: 300, easing: 'cubic-bezier(.19, 1, .22, 1)' }
 const TREE_ENTER = { duration: 240, easing: 'cubic-bezier(.19, 1, .22, 1)' }
 let treeRowAnimations: Animation[] = []
+let newListRowAnimations: Animation[] = []
 
 function reducedMotion(): boolean {
   return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
@@ -794,6 +802,68 @@ function captureTreeRows(): Map<string, TreeSnapshot> {
     if (key) positions.set(key, { rect: el.getBoundingClientRect(), el })
   }
   return positions
+}
+
+function captureNewListRows(): Map<string, TreeSnapshot> {
+  const positions = new Map<string, TreeSnapshot>()
+  const root = newListRef.value
+  if (!root) return positions
+  for (const el of root.querySelectorAll<HTMLElement>('.newlist-row[data-key]')) {
+    const key = el.dataset.key
+    if (key) positions.set(key, { rect: el.getBoundingClientRect(), el })
+  }
+  return positions
+}
+
+function animateNewListChange(before: Map<string, TreeSnapshot>): void {
+  const root = newListRef.value
+  if (!root || !before.size || reducedMotion()) return
+  for (const animation of newListRowAnimations) animation.cancel()
+  newListRowAnimations = []
+  for (const previous of root.querySelectorAll(':scope > .newlist-ghost')) previous.remove()
+
+  const current = [...root.querySelectorAll<HTMLElement>('.newlist-row[data-key]')]
+  const currentKeys = new Set(current.map((el) => el.dataset.key).filter(Boolean))
+  for (const el of current) {
+    const key = el.dataset.key
+    const previous = key ? before.get(key) : undefined
+    if (!previous) continue
+    const dy = previous.rect.top - el.getBoundingClientRect().top
+    if (Math.abs(dy) < 0.5) continue
+    newListRowAnimations.push(
+      el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }], TREE_MOVE),
+    )
+  }
+
+  const rootRect = root.getBoundingClientRect()
+  for (const [key, previous] of before) {
+    if (currentKeys.has(key)) continue
+    const ghost = previous.el.cloneNode(true) as HTMLElement
+    ghost.classList.add('newlist-ghost')
+    ghost.removeAttribute('data-key')
+    ghost.removeAttribute('tabindex')
+    Object.assign(ghost.style, {
+      position: 'absolute',
+      left: `${previous.rect.left - rootRect.left}px`,
+      top: `${previous.rect.top - rootRect.top}px`,
+      width: `${previous.rect.width}px`,
+      height: `${previous.rect.height}px`,
+      margin: '0',
+      pointerEvents: 'none',
+      zIndex: '1',
+    })
+    root.appendChild(ghost)
+    const animation = ghost.animate(
+      [
+        { opacity: 1, transform: 'translateY(0)' },
+        { opacity: 0, transform: 'translateY(-4px)' },
+      ],
+      TREE_ENTER,
+    )
+    animation.onfinish = () => ghost.remove()
+    animation.oncancel = () => ghost.remove()
+    newListRowAnimations.push(animation)
+  }
 }
 
 function animateTreeChange(before: Map<string, TreeSnapshot>, entering: boolean): void {
@@ -1219,9 +1289,27 @@ function isPinned(id: string): boolean {
 }
 
 function togglePinnedOpen(): void {
-  captureTreeAnchorFor(() => {
+  const scroll = treeScrollRef.value
+  const header = scroll?.querySelector<HTMLElement>('.pinned .section-label')
+  const scrollRect = scroll?.getBoundingClientRect()
+  const headerRect = header?.getBoundingClientRect()
+  const headerVisible =
+    !!scrollRect &&
+    !!headerRect &&
+    headerRect.bottom > scrollRect.top &&
+    headerRect.top < scrollRect.bottom
+
+  if (!pinnedOpen.value && headerVisible) {
+    // Expanding from a visible header is an accordion change. Keep that header
+    // in place and let the added rows push the file tree down. Re-pinning the
+    // file tree here would scroll the newly revealed favorites above the view.
+    releaseTreeAnchor()
     pinnedOpen.value = !pinnedOpen.value
-  })
+  } else {
+    captureTreeAnchorFor(() => {
+      pinnedOpen.value = !pinnedOpen.value
+    })
+  }
   persist(PINNED_OPEN_KEY, pinnedOpen.value)
 }
 
@@ -1929,6 +2017,7 @@ onBeforeUnmount(() => {
   window.clearTimeout(toastTimer)
   window.clearTimeout(searchTimer)
   treeResizeObserver?.disconnect()
+  for (const animation of newListRowAnimations) animation.cancel()
 })
 
 watch(
@@ -1990,7 +2079,10 @@ function revealActiveNote(): void {
   if (!props.active) return
   const id = props.activeId
   if (!id || id === revealedFor) return
-  if (grouping.value !== 'folder') {
+  // The unread view does not render the virtual file tree. Its rows share the
+  // outer scroll container, so applying a tree-row offset here makes the
+  // visible list jump when opening a note.
+  if (grouping.value !== 'folder' || newOnly.value) {
     revealedFor = ''
     return
   }
@@ -2309,10 +2401,15 @@ watch(
         </button>
       </div>
 
-      <div v-if="newOnly && !filtering" class="side-search side-newlist">
+      <div
+        v-if="newOnly && !filtering"
+        ref="newListRef"
+        class="side-search side-newlist"
+      >
         <div
           v-for="note in newNotes"
           :key="`new:${note.id}`"
+          :data-key="`new:${note.id}`"
           class="tree-row note-row newlist-row"
           role="treeitem"
           tabindex="0"

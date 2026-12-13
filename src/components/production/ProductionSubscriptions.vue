@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   AlertTriangle,
@@ -10,6 +10,7 @@ import {
   MoreHorizontal,
   Plus,
   RefreshCw,
+  Search,
   SlidersHorizontal,
   Sparkles,
   UserRound,
@@ -48,12 +49,15 @@ const busyId = ref('')
 const now = ref(Date.now())
 
 const dialogOpen = ref(false)
+const subscriptionDialogRef = ref<HTMLElement | null>(null)
+const folderSearchRef = ref<HTMLInputElement | null>(null)
 const editing = ref<ProductionSubscription | null>(null)
 const addMode = ref<'up' | 'favorites'>('up')
 const addTab = ref<'following' | 'video' | 'link'>('following')
 const folders = ref<BiliFolder[]>([])
 const folderLoading = ref(false)
 const folderError = ref('')
+const folderQuery = ref('')
 const selectedFolderIds = ref<number[]>([])
 const followItems = ref<BiliFollowing[]>([])
 const followQuery = ref('')
@@ -99,6 +103,8 @@ let videoTimer = 0
 let videoSeq = 0
 let stopSubscriptionEvents: (() => void) | null = null
 let noticeTimer = 0
+let previousDialogFocus: HTMLElement | null = null
+let previousBodyOverflow = ''
 
 const templates = computed(() => visibleTemplates.value.filter((template) => template.sources.includes('bili')))
 const upSubscriptions = computed(() => subscriptions.value.filter((item) => item.kind !== 'favorites'))
@@ -123,6 +129,24 @@ const subscribedFolderIds = computed(() => new Set(favoriteSubscriptions.value.m
 const favoritesEditing = computed(() => editing.value?.kind === 'favorites')
 const selectedFolders = computed(() =>
   folders.value.filter((folder) => selectedFolderIds.value.includes(folder.id)),
+)
+const filteredFolders = computed(() => {
+  const query = folderQuery.value.trim().toLowerCase()
+  if (!query) return folders.value
+  return folders.value.filter((folder) =>
+    folder.title.toLowerCase().includes(query)
+    || String(folder.id).includes(query),
+  )
+})
+const visibleSelectableFolders = computed(() =>
+  filteredFolders.value.filter((folder) => !subscribedFolderIds.value.has(folder.id)),
+)
+const allVisibleFoldersSelected = computed(() =>
+  visibleSelectableFolders.value.length > 0
+  && visibleSelectableFolders.value.every((folder) => selectedFolderIds.value.includes(folder.id)),
+)
+const selectableFolderCount = computed(() =>
+  folders.value.filter((folder) => !subscribedFolderIds.value.has(folder.id)).length,
 )
 const formReady = computed(() =>
   Boolean(profile.value)
@@ -212,8 +236,8 @@ const footerHint = computed(() => {
   if (editing.value) return '保存不会重跑历史视频。'
   if (addMode.value === 'favorites') {
     return selectedFolderIds.value.length
-      ? `将为 ${selectedFolderIds.value.length} 个收藏夹分别建立基线；之后只处理新加入的收藏。`
-      : '先选择一个或多个收藏夹。'
+      ? `已选 ${selectedFolderIds.value.length} 个收藏夹，将分别建立基线；之后只处理新加入的视频。`
+      : '选择收藏夹后，可以设置检查间隔和制作方式。'
   }
   if (!profile.value) return '先从关注、视频链接或 UID 里选一个 UP。'
   return '添加后会立即建立基线；旧视频默认不补跑。'
@@ -351,6 +375,7 @@ function statusLabel(status: string): string {
     cancelled: '已取消',
     skipped_existing: '已有笔记',
     skipped_filter: '被筛选',
+    skipped_charge: '充电专属',
   } as Record<string, string>)[status] ?? status
 }
 
@@ -358,7 +383,7 @@ function statusClass(status: string): string {
   if (status === 'queued' || status === 'running' || status === 'pending') return 'is-blue'
   if (status === 'success') return 'is-green'
   if (status === 'failed' || status === 'blocked') return 'is-red'
-  if (status === 'skipped_filter') return 'is-gold'
+  if (status === 'skipped_filter' || status === 'skipped_charge') return 'is-gold'
   return 'is-muted'
 }
 
@@ -460,6 +485,7 @@ function openAdd(mode: 'up' | 'favorites' = 'up'): void {
   lookupQuery.value = ''
   addTab.value = mode === 'up' && loginReady.value ? 'following' : 'link'
   folders.value = []
+  folderQuery.value = ''
   selectedFolderIds.value = []
   folderError.value = ''
   followItems.value = []
@@ -504,6 +530,12 @@ async function loadFolders(): Promise<void> {
   folderError.value = ''
   try {
     folders.value = await api.productionBiliFavorites()
+    const subscribeable = new Set(
+      folders.value
+        .filter((folder) => !subscribedFolderIds.value.has(folder.id))
+        .map((folder) => folder.id),
+    )
+    selectedFolderIds.value = selectedFolderIds.value.filter((id) => subscribeable.has(id))
   } catch (cause) {
     folderError.value = errorText(cause)
   } finally {
@@ -512,12 +544,28 @@ async function loadFolders(): Promise<void> {
 }
 
 function toggleFolder(id: number): void {
+  if (subscribedFolderIds.value.has(id)) return
   const index = selectedFolderIds.value.indexOf(id)
   if (index >= 0) {
     selectedFolderIds.value.splice(index, 1)
   } else {
     selectedFolderIds.value.push(id)
   }
+}
+
+function toggleVisibleFolders(): void {
+  if (allVisibleFoldersSelected.value) {
+    const visible = new Set(visibleSelectableFolders.value.map((folder) => folder.id))
+    selectedFolderIds.value = selectedFolderIds.value.filter((id) => !visible.has(id))
+    return
+  }
+  const selected = new Set(selectedFolderIds.value)
+  for (const folder of visibleSelectableFolders.value) selected.add(folder.id)
+  selectedFolderIds.value = [...selected]
+}
+
+function clearFolderSelection(): void {
+  selectedFolderIds.value = []
 }
 
 function setTab(tab: 'following' | 'video' | 'link'): void {
@@ -659,6 +707,63 @@ function openEdit(sub: ProductionSubscription): void {
   dialogOpen.value = true
 }
 
+function closeSubscriptionDialog(): void {
+  if (submitting.value) return
+  dialogOpen.value = false
+}
+
+function focusSubscriptionDialog(): void {
+  const root = subscriptionDialogRef.value
+  if (!root) return
+  const preferred = !editing.value && addMode.value === 'favorites'
+    ? folderSearchRef.value
+    : root.querySelector<HTMLElement>('input.prod-input, textarea.prod-textarea, select.prod-select')
+      ?? root.querySelector<HTMLElement>('input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled])')
+  ;(preferred ?? root).focus()
+}
+
+function onWindowKeydown(event: KeyboardEvent): void {
+  if (!dialogOpen.value || seenOpen.value || event.key !== 'Escape' || submitting.value) return
+  event.preventDefault()
+  closeSubscriptionDialog()
+}
+
+function onSubscriptionDialogKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Tab') return
+  const root = subscriptionDialogRef.value
+  if (!root) return
+  const focusables = [...root.querySelectorAll<HTMLElement>(
+    'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+  )].filter((element) => element.offsetParent !== null)
+  const first = focusables[0]
+  const last = focusables[focusables.length - 1]
+  if (!first || !last) return
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
+watch(dialogOpen, async (open) => {
+  if (open) {
+    previousDialogFocus = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
+    previousBodyOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    await nextTick()
+    focusSubscriptionDialog()
+    return
+  }
+  document.body.style.overflow = previousBodyOverflow
+  await nextTick()
+  if (previousDialogFocus?.isConnected) previousDialogFocus.focus()
+  previousDialogFocus = null
+})
+
 async function lookup(manual = false): Promise<void> {
   const query = lookupQuery.value.trim()
   if (!query || !dialogOpen.value) return
@@ -764,7 +869,7 @@ async function submit(): Promise<void> {
       }
       dialogOpen.value = false
       await load(true)
-      emit('changed')
+      if (!favoritesEditing.value && form.backfill > 0) emit('changed')
       if (favoritesEditing.value && saved[0]) {
         flash(`已保存「${saved[0].name}」的收藏夹订阅设置`, '订阅设置已保存')
       } else {
@@ -779,7 +884,7 @@ async function submit(): Promise<void> {
     const saved = await api.productionSubscriptionSave(upPayload())
     dialogOpen.value = false
     await load(true)
-    emit('changed')
+    if (!editing.value && form.backfill > 0) emit('changed')
     if (editing.value) {
       flash(`已保存「${saved.name}」的订阅设置`, '订阅设置已保存')
     } else if (saved.lastError) {
@@ -838,6 +943,7 @@ function openTask(video: SeenVideo): void {
 }
 
 onMounted(async () => {
+  window.addEventListener('keydown', onWindowKeydown)
   if (!production.loaded) await load(true)
   await load()
   clockTimer = window.setInterval(() => { now.value = Date.now() }, 30_000)
@@ -847,6 +953,8 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onWindowKeydown)
+  document.body.style.overflow = previousBodyOverflow
   window.clearInterval(clockTimer)
   window.clearTimeout(noticeTimer)
   window.clearTimeout(lookupTimer)
@@ -1064,17 +1172,37 @@ onBeforeUnmount(() => {
       </section>
     </div>
 
-    <div v-if="dialogOpen" class="prod-overlay" @click.self="dialogOpen = false">
-      <div class="prod-dialog sub-dialog" role="dialog" aria-modal="true" aria-labelledby="subDialogTitle">
+    <div v-if="dialogOpen" class="prod-overlay" @click.self="closeSubscriptionDialog">
+      <div
+        ref="subscriptionDialogRef"
+        class="prod-dialog sub-dialog"
+        :class="{ 'is-folder-picker': !editing && addMode === 'favorites' }"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="subDialogTitle"
+        tabindex="-1"
+        @keydown="onSubscriptionDialogKeydown"
+      >
         <header class="prod-dialog-head">
-          <div>
+          <div class="sub-dialog-heading">
             <div class="prod-eyebrow">{{ eyebrow }}</div>
-            <h2 id="subDialogTitle">{{ title }}</h2>
+            <div class="sub-dialog-title-row">
+              <h2 id="subDialogTitle">{{ title }}</h2>
+              <span v-if="!editing && addMode === 'favorites'" class="sub-dialog-count">
+                {{ folderLoading ? '正在读取' : `${selectableFolderCount} 个可订阅` }}
+              </span>
+            </div>
           </div>
-          <button type="button" class="prod-icon-btn" aria-label="关闭" @click="dialogOpen = false"><X :size="15" /></button>
+          <button type="button" class="prod-icon-btn" aria-label="关闭" :disabled="submitting" @click="closeSubscriptionDialog"><X :size="15" /></button>
         </header>
 
-        <div class="sub-dialog-body">
+        <div
+          class="sub-dialog-body"
+          :class="{
+            'is-folder-workflow': !editing && addMode === 'favorites',
+            'is-follow-workflow': !editing && !profile && addMode === 'up' && addTab === 'following',
+          }"
+        >
           <div v-if="!editing && !profile && addMode === 'up'" class="sub-source-tabs" role="tablist" aria-label="选择 UP 主的方式">
             <button type="button" role="tab" :aria-selected="addTab === 'following'" :class="{ 'is-active': addTab === 'following' }" :disabled="!loginReady" @click="setTab('following')">我的关注<span v-if="followTotal">{{ followTotal }}</span></button>
             <button type="button" role="tab" :aria-selected="addTab === 'video'" :class="{ 'is-active': addTab === 'video' }" @click="setTab('video')">视频链接</button>
@@ -1082,36 +1210,112 @@ onBeforeUnmount(() => {
           </div>
 
           <div v-if="!editing && addMode === 'favorites'" class="sub-folder-panel">
-            <div v-if="folderLoading" class="sub-loading"><LoaderCircle :size="15" class="sub-spin" />正在读取收藏夹…</div>
-            <div v-else-if="folderError" class="prod-error-box">
-              <p>{{ folderError }}</p>
-              <button type="button" class="prod-btn is-small" @click="loadFolders">重试</button>
+            <div class="sub-folder-search-row">
+              <label class="sub-folder-search">
+                <Search :size="15" aria-hidden="true" />
+                <input
+                  ref="folderSearchRef"
+                  v-model="folderQuery"
+                  type="search"
+                  placeholder="搜索收藏夹名称或编号"
+                  aria-label="搜索收藏夹"
+                />
+                <button v-if="folderQuery" type="button" aria-label="清除收藏夹搜索" @click="folderQuery = ''">
+                  <X :size="13" />
+                </button>
+              </label>
+              <span class="sub-folder-result-count">
+                {{ filteredFolders.length }} / {{ folders.length }}
+              </span>
             </div>
-            <div v-else-if="!folders.length" class="sub-lookup-empty">
-              <Folder :size="18" />
-              <span>账号下没有可用的收藏夹，或收藏夹列表为空。</span>
-            </div>
-            <div v-else class="sub-folder-list">
+
+            <div class="sub-folder-tools">
               <button
-                v-for="folder in folders"
-                :key="folder.id"
                 type="button"
-                class="sub-folder-row"
-                :class="{ 'is-selected': selectedFolderIds.includes(folder.id), 'is-added': subscribedFolderIds.has(folder.id) }"
-                :disabled="subscribedFolderIds.has(folder.id)"
-                @click="toggleFolder(folder.id)"
+                class="sub-folder-bulk"
+                :disabled="folderLoading || !visibleSelectableFolders.length"
+                @click="toggleVisibleFolders"
               >
-                <span class="sub-folder-check">
-                  <Check v-if="subscribedFolderIds.has(folder.id) || selectedFolderIds.includes(folder.id)" :size="12" />
+                <span class="sub-folder-bulk-check" :class="{ 'is-checked': allVisibleFoldersSelected }">
+                  <Check v-if="allVisibleFoldersSelected" :size="10" />
                 </span>
-                <span class="sub-folder-copy">
-                  <b>{{ folder.title }}</b>
-                  <small>{{ folder.count }} 条内容 · 收藏夹 #{{ folder.id }}</small>
-                </span>
-                <span class="sub-folder-pick">{{ subscribedFolderIds.has(folder.id) ? '已订阅' : selectedFolderIds.includes(folder.id) ? '已选择' : '选择' }}</span>
+                {{ allVisibleFoldersSelected ? '取消可见项' : '全选可见项' }}
+                <span>{{ visibleSelectableFolders.length }}</span>
               </button>
+              <button v-if="selectedFolderIds.length" type="button" class="sub-folder-clear" @click="clearFolderSelection">
+                清空选择
+              </button>
+              <span class="sub-folder-selection-count">
+                已选择 <b>{{ selectedFolderIds.length }}</b>
+              </span>
             </div>
-            <p class="sub-field-hint">可多选。每个收藏夹会单独建立基线；之后只处理基线之后新加入收藏夹的视频，旧视频不会自动补跑。</p>
+
+            <div class="sub-folder-scroll">
+              <div v-if="folderLoading" class="sub-folder-state">
+                <LoaderCircle :size="18" class="sub-spin" />
+                <b>正在读取收藏夹</b>
+                <span>加载完成后可直接搜索和多选。</span>
+              </div>
+              <div v-else-if="folderError" class="sub-folder-state is-error">
+                <AlertTriangle :size="18" />
+                <b>收藏夹读取失败</b>
+                <span>{{ folderError }}</span>
+                <button type="button" class="prod-btn is-small" @click="loadFolders">重新读取</button>
+              </div>
+              <div v-else-if="!folders.length" class="sub-folder-state">
+                <Folder :size="20" />
+                <b>没有可用的收藏夹</b>
+                <span>账号下的收藏夹列表为空，或当前登录状态无法读取。</span>
+              </div>
+              <div v-else-if="!filteredFolders.length" class="sub-folder-state">
+                <Search :size="19" />
+                <b>没有匹配的收藏夹</b>
+                <span>换一个名称或收藏夹编号试试。</span>
+                <button type="button" class="prod-btn is-small" @click="folderQuery = ''">清除搜索</button>
+              </div>
+              <div v-else class="sub-folder-list" role="listbox" aria-label="可订阅的收藏夹" aria-multiselectable="true">
+                <button
+                  v-for="folder in filteredFolders"
+                  :key="folder.id"
+                  type="button"
+                  role="option"
+                  class="sub-folder-row"
+                  :class="{
+                    'is-selected': selectedFolderIds.includes(folder.id),
+                    'is-subscribed': subscribedFolderIds.has(folder.id),
+                  }"
+                  :aria-selected="selectedFolderIds.includes(folder.id)"
+                  :aria-disabled="subscribedFolderIds.has(folder.id)"
+                  :disabled="subscribedFolderIds.has(folder.id)"
+                  @click="toggleFolder(folder.id)"
+                >
+                  <span class="sub-folder-check">
+                    <Check v-if="subscribedFolderIds.has(folder.id) || selectedFolderIds.includes(folder.id)" :size="12" />
+                  </span>
+                  <span class="sub-folder-copy">
+                    <b>{{ folder.title }}</b>
+                    <small>{{ folder.count }} 条内容 · #{{ folder.id }}</small>
+                  </span>
+                  <span class="sub-folder-pick">
+                    {{ subscribedFolderIds.has(folder.id) ? '已订阅' : selectedFolderIds.includes(folder.id) ? '已选择' : '选择' }}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="!editing && addMode === 'favorites' && !selectedFolderIds.length" class="sub-folder-guide">
+            <span class="sub-folder-guide-icon"><Folder :size="20" /></span>
+            <div>
+              <div class="prod-eyebrow">等待选择</div>
+              <h3>先选择一个收藏夹</h3>
+              <p>选中后会在这里设置检查频率和制作方式，左侧仍可继续多选。</p>
+            </div>
+            <dl class="sub-folder-guide-list">
+              <div><dt>基线</dt><dd>首次检查记录收藏夹当前内容，旧视频不会自动制作。</dd></div>
+              <div><dt>新增</dt><dd>之后只处理基线之后新加入收藏夹的视频。</dd></div>
+              <div><dt>独立</dt><dd>每个收藏夹分别建立订阅和基线，可单独暂停或调整。</dd></div>
+            </dl>
           </div>
 
           <div v-if="!editing && !profile && addMode === 'up' && addTab === 'following'" class="sub-follow-panel">
@@ -1121,8 +1325,10 @@ onBeforeUnmount(() => {
             </div>
             <template v-else>
               <div class="sub-follow-search">
-                <input v-model="followQuery" class="prod-input" placeholder="在已加载的关注里搜索名字或 UID…" />
-                <span>{{ visibleFollows.length }} / {{ followTotal || '—' }}</span>
+                <input v-model="followQuery" class="prod-input" placeholder="在已加载的关注里搜索名字或 UID…" aria-label="搜索已加载的关注" />
+                <span aria-live="polite">
+                  <b>{{ visibleFollows.length }}</b> {{ followQuery ? '匹配' : '可添加' }} · 已加载 {{ followItems.length }}
+                </span>
               </div>
               <p class="sub-field-hint">只读取你已有的关注关系，不会自动关注或修改账号。当前加载 {{ followItems.length }} 个<template v-if="followHasMore">，可继续加载</template><template v-if="addedFollowCount">；其中 {{ addedFollowCount }} 个已添加</template>。</p>
               <label v-if="addedFollowCount" class="sub-follow-hide">
@@ -1174,6 +1380,7 @@ onBeforeUnmount(() => {
                 <b>{{ videoPreview.title }}</b>
                 <span>{{ videoPreview.author }} · {{ videoPreview.bvid }}</span>
               </div>
+              <span v-if="videoPreview.isChargeExclusive" class="sub-pill is-gold">充电专属，不会自动制作</span>
               <button type="button" class="prod-btn is-primary is-small" :disabled="!videoPreview.ownerMid || lookupLoading" @click="useVideoOwner">
                 <LoaderCircle v-if="lookupLoading" :size="12" class="sub-spin" />{{ lookupLoading ? '读取 UP 主' : '订阅这个 UP' }}
               </button>
@@ -1195,13 +1402,14 @@ onBeforeUnmount(() => {
           </div>
 
           <div v-if="favoritesEditing || (!profile && addMode === 'favorites' && selectedFolderIds.length)" class="sub-profile">
-            <span class="sub-profile-avatar sub-avatar-fallback"><Folder :size="18" /></span>
-            <div>
-              <b>{{ favoritesEditing && editing ? editing.name : selectedFolders.length > 1 ? `已选 ${selectedFolders.length} 个收藏夹` : selectedFolders[0]?.title }}</b>
-              <span v-if="favoritesEditing && editing">收藏夹 #{{ editing.mediaId }} · 不可修改</span>
-              <span v-else>收藏夹 #{{ selectedFolders.map((folder) => folder.id).join(' / #') }}</span>
+            <span class="sub-profile-avatar sub-profile-folder-icon"><Folder :size="18" /></span>
+            <div class="sub-profile-copy">
+              <span class="sub-profile-kicker">{{ favoritesEditing ? '当前订阅' : '本次创建' }}</span>
+              <b>{{ favoritesEditing && editing ? editing.name : selectedFolders.length > 1 ? `已选择 ${selectedFolders.length} 个收藏夹` : selectedFolders[0]?.title }}</b>
+              <span v-if="favoritesEditing && editing">收藏夹 #{{ editing.mediaId }} · 来源不可修改</span>
+              <span v-else>{{ selectedFolders.map((folder) => folder.title).join('、') }}</span>
             </div>
-            <button v-if="!editing" type="button" class="prod-btn is-small" @click="selectedFolderIds = []"><RefreshCw :size="12" />重选</button>
+            <button v-if="!editing" type="button" class="prod-btn is-small" @click="clearFolderSelection"><RefreshCw :size="12" />清空</button>
           </div>
 
           <div v-if="profile" class="sub-profile">
@@ -1291,15 +1499,23 @@ onBeforeUnmount(() => {
         <footer class="prod-dialog-foot">
           <span class="sub-foot-hint">{{ footerHint }}</span>
           <span class="prod-spacer" />
-          <button type="button" class="prod-btn" @click="dialogOpen = false">取消</button>
-          <button type="button" class="prod-btn is-primary" :disabled="!canSubmit" @click="submit">
+          <button type="button" class="prod-btn" :disabled="submitting" @click="closeSubscriptionDialog">取消</button>
+          <button
+            type="button"
+            class="prod-btn is-primary sub-dialog-primary"
+            :disabled="!canSubmit"
+            :title="!canSubmit ? footerHint : ''"
+            @click="submit"
+          >
             <LoaderCircle v-if="submitting" :size="13" class="sub-spin" />
             {{ submitting
               ? `${addMode === 'favorites' ? '正在读取收藏夹并建立基线' : '正在读取视频并建立基线'}…`
               : editing
                 ? '保存设置'
                 : addMode === 'favorites'
-                  ? (form.backfill > 0 ? `添加 ${selectedFolderIds.length} 个收藏夹并补跑` : `添加 ${selectedFolderIds.length} 个收藏夹并建立基线`)
+                  ? (selectedFolderIds.length
+                    ? `添加 ${selectedFolderIds.length} 个收藏夹`
+                    : '添加收藏夹订阅')
                   : form.backfill > 0 ? `添加并补跑 ${form.backfill} 条` : '添加并建立基线' }}
           </button>
         </footer>
@@ -1313,7 +1529,7 @@ onBeforeUnmount(() => {
           <button type="button" class="prod-icon-btn" aria-label="关闭" @click="seenOpen = false"><X :size="15" /></button>
         </header>
         <div class="sub-dialog-body">
-          <p class="sub-field-hint">这里只展示最近 50 条已经检查过的视频。基线视频不会自动制作；已有笔记和被筛选的视频会标明原因。</p>
+          <p class="sub-field-hint">这里只展示最近 50 条已经检查过的视频。基线视频不会自动制作；已有笔记、被筛选和充电专属视频会标明原因。</p>
           <div v-if="seenLoading" class="sub-loading"><LoaderCircle :size="15" class="sub-spin" />读取中…</div>
           <div v-else-if="seenError" class="prod-error-box"><p>{{ seenError }}</p></div>
           <div v-else-if="!seenItems.length" class="sub-lookup-empty"><Video :size="18" /><span>还没有检查记录。</span></div>
@@ -1717,14 +1933,79 @@ onBeforeUnmount(() => {
 .sub-confirm span { color: var(--ink-2); font-size: 12px; line-height: 1.55; }
 .sub-confirm-actions { display: flex; gap: 5px; flex: none; }
 
-.sub-dialog { width: min(760px, 100%); }
-.sub-dialog-body { padding: 2px 20px 18px; }
+.sub-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(980px, calc(100vw - 40px));
+  height: min(760px, calc(100dvh - 40px));
+  max-height: calc(100dvh - 40px);
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow:
+    0 28px 80px color-mix(in srgb, var(--ink) 26%, transparent),
+    0 2px 6px color-mix(in srgb, var(--ink) 9%, transparent);
+}
+.sub-dialog.is-folder-picker { width: min(1080px, calc(100vw - 40px)); }
+.sub-dialog:focus { outline: none; }
+.sub-dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 2px 20px 18px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
 .sub-lookup { display: flex; gap: 6px; }
 .sub-lookup .prod-input { flex: 1; }
 .sub-field-hint { margin: 6px 0 0; color: var(--ink-3); font-size: 12px; line-height: 1.55; }
 .sub-field-hint.is-error { color: var(--red); }
-.sub-dialog .prod-dialog-head { position: sticky; top: 0; z-index: 3; background: var(--surface); }
-.sub-dialog .prod-dialog-foot { position: sticky; bottom: 0; z-index: 3; background: var(--surface); }
+.sub-dialog .prod-dialog-head {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  align-items: center;
+  padding: 17px 22px 13px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.sub-dialog .prod-dialog-head h2 {
+  font-size: 26px;
+  letter-spacing: -.025em;
+  line-height: 1.15;
+}
+.sub-dialog .prod-eyebrow {
+  margin-bottom: 4px;
+  color: var(--ink-3);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.sub-dialog-heading { min-width: 0; }
+.sub-dialog-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.sub-dialog-count {
+  display: inline-flex;
+  align-items: center;
+  min-height: 21px;
+  padding: 0 7px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink-3);
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1;
+}
+.sub-dialog .prod-dialog-foot {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  min-height: 58px;
+  padding: 11px 20px 13px;
+  background: var(--surface);
+}
+.sub-foot-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub-dialog-primary { min-width: 138px; justify-content: center; }
 
 .sub-source-tabs { display: flex; gap: 2px; margin: 0 0 13px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .sub-source-tabs button { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 0 10px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--ink-2); font-family: var(--sans); font-size: 13px; }
@@ -1736,7 +2017,8 @@ onBeforeUnmount(() => {
 
 .sub-follow-search { display: flex; align-items: center; gap: 8px; }
 .sub-follow-search .prod-input { flex: 1; }
-.sub-follow-search > span { flex: none; color: var(--ink-3); font-family: var(--mono); font-size: 12px; }
+.sub-follow-search > span { flex: none; color: var(--ink-3); font-family: var(--mono); font-size: 11.5px; white-space: nowrap; }
+.sub-follow-search > span b { color: var(--ink-2); font-weight: 500; }
 .sub-follow-hide { display: inline-flex; align-items: center; gap: 5px; margin-top: 7px; color: var(--ink-3); font-size: 12px; cursor: pointer; }
 .sub-follow-hide input { margin: 0; accent-color: var(--blue); }
 .sub-follow-list { max-height: 300px; margin-top: 9px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
@@ -1755,6 +2037,36 @@ onBeforeUnmount(() => {
 .sub-follow-pick { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--blue); font-size: 12px; }
 .sub-follow-pick.is-added { color: var(--ink-3); }
 .sub-follow-more { margin-top: 8px; }
+.sub-dialog-body.is-follow-workflow {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 14px;
+}
+.is-follow-workflow .sub-source-tabs { flex: none; }
+.is-follow-workflow .sub-follow-panel {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.is-follow-workflow .sub-follow-search,
+.is-follow-workflow .sub-field-hint,
+.is-follow-workflow .sub-follow-hide,
+.is-follow-workflow .sub-follow-more,
+.is-follow-workflow .sub-loading { flex: none; }
+.is-follow-workflow .sub-follow-list {
+  min-height: 160px;
+  flex: 1 1 auto;
+  max-height: none;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.is-follow-workflow .sub-follow-panel > .sub-lookup-empty,
+.is-follow-workflow .sub-follow-panel > .prod-error-box {
+  flex: 1 1 auto;
+  min-height: 180px;
+}
 .sub-video-preview { display: flex; align-items: center; gap: 10px; margin-top: 11px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--rail); }
 .sub-video-cover { width: 86px; height: 54px; flex: none; border: 1px solid var(--line); border-radius: 4px; object-fit: cover; background: var(--surface); }
 .sub-video-copy { display: grid; gap: 2px; min-width: 0; flex: 1; }
@@ -1843,13 +2155,182 @@ onBeforeUnmount(() => {
 }
 
 .sub-empty-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
-.sub-folder-panel { display: grid; gap: 9px; margin-top: 12px; }
-.sub-folder-list { display: grid; gap: 5px; max-height: 320px; overflow: auto; }
+.sub-dialog-body.is-folder-workflow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.28fr) minmax(310px, .72fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 12px 18px;
+  padding: 16px 18px;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+.is-folder-workflow .sub-folder-panel {
+  grid-column: 1;
+  grid-row: 1 / span 3;
+  min-height: 0;
+  margin: 0;
+}
+.is-folder-workflow .sub-folder-guide,
+.is-folder-workflow .sub-profile,
+.is-folder-workflow .sub-form {
+  grid-column: 2;
+  min-width: 0;
+  margin: 0;
+}
+.is-folder-workflow .sub-folder-guide,
+.is-folder-workflow .sub-profile {
+  grid-row: 1;
+  align-self: start;
+}
+.is-folder-workflow .sub-form {
+  grid-row: 2;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 5px;
+  scrollbar-gutter: stable;
+}
+.is-folder-workflow .prod-warning-line {
+  grid-column: 2;
+  grid-row: 3;
+  margin: 0;
+}
+.sub-folder-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--paper) 84%, var(--surface));
+}
+.sub-folder-search-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  padding: 11px 12px 8px;
+}
+.sub-folder-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 36px;
+  flex: 1;
+  padding: 0 9px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink-3);
+  transition: border-color .14s ease, box-shadow .14s ease;
+}
+.sub-folder-search:focus-within {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px var(--blue-soft);
+}
+.sub-folder-search input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 13px;
+}
+.sub-folder-search input::placeholder { color: var(--ink-3); }
+.sub-folder-search input::-webkit-search-cancel-button { display: none; }
+.sub-folder-search button {
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  flex: none;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.sub-folder-search button:hover { background: var(--rail); color: var(--ink); }
+.sub-folder-result-count {
+  flex: none;
+  color: var(--ink-3);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.sub-folder-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-height: 36px;
+  padding: 5px 12px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--rail) 70%, transparent);
+}
+.sub-folder-bulk,
+.sub-folder-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 25px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-2);
+  font-family: var(--sans);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.sub-folder-bulk:hover,
+.sub-folder-clear:hover { border-color: var(--line-2); background: var(--surface); color: var(--ink); }
+.sub-folder-bulk:disabled { color: var(--ink-3); opacity: .55; cursor: default; }
+.sub-folder-bulk:disabled:hover { border-color: transparent; background: transparent; }
+.sub-folder-bulk > span:last-child {
+  color: var(--ink-3);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+.sub-folder-bulk-check {
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border: 1px solid var(--line-2);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--paper);
+}
+.sub-folder-bulk-check.is-checked { border-color: var(--blue); background: var(--blue); }
+.sub-folder-selection-count {
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: 11.5px;
+}
+.sub-folder-selection-count b {
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+}
+.sub-folder-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 8px;
+}
+.sub-folder-list { display: grid; gap: 5px; }
 .sub-folder-row {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   width: 100%;
+  min-height: 54px;
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -1857,10 +2338,26 @@ onBeforeUnmount(() => {
   color: var(--ink-2);
   text-align: left;
   cursor: pointer;
+  transition: border-color .13s ease, background .13s ease, box-shadow .13s ease;
 }
-.sub-folder-row:hover { border-color: var(--line-2); background: var(--rail); }
-.sub-folder-row.is-selected { border-color: var(--blue-line); background: var(--blue-soft); }
-.sub-folder-row.is-added { opacity: .62; cursor: default; }
+.sub-folder-row:not(:disabled):hover {
+  border-color: var(--blue-line);
+  background: color-mix(in srgb, var(--blue-soft) 28%, var(--surface));
+}
+.sub-folder-row:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+.sub-folder-row.is-selected {
+  border-color: var(--blue-line);
+  background: var(--blue-soft);
+  box-shadow: inset 3px 0 0 var(--blue);
+}
+.sub-folder-row.is-subscribed {
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--rail) 62%, var(--surface));
+  cursor: default;
+}
 .sub-folder-check {
   display: grid;
   place-items: center;
@@ -1872,13 +2369,94 @@ onBeforeUnmount(() => {
   color: #fff;
   background: var(--surface);
 }
-.sub-folder-row.is-selected .sub-folder-check,
-.sub-folder-row.is-added .sub-folder-check { border-color: var(--blue); background: var(--blue); }
+.sub-folder-row.is-selected .sub-folder-check { border-color: var(--blue); background: var(--blue); }
+.sub-folder-row.is-subscribed .sub-folder-check { border-color: var(--ink-3); background: var(--ink-3); }
 .sub-folder-copy { display: grid; gap: 1px; flex: 1; min-width: 0; }
-.sub-folder-copy b { overflow: hidden; color: var(--ink); font-size: 13px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.sub-folder-copy small { color: var(--ink-3); font-size: 12px; }
-.sub-folder-pick { flex: none; color: var(--ink-3); font-size: 12px; }
-.sub-folder-row.is-selected .sub-folder-pick { color: var(--blue); }
+.sub-folder-copy b {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sub-folder-copy small { color: var(--ink-3); font-size: 12px; line-height: 1.35; }
+.sub-folder-pick {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 999px;
+  color: var(--ink-3);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.sub-folder-row.is-selected .sub-folder-pick { background: color-mix(in srgb, var(--blue) 11%, transparent); color: var(--blue); }
+.sub-folder-row.is-subscribed .sub-folder-copy b { color: var(--ink-2); }
+.sub-folder-row.is-subscribed .sub-folder-pick { background: var(--surface); color: var(--ink-3); }
+.sub-folder-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 210px;
+  padding: 26px;
+  color: var(--ink-3);
+  text-align: center;
+}
+.sub-folder-state > svg { margin-bottom: 8px; }
+.sub-folder-state b { color: var(--ink-2); font-size: 13px; font-weight: 500; }
+.sub-folder-state span { max-width: 360px; margin-top: 3px; font-size: 12px; line-height: 1.55; }
+.sub-folder-state .prod-btn { margin-top: 10px; }
+.sub-folder-state.is-error > svg { color: var(--gold); }
+.sub-folder-guide {
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--paper) 70%, var(--surface));
+}
+.sub-folder-guide-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  margin-bottom: 12px;
+  border: 1px solid var(--blue-line);
+  border-radius: 7px;
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+.sub-folder-guide h3 {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 1.25;
+}
+.sub-folder-guide p { margin: 5px 0 0; color: var(--ink-3); font-size: 12px; line-height: 1.6; }
+.sub-folder-guide-list { display: grid; gap: 0; margin: 15px 0 0; padding: 0; border-top: 1px solid var(--line); }
+.sub-folder-guide-list > div { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.sub-folder-guide-list dt { color: var(--ink-3); font-family: var(--mono); font-size: 10.5px; }
+.sub-folder-guide-list dd { margin: 0; color: var(--ink-2); font-size: 12px; line-height: 1.55; }
+.is-folder-workflow .sub-profile { border-radius: 8px; }
+.is-folder-workflow .sub-profile-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 7px;
+}
+.sub-profile-folder-icon { display: grid; place-items: center; border-color: var(--blue-line); background: var(--blue-soft); color: var(--blue); }
+.sub-profile-copy { gap: 1px !important; }
+.sub-profile-kicker {
+  color: var(--ink-3) !important;
+  font-family: var(--mono);
+  font-size: 9.5px !important;
+  letter-spacing: .08em;
+  line-height: 1.35;
+  text-transform: uppercase;
+}
+.is-folder-workflow .sub-form { margin-top: 0; }
+.is-folder-workflow .sub-form-grid { grid-template-columns: 1fr; gap: 8px; }
+.is-folder-workflow .sub-choice-grid { grid-template-columns: 1fr 1fr; }
 .sub-auto-classify {
   display: flex;
   align-items: flex-start;
@@ -1894,4 +2472,67 @@ onBeforeUnmount(() => {
 .sub-auto-classify-copy b svg { color: var(--blue); }
 .sub-auto-classify-copy small { color: var(--ink-3); font-size: 12px; line-height: 1.5; }
 .sub-auto-classify input[type='checkbox'] { width: 16px; height: 16px; flex: none; margin-top: 1px; accent-color: var(--blue); }
+
+@media (max-width: 680px) {
+  .sub-dialog-body.is-folder-workflow {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow: auto;
+  }
+  .is-folder-workflow .sub-folder-panel {
+    flex: none;
+    height: min(520px, 52dvh);
+    min-height: 0;
+  }
+  .is-folder-workflow .sub-folder-scroll {
+    min-height: 0;
+    flex: 1;
+    max-height: none;
+    overflow: auto;
+    padding: 8px;
+  }
+  .is-folder-workflow .sub-folder-guide,
+  .is-folder-workflow .sub-profile,
+  .is-folder-workflow .sub-form,
+  .is-folder-workflow .prod-warning-line {
+    flex: none;
+    min-height: 0;
+    overflow: visible;
+    padding-right: 0;
+  }
+  .is-folder-workflow .sub-form-grid,
+  .is-folder-workflow .sub-form-grid.is-two {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .prod-overlay { padding: 10px; }
+  .sub-dialog,
+  .sub-dialog.is-folder-picker,
+  .sub-seen-dialog {
+    width: calc(100vw - 20px);
+    height: calc(100dvh - 20px);
+    max-height: calc(100dvh - 20px);
+  }
+  .sub-dialog .prod-dialog-head { padding: 14px 14px 11px; }
+  .sub-dialog .prod-dialog-head h2 { font-size: 22px; }
+  .sub-dialog-body { padding: 12px 14px 16px; }
+  .sub-dialog-body.is-folder-workflow { padding: 12px 14px; }
+  .sub-dialog .prod-dialog-foot {
+    flex-wrap: wrap;
+    gap: 7px;
+    padding: 10px 14px 12px;
+  }
+  .sub-foot-hint { width: 100%; white-space: normal; }
+  .sub-dialog .prod-dialog-foot .prod-spacer { display: none; }
+  .sub-dialog .prod-dialog-foot .prod-btn { flex: 1; justify-content: center; }
+  .sub-dialog-primary { min-width: 0; }
+  .sub-folder-search-row { padding-inline: 9px; }
+  .sub-folder-tools { flex-wrap: wrap; padding-inline: 9px; }
+  .sub-folder-selection-count { margin-left: auto; }
+  .sub-folder-row { min-height: 52px; }
+  .is-folder-workflow .sub-choice-grid { grid-template-columns: 1fr; }
+}
 </style>

@@ -480,11 +480,9 @@ pub async fn run(
                         Some(index),
                         "info",
                         &format!(
-                            "转写稿 {}（{} 字）：
-{}",
+                            "转写稿 {} 已保存（{} 字），可在阶段产物中查看全文",
                             item_index + 1,
-                            chars,
-                            item.text
+                            chars
                         ),
                     )?;
                     if let Some(issue) =
@@ -1943,6 +1941,9 @@ async fn resolve_source(
         }
         "bili" => {
             let preview = clients::fetch_bili_preview(&job.source.url).await?;
+            if preview.is_charge_exclusive {
+                return Err("充电专属视频（付费内容），已跳过制作".into());
+            }
             job.source.description = preview.description.clone();
             // A joint submission may list another collaborator as the video
             // owner. Automatic jobs must keep the UP the user subscribed to;
@@ -2021,6 +2022,7 @@ async fn resolve_source(
                     cover: preview.cover.clone(),
                     cid: page.cid,
                     fav_time: 0,
+                    is_charge_exclusive: false,
                 });
                 items.push(item);
             }
@@ -2037,6 +2039,9 @@ async fn resolve_source(
                     video.bvid
                 ))
                 .await?;
+                if preview.is_charge_exclusive {
+                    continue;
+                }
                 let page = preview
                     .pages
                     .first()
@@ -2080,6 +2085,9 @@ async fn resolve_source(
                     target.cid = page.cid;
                 }
                 items.push(item);
+            }
+            if items.is_empty() && !job.source.videos.is_empty() {
+                return Err("所选视频均为充电专属视频（付费内容），已跳过制作".into());
             }
             Ok(items)
         }

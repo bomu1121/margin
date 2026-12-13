@@ -200,6 +200,7 @@ export interface BiliVideoRef {
   pubdate: number
   cover: string
   cid: number
+  isChargeExclusive?: boolean
 }
 
 export interface ProductionSource {
@@ -1102,6 +1103,7 @@ export interface SubscriptionCheckResult {
   newTasks: number
   skippedExisting: number
   skippedFilter: number
+  skippedCharge: number
   remaining: number
   message: string
 }
@@ -1168,6 +1170,7 @@ export interface BiliVideoPreview {
   cover: string
   description: string
   pages: BiliPage[]
+  isChargeExclusive: boolean
 }
 
 export interface BiliFollowing {

@@ -17,6 +17,8 @@ pub enum JobErrorKind {
     Auth,
     /// Bilibili risk control (412/-352); back off longer than a normal error.
     Risk,
+    /// Bilibili charge-exclusive content cannot provide a complete source.
+    ChargeExclusive,
     /// Bad source / unsupported video; retry slowly instead of hot-looping.
     Permanent,
     Cancelled,
@@ -29,6 +31,7 @@ impl JobErrorKind {
             Self::Dependency => "dependency",
             Self::Auth => "auth",
             Self::Risk => "risk",
+            Self::ChargeExclusive => "charge_exclusive",
             Self::Permanent => "permanent",
             Self::Cancelled => "cancelled",
         }
@@ -39,12 +42,13 @@ impl JobErrorKind {
         match self {
             Self::Dependency | Self::Auth | Self::Risk => "blocked",
             Self::Cancelled => "cancelled",
+            Self::ChargeExclusive => "skipped_charge",
             Self::Transient | Self::Permanent => "failed",
         }
     }
 
     pub fn retryable(self) -> bool {
-        !matches!(self, Self::Cancelled)
+        !matches!(self, Self::Cancelled | Self::ChargeExclusive)
     }
 }
 
@@ -88,6 +92,9 @@ pub fn classify(error: &str) -> JobErrorKind {
     if error.contains("412") || error.contains("风控") || error.contains("-352") {
         return JobErrorKind::Risk;
     }
+    if error.contains("充电专属视频") {
+        return JobErrorKind::ChargeExclusive;
+    }
     if error.contains("没有可用分P")
         || error.contains("没有可用的分P")
         || error.contains("文件不存在")
@@ -108,7 +115,7 @@ pub fn classify(error: &str) -> JobErrorKind {
 /// transient failures grow to a 24h cap so a poison video cannot hot-loop.
 pub fn delay_ms(kind: JobErrorKind, attempts: u32) -> i64 {
     let base = match kind {
-        JobErrorKind::Cancelled => return 0,
+        JobErrorKind::Cancelled | JobErrorKind::ChargeExclusive => return 0,
         JobErrorKind::Dependency => 10 * 60_000,
         JobErrorKind::Auth => 15 * 60_000,
         JobErrorKind::Risk => 2 * 3600_000,
@@ -162,6 +169,10 @@ mod tests {
         );
         assert_eq!(classify("B站风控拦截（HTTP 412）"), JobErrorKind::Risk);
         assert_eq!(
+            classify("充电专属视频（付费内容），已跳过制作"),
+            JobErrorKind::ChargeExclusive
+        );
+        assert_eq!(
             classify("B站空间请求失败：请求超时"),
             JobErrorKind::Transient
         );
@@ -205,6 +216,11 @@ mod tests {
         assert_eq!(JobErrorKind::Auth.seen_status(), "blocked");
         assert_eq!(JobErrorKind::Risk.seen_status(), "blocked");
         assert_eq!(JobErrorKind::Transient.seen_status(), "failed");
+        assert_eq!(
+            JobErrorKind::ChargeExclusive.seen_status(),
+            "skipped_charge"
+        );
         assert!(!JobErrorKind::Cancelled.retryable());
+        assert!(!JobErrorKind::ChargeExclusive.retryable());
     }
 }

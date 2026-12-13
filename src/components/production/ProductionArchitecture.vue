@@ -26,7 +26,9 @@ import {
   type View,
 } from './engine-scene'
 import './engine-architecture.css'
+import ProductionArchitectureReader from './ProductionArchitectureReader.vue'
 
+const displayMode = ref<'overview' | 'reader'>('overview')
 const mode = ref<Mode>('ai')
 const selectedLayer = ref<LayerKey>('context')
 const view = ref<View>({ yaw: -34, pitch: 30 })
@@ -372,30 +374,40 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
 </script>
 
 <template>
-  <div class="engine-page" :class="`is-${mode}`" :style="themeVars">
-    <header class="engine-hero">
-      <div class="engine-hero-copy">
+  <div class="architecture-shell">
+    <header class="prod-page-head architecture-page-head">
+      <div class="architecture-page-copy">
         <div class="prod-eyebrow">引擎 / 框架</div>
-        <h1>一套底座，三种 Agent</h1>
-        <p class="engine-lead">
-          ZCode 是参照原型。运行时和工具已按它的原理落到 Rust 底座；<b>AI 成稿</b>和<b>技术笔记</b>共用同一座六层积木塔和同一个 Agent 循环，
-          切换时塔不动，只换进料口和模式插件。
-        </p>
-        <div class="engine-thesis">
-          <span>同一座塔</span><span>同一个环</span><span>只换插件</span><span>Rust 进程内</span>
-        </div>
+        <h1>Agent 框架</h1>
+        <p>一套 Rust 底座和六层结构承载三种 Agent。切换模式时，运行时与循环保持不变，只替换进料、写作配方、上下文与产物。</p>
       </div>
-      <div class="engine-passport">
-        <div class="passport-top"><i /><span>本地引擎 · 当前可控</span></div>
-        <div class="passport-grid">
-          <div><b>6</b><small>本地工具</small></div>
-          <div><b>100</b><small>回合上限</small></div>
-          <div><b>0</b><small>finish 工具</small></div>
-          <div><b>1</b><small>Rust 进程</small></div>
+      <div class="prod-page-actions architecture-page-actions">
+        <div class="architecture-viewswitch" role="tablist" aria-label="选择框架展示方式">
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="displayMode === 'overview'"
+            :class="{ 'is-on': displayMode === 'overview' }"
+            @click="displayMode = 'overview'"
+          >三维总览</button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="displayMode === 'reader'"
+            :class="{ 'is-on': displayMode === 'reader' }"
+            @click="displayMode = 'reader'"
+          >结构阅读</button>
         </div>
       </div>
     </header>
 
+    <ProductionArchitectureReader
+      v-if="displayMode === 'reader'"
+      :initial-mode="mode"
+      @change="mode = $event"
+    />
+
+    <div v-else class="engine-page" :class="`is-${mode}`" :style="themeVars">
     <div class="mode-switch" role="tablist" aria-label="选择要对照的 Agent">
       <button
         v-for="item in modeOptions"
@@ -742,6 +754,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
         </span>
         <span v-else class="rail-parts is-collapsed"><span class="inherit-line"><i>=</i>{{ slab.parts.length }} 个部件原样继承</span></span>
       </button>
+    </div>
     </div>
   </div>
 </template>

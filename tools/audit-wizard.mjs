@@ -281,7 +281,7 @@ try {
   await setViewport(1280, 607)
   await audit('step1-bili-empty')
 
-  assert(await click('.prod-source-option', '粘贴文稿'), 'could not choose the text source')
+  assert(await click('.prod-source-option', '粘贴文稿', true), 'could not choose the text source')
   await wait(250)
   await evaluate(`(() => {
     const el = document.querySelector('.prod-wizard textarea.prod-textarea')
@@ -308,7 +308,7 @@ try {
     assert(await click('.prod-wizard button', '上一步'), 'could not go back to source step')
     await wait(200)
   }
-  assert(await click('.prod-source-option', 'B站收藏'), 'could not choose the favorites source')
+  assert(await click('.prod-source-option', 'B站收藏', true), 'could not choose the favorites source')
   await wait(2200)
   await audit('favorites-1280x607')
 

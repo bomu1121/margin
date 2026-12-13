@@ -22,7 +22,7 @@ const saveLabel = computed(() => {
   if (props.status === 'saving') return '保存中…'
   if (props.status === 'saved') return '已保存'
   if (props.status === 'error') return '未保存'
-  return '自动保存'
+  return '输入后自动保存'
 })
 
 const colors = [
@@ -53,17 +53,24 @@ onBeforeUnmount(() => window.clearTimeout(confirmTimer))
 
 <template>
   <div class="anno-composer" :class="`is-${color}`">
-    <button type="button" class="anno-composer-close" title="关闭（自动保存）" aria-label="关闭标注" @click="$emit('cancel')">
-      <X :size="12" />
-    </button>
-    <p class="anno-composer-q" :title="quote">“{{ quote }}”</p>
-    <input
+    <div class="anno-composer-head">
+      <span class="anno-composer-label">
+        <span class="anno-composer-accent" aria-hidden="true"></span>
+        <span>{{ label || '标注' }}</span>
+      </span>
+      <span class="anno-composer-escape" aria-hidden="true">Esc</span>
+      <button type="button" class="anno-composer-close" title="关闭（自动保存）" aria-label="关闭标注" @click="$emit('cancel')">
+        <X :size="14" />
+      </button>
+    </div>
+    <blockquote class="anno-composer-q" :title="quote">“{{ quote }}”</blockquote>
+    <textarea
       class="anno-input"
       :value="body"
-      placeholder="写一句为什么，可留空"
+      rows="3"
+      placeholder="写下判断、疑问或补充…"
       aria-label="标注内容"
-      @input="$emit('body', ($event.target as HTMLInputElement).value)"
-      @keydown.enter.prevent="$emit('cancel')"
+      @input="$emit('body', ($event.target as HTMLTextAreaElement).value)"
       @keydown.esc.prevent="$emit('cancel')"
     />
     <div class="anno-composer-foot">
@@ -91,7 +98,7 @@ onBeforeUnmount(() => window.clearTimeout(confirmTimer))
         <Trash2 :size="11" />
         {{ confirmingDelete ? '确认删除？' : '删除' }}
       </button>
-      <span class="anno-composer-actions">
+      <span class="anno-composer-actions" aria-live="polite">
         <span class="anno-save-state" :class="`is-${status || 'idle'}`">{{ saveLabel }}</span>
       </span>
     </div>

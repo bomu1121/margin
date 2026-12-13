@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   BookOpen,
+  Check,
   ChevronLeft,
   ChevronRight,
   FileAudio,
@@ -42,6 +43,26 @@ const props = defineProps<{
 const emit = defineEmits<{ close: []; started: []; login: [] }>()
 
 const step = ref(1)
+const wizardStepLabels = ['来源', '引擎', '选项', '确认']
+const wizardStepSubLabels = ['选择素材', '确定模式', '调整细节', '核对配置']
+const wizardStepMeta = [
+  {
+    title: '先把素材放进来',
+    description: '链接会自动解析公开信息，本地文件只在本机处理，已有文稿可直接交给引擎。',
+  },
+  {
+    title: '选择这次怎么写',
+    description: '模式决定读取哪些素材、使用什么写作契约，以及最终生成怎样的笔记。',
+  },
+  {
+    title: '把写作细节定下来',
+    description: '标题、配方、补要求和入库位置会随这次任务一起保存。',
+  },
+  {
+    title: '最后核对一次',
+    description: '确认来源、模式与输出位置。开始后会保留完整步骤日志，可以随查看进度。',
+  },
+] as const
 const sourceKind = ref('bili')
 const vaultFolders = ref<string[]>([])
 const destination = ref<'auto' | 'folder'>('folder')
@@ -76,6 +97,7 @@ const favHasMore = ref(false)
 const favTotal = ref(0)
 const favLoading = ref(false)
 const favError = ref('')
+const favLoadStage = ref<'folders' | 'videos' | ''>('')
 const filePath = ref('')
 const text = ref('')
 const title = ref('')
@@ -128,6 +150,13 @@ const splitByVideo = computed(() => sourceKind.value === 'favorites' && selected
 const batchTooLarge = computed(() => splitByVideo.value && selectedVideos.value.length > 10)
 const allFavSelected = computed(() => favVideos.value.length > 0 && favVideos.value.every((video) => selectedFavIds.value.includes(video.bvid)))
 const allPagesSelected = computed(() => Boolean(preview.value && preview.value.pages.length > 0 && selectedPages.value.length === preview.value.pages.length))
+const currentStepMeta = computed(() => wizardStepMeta[step.value - 1] ?? wizardStepMeta[0])
+const currentStepReady = computed(() => {
+  if (step.value === 1) return sourceReady.value
+  if (step.value === 2) return Boolean(selectedTemplate.value)
+  if (step.value === 4) return !batchTooLarge.value
+  return true
+})
 
 const availableTemplates = computed(() => {
   const kind = sourceKind.value === 'favorites' ? 'favorites' : sourceKind.value
@@ -189,6 +218,7 @@ function reset(): void {
   favHasMore.value = false
   favTotal.value = 0
   favError.value = ''
+  favLoadStage.value = ''
   filePath.value = ''
   text.value = ''
   title.value = ''
@@ -293,6 +323,7 @@ function chooseSource(kind: string): void {
 }
 
 async function loadFolders(): Promise<void> {
+  favLoadStage.value = 'folders'
   favLoading.value = true
   favError.value = ''
   try {
@@ -304,6 +335,7 @@ async function loadFolders(): Promise<void> {
     favError.value = api.errorText(cause)
   } finally {
     favLoading.value = false
+    favLoadStage.value = ''
   }
 }
 
@@ -314,27 +346,37 @@ function appendFavVideos(items: BiliVideoRef[]): void {
 }
 
 async function loadFolderInitial(id: number): Promise<void> {
+  const folderChanged = favFolderId.value !== id
   favFolderId.value = id
+  favLoadStage.value = 'videos'
   favLoading.value = true
   favError.value = ''
-  favVideos.value = []
-  selectedFavIds.value = []
+  if (folderChanged) {
+    favVideos.value = []
+    selectedFavIds.value = []
+  }
   favPage.value = 0
   favHasMore.value = false
   favTotal.value = 0
+  const pendingItems: BiliVideoRef[] = []
   try {
     for (let page = 1; page <= 5; page += 1) {
       const result = await api.productionBiliFolderVideos(id, page)
-      appendFavVideos(result.items)
+      for (const video of result.items) {
+        if (!pendingItems.some((item) => item.bvid === video.bvid)) pendingItems.push(video)
+      }
       favPage.value = result.page
       favHasMore.value = result.hasMore
       favTotal.value = result.total
       if (!result.hasMore || result.items.length === 0) break
     }
+    favVideos.value = pendingItems
   } catch (cause) {
+    if (pendingItems.length) favVideos.value = pendingItems
     favError.value = api.errorText(cause)
   } finally {
     favLoading.value = false
+    favLoadStage.value = ''
   }
 }
 
@@ -344,6 +386,7 @@ async function chooseFolder(id: number): Promise<void> {
 
 async function loadMoreFolder(): Promise<void> {
   if (favLoading.value || !favHasMore.value || favFolderId.value <= 0) return
+  favLoadStage.value = 'videos'
   favLoading.value = true
   favError.value = ''
   try {
@@ -356,14 +399,17 @@ async function loadMoreFolder(): Promise<void> {
     favError.value = api.errorText(cause)
   } finally {
     favLoading.value = false
+    favLoadStage.value = ''
   }
 }
 
 async function loadWatchLater(): Promise<void> {
   favFolderId.value = -1
+  favLoadStage.value = 'videos'
   favLoading.value = true
   favError.value = ''
   selectedFavIds.value = []
+  favVideos.value = []
   favPage.value = 0
   favHasMore.value = false
   favTotal.value = 0
@@ -375,14 +421,17 @@ async function loadWatchLater(): Promise<void> {
     favError.value = api.errorText(cause)
   } finally {
     favLoading.value = false
+    favLoadStage.value = ''
   }
 }
 
 async function loadHistory(): Promise<void> {
   favFolderId.value = -2
+  favLoadStage.value = 'videos'
   favLoading.value = true
   favError.value = ''
   selectedFavIds.value = []
+  favVideos.value = []
   favPage.value = 0
   favHasMore.value = false
   favTotal.value = 0
@@ -394,6 +443,7 @@ async function loadHistory(): Promise<void> {
     favError.value = api.errorText(cause)
   } finally {
     favLoading.value = false
+    favLoadStage.value = ''
   }
 }
 
@@ -756,9 +806,12 @@ onBeforeUnmount(() => {
   <div v-if="open" class="prod-overlay" @click.self="close">
     <div ref="dialogRef" class="prod-dialog prod-wizard" role="dialog" aria-modal="true" aria-labelledby="prodWizardTitle" tabindex="-1" @keydown="onDialogKeydown">
       <header class="prod-dialog-head">
-        <div>
+        <div class="prod-wizard-heading">
           <div class="prod-eyebrow">制作 / 新建</div>
-          <h2 id="prodWizardTitle">新建制作</h2>
+          <div class="prod-wizard-titleline">
+            <h2 id="prodWizardTitle">新建制作</h2>
+            <span>第 {{ step }} / 4 步</span>
+          </div>
         </div>
         <button type="button" class="prod-icon-btn" aria-label="关闭" @click="close">
           <X :size="15" />
@@ -766,30 +819,59 @@ onBeforeUnmount(() => {
       </header>
 
       <div class="prod-wizard-steps">
-        <span v-for="(label, index) in ['来源', '引擎', '选项', '确认']" :key="label" class="prod-wizard-step" :class="{ 'is-active': step === index + 1, 'is-done': step > index + 1 }" :aria-current="step === index + 1 ? 'step' : undefined">
+        <button
+          v-for="(label, index) in wizardStepLabels"
+          :key="label"
+          type="button"
+          class="prod-wizard-step"
+          :class="{ 'is-active': step === index + 1, 'is-done': step > index + 1 }"
+          :aria-current="step === index + 1 ? 'step' : undefined"
+          :disabled="step <= index + 1"
+          @click="step = index + 1"
+        >
           <i>{{ step > index + 1 ? '✓' : index + 1 }}</i>
-          {{ label }}
-        </span>
+          <span class="prod-wizard-step-copy">
+            <b>{{ label }}</b>
+            <small>{{ wizardStepSubLabels[index] }}</small>
+          </span>
+        </button>
       </div>
 
-      <div class="prod-wizard-body">
-        <template v-if="step === 1">
-          <div class="prod-source-picker">
-            <button type="button" class="prod-source-option" :class="{ 'is-selected': sourceKind === 'bili' }" @click="chooseSource('bili')">
-              <Link2 :size="15" /> B站链接
-            </button>
-            <button type="button" class="prod-source-option" :class="{ 'is-selected': sourceKind === 'favorites' }" @click="chooseSource('favorites')">
-              <Star :size="15" /> B站收藏
-            </button>
-            <button type="button" class="prod-source-option" :class="{ 'is-selected': sourceKind === 'file' }" @click="chooseSource('file')">
-              <FileAudio :size="15" /> 本地音视频
-            </button>
-            <button type="button" class="prod-source-option" :class="{ 'is-selected': sourceKind === 'text' }" @click="chooseSource('text')">
-              <FileText :size="15" /> 粘贴文稿
-            </button>
+      <div class="prod-wizard-body" :class="{ 'is-source-step': step === 1 }">
+        <div :key="`stage-${step}`" class="prod-wizard-stage-head">
+          <span>{{ String(step).padStart(2, '0') }}</span>
+          <div>
+            <h3>{{ currentStepMeta.title }}</h3>
+            <p>{{ currentStepMeta.description }}</p>
           </div>
+        </div>
 
-          <div class="prod-source-panel">
+        <template v-if="step === 1">
+          <div class="prod-source-workspace">
+            <div class="prod-source-picker" aria-label="素材来源">
+              <button type="button" class="prod-source-option" :class="{ 'is-selected': sourceKind === 'bili' }" :aria-pressed="sourceKind === 'bili'" @click="chooseSource('bili')">
+                <span class="prod-source-option-icon"><Link2 :size="17" /></span>
+                <span class="prod-source-option-copy"><b>B站链接</b><small>自动解析公开视频</small></span>
+                <span class="prod-source-option-state" aria-hidden="true"><Check :size="12" /></span>
+              </button>
+              <button type="button" class="prod-source-option" :class="{ 'is-selected': sourceKind === 'favorites' }" :aria-pressed="sourceKind === 'favorites'" @click="chooseSource('favorites')">
+                <span class="prod-source-option-icon"><Star :size="17" /></span>
+                <span class="prod-source-option-copy"><b>B站收藏</b><small>从收藏夹批量选择</small></span>
+                <span class="prod-source-option-state" aria-hidden="true"><Check :size="12" /></span>
+              </button>
+              <button type="button" class="prod-source-option" :class="{ 'is-selected': sourceKind === 'file' }" :aria-pressed="sourceKind === 'file'" @click="chooseSource('file')">
+                <span class="prod-source-option-icon"><FileAudio :size="17" /></span>
+                <span class="prod-source-option-copy"><b>本地音视频</b><small>文件留在本机处理</small></span>
+                <span class="prod-source-option-state" aria-hidden="true"><Check :size="12" /></span>
+              </button>
+              <button type="button" class="prod-source-option" :class="{ 'is-selected': sourceKind === 'text' }" :aria-pressed="sourceKind === 'text'" @click="chooseSource('text')">
+                <span class="prod-source-option-icon"><FileText :size="17" /></span>
+                <span class="prod-source-option-copy"><b>粘贴文稿</b><small>跳过转写直接成稿</small></span>
+                <span class="prod-source-option-state" aria-hidden="true"><Check :size="12" /></span>
+              </button>
+            </div>
+
+            <div :key="sourceKind" class="prod-source-panel">
             <template v-if="sourceKind === 'bili'">
               <h3>粘贴 B 站链接</h3>
               <p>支持 BV / av / b23.tv；粘贴后自动解析，只读取公开信息，不下载视频。</p>
@@ -798,7 +880,7 @@ onBeforeUnmount(() => {
                 <span v-if="biliLoading" class="prod-parse-loading"><LoaderCircle :size="13" class="prod-spin" />解析中</span>
               </div>
               <p v-if="biliUrl.trim() && !looksLikeBili(biliUrl) && !biliLoading" class="prod-warning-line">看起来不是 B 站视频链接；支持 BV、av、b23.tv 或 bilibili.com/video 链接。</p>
-              <div v-if="biliError" class="prod-login-inline" style="margin-top: 8px">
+              <div v-if="biliError" class="prod-login-inline is-spaced">
                 <span>{{ biliError }}</span>
                 <button type="button" class="prod-btn is-small" :disabled="biliLoading" @click="parseBili(biliUrl)">重试解析</button>
               </div>
@@ -844,7 +926,7 @@ onBeforeUnmount(() => {
               <template v-else>
                 <h3>{{ favFolderId === -1 ? '稍后再看' : favFolderId === -2 ? '观看历史' : '从 B 站收藏选择' }}</h3>
                 <p>已登录「{{ production.account.name }}」。勾选 1 个或多个视频；每个视频会生成一篇独立笔记（系列综述除外）。</p>
-                <div class="prod-folder-row">
+                <div class="prod-favorites-folders" :class="{ 'is-loading': favLoadStage === 'folders' }">
                   <button
                     v-for="folder in favFolders"
                     :key="folder.id"
@@ -857,30 +939,42 @@ onBeforeUnmount(() => {
                   </button>
                   <button type="button" class="prod-folder-chip" :class="{ 'is-active': favFolderId === -1 }" @click="loadWatchLater">稍后再看</button>
                   <button type="button" class="prod-folder-chip" :class="{ 'is-active': favFolderId === -2 }" @click="loadHistory">观看历史</button>
+                  <span v-if="!favFolders.length && favLoadStage === 'folders'" v-for="item in 4" :key="`folder-skeleton-${item}`" class="prod-folder-skeleton" aria-hidden="true" />
+                  <span v-if="!favFolders.length && favLoadStage === 'folders'" class="prod-sr-only" role="status">正在读取收藏夹</span>
                 </div>
-                <div v-if="favVideos.length" class="prod-inline-actions" style="margin-top: 8px">
+                <div v-if="favVideos.length" class="prod-inline-actions is-spaced" :class="{ 'is-disabled': favLoading }" :aria-busy="favLoading">
                   <button type="button" class="prod-btn is-small" @click="selectAllFav(!allFavSelected)">{{ allFavSelected ? '取消全选' : '全选已加载' }}</button>
                   <button type="button" class="prod-btn is-small" @click="selectAllFav(false)">清空</button>
-                  <span class="prod-wizard-hint">已选 {{ selectedFavIds.length }} 个</span>
+                  <span class="prod-wizard-hint">已选 {{ selectedFavIds.length }} 个<span v-if="favLoading"> · 正在读取后几页</span></span>
                 </div>
                 <p v-if="favError" class="prod-error">{{ favError }}</p>
-                <div v-if="favLoading" class="prod-wizard-hint">正在读取收藏夹…</div>
-                <label v-for="video in favVideos" v-else :key="video.bvid" class="prod-video-row">
-                  <input type="checkbox" :checked="selectedFavIds.includes(video.bvid)" @change="toggleFav(video.bvid)" />
-                  <img v-if="video.cover" class="prod-video-cover" :src="mediaUrl(video.cover)" alt="" referrerpolicy="no-referrer" loading="lazy" />
-                  <span>
-                    <b style="font-weight: 400; color: var(--ink-2)">{{ video.title }}</b>
-                    <br /><small>{{ video.author }} · {{ video.duration }}s</small>
-                  </span>
-                  <small>{{ video.bvid }}</small>
-                </label>
+                <div v-if="favLoadStage === 'videos' && !favVideos.length" class="prod-video-list is-loading" aria-busy="true">
+                  <div v-for="item in 5" :key="`video-skeleton-${item}`" class="prod-video-skeleton" aria-hidden="true">
+                    <span />
+                    <i />
+                    <span><b /><small /></span>
+                    <em />
+                  </div>
+                  <span class="prod-sr-only" role="status">正在读取视频</span>
+                </div>
+                <div v-else-if="favVideos.length" class="prod-video-list" :class="{ 'is-refreshing': favLoading }" :aria-busy="favLoading">
+                  <label v-for="video in favVideos" :key="video.bvid" class="prod-video-row">
+                    <input type="checkbox" :checked="selectedFavIds.includes(video.bvid)" @change="toggleFav(video.bvid)" />
+                    <img v-if="video.cover" class="prod-video-cover" :src="mediaUrl(video.cover)" alt="" referrerpolicy="no-referrer" loading="lazy" />
+                    <span>
+                      <b class="prod-video-title">{{ video.title }}</b>
+                      <br /><small>{{ video.author }} · {{ video.duration }}s</small>
+                    </span>
+                    <small>{{ video.bvid }}</small>
+                  </label>
+                </div>
                 <div v-if="favHasMore" class="prod-inline-actions">
                   <button type="button" class="prod-btn is-small" :disabled="favLoading" @click="loadMoreFolder">
-                    {{ favLoading ? '正在加载…' : `加载更多（已显示 ${favVideos.length} / ${favTotal || '…'}）` }}
+                    {{ favLoading ? '正在加载后几页…' : `加载更多（已显示 ${favVideos.length} / ${favTotal || '…'}）` }}
                   </button>
                 </div>
                 <p v-else-if="favVideos.length" class="prod-wizard-hint">已显示 {{ favVideos.length }} 条</p>
-                <div v-if="!favLoading && !favVideos.length" class="prod-wizard-hint">这个收藏夹没有视频。</div>
+                <div v-if="favLoadStage !== 'videos' && !favLoading && !favVideos.length && !favError" class="prod-wizard-hint">这个收藏夹没有视频。</div>
               </template>
             </template>
 
@@ -902,6 +996,7 @@ onBeforeUnmount(() => {
                 <span class="prod-wizard-hint">{{ text.trim().length }} 字</span>
               </div>
             </template>
+            </div>
           </div>
         </template>
 
@@ -909,7 +1004,10 @@ onBeforeUnmount(() => {
           <div v-if="!availableTemplates.length" class="prod-wizard-empty">当前来源没有可用模式。</div>
           <template v-else>
             <div v-if="engineAvailable.length" class="prod-wizard-group">
-              <div class="prod-wizard-group-head"><b>引擎模式</b><span>走 Agent 循环</span></div>
+              <div class="prod-wizard-group-head">
+                <b>引擎模式</b>
+                <span>{{ engineAvailable.length }} 个 · 走 Agent 循环</span>
+              </div>
               <div class="prod-wizard-template-grid">
                 <button
                   v-for="template in engineAvailable"
@@ -917,11 +1015,15 @@ onBeforeUnmount(() => {
                   type="button"
                   class="prod-wizard-template is-engine"
                   :class="{ 'is-selected': templateId === template.id }"
+                  :aria-pressed="templateId === template.id"
                   @click="templateId = template.id"
                 >
                   <span class="prod-wizard-template-top">
-                    <BookOpen :size="14" />
-                    <b>{{ template.name }}</b>
+                    <span class="prod-wizard-template-icon"><BookOpen :size="16" /></span>
+                    <span class="prod-wizard-template-copy">
+                      <b>{{ template.name }}</b>
+                      <small>Agent 循环 · 整篇成稿</small>
+                    </span>
                     <span class="prod-badge is-blue">{{ template.id === production.settings?.defaultTemplate ? '默认' : '引擎' }}</span>
                   </span>
                   <p>{{ template.description }}</p>
@@ -941,11 +1043,15 @@ onBeforeUnmount(() => {
                   type="button"
                   class="prod-wizard-template"
                   :class="{ 'is-selected': templateId === template.id }"
+                  :aria-pressed="templateId === template.id"
                   @click="templateId = template.id"
                 >
                   <span class="prod-wizard-template-top">
-                    <BookOpen :size="14" />
-                    <b>{{ template.name }}</b>
+                    <span class="prod-wizard-template-icon"><BookOpen :size="16" /></span>
+                    <span class="prod-wizard-template-copy">
+                      <b>{{ template.name }}</b>
+                      <small>旧式流水线 · 单次生成</small>
+                    </span>
                     <span class="prod-badge" :class="{ 'is-blue': template.badge === '基础', 'is-gold': template.badge === '垂直' }">{{ template.badge }}</span>
                   </span>
                   <p>{{ template.description }}</p>
@@ -974,12 +1080,12 @@ onBeforeUnmount(() => {
                 </span>
               </label>
             </div>
-            <p class="prod-wizard-hint" style="margin-top: 9px">操作稿不会自动执行命令；没有画面识别或链接时会明确写“素材缺失”。</p>
-            <p v-if="operationHint" class="prod-wizard-hint" style="margin-top: 6px">
+            <p class="prod-wizard-hint is-spaced">操作稿不会自动执行命令；没有画面识别或链接时会明确写“素材缺失”。</p>
+            <p v-if="operationHint" class="prod-wizard-hint is-tight-spaced">
               标题/简介看起来像操作类内容，建议选「操作稿」。
               <button type="button" class="prod-inline-link" @click="noteMode = 'operation'">改用操作稿</button>
             </p>
-            <label v-if="supportsScreen" class="prod-check-row" style="margin-top: 8px">
+            <label v-if="supportsScreen" class="prod-check-row is-spaced">
               <input v-model="screenVision" type="checkbox" />
               读取画面 OCR（本机场景检测 + OCR；失败自动回退，耗时会变长）
             </label>
@@ -987,7 +1093,7 @@ onBeforeUnmount(() => {
         </template>
 
         <template v-else-if="step === 3">
-          <div class="prod-options-grid">
+          <div class="prod-options-grid prod-options-primary">
             <label class="prod-field is-wide">
               <span>笔记标题</span>
               <input v-model="title" class="prod-input" :placeholder="displayTitle()" @input="onTitleInput" />
@@ -1019,7 +1125,7 @@ onBeforeUnmount(() => {
                 <option v-for="name in promptChoices" :key="name" :value="name">{{ name }}{{ visiblePrompts.some((item) => item.name === name) ? '' : '（已隐藏）' }}</option>
               </select>
             </label>
-            <label class="prod-field" style="margin-top: 10px"><span>额外要求（可选）</span>
+            <label class="prod-field is-spaced"><span>额外要求（可选）</span>
               <textarea
                 v-model="noteTask"
                 class="prod-input prod-textarea is-fixed"
@@ -1082,7 +1188,7 @@ onBeforeUnmount(() => {
                 placeholder="例如：Claude Code UI|Cloud C O I&#10;Workspace|Workplace"
               />
             </label>
-            <label class="prod-field is-wide" style="margin-top: 8px">
+            <label class="prod-field is-wide is-spaced">
               <span>补充链接 / 命令 / 界面文案（可选）</span>
               <textarea
                 v-model="sourceNotesText"
@@ -1111,17 +1217,26 @@ onBeforeUnmount(() => {
                 </span>
               </label>
             </div>
-            <label v-if="destination === 'folder'" class="prod-field" style="margin-top: 9px">
+            <label v-if="destination === 'folder'" class="prod-field is-spaced">
               <span>文件夹</span>
               <select v-model="destinationFolder" class="prod-select">
                 <option v-for="item in folderChoices" :key="item" :value="item">{{ item }}</option>
               </select>
             </label>
-            <p class="prod-wizard-hint" style="margin-top: 9px">完成后自动保存到笔记库；需要单独留存时，在任务结果页点「导出 Markdown」。</p>
+            <p class="prod-wizard-hint is-spaced">完成后自动保存到笔记库；需要单独留存时，在任务结果页点「导出 Markdown」。</p>
           </div>
         </template>
 
         <template v-else>
+          <div class="prod-review-banner">
+            <span class="prod-review-mark"><Check :size="16" /></span>
+            <span class="prod-review-copy">
+              <small>本次制作</small>
+              <b>{{ splitByVideo ? `${selectedVideos.length} 个独立任务` : selectedTemplate?.name }}</b>
+              <span>{{ selectedTemplate ? pipelineFor(selectedTemplate, sourceKind).join(' → ') : '等待选择模式' }}</span>
+            </span>
+            <span class="prod-review-ready">配置已整理</span>
+          </div>
           <dl class="prod-summary">
             <div class="prod-summary-row"><dt>来源</dt><dd>{{ splitByVideo ? `每个视频一篇 · ${selectedVideos.length} 个视频` : sourceLabel + ' · ' + (sourceKind === 'bili' ? preview?.title || biliUrl : sourceKind === 'favorites' ? `${selectedFavIds.length} 个视频${selectedFavIds.length > 1 ? '（合并为一篇）' : ''}` : sourceKind === 'file' ? filePath : `${text.trim().length} 字`) }}</dd></div>
             <div class="prod-summary-row"><dt>模式</dt><dd>{{ selectedTemplate?.name }} · {{ selectedTemplate ? pipelineFor(selectedTemplate, sourceKind).join(' → ') : '' }}</dd></div>
@@ -1133,31 +1248,32 @@ onBeforeUnmount(() => {
             <div class="prod-summary-row"><dt>输出</dt><dd>{{ splitByVideo ? `创建 ${selectedVideos.length} 个任务，每个视频一篇笔记` : '保存到笔记库' }}</dd></div>
           </dl>
           <p v-if="batchTooLarge" class="prod-warning-line">一次最多选择 10 个视频；请回上一步取消一部分。</p>
-          <p v-if="error" class="prod-error" style="margin-top: 10px">{{ error }}</p>
+          <p v-if="error" class="prod-error is-spaced">{{ error }}</p>
         </template>
       </div>
 
       <footer class="prod-wizard-foot">
-        <span class="prod-spacer" />
-        <button type="button" class="prod-btn" :disabled="starting" @click="close">取消</button>
-        <button v-if="step > 1" type="button" class="prod-btn" :disabled="starting" @click="prevStep">
-          <ChevronLeft :size="13" /> 上一步
-        </button>
-        <button v-if="step < 4" type="button" class="prod-btn is-primary" :title="stepHint" :disabled="starting || (step === 1 && !sourceReady) || (step === 2 && !selectedTemplate)" @click="nextStep">
-          下一步 <ChevronRight :size="13" />
-        </button>
-        <button v-else type="button" class="prod-btn is-primary" :disabled="starting || batchTooLarge" @click="start">
-          <LoaderCircle v-if="starting" :size="13" class="prod-spin" />
-          {{ starting ? '正在创建…' : '开始制作' }}
-        </button>
+        <div class="prod-wizard-foot-status" :class="{ 'is-ready': currentStepReady }">
+          <i />
+          <span>{{ stepHint }}</span>
+        </div>
+        <div class="prod-wizard-foot-actions">
+          <button type="button" class="prod-btn is-quiet" :disabled="starting" @click="close">取消</button>
+          <button v-if="step > 1" type="button" class="prod-btn" :disabled="starting" @click="prevStep">
+            <ChevronLeft :size="13" /> 上一步
+          </button>
+          <button v-if="step < 4" type="button" class="prod-btn is-primary" :title="stepHint" :disabled="starting || (step === 1 && !sourceReady) || (step === 2 && !selectedTemplate)" @click="nextStep">
+            下一步 <ChevronRight :size="13" />
+          </button>
+          <button v-else type="button" class="prod-btn is-primary" :disabled="starting || batchTooLarge" @click="start">
+            <LoaderCircle v-if="starting" :size="13" class="prod-spin" />
+            {{ starting ? '正在创建…' : '开始制作' }}
+          </button>
+        </div>
       </footer>
     </div>
     <ProductionConflictDialog :open="conflictOpen" :conflicts="conflicts" @choose="applyConflictAction" />
   </div>
 </template>
 
-<style scoped>
-.prod-spin { animation: prod-spin 1s linear infinite; }
-.prod-error { margin: 7px 0 0; color: var(--red); font-family: var(--sans); font-size: 12px; line-height: 1.5; }
-@keyframes prod-spin { to { transform: rotate(360deg); } }
-</style>
+<style scoped src="../../styles/production-wizard.css"></style>

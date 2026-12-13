@@ -176,6 +176,7 @@ struct ObserveReport {
     baseline: usize,
     filtered: usize,
     existing: usize,
+    charge_exclusive: usize,
 }
 
 #[derive(Debug, Default)]
@@ -239,6 +240,15 @@ fn observe_candidates(
                 .unwrap_or(false)
             {
                 report.existing += 1;
+            }
+            continue;
+        }
+        if video.is_charge_exclusive {
+            if store
+                .insert_seen(&vault, sub.mid, video, "skipped_charge", "", &note_id)
+                .unwrap_or(false)
+            {
+                report.charge_exclusive += 1;
             }
             continue;
         }
@@ -490,6 +500,12 @@ fn check_message(report: &ObserveReport, drain: &DrainReport, favorites: bool) -
     if report.filtered > 0 {
         parts.push(format!("过滤 {}", report.filtered));
     }
+    if report.charge_exclusive > 0 {
+        parts.push(format!(
+            "跳过充电专属 {}（不会下载或重试）",
+            report.charge_exclusive
+        ));
+    }
     if drain.classified_ai + drain.classified_tech > 0 {
         parts.push(format!(
             "自动判断：AI 成稿 {} / 技术笔记 {}",
@@ -579,11 +595,12 @@ async fn baseline(
             String::new()
         };
         format!(
-            "已建立基线；补跑 {} 条（新任务 {}，跳过已存在 {}，过滤 {}）{extra}",
+            "已建立基线；补跑 {} 条（新任务 {}，跳过已存在 {}，过滤 {}，充电专属 {}）{extra}",
             selected.len(),
             drain.created,
             report.existing,
-            report.filtered
+            report.filtered,
+            report.charge_exclusive
         )
     };
     let next = next_check_at(now, sub.interval_minutes);
@@ -594,6 +611,7 @@ async fn baseline(
         new_tasks: drain.created,
         skipped_existing: report.existing,
         skipped_filter: report.filtered,
+        skipped_charge: report.charge_exclusive,
         remaining: drain.remaining,
         message,
     })
@@ -720,6 +738,7 @@ async fn check_locked(
         new_tasks: drain.created,
         skipped_existing: report.existing,
         skipped_filter: report.filtered,
+        skipped_charge: report.charge_exclusive,
         remaining: drain.remaining,
         message,
     })

@@ -98,6 +98,10 @@ pub struct BiliVideoRef {
     /// “最近加入收藏夹”的顺序，而不是视频发布时间。
     #[serde(default)]
     pub fav_time: i64,
+    /// B 站充电专属视频。普通播放接口无法稳定取得完整音轨，
+    /// 自动制作应直接跳过，不能落入 ASR 截断重试。
+    #[serde(default)]
+    pub is_charge_exclusive: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -1083,6 +1087,7 @@ pub struct SubscriptionCheckResult {
     pub new_tasks: usize,
     pub skipped_existing: usize,
     pub skipped_filter: usize,
+    pub skipped_charge: usize,
     pub remaining: usize,
     pub message: String,
 }
@@ -3340,9 +3345,13 @@ impl ProductionServiceHandle {
                                     true,
                                 );
                             } else {
-                                let _ =
-                                    self.store
-                                        .mark_seen_result(&id, "cancelled", &error, 0, false);
+                                let _ = self.store.mark_seen_result(
+                                    &id,
+                                    kind.seen_status(),
+                                    &error,
+                                    0,
+                                    false,
+                                );
                             }
                         } else if job.status == "cancelled" {
                             let _ =
