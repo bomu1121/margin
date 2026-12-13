@@ -1,0 +1,523 @@
+---
+id: agent-context-policy-p513-report-20261212
+标题: 智能体规则治理与性能棘轮总览
+创建日期: 2026-12-12
+tags:
+  - 开发测试
+  - 格式/HTML
+  - 智能体
+  - 上下文工程
+---
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>P513 · 智能体上下文与性能治理</title>
+  <style>
+    :root {
+      --paper: #f4f1ea;
+      --surface: #fffdf8;
+      --ink: #171714;
+      --ink-2: #55534d;
+      --ink-3: #7d7a71;
+      --line: #d8d3c8;
+      --line-2: #bcb5a7;
+      --accent: #173f5f;
+      --accent-soft: #e7eef2;
+      --good: #1d6848;
+      --good-soft: #e6f2ea;
+      --warn: #9a5b12;
+      --bad: #9d3e36;
+      --shadow: 0 18px 60px rgba(47, 39, 24, .09);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background:
+        radial-gradient(circle at 15% 0%, rgba(255,255,255,.9), transparent 28rem),
+        linear-gradient(90deg, rgba(23,23,20,.025) 1px, transparent 1px),
+        var(--paper);
+      background-size: auto, 34px 34px, auto;
+      color: var(--ink);
+      font: 16px/1.65 "Aptos", "Microsoft YaHei UI", sans-serif;
+    }
+    a { color: inherit; }
+    code { padding: .12em .38em; border-radius: 4px; background: #ece8df; font: .88em/1.4 "Cascadia Code", monospace; overflow-wrap: anywhere; }
+    .shell { display: grid; grid-template-columns: 236px minmax(0, 1fr); max-width: 1500px; margin: 0 auto; }
+    nav {
+      position: sticky; top: 0; align-self: start; height: 100vh; padding: 42px 26px;
+      border-right: 1px solid var(--line); background: color-mix(in srgb, var(--paper) 90%, transparent);
+      backdrop-filter: blur(16px);
+    }
+    .mark { display: flex; align-items: center; gap: 11px; margin-bottom: 34px; font-size: 14px; font-weight: 700; letter-spacing: .04em; }
+    .mark i { display: grid; place-items: center; width: 38px; height: 38px; overflow: hidden; border-radius: 50%; background: var(--ink); color: var(--paper); font: 600 11px/1 "Cascadia Code", monospace; font-style: normal; }
+    nav a { display: flex; align-items: center; gap: 10px; margin: 4px 0; padding: 9px 10px; border-radius: 8px; color: var(--ink-2); font-size: 13px; text-decoration: none; }
+    nav a:hover { background: rgba(255,255,255,.7); color: var(--ink); }
+    nav span { width: 20px; color: var(--ink-3); font: 11px/1 "Cascadia Code", monospace; }
+    .nav-note { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 12px; }
+    main { min-width: 0; padding: 44px clamp(28px, 5vw, 84px) 90px; }
+    .hero { position: relative; padding: 42px 0 56px; border-bottom: 1px solid var(--line); }
+    .eyebrow, .section-kicker { color: var(--accent); font: 700 12px/1.3 "Cascadia Code", monospace; letter-spacing: .1em; text-transform: uppercase; }
+    h1 { max-width: 880px; margin: 18px 0 20px; font: 600 clamp(42px, 6vw, 76px)/1.02 "Iowan Old Style", "Noto Serif SC", serif; letter-spacing: -.045em; }
+    .hero p { max-width: 760px; margin: 0; color: var(--ink-2); font-size: clamp(17px, 2vw, 21px); line-height: 1.55; }
+    .hero-meta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 30px; }
+    .chip { padding: 6px 10px; border: 1px solid var(--line-2); border-radius: 999px; background: rgba(255,255,255,.5); color: var(--ink-2); font-size: 12px; }
+    .hero-stamp { position: absolute; top: 42px; right: 0; display: grid; place-items: center; width: 112px; height: 112px; border: 1px solid var(--line-2); border-radius: 50%; color: var(--ink-3); text-align: center; font: 11px/1.45 "Cascadia Code", monospace; transform: rotate(7deg); }
+    .section { padding: 58px 0; border-bottom: 1px solid var(--line); }
+    h2 { max-width: 780px; margin: 12px 0 16px; font: 600 clamp(30px, 4vw, 48px)/1.1 "Iowan Old Style", "Noto Serif SC", serif; letter-spacing: -.025em; }
+    .lead { max-width: 780px; color: var(--ink-2); font-size: 17px; }
+    .metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 28px; }
+    .metric { min-height: 168px; padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--surface) 92%, transparent); box-shadow: 0 8px 28px rgba(47,39,24,.04); }
+    .metric small { color: var(--ink-3); font: 11px/1.4 "Cascadia Code", monospace; text-transform: uppercase; }
+    .metric strong { display: block; margin: 18px 0 7px; font: 600 32px/1 "Iowan Old Style", serif; }
+    .metric span { color: var(--ink-2); font-size: 13px; }
+    .before-after { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 28px; }
+    .panel { padding: 22px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
+    .panel h3 { margin: 0 0 5px; font-size: 16px; }
+    .panel p { margin: 0; color: var(--ink-2); font-size: 13px; }
+    .bar-stack { display: grid; gap: 13px; margin-top: 20px; }
+    .bar-row { display: grid; grid-template-columns: 105px 1fr 92px; align-items: center; gap: 10px; font-size: 12px; }
+    .bar-track { position: relative; height: 9px; overflow: hidden; border-radius: 999px; background: #e9e4da; }
+    .bar-fill { height: 100%; border-radius: inherit; background: var(--ink-3); }
+    .bar-fill.accent { background: var(--accent); }
+    .bar-fill.good { background: var(--good); }
+    .bar-value { color: var(--ink-2); text-align: right; font-family: "Cascadia Code", monospace; }
+    .impact-intro { margin: 42px 0 14px; }
+    .impact-intro h3 { margin: 0 0 7px; font: 600 25px/1.15 "Iowan Old Style", "Noto Serif SC", serif; }
+    .impact-intro p { max-width: 760px; margin: 0; color: var(--ink-2); font-size: 14px; }
+    .impact-list { display: grid; gap: 14px; }
+    .impact-card { min-width: 0; padding: 22px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: 0 8px 28px rgba(47,39,24,.04); }
+    .impact-head { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 14px; align-items: start; }
+    .impact-index { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font: 700 11px/1 "Cascadia Code", monospace; }
+    .impact-head h3 { margin: 1px 0 5px; font-size: 17px; }
+    .impact-purpose { margin: 0; color: var(--ink-2); font-size: 13px; }
+    .impact-diff { display: grid; grid-template-columns: minmax(0, 1fr) 30px minmax(0, 1fr); gap: 10px; margin-top: 18px; }
+    .impact-side { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 11px; }
+    .impact-side.is-before { border-color: color-mix(in srgb, var(--warn) 35%, var(--line)); background: #fbf3e8; }
+    .impact-side.is-after { border-color: color-mix(in srgb, var(--good) 35%, var(--line)); background: var(--good-soft); }
+    .impact-side small { display: block; margin-bottom: 7px; color: var(--ink-3); font: 700 10px/1.2 "Cascadia Code", monospace; letter-spacing: .08em; text-transform: uppercase; }
+    .impact-side p { margin: 0; color: var(--ink-2); font-size: 13px; line-height: 1.65; }
+    .impact-arrow { align-self: center; color: var(--ink-3); text-align: center; font: 300 24px/1 "Cascadia Code", monospace; }
+    .impact-result { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; margin-top: 13px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12px; }
+    .impact-result b { color: var(--accent); }
+    .impact-result span { color: var(--ink-2); }
+    .flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 28px; }
+    .flow-step { position: relative; min-height: 190px; padding: 18px; border-top: 3px solid var(--accent); background: rgba(255,255,255,.58); }
+    .flow-step b { display: block; margin-bottom: 26px; font: 600 25px/1 "Iowan Old Style", serif; }
+    .flow-step h3 { margin: 0 0 8px; font-size: 14px; }
+    .flow-step p { margin: 0; color: var(--ink-2); font-size: 12px; }
+    .flow-step::after { content: "→"; position: absolute; top: 23px; right: -12px; z-index: 2; color: var(--accent); font-size: 20px; }
+    .flow-step:last-child::after { content: ""; }
+    .budget-list { display: grid; gap: 9px; margin-top: 24px; }
+    .budget { display: grid; grid-template-columns: minmax(150px, 1fr) 100px 55px; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+    .budget code { background: transparent; color: var(--ink); font-size: 12px; }
+    .budget-meter { height: 8px; overflow: hidden; border-radius: 999px; background: #e8e3d9; }
+    .budget-meter i { display: block; height: 100%; border-radius: inherit; background: var(--good); }
+    .budget strong { color: var(--good); text-align: right; font: 12px/1 "Cascadia Code", monospace; }
+    .verdict { display: grid; grid-template-columns: 92px 1fr; gap: 8px 20px; margin: 28px 0; padding: 22px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+    .verdict span { grid-row: 1 / span 2; align-self: center; color: var(--good); font: 700 13px/1 "Cascadia Code", monospace; }
+    .verdict.is-bad span { color: var(--bad); }
+    .verdict strong { font-size: 17px; }
+    .verdict p { margin: 0; color: var(--ink-2); font-size: 13px; }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+    table { width: 100%; border-collapse: collapse; min-width: 760px; }
+    th, td { padding: 13px 16px; border-bottom: 1px solid var(--line); text-align: left; font-size: 13px; }
+    th { color: var(--ink-3); font: 11px/1.2 "Cascadia Code", monospace; text-transform: uppercase; }
+    tr:last-child td { border-bottom: 0; }
+    td.good { color: var(--good); font-weight: 700; }
+    td.bad { color: var(--bad); font-weight: 700; }
+    .pending-panel { margin-top: 28px; padding: 22px; border: 1px dashed var(--line-2); border-radius: 14px; background: rgba(255,255,255,.4); }
+    .pending-panel.is-blocked { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); background: #fbf3e8; }
+    .pending-panel p { margin: 5px 0 0; color: var(--ink-2); }
+    .step-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
+    .step-grid article { padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+    .step-grid small { display: block; color: var(--ink-3); font: 11px/1.3 "Cascadia Code", monospace; text-transform: uppercase; }
+    .step-grid strong { display: block; margin: 12px 0 7px; font: 600 20px/1.2 "Iowan Old Style", serif; }
+    .step-grid p { margin: 0; color: var(--ink-2); font-size: 12px; }
+    .change-list { display: grid; gap: 1px; margin-top: 28px; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--line); }
+    .change-row { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 16px; padding: 20px; background: var(--surface); }
+    .change-row b { display: block; margin-bottom: 4px; font-size: 15px; }
+    .change-row p { margin: 0; color: var(--ink-2); font-size: 13px; }
+    .change-row span { color: var(--accent); font: 700 11px/1.4 "Cascadia Code", monospace; }
+    .commit-list { display: grid; gap: 1px; margin-top: 24px; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--line); }
+    .commit { display: grid; grid-template-columns: 84px 1fr; gap: 18px; padding: 15px 18px; background: var(--surface); font-size: 13px; }
+    .commit code { background: transparent; color: var(--accent); }
+    .limits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 26px; }
+    .limit { padding: 18px; border-left: 2px solid var(--warn); background: rgba(255,255,255,.5); }
+    .limit b { display: block; margin-bottom: 6px; font-size: 13px; }
+    .limit p { margin: 0; color: var(--ink-2); font-size: 12px; }
+    footer { padding-top: 42px; color: var(--ink-3); font-size: 12px; }
+    @media (max-width: 1050px) {
+      .shell { grid-template-columns: 1fr; }
+      nav { position: static; height: auto; padding: 20px 26px; border-right: 0; border-bottom: 1px solid var(--line); }
+      .mark { margin-bottom: 12px; }
+      nav a, .nav-note { display: none; }
+      main { padding-top: 28px; }
+      .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .flow { grid-template-columns: 1fr; }
+      .step-grid { grid-template-columns: 1fr; }
+      .flow-step { min-height: 0; }
+      .flow-step::after { content: "↓"; top: auto; right: 20px; bottom: -16px; }
+    }
+    @media (max-width: 900px) {
+      .hero-stamp { display: none; }
+      .impact-diff { grid-template-columns: 1fr; }
+      .impact-arrow { transform: rotate(90deg); }
+      .impact-result { grid-template-columns: 1fr; gap: 4px; }
+    }
+    @media (max-width: 680px) {
+      .metric-grid, .before-after, .limits, .step-grid { grid-template-columns: 1fr; }
+      .bar-row { grid-template-columns: 78px 1fr 78px; }
+      .budget { grid-template-columns: 1fr 80px; }
+      .budget-meter { display: none; }
+    }
+    @media print {
+      body { background: white; }
+      .shell { display: block; }
+      nav { display: none; }
+      main { padding: 20mm; }
+      .section, .hero { break-inside: avoid; }
+      .panel, .metric { box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+<div class="shell">
+  <nav>
+    <div class="mark"><i>P513</i><span>上下文治理</span></div>
+    <a href="#overview"><span>01</span>全貌</a>
+    <a href="#before-after"><span>02</span>改动前后</a>
+    <a href="#architecture"><span>03</span>执行结构</a>
+    <a href="#ablation"><span>04</span>真实消融</a>
+    <a href="#performance"><span>05</span>性能棘轮</a>
+    <a href="#commits"><span>06</span>提交与验证</a>
+    <a href="#limits"><span>07</span>诚实边界</a>
+    <div class="nav-note">静态整页报告<br>无外部字体和脚本<br>2026-12-12</div>
+  </nav>
+  <main>
+    <header class="hero">
+      <div class="eyebrow">Agent context / performance / evidence</div>
+      <h1>把叫得出名字的规格，变成会失败的检查</h1>
+      <p>P513 把规则文档从“不断追加”改成短活动层、机器策略、真实盲法和性能棘轮。重点不在删文字本身，而在让每条约束能找到执行证据。</p>
+      <div class="hero-meta">
+        <span class="chip">分支 feat/native-production-facts-ui</span>
+        <span class="chip">4 条根规则 · 4 个策略</span>
+        <span class="chip">消融要求精简</span>
+      </div>
+      <div class="hero-stamp">PASS<br>POLICY<br>RATCHET</div>
+    </header>
+
+    <section id="overview" class="section">
+      <div class="section-kicker">01 / 全貌</div>
+      <h2>完整活动包未过线，最小契约保留</h2>
+      <p class="lead">旧交接卡有 466,306 字节，README 旧限制有 273,659 字节。18 次盲跑后，完整活动包相对较强短组没有达到 2 分，因此根活动指令收缩为四条通用判断。</p>
+      <div class="metric-grid">
+        <article class="metric"><small>AGENTS</small><strong>301 B</strong><span>4 条根规则，15% 预算</span></article>
+        <article class="metric"><small>README limits</small><strong>3.3 KB</strong><span>当前限制，21% 预算</span></article>
+        <article class="metric"><small>Agent gate</small><strong>4/4</strong><span>根规则全部登记并可审计</span></article>
+        <article class="metric"><small>Static budget</small><strong>2%</strong><span>JS/CSS 与上下文预算的容忍棘轮</span></article>
+      </div>
+    </section>
+
+    <section id="before-after" class="section">
+      <div class="section-kicker">02 / 改动前后</div>
+      <h2>默认加载只剩最小契约</h2>
+      <div class="before-after">
+        <article class="panel">
+          <h3>活动上下文</h3>
+          <p>任务目标、范围、检查和禁止越权四条规则；运行手册与历史按需检索。</p>
+          <div class="bar-stack">
+
+              <div class="bar-row">
+                <code>AGENTS.md</code>
+                <div class="bar-track"><div class="bar-fill accent" style="width:15%"></div></div>
+                <span class="bar-value">15%</span>
+              </div>
+              <div class="bar-row">
+                <code>8. 没做完的 / 已知限制</code>
+                <div class="bar-track"><div class="bar-fill accent" style="width:21%"></div></div>
+                <span class="bar-value">21%</span>
+              </div>
+          </div>
+        </article>
+        <article class="panel">
+          <h3>归档证据</h3>
+          <p>旧交接、旧限制、实验日志与评分原件继续保留，但默认不进入会话上下文。</p>
+          <div class="bar-stack">
+            <div class="bar-row"><code>旧 HANDOFF</code><div class="bar-track"><div class="bar-fill" style="width:100%"></div></div><span class="bar-value">466 KB</span></div>
+            <div class="bar-row"><code>旧限制</code><div class="bar-track"><div class="bar-fill" style="width:59%"></div></div><span class="bar-value">274 KB</span></div>
+            <div class="bar-row"><code>实验日志</code><div class="bar-track"><div class="bar-fill" style="width:100%"></div></div><span class="bar-value">保留</span></div>
+            <div class="bar-row"><code>结构化实测</code><div class="bar-track"><div class="bar-fill good" style="width:100%"></div></div><span class="bar-value">JSON</span></div>
+          </div>
+        </article>
+      </div>
+      <div class="impact-intro">
+        <h3>具体改了哪些东西</h3>
+        <p>每一组都回答三个问题：以前会发生什么，现在由什么接管，以及这项变化产生了什么可观察结果。</p>
+      </div>
+      <div class="impact-list">
+        <article class="impact-card">
+            <div class="impact-head">
+              <span class="impact-index">01</span>
+              <div>
+                <h3>根级指令从“操作手册”缩成任务契约</h3>
+                <p class="impact-purpose"><strong>为什么改：</strong>让默认提示词只承担跨任务稳定的目标、范围与报告责任，把项目操作细节交给可直接运行的脚本和文档。</p>
+              </div>
+            </div>
+            <div class="impact-diff">
+              <div class="impact-side is-before">
+                <small>修改前</small>
+                <p>AGENTS.md 为 2,219 B、9 条规则。基线命令、静默开发、提交规范、性能检查、Codex 外壳取证和笔记归档要求都写在默认指令里。</p>
+              </div>
+              <div class="impact-arrow" aria-hidden="true">→</div>
+              <div class="impact-side is-after">
+                <small>修改后</small>
+                <p>AGENTS.md 为 301 B、4 条规则：完成任务、保持范围、运行并报告检查、未经授权不提交或改动无关内容。具体操作改为按需打开对应文档或执行命令。</p>
+              </div>
+            </div>
+            <div class="impact-result"><b>可观察结果</b><span>策略审计 4/4 通过，AGENTS 占 2 KiB 预算的 15%；盲测没有观察到完整包带来 2 分增益。</span></div>
+          </article><article class="impact-card">
+            <div class="impact-head">
+              <span class="impact-index">02</span>
+              <div>
+                <h3>会话启动不再自动灌入交接全文</h3>
+                <p class="impact-purpose"><strong>为什么改：</strong>减少每次会话都携带过期状态的机会，让基线输出优先呈现当前分支、工作区、最近实验和仍然有效的限制。</p>
+              </div>
+            </div>
+            <div class="impact-diff">
+              <div class="impact-side is-before">
+                <small>修改前</small>
+                <p>agent:baseline 直接拼接 docs/HANDOFF.md，SESSION_START.md 还是支持指令；启动流程容易把交接快照当成每次必读内容。</p>
+              </div>
+              <div class="impact-arrow" aria-hidden="true">→</div>
+              <div class="impact-side is-after">
+                <small>修改后</small>
+                <p>activeStateFiles 清空，supportingFiles 只保留 CONTRIBUTING.md；基线保留实时状态与活动限制，交接卡和启动手册仅在相关时手动打开。</p>
+              </div>
+            </div>
+            <div class="impact-result"><b>可观察结果</b><span>基线输出不再包含整张交接卡；需要历史或运行细节时可以定点读取，文档本身仍然保留在仓库。</span></div>
+          </article><article class="impact-card">
+            <div class="impact-head">
+              <span class="impact-index">03</span>
+              <div>
+                <h3>文字规则变成会失败的检查</h3>
+                <p class="impact-purpose"><strong>为什么改：</strong>让“有没有遵守”从人工记忆转成提交前和 CI 中可见的失败信号，避免文档写了但没人执行。</p>
+              </div>
+            </div>
+            <div class="impact-diff">
+              <div class="impact-side is-before">
+                <small>修改前</small>
+                <p>规则主要靠文档描述和人工检查。新增未登记指令、超出预算、命令写错或提交格式不符时，都要靠人发现。</p>
+              </div>
+              <div class="impact-arrow" aria-hidden="true">→</div>
+              <div class="impact-side is-after">
+                <small>修改后</small>
+                <p>根规则登记在 policy.json，由 agent:audit、Node 负例、commit-msg、pre-push 和 GitHub Actions 执行。未登记规则、超预算、失效命令和旧输出复用都有回归测试。</p>
+              </div>
+            </div>
+            <div class="impact-result"><b>可观察结果</b><span>最终 Node 回归 15/15、根规则 4/4，最终提交的 Agent policy CI 运行成功。</span></div>
+          </article><article class="impact-card">
+            <div class="impact-head">
+              <span class="impact-index">04</span>
+              <div>
+                <h3>当前限制和历史日志分开保存</h3>
+                <p class="impact-purpose"><strong>为什么改：</strong>保住取证材料，同时避免几十万字节的旧验收记录反复进入默认上下文。</p>
+              </div>
+            </div>
+            <div class="impact-diff">
+              <div class="impact-side is-before">
+                <small>修改前</small>
+                <p>旧 HANDOFF 约 466 KB，README 第 8 节中的历史限制约 274 KB，当前状态和旧记录混在同一活动层。</p>
+              </div>
+              <div class="impact-arrow" aria-hidden="true">→</div>
+              <div class="impact-side is-after">
+                <small>修改后</small>
+                <p>旧内容保留在 docs/archive/，活动 README 只维护当前仍有效的限制；实验数字进入 experiment-log.txt、measured.json 和实验状态 JSON，按编号或关键词检索。</p>
+              </div>
+            </div>
+            <div class="impact-result"><b>可观察结果</b><span>README 当前限制约 3.4 KB，占 16 KiB 预算的 21%；旧交接和旧限制没有丢失。</span></div>
+          </article><article class="impact-card">
+            <div class="impact-head">
+              <span class="impact-index">05</span>
+              <div>
+                <h3>盲测从“能写计划”变成“能复核和复算”</h3>
+                <p class="impact-purpose"><strong>为什么改：</strong>修正评分器证据不足和失败重试可能复用旧结果的问题，让 18 次实验的选择、重评和裁决都能沿同一执行重放。</p>
+              </div>
+            </div>
+            <div class="impact-diff">
+              <div class="impact-side is-before">
+                <small>修改前</small>
+                <p>judge 只看一行 diff，无法判断 Bilibili URL 与 HTTP guard 的真实顺序；重试前可能保留上一次 result.json；评分 CLI 也没有合并独立 operator-key.json。</p>
+              </div>
+              <div class="impact-arrow" aria-hidden="true">→</div>
+              <div class="impact-side is-after">
+                <small>修改后</small>
+                <p>所有条件收到完全相同的相关源码；agent 与 judge 每次重试先清旧输出；--rejudge 必须配合 --resume；评分 CLI 自动读取同目录条件映射。</p>
+              </div>
+            </div>
+            <div class="impact-result"><b>可观察结果</b><span>9 份 quick-link diff 的 SHA256 只有 1 个取值。18 次原 agent 执行保持不变，旧分数保留后重评，最终两个任务仍是 0 分增益。</span></div>
+          </article><article class="impact-card">
+            <div class="impact-head">
+              <span class="impact-index">06</span>
+              <div>
+                <h3>性能从一次性截图变成持续棘轮</h3>
+                <p class="impact-purpose"><strong>为什么改：</strong>让后续 Vibecoding 的增长自动暴露，区分构建体积和 WebView 运行时，避免一次变慢后没有对照。</p>
+              </div>
+            </div>
+            <div class="impact-diff">
+              <div class="impact-side is-before">
+                <small>修改前</small>
+                <p>主要依赖当次构建日志、截图和人工比较；dev 与安装版、不同路由和未 GC 的堆数据容易混在一起。</p>
+              </div>
+              <div class="impact-arrow" aria-hidden="true">→</div>
+              <div class="impact-side is-after">
+                <small>修改后</small>
+                <p>构建产物按 raw 与 gzip 设 2% 预算；dev 与安装版分别在 /settings/about 重载 5 次，GC 后比较导航、DOM、资源与堆，运行时容忍 15%。</p>
+              </div>
+            </div>
+            <div class="impact-result"><b>可观察结果</b><span>dev 当前 174/182 ms、安装版 49/53 ms，节点、资源和传输字节全部通过预算；静态 JS/CSS 预算也通过。</span></div>
+          </article>
+      </div>
+    </section>
+
+    <section id="architecture" class="section">
+      <div class="section-kicker">03 / 执行结构</div>
+      <h2>五层闭环，而不是五份更长的说明</h2>
+      <div class="flow">
+        <article class="flow-step"><b>01</b><h3>基线</h3><p><code>agent:baseline</code> 生成真实分支、工作区、最近实验与活动限制。</p></article>
+        <article class="flow-step"><b>02</b><h3>分类</h3><p>重复信息删除，机械约束迁移，判断性内容保留最短规格。</p></article>
+        <article class="flow-step"><b>03</b><h3>执行</h3><p>策略 JSON、Node 测试、提交 hook、GitHub Actions 共同执行规则。</p></article>
+        <article class="flow-step"><b>04</b><h3>盲法</h3><p>18 个随机标签运行，条件映射隐藏，独立评分后计算中位数。</p></article>
+        <article class="flow-step"><b>05</b><h3>棘轮</h3><p>上下文、构建产物和运行时指标设上限，有意增长必须显式更新。</p></article>
+      </div>
+      <div class="change-list">
+
+          <div class="change-row">
+            <span>01</span>
+            <div><b>活动上下文收缩到四条最小契约</b><p>真实盲法消融后，完整活动包未达到 2 分门槛。根 AGENTS.md 从 2,219 B 收缩到 301 B，只保留任务、范围、验证和禁止越权四类判断。</p></div>
+          </div>
+          <div class="change-row">
+            <span>02</span>
+            <div><b>规则逐条登记并绑定执行证据</b><p>根规则必须出现在策略清单中，命令、文件、链接和预算由 Node 审计验证；未登记指令会直接让检查失败。</p></div>
+          </div>
+          <div class="change-row">
+            <span>03</span>
+            <div><b>本地与 CI 共享同一门禁</b><p>commit-msg 检查提交格式，pre-push 运行智能体与静态性能门禁，GitHub Actions 在相关文件变化时复跑。</p></div>
+          </div>
+          <div class="change-row">
+            <span>04</span>
+            <div><b>盲法执行器可隔离、续跑和追迹</b><p>条件使用不透明 worktree，评分移除路径和条件名；每次运行保留 diff、检查、轨迹和错误。--resume 只复用已完成执行，--rejudge 必须配合它，所有重试先清旧输出，评分 CLI 从独立 operator-key.json 恢复条件映射。</p></div>
+          </div>
+          <div class="change-row">
+            <span>05</span>
+            <div><b>性能棘轮覆盖构建与运行</b><p>JS/CSS raw 与 gzip 各设 2% 容忍；dev 与安装版在稳定路由 /settings/about 分别以 5 次 GC 后中位数比较导航、DOM、资源与堆，运行时容忍为 15%。</p></div>
+          </div>
+          <div class="change-row">
+            <span>06</span>
+            <div><b>修复 release 构建的加密配置</b><p>移除全局 `AWS_LC_SYS_NO_ASM=1`，该开关只适用于 debug 且会阻止 aws-lc-sys 的 release 构建；构建机改用可用 NASM 的原生汇编配置。</p></div>
+          </div>
+      </div>
+    </section>
+
+
+      <section id="ablation" class="section">
+        <div class="section-kicker">04 / 真实消融</div>
+        <h2>18 次盲运行后，按预登记门槛裁决</h2>
+        <div class="verdict is-bad">
+          <span>REMOVE</span>
+          <strong>完整上下文未达到 2 分门槛</strong>
+          <p>每组每任务 3 次，使用各条件中位数比较完整上下文与两个较短条件中较强的一组。</p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>任务</th><th>full 中位数</th><th>domain 中位数</th><th>minimal 中位数</th><th>差值</th><th>裁决</th></tr></thead>
+            <tbody>
+      <tr>
+        <td>wikilink-rename</td>
+        <td><strong>10</strong></td>
+        <td>10</td>
+        <td>9</td>
+        <td class="bad">0</td>
+        <td>删除较大上下文</td>
+      </tr>
+      <tr>
+        <td>quick-link-extraction</td>
+        <td><strong>10</strong></td>
+        <td>10</td>
+        <td>10</td>
+        <td class="bad">0</td>
+        <td>删除较大上下文</td>
+      </tr></tbody>
+          </table>
+        </div>
+        <div class="step-grid">
+          <article><small>完成运行</small><strong>18 / 18</strong><p>两份任务的所有执行均完成，条件映射在评分结束后才合并。</p></article>
+          <article><small>客观检查</small><strong>36 / 36</strong><p>每次运行都执行聚焦测试与 diff 检查，没有测试假通过。</p></article>
+          <article><small>效度复核</small><strong>All 9 quick-link diffs are byte-identical; distinct SHA256 count=1.</strong><p>首次 judge 缺少源代码上下文，已保留旧分数并用相同执行重评。</p></article>
+        </div>
+      </section>
+
+    <section id="performance" class="section">
+      <div class="section-kicker">05 / 性能棘轮</div>
+      <h2>继续 Vibecoding，也不能悄悄变慢</h2>
+      <p class="lead">静态门禁在每次 CI 构建后比较 main JS/CSS 的 raw 与 gzip 大小。真实运行探针分别在本机 dev 与安装版中重载稳定路由，比较导航、DOM、堆和资源指标。</p>
+      <div class="metric-grid">
+        <article class="metric"><small>main JS · gzip</small><strong>297.3 KB</strong><span>946,649 B raw；总 JS 375.2 KB gzip</span></article>
+        <article class="metric"><small>main CSS · gzip</small><strong>77.0 KB</strong><span>517,382 B raw；总 CSS 98.3 KB gzip</span></article>
+        <article class="metric"><small>dev current</small><strong>182 ms</strong><span>174 ms DOMContentLoaded · 27.4 MB heap · 基线 178 ms</span></article>
+        <article class="metric"><small>installed current</small><strong>53 ms</strong><span>49 ms DOMContentLoaded · 15.3 MB heap · 基线 83 ms</span></article>
+      </div>
+      <div class="step-grid">
+        <article><small>all JS</small><strong>375.2 KB gzip</strong><p>1,176,507 B raw，整体预算容忍 2%。</p></article>
+        <article><small>all CSS</small><strong>98.3 KB gzip</strong><p>639,022 B raw，构建后与基线逐项比较。</p></article>
+        <article><small>dev runtime</small><strong>277 nodes</strong><p>173 resources · 41,100 B transfer，独立预算。</p></article>
+        <article><small>installed runtime</small><strong>251 nodes</strong><p>25 resources · 1,759,174 B transfer，独立预算。</p></article>
+        <article><small>runtime gate</small><strong>15%</strong><p>两条 profile 都在稳定路由 <code>/settings/about</code> 上测 5 次，不混用 dev 与安装包。</p></article>
+      </div>
+      <div class="budget-list">
+
+          <div class="budget">
+            <code>AGENTS.md</code>
+            <div class="budget-meter"><i style="width:15%"></i></div>
+            <strong>15%</strong>
+          </div>
+          <div class="budget">
+            <code>README.md#8. 没做完的 / 已知限制</code>
+            <div class="budget-meter"><i style="width:21%"></i></div>
+            <strong>21%</strong>
+          </div>
+      </div>
+    </section>
+
+    <section id="commits" class="section">
+      <div class="section-kicker">06 / 提交与验证</div>
+      <h2>每层独立，验证可复跑</h2>
+      <div class="commit-list">
+        <div class="commit"><code>6cb6e20</code><span>(HEAD -&gt; feat/native-production-facts-ui, origin/feat/native-production-facts-ui) docs(context): 完成交付状态与最终报告同步</span></div><div class="commit"><code>be55f19</code><span>docs(context): 记录完整盲测结果与消融裁决</span></div><div class="commit"><code>846545c</code><span>test(agent): 完成盲法复评与活动契约收缩</span></div><div class="commit"><code>9f5745b</code><span>docs(context): 记录实测、安装验收与总览</span></div><div class="commit"><code>6f9e475</code><span>fix(report): 区分开发与安装版运行基线</span></div><div class="commit"><code>f1a0b6a</code><span>chore(agent): 完成续跑盲测与性能棘轮</span></div><div class="commit"><code>d7e4ef6</code><span>fix(plugin): 市场列表显示插件图标</span></div><div class="commit"><code>c94696c</code><span>fix(chat): 默认按当前笔记范围提问</span></div>
+      </div>
+      <div class="limits">
+        <div class="limit"><b>Agent policy</b><p><code>npm run verify:agent</code> 覆盖规则、预算、负例、提交格式和消融协议。</p></div>
+        <div class="limit"><b>Performance</b><p><code>npm run verify:perf</code> 构建后检查 JS/CSS 与活动上下文；运行时另行检查。</p></div>
+        <div class="limit"><b>Blind run</b><p><code>npm run agent:ablation:run</code> 使用独立 worktree、隐藏映射与独立 judge。</p></div>
+      </div>
+    </section>
+
+    <section id="limits" class="section">
+      <div class="section-kicker">07 / 诚实边界</div>
+      <h2>能证明什么，不能证明什么</h2>
+      <div class="limits">
+        <div class="limit"><b>术语不是验收</b><p>专业词压缩的是先验规格。具体时长、回滚、并发顺序和失败路径仍要写成检查。</p></div>
+        <div class="limit"><b>2 分不是常数</b><p>它是本仓库预登记的治理门槛。评分接近门槛时必须扩大样本或报告不确定。</p></div>
+        <div class="limit"><b>CI 不跑桌面真机</b><p>静态预算和 Node 契约进 CI；Tauri 启动、内存与真实窗口仍要在本机或专用 runner 验收。</p></div>
+      </div>
+    </section>
+
+    <footer>
+      文溯 P513 · 静态整页报告 · 数据来自 <code>.agents/</code>、<code>docs/measured.json</code> 与本次盲法产物。
+    </footer>
+  </main>
+</div>
+</body>
+</html>
