@@ -9,8 +9,23 @@ lerna-debug.log*
 
 node_modules
 dist
+dist-mobile
 dist-ssr
 *.local
+
+# Local build outputs and installable packages. APKs may contain injected sync credentials.
+/artifacts/
+/work/
+
+# Local browser profiles, temporary import data, and shell redirection mistakes.
+/inst_user_settings.tmp
+/$null
+
+# One-off visual investigation output; curated screenshots can be force-added when needed.
+/shots/
+
+# Legacy USB-only launcher. Wireless development uses the npm scripts.
+/启动手机同步.cmd
 
 # Editor directories and files
 .vscode/*
