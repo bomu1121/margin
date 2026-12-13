@@ -1,0 +1,137 @@
+import { reactive } from 'vue'
+
+export type DiagnosticLevel = 'info' | 'warn' | 'error'
+
+export interface DiagnosticEntry {
+  id: string
+  at: number
+  level: DiagnosticLevel
+  scope: string
+  message: string
+  detail: string
+}
+
+const STORAGE_KEY = 'wensu.mobile.diagnostics.v1'
+const MAX_ENTRIES = 240
+
+function readStoredEntries(): DiagnosticEntry[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]') as unknown
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((entry): entry is DiagnosticEntry => {
+      if (!entry || typeof entry !== 'object') return false
+      const value = entry as Partial<DiagnosticEntry>
+      return typeof value.id === 'string'
+        && typeof value.at === 'number'
+        && typeof value.scope === 'string'
+        && typeof value.message === 'string'
+    }).slice(-MAX_ENTRIES)
+  } catch {
+    return []
+  }
+}
+
+export const diagnosticState = reactive({
+  entries: readStoredEntries(),
+})
+
+function redact(value: string): string {
+  return value
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1[redacted]')
+    .replace(/((?:token|access_token|authorization)=)[^&\s]+/gi, '$1[redacted]')
+}
+
+function detailText(detail: unknown): string {
+  if (detail === undefined || detail === null || detail === '') return ''
+  let text = ''
+  if (detail instanceof Error) {
+    text = [
+      `${detail.name}: ${detail.message}`,
+      detail.stack || '',
+    ].filter(Boolean).join('\n')
+  } else if (typeof detail === 'string') {
+    text = detail
+  } else {
+    try {
+      text = JSON.stringify(detail)
+    } catch {
+      text = String(detail)
+    }
+  }
+  return redact(text).slice(0, 1600)
+}
+
+function persist(): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(diagnosticState.entries))
+  } catch {
+    // Diagnostics must never break the reader when storage is unavailable.
+  }
+}
+
+export function logDiagnostic(
+  scope: string,
+  message: string,
+  level: DiagnosticLevel = 'info',
+  detail?: unknown,
+): void {
+  const entry: DiagnosticEntry = {
+    id: crypto.randomUUID(),
+    at: Date.now(),
+    level,
+    scope,
+    message: redact(message),
+    detail: detailText(detail),
+  }
+  diagnosticState.entries.push(entry)
+  if (diagnosticState.entries.length > MAX_ENTRIES) {
+    diagnosticState.entries.splice(0, diagnosticState.entries.length - MAX_ENTRIES)
+  }
+  persist()
+  const consoleMethod = level === 'error'
+    ? console.error
+    : level === 'warn'
+      ? console.warn
+      : console.info
+  consoleMethod(`[文溯 ${scope}] ${message}`, detail ?? '')
+}
+
+export function logDiagnosticError(scope: string, error: unknown, context = ''): void {
+  const message = error instanceof Error ? error.message : String(error)
+  logDiagnostic(scope, context ? `${context}：${message}` : message, 'error', error)
+}
+
+export function clearDiagnostics(): void {
+  diagnosticState.entries.splice(0)
+  try {
+    localStorage.removeItem(STORAGE_KEY)
+  } catch {
+    // Keep the in-memory log usable even if persistent storage is unavailable.
+  }
+}
+
+export function diagnosticsText(): string {
+  return diagnosticState.entries.map((entry) => {
+    const time = new Date(entry.at).toISOString()
+    const detail = entry.detail ? `\n${entry.detail}` : ''
+    return `${time} [${entry.level}] [${entry.scope}] ${entry.message}${detail}`
+  }).join('\n')
+}
+
+let globalHandlersInstalled = false
+
+export function installGlobalDiagnostics(): void {
+  if (globalHandlersInstalled) return
+  globalHandlersInstalled = true
+  window.addEventListener('error', (event) => {
+    logDiagnostic('页面异常', event.message || '未知页面异常', 'error', {
+      source: event.filename,
+      line: event.lineno,
+      column: event.colno,
+      error: event.error,
+    })
+  })
+  window.addEventListener('unhandledrejection', (event) => {
+    logDiagnosticError('未处理异常', event.reason)
+  })
+}

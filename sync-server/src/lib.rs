@@ -157,6 +157,56 @@ impl ServerStore {
         Ok((out, next, has_more))
     }
 
+    pub fn snapshot(&self, vault_id: &str) -> Result<(Vec<Value>, Vec<Value>, i64), String> {
+        let conn = self.db.lock().map_err(|error| error.to_string())?;
+        let mut statement = conn
+            .prepare("SELECT seq, data FROM ops WHERE vault_id = ?1 ORDER BY seq")
+            .map_err(|error| error.to_string())?;
+        let rows = statement
+            .query_map([vault_id], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|error| error.to_string())?;
+        let mut files = std::collections::HashMap::<String, Value>::new();
+        let mut annotations = std::collections::HashMap::<String, Value>::new();
+        let mut cursor = 0i64;
+        for row in rows {
+            let (seq, data) = row.map_err(|error| error.to_string())?;
+            cursor = cursor.max(seq);
+            let op: Value = serde_json::from_str(&data).map_err(|error| error.to_string())?;
+            let entity = op.get("entity").and_then(Value::as_str).unwrap_or("");
+            let pk = op.get("pk").and_then(Value::as_str).unwrap_or("");
+            if pk.is_empty() {
+                continue;
+            }
+            let target = if entity == "file" {
+                &mut files
+            } else if entity == "table:annotations" {
+                &mut annotations
+            } else {
+                continue;
+            };
+            let should_replace = target
+                .get(pk)
+                .and_then(|previous| previous.get("hlc").and_then(Value::as_str))
+                .map(|previous| {
+                    op.get("hlc")
+                        .and_then(Value::as_str)
+                        .map(|next| next >= previous)
+                        .unwrap_or(false)
+                })
+                .unwrap_or(true);
+            if should_replace {
+                target.insert(pk.to_string(), op);
+            }
+        }
+        Ok((
+            files.into_values().collect(),
+            annotations.into_values().collect(),
+            cursor,
+        ))
+    }
+
     pub fn put_blob(&self, vault_id: &str, hash: &str, bytes: &[u8]) -> Result<(), String> {
         if !valid_hash(hash) {
             return Err("bad blob hash".to_string());
@@ -283,6 +333,23 @@ async fn pull_ops(
     ))
 }
 
+async fn snapshot(
+    State(state): State<AppState>,
+    AxumPath(vault): AxumPath<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    authorize(&state, &headers, &vault)?;
+    let (files, annotations, cursor) = state
+        .store
+        .snapshot(&vault)
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    Ok(Json(json!({
+        "files": files,
+        "annotations": annotations,
+        "cursor": cursor,
+    })))
+}
+
 async fn put_blob(
     State(state): State<AppState>,
     AxumPath((vault, hash)): AxumPath<(String, String)>,
@@ -347,6 +414,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/v1/health", get(health))
         .route("/v1/vaults/{vault}/ops", post(push_ops).get(pull_ops))
+        .route("/v1/vaults/{vault}/snapshot", get(snapshot))
         .route(
             "/v1/vaults/{vault}/blobs/{hash}",
             put(put_blob).get(get_blob),
@@ -420,6 +488,21 @@ mod tests {
         assert_eq!(store.get_blob(&vault, &hash).unwrap().unwrap(), bytes);
         assert!(store.put_blob(&vault, &hash, b"tampered").is_err());
         assert!(store.get_blob(&vault, &"0".repeat(64)).unwrap().is_none());
+    }
+
+    #[test]
+    fn snapshot_returns_only_the_latest_row_versions() {
+        let store = store("snapshot");
+        let (vault, _) = store.create_vault("test").unwrap();
+        let file_v1 = json!({ "op_id": "f1", "entity": "file", "pk": "note.md", "kind": "upsert", "hlc": "1", "payload": { "hash": "a" } });
+        let file_v2 = json!({ "op_id": "f2", "entity": "file", "pk": "note.md", "kind": "upsert", "hlc": "2", "payload": { "hash": "b" } });
+        let annotation = json!({ "op_id": "a1", "entity": "table:annotations", "pk": "a", "kind": "upsert", "hlc": "2", "payload": {} });
+        store.push(&vault, &[file_v1, file_v2, annotation]).unwrap();
+        let (files, annotations, cursor) = store.snapshot(&vault).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0]["payload"]["hash"], "b");
+        assert_eq!(annotations.len(), 1);
+        assert_eq!(cursor, 3);
     }
 
     #[test]
