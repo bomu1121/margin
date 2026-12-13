@@ -207,6 +207,25 @@ const html = `<!doctype html>
     .bar-fill.accent { background: var(--accent); }
     .bar-fill.good { background: var(--good); }
     .bar-value { color: var(--ink-2); text-align: right; font-family: "Cascadia Code", monospace; }
+    .impact-intro { margin: 42px 0 14px; }
+    .impact-intro h3 { margin: 0 0 7px; font: 600 25px/1.15 "Iowan Old Style", "Noto Serif SC", serif; }
+    .impact-intro p { max-width: 760px; margin: 0; color: var(--ink-2); font-size: 14px; }
+    .impact-list { display: grid; gap: 14px; }
+    .impact-card { min-width: 0; padding: 22px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: 0 8px 28px rgba(47,39,24,.04); }
+    .impact-head { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 14px; align-items: start; }
+    .impact-index { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font: 700 11px/1 "Cascadia Code", monospace; }
+    .impact-head h3 { margin: 1px 0 5px; font-size: 17px; }
+    .impact-purpose { margin: 0; color: var(--ink-2); font-size: 13px; }
+    .impact-diff { display: grid; grid-template-columns: minmax(0, 1fr) 30px minmax(0, 1fr); gap: 10px; margin-top: 18px; }
+    .impact-side { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 11px; }
+    .impact-side.is-before { border-color: color-mix(in srgb, var(--warn) 35%, var(--line)); background: #fbf3e8; }
+    .impact-side.is-after { border-color: color-mix(in srgb, var(--good) 35%, var(--line)); background: var(--good-soft); }
+    .impact-side small { display: block; margin-bottom: 7px; color: var(--ink-3); font: 700 10px/1.2 "Cascadia Code", monospace; letter-spacing: .08em; text-transform: uppercase; }
+    .impact-side p { margin: 0; color: var(--ink-2); font-size: 13px; line-height: 1.65; }
+    .impact-arrow { align-self: center; color: var(--ink-3); text-align: center; font: 300 24px/1 "Cascadia Code", monospace; }
+    .impact-result { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; margin-top: 13px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12px; }
+    .impact-result b { color: var(--accent); }
+    .impact-result span { color: var(--ink-2); }
     .flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 28px; }
     .flow-step { position: relative; min-height: 190px; padding: 18px; border-top: 3px solid var(--accent); background: rgba(255,255,255,.58); }
     .flow-step b { display: block; margin-bottom: 26px; font: 600 25px/1 "Iowan Old Style", serif; }
@@ -267,6 +286,9 @@ const html = `<!doctype html>
     }
     @media (max-width: 900px) {
       .hero-stamp { display: none; }
+      .impact-diff { grid-template-columns: 1fr; }
+      .impact-arrow { transform: rotate(90deg); }
+      .impact-result { grid-template-columns: 1fr; gap: 4px; }
     }
     @media (max-width: 680px) {
       .metric-grid, .before-after, .limits, .step-grid { grid-template-columns: 1fr; }
@@ -348,6 +370,33 @@ const html = `<!doctype html>
             <div class="bar-row"><code>结构化实测</code><div class="bar-track"><div class="bar-fill good" style="width:100%"></div></div><span class="bar-value">JSON</span></div>
           </div>
         </article>
+      </div>
+      <div class="impact-intro">
+        <h3>具体改了哪些东西</h3>
+        <p>每一组都回答三个问题：以前会发生什么，现在由什么接管，以及这项变化产生了什么可观察结果。</p>
+      </div>
+      <div class="impact-list">
+        ${reportData.impactChanges.map((item, index) => `<article class="impact-card">
+            <div class="impact-head">
+              <span class="impact-index">${String(index + 1).padStart(2, "0")}</span>
+              <div>
+                <h3>${escape(item.title)}</h3>
+                <p class="impact-purpose"><strong>为什么改：</strong>${escape(item.purpose)}</p>
+              </div>
+            </div>
+            <div class="impact-diff">
+              <div class="impact-side is-before">
+                <small>修改前</small>
+                <p>${escape(item.before)}</p>
+              </div>
+              <div class="impact-arrow" aria-hidden="true">→</div>
+              <div class="impact-side is-after">
+                <small>修改后</small>
+                <p>${escape(item.after)}</p>
+              </div>
+            </div>
+            <div class="impact-result"><b>可观察结果</b><span>${escape(item.evidence)}</span></div>
+          </article>`).join("")}
       </div>
     </section>
 

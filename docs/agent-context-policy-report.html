@@ -74,6 +74,25 @@
     .bar-fill.accent { background: var(--accent); }
     .bar-fill.good { background: var(--good); }
     .bar-value { color: var(--ink-2); text-align: right; font-family: "Cascadia Code", monospace; }
+    .impact-intro { margin: 42px 0 14px; }
+    .impact-intro h3 { margin: 0 0 7px; font: 600 25px/1.15 "Iowan Old Style", "Noto Serif SC", serif; }
+    .impact-intro p { max-width: 760px; margin: 0; color: var(--ink-2); font-size: 14px; }
+    .impact-list { display: grid; gap: 14px; }
+    .impact-card { min-width: 0; padding: 22px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: 0 8px 28px rgba(47,39,24,.04); }
+    .impact-head { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 14px; align-items: start; }
+    .impact-index { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font: 700 11px/1 "Cascadia Code", monospace; }
+    .impact-head h3 { margin: 1px 0 5px; font-size: 17px; }
+    .impact-purpose { margin: 0; color: var(--ink-2); font-size: 13px; }
+    .impact-diff { display: grid; grid-template-columns: minmax(0, 1fr) 30px minmax(0, 1fr); gap: 10px; margin-top: 18px; }
+    .impact-side { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 11px; }
+    .impact-side.is-before { border-color: color-mix(in srgb, var(--warn) 35%, var(--line)); background: #fbf3e8; }
+    .impact-side.is-after { border-color: color-mix(in srgb, var(--good) 35%, var(--line)); background: var(--good-soft); }
+    .impact-side small { display: block; margin-bottom: 7px; color: var(--ink-3); font: 700 10px/1.2 "Cascadia Code", monospace; letter-spacing: .08em; text-transform: uppercase; }
+    .impact-side p { margin: 0; color: var(--ink-2); font-size: 13px; line-height: 1.65; }
+    .impact-arrow { align-self: center; color: var(--ink-3); text-align: center; font: 300 24px/1 "Cascadia Code", monospace; }
+    .impact-result { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; margin-top: 13px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12px; }
+    .impact-result b { color: var(--accent); }
+    .impact-result span { color: var(--ink-2); }
     .flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 28px; }
     .flow-step { position: relative; min-height: 190px; padding: 18px; border-top: 3px solid var(--accent); background: rgba(255,255,255,.58); }
     .flow-step b { display: block; margin-bottom: 26px; font: 600 25px/1 "Iowan Old Style", serif; }
@@ -134,6 +153,9 @@
     }
     @media (max-width: 900px) {
       .hero-stamp { display: none; }
+      .impact-diff { grid-template-columns: 1fr; }
+      .impact-arrow { transform: rotate(90deg); }
+      .impact-result { grid-template-columns: 1fr; gap: 4px; }
     }
     @media (max-width: 680px) {
       .metric-grid, .before-after, .limits, .step-grid { grid-template-columns: 1fr; }
@@ -220,6 +242,133 @@
             <div class="bar-row"><code>结构化实测</code><div class="bar-track"><div class="bar-fill good" style="width:100%"></div></div><span class="bar-value">JSON</span></div>
           </div>
         </article>
+      </div>
+      <div class="impact-intro">
+        <h3>具体改了哪些东西</h3>
+        <p>每一组都回答三个问题：以前会发生什么，现在由什么接管，以及这项变化产生了什么可观察结果。</p>
+      </div>
+      <div class="impact-list">
+        <article class="impact-card">
+            <div class="impact-head">
+              <span class="impact-index">01</span>
+              <div>
+                <h3>根级指令从“操作手册”缩成任务契约</h3>
+                <p class="impact-purpose"><strong>为什么改：</strong>让默认提示词只承担跨任务稳定的目标、范围与报告责任，把项目操作细节交给可直接运行的脚本和文档。</p>
+              </div>
+            </div>
+            <div class="impact-diff">
+              <div class="impact-side is-before">
+                <small>修改前</small>
+                <p>AGENTS.md 为 2,219 B、9 条规则。基线命令、静默开发、提交规范、性能检查、Codex 外壳取证和笔记归档要求都写在默认指令里。</p>
+              </div>
+              <div class="impact-arrow" aria-hidden="true">→</div>
+              <div class="impact-side is-after">
+                <small>修改后</small>
+                <p>AGENTS.md 为 301 B、4 条规则：完成任务、保持范围、运行并报告检查、未经授权不提交或改动无关内容。具体操作改为按需打开对应文档或执行命令。</p>
+              </div>
+            </div>
+            <div class="impact-result"><b>可观察结果</b><span>策略审计 4/4 通过，AGENTS 占 2 KiB 预算的 15%；盲测没有观察到完整包带来 2 分增益。</span></div>
+          </article><article class="impact-card">
+            <div class="impact-head">
+              <span class="impact-index">02</span>
+              <div>
+                <h3>会话启动不再自动灌入交接全文</h3>
+                <p class="impact-purpose"><strong>为什么改：</strong>减少每次会话都携带过期状态的机会，让基线输出优先呈现当前分支、工作区、最近实验和仍然有效的限制。</p>
+              </div>
+            </div>
+            <div class="impact-diff">
+              <div class="impact-side is-before">
+                <small>修改前</small>
+                <p>agent:baseline 直接拼接 docs/HANDOFF.md，SESSION_START.md 还是支持指令；启动流程容易把交接快照当成每次必读内容。</p>
+              </div>
+              <div class="impact-arrow" aria-hidden="true">→</div>
+              <div class="impact-side is-after">
+                <small>修改后</small>
+                <p>activeStateFiles 清空，supportingFiles 只保留 CONTRIBUTING.md；基线保留实时状态与活动限制，交接卡和启动手册仅在相关时手动打开。</p>
+              </div>
+            </div>
+            <div class="impact-result"><b>可观察结果</b><span>基线输出不再包含整张交接卡；需要历史或运行细节时可以定点读取，文档本身仍然保留在仓库。</span></div>
+          </article><article class="impact-card">
+            <div class="impact-head">
+              <span class="impact-index">03</span>
+              <div>
+                <h3>文字规则变成会失败的检查</h3>
+                <p class="impact-purpose"><strong>为什么改：</strong>让“有没有遵守”从人工记忆转成提交前和 CI 中可见的失败信号，避免文档写了但没人执行。</p>
+              </div>
+            </div>
+            <div class="impact-diff">
+              <div class="impact-side is-before">
+                <small>修改前</small>
+                <p>规则主要靠文档描述和人工检查。新增未登记指令、超出预算、命令写错或提交格式不符时，都要靠人发现。</p>
+              </div>
+              <div class="impact-arrow" aria-hidden="true">→</div>
+              <div class="impact-side is-after">
+                <small>修改后</small>
+                <p>根规则登记在 policy.json，由 agent:audit、Node 负例、commit-msg、pre-push 和 GitHub Actions 执行。未登记规则、超预算、失效命令和旧输出复用都有回归测试。</p>
+              </div>
+            </div>
+            <div class="impact-result"><b>可观察结果</b><span>最终 Node 回归 15/15、根规则 4/4，最终提交的 Agent policy CI 运行成功。</span></div>
+          </article><article class="impact-card">
+            <div class="impact-head">
+              <span class="impact-index">04</span>
+              <div>
+                <h3>当前限制和历史日志分开保存</h3>
+                <p class="impact-purpose"><strong>为什么改：</strong>保住取证材料，同时避免几十万字节的旧验收记录反复进入默认上下文。</p>
+              </div>
+            </div>
+            <div class="impact-diff">
+              <div class="impact-side is-before">
+                <small>修改前</small>
+                <p>旧 HANDOFF 约 466 KB，README 第 8 节中的历史限制约 274 KB，当前状态和旧记录混在同一活动层。</p>
+              </div>
+              <div class="impact-arrow" aria-hidden="true">→</div>
+              <div class="impact-side is-after">
+                <small>修改后</small>
+                <p>旧内容保留在 docs/archive/，活动 README 只维护当前仍有效的限制；实验数字进入 experiment-log.txt、measured.json 和实验状态 JSON，按编号或关键词检索。</p>
+              </div>
+            </div>
+            <div class="impact-result"><b>可观察结果</b><span>README 当前限制约 3.4 KB，占 16 KiB 预算的 21%；旧交接和旧限制没有丢失。</span></div>
+          </article><article class="impact-card">
+            <div class="impact-head">
+              <span class="impact-index">05</span>
+              <div>
+                <h3>盲测从“能写计划”变成“能复核和复算”</h3>
+                <p class="impact-purpose"><strong>为什么改：</strong>修正评分器证据不足和失败重试可能复用旧结果的问题，让 18 次实验的选择、重评和裁决都能沿同一执行重放。</p>
+              </div>
+            </div>
+            <div class="impact-diff">
+              <div class="impact-side is-before">
+                <small>修改前</small>
+                <p>judge 只看一行 diff，无法判断 Bilibili URL 与 HTTP guard 的真实顺序；重试前可能保留上一次 result.json；评分 CLI 也没有合并独立 operator-key.json。</p>
+              </div>
+              <div class="impact-arrow" aria-hidden="true">→</div>
+              <div class="impact-side is-after">
+                <small>修改后</small>
+                <p>所有条件收到完全相同的相关源码；agent 与 judge 每次重试先清旧输出；--rejudge 必须配合 --resume；评分 CLI 自动读取同目录条件映射。</p>
+              </div>
+            </div>
+            <div class="impact-result"><b>可观察结果</b><span>9 份 quick-link diff 的 SHA256 只有 1 个取值。18 次原 agent 执行保持不变，旧分数保留后重评，最终两个任务仍是 0 分增益。</span></div>
+          </article><article class="impact-card">
+            <div class="impact-head">
+              <span class="impact-index">06</span>
+              <div>
+                <h3>性能从一次性截图变成持续棘轮</h3>
+                <p class="impact-purpose"><strong>为什么改：</strong>让后续 Vibecoding 的增长自动暴露，区分构建体积和 WebView 运行时，避免一次变慢后没有对照。</p>
+              </div>
+            </div>
+            <div class="impact-diff">
+              <div class="impact-side is-before">
+                <small>修改前</small>
+                <p>主要依赖当次构建日志、截图和人工比较；dev 与安装版、不同路由和未 GC 的堆数据容易混在一起。</p>
+              </div>
+              <div class="impact-arrow" aria-hidden="true">→</div>
+              <div class="impact-side is-after">
+                <small>修改后</small>
+                <p>构建产物按 raw 与 gzip 设 2% 预算；dev 与安装版分别在 /settings/about 重载 5 次，GC 后比较导航、DOM、资源与堆，运行时容忍 15%。</p>
+              </div>
+            </div>
+            <div class="impact-result"><b>可观察结果</b><span>dev 当前 174/182 ms、安装版 49/53 ms，节点、资源和传输字节全部通过预算；静态 JS/CSS 预算也通过。</span></div>
+          </article>
       </div>
     </section>
 
@@ -336,7 +485,7 @@
       <div class="section-kicker">06 / 提交与验证</div>
       <h2>每层独立，验证可复跑</h2>
       <div class="commit-list">
-        <div class="commit"><code>be55f19</code><span>(HEAD -&gt; feat/native-production-facts-ui, origin/feat/native-production-facts-ui) docs(context): 记录完整盲测结果与消融裁决</span></div><div class="commit"><code>846545c</code><span>test(agent): 完成盲法复评与活动契约收缩</span></div><div class="commit"><code>9f5745b</code><span>docs(context): 记录实测、安装验收与总览</span></div><div class="commit"><code>6f9e475</code><span>fix(report): 区分开发与安装版运行基线</span></div><div class="commit"><code>f1a0b6a</code><span>chore(agent): 完成续跑盲测与性能棘轮</span></div><div class="commit"><code>d7e4ef6</code><span>fix(plugin): 市场列表显示插件图标</span></div><div class="commit"><code>c94696c</code><span>fix(chat): 默认按当前笔记范围提问</span></div><div class="commit"><code>1ef942f</code><span>fix(build): 恢复 release 加密汇编构建</span></div>
+        <div class="commit"><code>6cb6e20</code><span>(HEAD -&gt; feat/native-production-facts-ui, origin/feat/native-production-facts-ui) docs(context): 完成交付状态与最终报告同步</span></div><div class="commit"><code>be55f19</code><span>docs(context): 记录完整盲测结果与消融裁决</span></div><div class="commit"><code>846545c</code><span>test(agent): 完成盲法复评与活动契约收缩</span></div><div class="commit"><code>9f5745b</code><span>docs(context): 记录实测、安装验收与总览</span></div><div class="commit"><code>6f9e475</code><span>fix(report): 区分开发与安装版运行基线</span></div><div class="commit"><code>f1a0b6a</code><span>chore(agent): 完成续跑盲测与性能棘轮</span></div><div class="commit"><code>d7e4ef6</code><span>fix(plugin): 市场列表显示插件图标</span></div><div class="commit"><code>c94696c</code><span>fix(chat): 默认按当前笔记范围提问</span></div>
       </div>
       <div class="limits">
         <div class="limit"><b>Agent policy</b><p><code>npm run verify:agent</code> 覆盖规则、预算、负例、提交格式和消融协议。</p></div>
