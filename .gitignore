@@ -76,5 +76,11 @@ wg*.conf
 .codex-anchor.patch
 template_ref.txt
 
+# One-off remote maintenance scripts (host-specific credentials)
+/tools/remote-*.ps1
+
+# Scratch test marker
+/test-apply.txt
+
 # Local agent-policy experiment plans and score files
 .agent-eval/
