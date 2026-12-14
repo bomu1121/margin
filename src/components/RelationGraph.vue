@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 
 import { kindLabel, localGraph, noteShort, tagValue, type GraphNode } from '../lib/graph'
 import { layoutLocalGraph, type LocalGraphLayout } from '../lib/graphLayout'
+import { useModalDialog } from '../lib/modalDialog'
 import type { NoteMeta } from '../types'
 
 const props = defineProps<{
@@ -15,8 +16,14 @@ const router = useRouter()
 
 const cardRef = ref<HTMLElement | null>(null)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
-const overlayCardRef = ref<HTMLElement | null>(null)
 const overlayCanvasRef = ref<HTMLCanvasElement | null>(null)
+const expanded = ref(false)
+
+const { dialogRef: overlayDialogRef, onDialogKeydown } = useModalDialog({
+  open: () => expanded.value,
+  close: closeOverlay,
+  initialFocus: () => overlayDialogRef.value?.querySelector<HTMLElement>('.graph-close') ?? null,
+})
 
 const graph = computed(() => localGraph(props.notes, props.noteId))
 const currentTitle = computed(
@@ -26,7 +33,6 @@ const currentTitle = computed(
     '',
 )
 const layout = ref<LocalGraphLayout | null>(null)
-const expanded = ref(false)
 const hoverId = ref<string | null>(null)
 const tooltip = ref<{
   title: string
@@ -826,10 +832,10 @@ function openOverlay(): void {
   hoverId.value = null
   tooltip.value = null
   void nextTick(() => {
-    if (!overlayCardRef.value) return
+    if (!overlayDialogRef.value) return
     overlayObserver?.disconnect()
     overlayObserver = new ResizeObserver(() => drawAll(1, 0))
-    overlayObserver.observe(overlayCardRef.value)
+    overlayObserver.observe(overlayDialogRef.value)
     drawAll(1, 0)
   })
 }
@@ -968,7 +974,15 @@ onBeforeUnmount(() => {
 
   <Teleport to="body">
     <div v-if="expanded" class="graph-overlay" @click.self="closeOverlay">
-      <div ref="overlayCardRef" class="graph-modal">
+      <div
+        ref="overlayDialogRef"
+        class="graph-modal"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="`${currentTitle} 的关系图`"
+        tabindex="-1"
+        @keydown="onDialogKeydown"
+      >
         <header class="graph-modal-head">
           <div>
             <span class="graph-eyebrow">关系图</span>

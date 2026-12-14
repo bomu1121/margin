@@ -2175,6 +2175,12 @@ async fn production_subscription_save(
     let root = vault_root(&state)?;
     let service = state.production.clone();
     drop(state);
+    let mut input = input;
+    if let Some(raw) = input.target_folder.as_deref() {
+        let folder = production::normalize_target_folder(raw)?;
+        production::ensure_target_folder(&root, &folder)?;
+        input.target_folder = Some(folder);
+    }
     if input.id.trim().is_empty() {
         return production::subscriptions::create(&service, &root, input).await;
     }
@@ -2185,7 +2191,6 @@ async fn production_subscription_save(
     if !existing.vault_path.is_empty() && existing.vault_path != root.to_string_lossy() {
         return Err("这个订阅属于另一个笔记库".into());
     }
-    let mut input = input;
     if input.mid <= 0 {
         input.mid = existing.mid;
     }
@@ -3091,6 +3096,7 @@ pub fn run() {
             ));
             let deploy = Arc::new(deploy::DeployService::new(
                 data_dir.join("deploy"),
+                data_dir.join("packrunner"),
                 Some(app.handle().clone()),
             ));
             let chat = Arc::new(

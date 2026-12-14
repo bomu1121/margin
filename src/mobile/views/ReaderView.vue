@@ -23,6 +23,7 @@ import {
 
 import { parseNote, type ParsedNote } from '../../lib/markdown'
 import { buildHtmlNoteDoc } from '../../lib/htmlNote'
+import { useModalDialog } from '../../lib/modalDialog'
 import type { AnnotationSegment } from '../../types'
 import MobileNoteBlock from '../components/MobileNoteBlock.vue'
 import {
@@ -103,6 +104,16 @@ function closeSheets(): void {
   sheetMode.value = ''
   saveMessage.value = ''
 }
+
+const { dialogRef: sheetRef, onDialogKeydown: onSheetKeydown } = useModalDialog({
+  open: () => Boolean(sheetMode.value),
+  close: closeSheets,
+  canClose: () => !saving.value,
+  initialFocus: () =>
+    sheetMode.value === 'annotation'
+      ? sheetRef.value?.querySelector<HTMLTextAreaElement>('textarea') ?? null
+      : sheetRef.value?.querySelector<HTMLButtonElement>('.mobile-sheet-handle') ?? null,
+})
 
 function openAnnotation(annotation: MobileAnnotation): void {
   draftMode.value = 'edit'
@@ -609,14 +620,23 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-if="sheetMode" class="mobile-sheet-layer" @click.self="closeSheets">
-      <section class="mobile-sheet" :class="`is-${sheetMode}`">
+      <section
+        ref="sheetRef"
+        class="mobile-sheet"
+        :class="`is-${sheetMode}`"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="readerSheetTitle"
+        tabindex="-1"
+        @keydown="onSheetKeydown"
+      >
         <button type="button" class="mobile-sheet-handle" aria-label="关闭" @click="closeSheets" />
 
         <template v-if="sheetMode === 'annotations'">
           <header class="mobile-sheet-head">
             <div>
               <span class="mobile-kicker">MARGIN NOTES</span>
-              <h2>标注</h2>
+              <h2 id="readerSheetTitle">标注</h2>
             </div>
             <span>{{ annotations.length }} 条</span>
           </header>
@@ -651,7 +671,7 @@ onBeforeUnmount(() => {
           <header class="mobile-sheet-head">
             <div>
               <span class="mobile-kicker">{{ draftMode === 'create' ? 'NEW MARK' : 'EDIT MARK' }}</span>
-              <h2>{{ draftMode === 'create' ? '标记原文' : '编辑标注' }}</h2>
+              <h2 id="readerSheetTitle">{{ draftMode === 'create' ? '标记原文' : '编辑标注' }}</h2>
             </div>
             <button type="button" class="sheet-text-button" @click="closeSheets">关闭</button>
           </header>
@@ -705,7 +725,7 @@ onBeforeUnmount(() => {
           <header class="mobile-sheet-head">
             <div>
               <span class="mobile-kicker">CONTENTS</span>
-              <h2>目录</h2>
+              <h2 id="readerSheetTitle">目录</h2>
             </div>
             <span>{{ tocItems.length }} 节</span>
           </header>

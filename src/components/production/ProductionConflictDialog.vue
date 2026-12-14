@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { AlertTriangle, Copy, FileWarning, ShieldCheck, X } from 'lucide-vue-next'
 
+import { useModalDialog } from '../../lib/modalDialog'
 import type { ProductionConflict } from '../../types'
 
-defineProps<{
+const props = defineProps<{
   open: boolean
   conflicts: ProductionConflict[]
 }>()
@@ -15,11 +16,25 @@ const emit = defineEmits<{
 const heading = '这篇笔记在生成后被改过'
 const eyebrow = '制作 / 手改冲突'
 const overwriteLabel = '覆盖并备份'
+
+const { dialogRef, onDialogKeydown } = useModalDialog({
+  open: () => props.open,
+  close: () => emit('choose', 'cancel'),
+  initialFocus: () => dialogRef.value?.querySelector<HTMLElement>('.prod-wizard-foot .prod-btn') ?? null,
+})
 </script>
 
 <template>
-  <div v-if="open" class="prod-overlay prod-conflict-overlay" role="dialog" aria-modal="true" aria-labelledby="prodConflictTitle">
-    <div class="prod-dialog prod-conflict-dialog">
+  <div v-if="open" class="prod-overlay prod-conflict-overlay">
+    <div
+      ref="dialogRef"
+      class="prod-dialog prod-conflict-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="prodConflictTitle"
+      tabindex="-1"
+      @keydown="onDialogKeydown"
+    >
       <header class="prod-dialog-head">
         <div>
           <div class="prod-eyebrow">{{ eyebrow }}</div>

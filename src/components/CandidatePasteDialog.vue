@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 import { LoaderCircle } from 'lucide-vue-next'
 
 import * as api from '../lib/api'
+import { useModalDialog } from '../lib/modalDialog'
 import type { HistoryCandidate } from '../types'
 
 const props = defineProps<{ candidate: HistoryCandidate | null }>()
@@ -21,6 +22,13 @@ function close(): void {
   if (saving.value) return
   emit('close')
 }
+
+const { dialogRef, onDialogKeydown } = useModalDialog({
+  open: () => Boolean(props.candidate),
+  close,
+  canClose: () => !saving.value,
+  initialFocus: () => dialogRef.value?.querySelector<HTMLTextAreaElement>('textarea') ?? null,
+})
 
 function openSource(): void {
   if (props.candidate?.url) void api.openExternalUrl(props.candidate.url)
@@ -49,7 +57,15 @@ async function save(): Promise<void> {
 
 <template>
   <div v-if="candidate" class="prod-overlay" @click.self="close">
-    <div class="prod-dialog source-dialog fact-paste-dialog" role="dialog" aria-modal="true" aria-labelledby="candidatePasteTitle">
+    <div
+      ref="dialogRef"
+      class="prod-dialog source-dialog fact-paste-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="candidatePasteTitle"
+      tabindex="-1"
+      @keydown="onDialogKeydown"
+    >
       <div class="prod-dialog-head">
         <div>
           <h2 id="candidatePasteTitle">补录候选原文</h2>

@@ -28,6 +28,7 @@ import { mapLinks, openMapPoint, setMapLinks } from '../stores/mapLinks'
 import { planAnchorRelocations } from '../lib/annotationAnchor'
 import type { Annotation, AnnotationSegment, ChatCitation, Fact, NoteCitation, NoteDetail, ProductionConflict, ProductionDuplicateNote, ProductionJob, ProductionStartRequest, ProductionVersion } from '../types'
 import { factHasEvidence, factRailState, factSourceSummary, factStatusClass, factStatusKey } from '../lib/facts'
+import { confirmAction } from '../stores/confirm'
 import { library, refreshNotes } from '../stores/library'
 import { cancelProduction, loadProduction, production, productionUi, startProduction } from '../stores/production'
 
@@ -128,16 +129,10 @@ function storedRailNumber(): number {
 }
 const railPreferredWidth = ref(storedRailNumber())
 const railWidth = computed(() => Math.min(railPreferredWidth.value, railMaxWidth()))
-// The rail's open/closed state is an explicit reader preference. Mount closed
-// and apply the stored preference once, after the first note has loaded, so a
-// cold start never flashes an empty rail. After that, note switches leave the
-// state alone; only explicit actions change it. A first launch defaults to
-// open on a wide canvas; overlay windows always start closed.
-const storedRailCollapsed = window.localStorage.getItem('yebian.rail.collapsed.v2')
-const railDefaultOpen = storedRailCollapsed === '0'
-  || (storedRailCollapsed === null && window.innerWidth > 1080)
-const railInitialized = ref(false)
+// The rail always starts closed. Readers open it explicitly, and opening
+// another note closes it again so the reading column remains the default focus.
 const railCollapsed = ref(true)
+let railNoteId = ''
 // Codex switches its trailing panel to an overlay before the reading column
 // drops below 352px. The file tree stays put; the panel floats above the page.
 const isRailOverlay = computed(() => viewportWidth.value <= 1080)
@@ -754,7 +749,13 @@ function openNoteJob(): void {
 async function stopNoteJob(): Promise<void> {
   const job = noteActiveJob.value
   if (!job || noteJobBusy.value) return
-  if (!window.confirm(`停止「${job.title}」？尚未发布的步骤不会写回笔记。`)) return
+  const ok = await confirmAction({
+    title: `停止「${job.title}」？`,
+    detail: '尚未发布的步骤不会写回笔记。',
+    confirmLabel: '停止任务',
+    tone: 'danger',
+  })
+  if (!ok) return
   noteJobBusy.value = true
   quickResetError.value = ''
   try {
@@ -1706,7 +1707,6 @@ function locateFact(fact: Fact): void {
 
 function persistRail(): void {
   window.localStorage.setItem('yebian.rail.width.v4', String(railPreferredWidth.value))
-  window.localStorage.setItem('yebian.rail.collapsed.v2', railCollapsed.value ? '1' : '0')
 }
 
 function applyRailWidth(value: number): void {
@@ -1714,13 +1714,11 @@ function applyRailWidth(value: number): void {
 }
 
 function toggleRail(): void {
-  railInitialized.value = true
   railCollapsed.value = !railCollapsed.value
   persistRail()
 }
 
 function selectRailTab(tab: RailTab): void {
-  railInitialized.value = true
   railCollapsed.value = false
   persistRail()
   railTab.value = tab
@@ -1850,10 +1848,6 @@ async function load(id: string): Promise<void> {
       // A pristine note should not open onto an empty annotation tray.
       railTab.value = tocItems.value.length ? 'toc' : 'info'
     }
-    if (!railInitialized.value) {
-      railInitialized.value = true
-      if (railDefaultOpen && window.innerWidth > 1080) railCollapsed.value = false
-    }
     await nextTick()
     docScroll.value?.scrollTo({ top: 0 })
     const cite = typeof route.query.cite === 'string' ? route.query.cite : ''
@@ -1956,7 +1950,12 @@ async function restorePreviewVersion(): Promise<void> {
   const id = note.value?.id
   const targetId = productionNoteId.value
   if (!version || !id || !targetId) return
-  if (!window.confirm(`恢复「${version.label}」？当前正文会先备份为手改备份，标注可能失效。`)) return
+  const ok = await confirmAction({
+    title: `恢复「${version.label}」？`,
+    detail: '当前正文会先备份为手改备份，标注可能失效。',
+    confirmLabel: '恢复版本',
+  })
+  if (!ok) return
   versionsError.value = ''
   try {
     await api.productionRestoreVersion(targetId, version.id)
@@ -1991,7 +1990,13 @@ async function consolidateDuplicateNotes(): Promise<void> {
   const id = note.value?.id
   const targetId = productionNoteId.value
   if (!id || !targetId || !duplicateNotes.value.length || consolidatingVersions.value) return
-  if (!window.confirm(`把 ${duplicateNotes.value.length} 篇同源旧稿收敛到当前笔记？旧稿会先存成版本，再移入回收站。`)) return
+  const ok = await confirmAction({
+    title: `收敛 ${duplicateNotes.value.length} 篇同源旧稿？`,
+    detail: '旧稿会先存成版本，再移入回收站。',
+    confirmLabel: '收敛旧稿',
+    tone: 'danger',
+  })
+  if (!ok) return
   consolidatingVersions.value = true
   consolidateMessage.value = ''
   consolidateError.value = ''
@@ -2069,7 +2074,10 @@ watch(
   (id) => {
     resetQuickReset()
     if (id) {
-      void load(String(id))
+      const nextId = String(id)
+      if (nextId !== railNoteId) railCollapsed.value = true
+      railNoteId = nextId
+      void load(nextId)
     }
   },
   { immediate: true },
@@ -2737,7 +2745,6 @@ function locateBlock(blockId: string): void {
 }
 
 function revealRailForAnnotation(): void {
-  railInitialized.value = true
   if (!railCollapsed.value) return
   railCollapsed.value = false
   persistRail()

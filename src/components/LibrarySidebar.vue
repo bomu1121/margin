@@ -14,6 +14,7 @@ import {
   SORT_HINT, SORT_LABEL, SORT_MODES, ancestorPaths, buildTree, flattenTree, folderPaths,
   type SortMode, type TreeRow,
 } from '../lib/note-tree'
+import { useModalDialog } from '../lib/modalDialog'
 import { library, refreshNotes } from '../stores/library'
 import type { NoteMeta } from '../types'
 
@@ -121,6 +122,22 @@ const dropTarget = ref<string | null>(null)
 const pendingDelete = ref<Target[] | null>(null)
 const moving = ref<Target[] | null>(null)
 const toast = ref<{ text: string; undo?: () => void } | null>(null)
+
+const { dialogRef: deleteDialogRef, onDialogKeydown: onDeleteDialogKeydown } = useModalDialog({
+  open: () => Boolean(pendingDelete.value?.length),
+  close: () => {
+    pendingDelete.value = null
+  },
+  initialFocus: () => deleteDialogRef.value?.querySelector<HTMLElement>('.confirm-actions .cancel') ?? null,
+})
+
+const { dialogRef: moveDialogRef, onDialogKeydown: onMoveDialogKeydown } = useModalDialog({
+  open: () => Boolean(moving.value?.length),
+  close: () => {
+    moving.value = null
+  },
+  initialFocus: () => moveDialogRef.value?.querySelector<HTMLElement>('.move-list button') ?? null,
+})
 let toastTimer: number | undefined
 let menuOpen = false
 let menuReturnKey = ''
@@ -2061,18 +2078,6 @@ watch(query, (value) => {
   }, 140)
 })
 
-watch(pendingDelete, async (value) => {
-  if (!value) return
-  await nextTick()
-  document.querySelector<HTMLButtonElement>('.confirm .cancel')?.focus()
-})
-
-watch(moving, async (value) => {
-  if (!value) return
-  await nextTick()
-  document.querySelector<HTMLButtonElement>('.move-list button')?.focus()
-})
-
 function revealActiveNote(): void {
   // Hidden on plugin routes; scrolling a display:none tree writes 0 and would
   // lose the reading position. Reveal again on the next real note navigation.
@@ -2811,7 +2816,15 @@ watch(
     </Teleport>
 
     <div v-if="pendingDelete?.length" class="confirm-backdrop" @click.self="pendingDelete = null">
-      <div class="confirm" role="dialog" aria-modal="true" aria-labelledby="delete-title">
+      <div
+        ref="deleteDialogRef"
+        class="confirm"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delete-title"
+        tabindex="-1"
+        @keydown="onDeleteDialogKeydown"
+      >
         <div class="dialog-icon danger"><Trash2 :size="18" :stroke-width="1.7" /></div>
         <p id="delete-title" class="confirm-title">
           {{ pendingDelete.length === 1 ? `把「${pendingDelete[0].name}」移到回收站？` : `删除 ${pendingDelete.length} 个项目？` }}
@@ -2829,7 +2842,15 @@ watch(
     </div>
 
     <div v-if="moving?.length" class="confirm-backdrop" @click.self="moving = null">
-      <div class="confirm move-confirm" role="dialog" aria-modal="true" aria-labelledby="move-title">
+      <div
+        ref="moveDialogRef"
+        class="confirm move-confirm"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="move-title"
+        tabindex="-1"
+        @keydown="onMoveDialogKeydown"
+      >
         <div class="dialog-icon"><FolderInput :size="18" :stroke-width="1.7" /></div>
         <p id="move-title" class="confirm-title">
           {{ moving.length === 1 ? `把「${moving[0].name}」移动到…` : `移动 ${moving.length} 个项目到…` }}

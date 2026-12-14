@@ -7,6 +7,7 @@ import * as api from '../lib/api'
 import CandidatePasteDialog from '../components/CandidatePasteDialog.vue'
 import FactSplitDialog from '../components/FactSplitDialog.vue'
 import { factIsHistory, factStatusClass as displayFactClass, factStatusLabel as displayFactStatus, isCompositeFact } from '../lib/facts'
+import { confirmAction } from '../stores/confirm'
 import { library, loadLibrary } from '../stores/library'
 import type { Fact, FactCheck, FactCitation, FactRelation, FactSplit, HistoryCandidate } from '../types'
 
@@ -303,7 +304,11 @@ async function autoFindSources(): Promise<void> {
 async function setDomain(domain: 'history' | 'general'): Promise<void> {
   if (!fact.value || domainSaving.value || fact.value.domain === domain) return
   if (domain === 'general' && fact.value.citationCount > 0) {
-    const ok = window.confirm('这条事实已有史料引用。归到「其他事实」后，史料区会隐藏，但引用不会被删除。继续？')
+    const ok = await confirmAction({
+      title: '归到「其他事实」？',
+      detail: '这条事实已有史料引用。归到「其他事实」后，史料区会隐藏，但引用不会被删除。',
+      confirmLabel: '继续',
+    })
     if (!ok) return
   }
   domainSaving.value = true
@@ -320,7 +325,13 @@ async function setDomain(domain: 'history' | 'general'): Promise<void> {
 }
 
 async function removeCitation(citation: FactCitation): Promise<void> {
-  if (!window.confirm('移除这条史料引用？史料和原文不会删除，只解除它和这条事实的关联。')) return
+  const ok = await confirmAction({
+    title: '移除这条史料引用？',
+    detail: '史料和原文不会删除，只解除它和这条事实的关联。',
+    confirmLabel: '移除引用',
+    tone: 'danger',
+  })
+  if (!ok) return
   try {
     await api.productionCitationDelete(citation.id)
     await load()
@@ -370,7 +381,13 @@ async function onSplit(split: FactSplit): Promise<void> {
 
 async function undoSplit(): Promise<void> {
   if (!splitInfo.value || splitUndoing.value) return
-  if (!window.confirm('撤销这次拆分？本次新建的子事实和复制过去的笔记提及会删除；已有原子事实不会删除。')) return
+  const ok = await confirmAction({
+    title: '撤销这次拆分？',
+    detail: '本次新建的子事实和复制过去的笔记提及会删除；已有原子事实不会删除。',
+    confirmLabel: '撤销拆分',
+    tone: 'danger',
+  })
+  if (!ok) return
   splitUndoing.value = true
   splitError.value = ''
   try {

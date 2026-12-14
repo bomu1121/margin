@@ -4,13 +4,23 @@ import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { pluginConsent, resolveNoteConsent } from '../stores/pluginConsent'
 
 const denyButton = ref<HTMLButtonElement | null>(null)
+const dialogRef = ref<HTMLElement | null>(null)
+let returnFocus: HTMLElement | null = null
 
 watch(
   () => pluginConsent.current,
-  async (current) => {
-    if (!current) return
+  async (current, previous) => {
+    if (current) {
+      returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      await nextTick()
+      denyButton.value?.focus()
+      return
+    }
+    if (!previous) return
+    const target = returnFocus
+    returnFocus = null
     await nextTick()
-    denyButton.value?.focus()
+    if (target?.isConnected) target.focus()
   },
 )
 
@@ -21,8 +31,32 @@ function onKeydown(event: KeyboardEvent): void {
   resolveNoteConsent(false)
 }
 
+function onDialogKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Tab') return
+  const root = dialogRef.value
+  if (!root) return
+  const items = [
+    ...root.querySelectorAll<HTMLElement>('button:not([disabled]), [tabindex="0"]'),
+  ].filter((element) => element.getClientRects().length > 0)
+  const first = items[0]
+  const last = items[items.length - 1]
+  if (!first || !last) return
+  if (event.shiftKey && (document.activeElement === first || document.activeElement === root)) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && (document.activeElement === last || document.activeElement === root)) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
 window.addEventListener('keydown', onKeydown, true)
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown, true)
+  const target = returnFocus
+  returnFocus = null
+  if (target?.isConnected) target.focus()
+})
 </script>
 
 <template>
@@ -32,10 +66,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
     @click.self="resolveNoteConsent(false)"
   >
     <div
+      ref="dialogRef"
       class="confirm plugin-consent"
       role="dialog"
       aria-modal="true"
       aria-labelledby="plugin-consent-title"
+      tabindex="-1"
+      @keydown="onDialogKeydown"
     >
       <p id="plugin-consent-title" class="confirm-title">允许读取另一篇笔记？</p>
       <p>

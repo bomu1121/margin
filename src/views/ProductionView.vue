@@ -29,6 +29,8 @@ import ProductionTaskDialog from '../components/production/ProductionTaskDialog.
 import ProductionWizard from '../components/production/ProductionWizard.vue'
 import TemplateCard from '../components/production/TemplateCard.vue'
 import * as api from '../lib/api'
+import { useModalDialog } from '../lib/modalDialog'
+import { confirmAction } from '../stores/confirm'
 import { ENGINE_PRESETS, engineTemplates, legacyTemplates, pipelineFor, promptByName } from '../lib/productionEngine'
 import {
   buildQuickBiliRequest,
@@ -483,6 +485,18 @@ function openPrompt(prompt?: ProductionPrompt): void {
   if (prompt?.id) void loadPromptVersions(prompt.id)
 }
 
+function closePrompt(): void {
+  if (promptSaving.value) return
+  promptOpen.value = false
+}
+
+const { dialogRef: promptDialogRef, onDialogKeydown: onPromptDialogKeydown } = useModalDialog({
+  open: () => promptOpen.value,
+  close: closePrompt,
+  canClose: () => !promptSaving.value,
+  initialFocus: () => promptDialogRef.value?.querySelector<HTMLInputElement>('.prod-input') ?? null,
+})
+
 async function loadPromptVersions(promptId = promptDraft.id): Promise<void> {
   if (!promptId) return
   promptVersionLoading.value = true
@@ -587,7 +601,13 @@ async function savePrompt(): Promise<void> {
 
 async function removePrompt(prompt: ProductionPrompt): Promise<void> {
   if (prompt.builtin) return
-  if (!window.confirm(`删除配方「${prompt.name}」？`)) return
+  const ok = await confirmAction({
+    title: `删除配方「${prompt.name}」？`,
+    detail: '删除后不可恢复；同名的内置配方会重新生效。',
+    confirmLabel: '删除配方',
+    tone: 'danger',
+  })
+  if (!ok) return
   try {
     await api.productionDeletePrompt(prompt.id)
     await refreshPrompts()
@@ -1114,11 +1134,19 @@ onMounted(async () => {
     <ProductionTaskDialog :job-id="productionUi.taskId" @close="productionUi.taskId = ''" />
     <BiliLoginDialog :open="productionUi.loginOpen" @close="productionUi.loginOpen = false" @success="onLoginSuccess" />
 
-    <div v-if="promptOpen" class="prod-overlay" @click.self="promptOpen = false">
-      <div class="prod-dialog" role="dialog" aria-modal="true" aria-labelledby="prodPromptTitle">
+    <div v-if="promptOpen" class="prod-overlay" @click.self="closePrompt">
+      <div
+        ref="promptDialogRef"
+        class="prod-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="prodPromptTitle"
+        tabindex="-1"
+        @keydown="onPromptDialogKeydown"
+      >
         <header class="prod-dialog-head">
           <div><div class="prod-eyebrow">引擎 / 配方</div><h2 id="prodPromptTitle">{{ promptDraft.id ? '编辑配方' : '新建配方' }}</h2></div>
-          <button type="button" class="prod-icon-btn" aria-label="关闭" @click="promptOpen = false"><X :size="15" /></button>
+          <button type="button" class="prod-icon-btn" aria-label="关闭" @click="closePrompt"><X :size="15" /></button>
         </header>
         <div v-if="promptDraft.id" class="prod-prompt-tabs">
           <button type="button" :class="{ 'is-active': promptTab === 'edit' }" @click="promptTab = 'edit'">编辑</button>
@@ -1166,7 +1194,7 @@ onMounted(async () => {
           </template>
         </div>
         <footer class="prod-dialog-foot">
-          <button type="button" class="prod-btn" @click="promptOpen = false">取消</button>
+          <button type="button" class="prod-btn" @click="closePrompt">取消</button>
           <button v-if="promptTab === 'edit'" type="button" class="prod-btn is-primary" :disabled="promptSaving || !promptDraft.name.trim() || !promptDraft.system.trim()" @click="savePrompt"><LoaderCircle v-if="promptSaving" :size="13" class="prod-spin" />保存</button>
           <button v-else type="button" class="prod-btn is-primary" @click="promptTab = 'edit'">返回编辑</button>
         </footer>

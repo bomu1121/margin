@@ -42,10 +42,12 @@ const emit = defineEmits<{
 const dragging = ref(false)
 const resizing = ref(false)
 const editing = ref(false)
+const card = ref<HTMLElement | null>(null)
 const textarea = ref<HTMLTextAreaElement | null>(null)
 const stickyView = ref<HTMLElement | null>(null)
 const todoInput = ref<HTMLTextAreaElement | null>(null)
 
+let dragArmed = false
 let startX = 0
 let startY = 0
 let originX = 0
@@ -117,44 +119,79 @@ function select(event: PointerEvent | MouseEvent): void {
   emit('select', event.shiftKey || event.metaKey || event.ctrlKey)
 }
 
-function onCardPointerDown(event: PointerEvent): void {
-  if ((event.target as HTMLElement).closest('button, input, textarea, a')) return
+function isCardControl(target: EventTarget | null): boolean {
+  const element = target as HTMLElement | null
+  return !!element?.closest('button, input, textarea, a, label, [contenteditable="true"]')
+}
+
+function onCardPointerDownCapture(event: PointerEvent): void {
+  if (event.button !== 0) return
+  const element = event.target as HTMLElement | null
+  if (element?.closest('.wb-resize')) {
+    if (!props.selected) select(event)
+    return
+  }
+  if (isCardControl(event.target)) return
   select(event)
 }
 
-function startDrag(event: PointerEvent): void {
-  if (event.button !== 0) return
-  select(event)
-  dragging.value = true
+function onCardPointerDown(event: PointerEvent): void {
+  if (event.button !== 0 || isCardControl(event.target)) return
+  // Keep click/dblclick intact on rendered sticky text; dragging disables
+  // selection through the .is-dragging state once the pointer passes the threshold.
+  const element = event.target as HTMLElement | null
+  if (!element?.closest('.wb-sticky-view')) event.preventDefault()
+  dragArmed = true
+  dragging.value = false
   startX = event.clientX
   startY = event.clientY
   originX = props.item.x
   originY = props.item.y
-  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
 }
 
 function moveDrag(event: PointerEvent): void {
-  if (!dragging.value) return
+  if (!dragArmed) return
+  if (!(event.buttons & 1)) {
+    dragArmed = false
+    dragging.value = false
+    return
+  }
+  const dx = (event.clientX - startX) / props.scale
+  const dy = (event.clientY - startY) / props.scale
+  if (!dragging.value && Math.hypot(dx, dy) < 3) return
+  if (!dragging.value) {
+    dragging.value = true
+    // Capture only once a real drag starts so plain clicks and dblclicks keep
+    // landing on the rendered text instead of being retargeted to the card.
+    try {
+      card.value?.setPointerCapture(event.pointerId)
+    } catch {
+      // The pointer can already be gone on fast gestures.
+    }
+    window.getSelection()?.removeAllRanges()
+  }
   emit('patch', {
-    x: originX + (event.clientX - startX) / props.scale,
-    y: originY + (event.clientY - startY) / props.scale,
+    x: originX + dx,
+    y: originY + dy,
   })
 }
 
 function endDrag(event: PointerEvent): void {
-  if (!dragging.value) return
+  if (!dragArmed) return
+  const moved = dragging.value
+  dragArmed = false
   dragging.value = false
   try {
-    ;(event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId)
+    card.value?.releasePointerCapture(event.pointerId)
   } catch {
     // Pointer capture can already be gone.
   }
-  emit('commit')
+  if (moved) emit('commit')
 }
 
 function startResize(event: PointerEvent): void {
   if (event.button !== 0) return
-  select(event)
+  event.preventDefault()
   resizing.value = true
   startX = event.clientX
   startY = event.clientY
@@ -341,22 +378,23 @@ watch(
 
 <template>
   <article
+    ref="card"
     class="wb-card"
     :class="[
       `is-${item.kind}`,
       tintClass,
-      { 'is-selected': selected, 'is-dragging': dragging || resizing },
+      { 'is-selected': selected, 'is-dragging': dragging, 'is-resizing': resizing },
     ]"
     :style="style"
+    @pointerdown.capture="onCardPointerDownCapture"
     @pointerdown.stop="onCardPointerDown"
+    @pointermove.stop="moveDrag"
+    @pointerup.stop="endDrag"
+    @pointercancel.stop="endDrag"
   >
     <header
       class="wb-card-grip"
       title="拖动卡片"
-      @pointerdown.stop="startDrag"
-      @pointermove.stop="moveDrag"
-      @pointerup.stop="endDrag"
-      @pointercancel.stop="endDrag"
     >
       <span class="wb-card-kind">{{ kindLabel }}</span>
       <div class="wb-card-tools">
@@ -418,7 +456,6 @@ watch(
         ref="stickyView"
         class="wb-sticky-view"
         title="双击编辑"
-        @pointerdown.stop="stop"
         @click.stop="onStickyClick"
         @dblclick.stop="onStickyDoubleClick"
         v-html="stickyHtml"

@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { LoaderCircle, Plus, X } from 'lucide-vue-next'
 
 import * as api from '../lib/api'
+import { useModalDialog } from '../lib/modalDialog'
 import type { Fact, FactSplit } from '../types'
 
 const props = defineProps<{ fact: Fact | null }>()
@@ -88,6 +89,13 @@ function close(): void {
   emit('close')
 }
 
+const { dialogRef, onDialogKeydown } = useModalDialog({
+  open: () => Boolean(props.fact),
+  close,
+  canClose: () => !saving.value,
+  initialFocus: () => dialogRef.value?.querySelector<HTMLTextAreaElement>('textarea') ?? null,
+})
+
 function addRow(): void {
   if (rows.value.length >= 8) return
   rows.value.push({ id: ++sequence, text: '' })
@@ -142,7 +150,15 @@ async function save(): Promise<void> {
 
 <template>
   <div v-if="fact" class="prod-overlay" @click.self="close">
-    <div class="prod-dialog fact-split-dialog" role="dialog" aria-modal="true" aria-labelledby="factSplitTitle">
+    <div
+      ref="dialogRef"
+      class="prod-dialog fact-split-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="factSplitTitle"
+      tabindex="-1"
+      @keydown="onDialogKeydown"
+    >
       <div class="prod-dialog-head">
         <div>
           <h2 id="factSplitTitle">拆分复合事实</h2>

@@ -41,6 +41,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import CommandPalette from './components/CommandPalette.vue'
 import BrandMark from './components/BrandMark.vue'
+import ConfirmDialog from './components/ConfirmDialog.vue'
 import LibrarySidebar from './components/LibrarySidebar.vue'
 import PluginConsent from './components/PluginConsent.vue'
 import ProductionSidebar from './components/production/ProductionSidebar.vue'
@@ -1345,5 +1346,6 @@ onBeforeUnmount(() => {
       @open-note="openPaletteNote"
     />
     <PluginConsent />
+    <ConfirmDialog />
   </div>
 </template>

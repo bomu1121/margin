@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ExternalLink, LoaderCircle, RefreshCw, Save, Sparkles, X } from 'lucide-vue-next'
 
 import * as api from '../lib/api'
@@ -111,6 +111,8 @@ const saveError = ref('')
 const lastAi = ref<MapContext | null>(null)
 const personMode = ref(false)
 const frame = ref<HTMLIFrameElement | null>(null)
+const panelRef = ref<HTMLElement | null>(null)
+let returnFocus: HTMLElement | null = null
 const recoveryNotice = ref('')
 const recoveryStuck = ref(false)
 let loadTimer = 0
@@ -1119,6 +1121,25 @@ function onKeydown(event: KeyboardEvent): void {
   if (!props.embedded && event.key === 'Escape') emit('close')
 }
 
+function onPanelKeydown(event: KeyboardEvent): void {
+  if (props.embedded || event.key !== 'Tab' || !panelRef.value) return
+  const items = [
+    ...panelRef.value.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])',
+    ),
+  ].filter((element) => element.getClientRects().length > 0)
+  const first = items[0]
+  const last = items[items.length - 1]
+  if (!first || !last) return
+  if (event.shiftKey && (document.activeElement === first || document.activeElement === panelRef.value)) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && (document.activeElement === last || document.activeElement === panelRef.value)) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
 watch([() => appearance.theme, () => resolvedMode.value], () => {
   if (!isWorkbench.value || !src.value || loading.value) return
   postWorkbenchTheme()
@@ -1141,6 +1162,10 @@ watch(
 
 onMounted(() => {
   if (props.active !== false) beginMetricSession()
+  if (!props.embedded) {
+    returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    void nextTick(() => panelRef.value?.querySelector<HTMLElement>('.is-close')?.focus())
+  }
   void (async () => {
     await resolveLocalBase()
     await restoreContext()
@@ -1155,6 +1180,11 @@ onBeforeUnmount(() => {
   clearRecoveryTimers()
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('message', handleWorkbenchMessage)
+  if (!props.embedded) {
+    const target = returnFocus
+    returnFocus = null
+    if (target?.isConnected) target.focus()
+  }
 })
 
 // The iframe is created in the same tick as this component, and a cached
@@ -1177,6 +1207,7 @@ window.addEventListener('message', handleWorkbenchMessage)
       @pointerdown.self="!embedded && emit('close')"
     >
       <section
+        ref="panelRef"
         class="plugin-panel"
         :class="{
           'is-git-workbench': isWorkbench && !embedded,
@@ -1189,6 +1220,8 @@ window.addEventListener('message', handleWorkbenchMessage)
         :aria-modal="embedded ? undefined : 'true'"
         :aria-label="panel.title"
         :style="embedded ? undefined : frameStyle"
+        :tabindex="embedded ? undefined : -1"
+        @keydown="onPanelKeydown"
       >
         <header v-if="!embedded" class="plugin-panel-head">
           <div class="plugin-panel-title">
@@ -1277,6 +1310,7 @@ window.addEventListener('message', handleWorkbenchMessage)
             ref="frame"
             :src="src"
             class="plugin-panel-iframe"
+            allow="clipboard-write"
             sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
             referrerpolicy="no-referrer"
             @load="frameLoaded"

@@ -5,6 +5,7 @@ import { useRouter } from 'vue-router'
 
 import AtlasPanel from './AtlasPanel.vue'
 import PluginPanelHost from './PluginPanelHost.vue'
+import { useModalDialog } from '../lib/modalDialog'
 import { renderRichText } from '../lib/richText'
 import { canOpenHistoricalMap, type MapPoint } from '../lib/mapText'
 import { registerMapOpen } from '../stores/mapLinks'
@@ -139,6 +140,12 @@ function closeResult(): void {
   result.value = null
 }
 
+const { dialogRef: resultDialogRef, onDialogKeydown: onResultDialogKeydown } = useModalDialog({
+  open: () => Boolean(result.value),
+  close: closeResult,
+  initialFocus: () => resultDialogRef.value?.querySelector<HTMLElement>('.plugin-result-close') ?? null,
+})
+
 watch(
   () => props.noteId,
   () => {
@@ -235,7 +242,15 @@ onBeforeUnmount(() => {
 
     <Teleport to="body">
       <div v-if="result" class="plugin-result-overlay" @click.self="closeResult">
-        <section class="plugin-result" role="dialog" aria-modal="true" aria-labelledby="pluginResultTitle">
+        <section
+          ref="resultDialogRef"
+          class="plugin-result"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pluginResultTitle"
+          tabindex="-1"
+          @keydown="onResultDialogKeydown"
+        >
           <header class="plugin-result-head">
             <div>
               <div class="plugin-result-kicker">{{ result.plugin }}</div>

@@ -1011,6 +1011,7 @@ export interface ProductionSubscription {
   queuedCount: number
   seenCount: number
   autoClassify: boolean
+  targetFolder: string
 }
 
 export interface SubscriptionInput {
@@ -1027,6 +1028,7 @@ export interface SubscriptionInput {
   filters?: SubscriptionFilters
   backfill?: number
   autoClassify?: boolean
+  targetFolder?: string
 }
 
 export interface SeenVideo {

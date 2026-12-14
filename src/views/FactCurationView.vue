@@ -6,6 +6,7 @@ import { ArrowLeft, CheckCircle2, ChevronRight, GitMerge, Layers, LoaderCircle, 
 import * as api from '../lib/api'
 import FactSplitDialog from '../components/FactSplitDialog.vue'
 import { factSourceSummary, factStatusClass, factStatusLabel, isCompositeFact } from '../lib/facts'
+import { confirmAction } from '../stores/confirm'
 import type { Fact, FactConflictResolution, FactReview, FactSplit } from '../types'
 
 const router = useRouter()
@@ -174,7 +175,11 @@ async function mergePair(pair: { key: string; a: Fact; b: Fact }): Promise<void>
   const targetId = mergeTargets[pair.key] ?? pair.a.id
   const source = targetId === pair.a.id ? pair.b : pair.a
   const target = targetId === pair.a.id ? pair.a : pair.b
-  const ok = window.confirm(`把「${source.text.slice(0, 50)}…」合并到「${target.text.slice(0, 50)}…」？来源、证据、提及和引用会转移，可在「合并记录」撤销。`)
+  const ok = await confirmAction({
+    title: '合并这两条事实？',
+    detail: `把「${source.text.slice(0, 50)}…」合并到「${target.text.slice(0, 50)}…」。来源、证据、提及和引用会转移，可在「合并记录」撤销。`,
+    confirmLabel: '合并',
+  })
   if (!ok) return
   merging.value = pair.key
   error.value = ''

@@ -19,6 +19,7 @@ import {
 } from 'lucide-vue-next'
 
 import * as api from '../../lib/api'
+import { useModalDialog } from '../../lib/modalDialog'
 import { engineTemplates, legacyTemplates, promptNames } from '../../lib/productionEngine'
 import { production, productionUi, visiblePrompts, visibleTemplates } from '../../stores/production'
 import type {
@@ -55,6 +56,7 @@ const editing = ref<ProductionSubscription | null>(null)
 const addMode = ref<'up' | 'favorites'>('up')
 const addTab = ref<'following' | 'video' | 'link'>('following')
 const folders = ref<BiliFolder[]>([])
+const vaultFolders = ref<string[]>([])
 const folderLoading = ref(false)
 const folderError = ref('')
 const folderQuery = ref('')
@@ -86,6 +88,7 @@ const form = reactive({
   includeKeywords: '',
   excludeKeywords: '',
   autoClassify: false,
+  targetFolder: '',
 })
 
 const seenOpen = ref(false)
@@ -95,6 +98,14 @@ const seenItems = ref<SeenVideo[]>([])
 const seenTitle = ref('')
 const seenKind = ref<'up' | 'favorites'>('up')
 const deleteTarget = ref<ProductionSubscription | null>(null)
+
+const { dialogRef: seenDialogRef, onDialogKeydown: onSeenDialogKeydown } = useModalDialog({
+  open: () => seenOpen.value,
+  close: () => {
+    seenOpen.value = false
+  },
+  initialFocus: () => seenDialogRef.value?.querySelector<HTMLElement>('.prod-icon-btn') ?? null,
+})
 
 let clockTimer = 0
 let lookupTimer = 0
@@ -318,7 +329,8 @@ function futureTime(value: number): string {
 function sourceConfig(sub: ProductionSubscription): string {
   const template = templates.value.find((item) => item.id === sub.templateId)?.name || sub.templateId
   const extras = sub.autoClassify ? ' · 自动判断类型' : ''
-  return `${sub.intervalMinutes} 分钟 · ${template}${extras}`
+  const destination = sub.targetFolder ? ` · → ${sub.targetFolder}` : ' · → 待整理'
+  return `${sub.intervalMinutes} 分钟 · ${template}${extras}${destination}`
 }
 
 function rowStatusLabel(sub: ProductionSubscription): string {
@@ -516,7 +528,9 @@ function openAdd(mode: 'up' | 'favorites' = 'up'): void {
   form.includeKeywords = ''
   form.excludeKeywords = ''
   form.autoClassify = false
+  form.targetFolder = ''
   dialogOpen.value = true
+  void loadVaultFolders()
   if (mode === 'favorites') {
     void loadFolders()
   } else if (loginReady.value) {
@@ -540,6 +554,14 @@ async function loadFolders(): Promise<void> {
     folderError.value = errorText(cause)
   } finally {
     folderLoading.value = false
+  }
+}
+
+async function loadVaultFolders(): Promise<void> {
+  try {
+    vaultFolders.value = await api.listFolders()
+  } catch {
+    // Suggestions are optional; the input still accepts new paths.
   }
 }
 
@@ -704,7 +726,9 @@ function openEdit(sub: ProductionSubscription): void {
   form.includeKeywords = sub.filters.includeKeywords || ''
   form.excludeKeywords = sub.filters.excludeKeywords || ''
   form.autoClassify = Boolean(sub.autoClassify)
+  form.targetFolder = sub.targetFolder || ''
   dialogOpen.value = true
+  void loadVaultFolders()
 }
 
 function closeSubscriptionDialog(): void {
@@ -813,6 +837,7 @@ function commonPayload(): Omit<SubscriptionInput, 'mid'> {
     templateId: form.templateId,
     prompt: form.prompt,
     autoClassify: form.autoClassify,
+    targetFolder: form.targetFolder.trim(),
     filters: {
       minDurationSec: Math.max(0, Math.round((Number(form.minMinutes) || 0) * 60)),
       maxDurationSec: Math.max(0, Math.round((Number(form.maxMinutes) || 0) * 60)),
@@ -1450,6 +1475,28 @@ onBeforeUnmount(() => {
               </label>
             </div>
 
+            <label class="prod-field is-wide sub-target-field">
+              <span>入库文件夹</span>
+              <div class="sub-target-input">
+                <Folder :size="14" />
+                <input
+                  v-model="form.targetFolder"
+                  class="prod-input"
+                  list="subTargetFolderOptions"
+                  placeholder="留空 = 待整理；例如 生活/做菜"
+                  autocomplete="off"
+                />
+              </div>
+              <small class="sub-field-hint">
+                {{ form.targetFolder.trim()
+                  ? `新笔记会直接写入「${form.targetFolder.trim()}」；保存时自动创建不存在的目录，也可以继续输入多级路径。`
+                  : '留空时沿用「待整理」；填写后保存时创建目录，新笔记直接进入指定位置。' }}
+              </small>
+            </label>
+            <datalist id="subTargetFolderOptions">
+              <option v-for="folder in vaultFolders" :key="folder" :value="folder" />
+            </datalist>
+
             <label class="sub-auto-classify">
               <span class="sub-auto-classify-copy">
                 <b><Sparkles :size="13" />自动判断视频类型</b>
@@ -1523,7 +1570,15 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-if="seenOpen" class="prod-overlay" @click.self="seenOpen = false">
-      <div class="prod-dialog sub-seen-dialog" role="dialog" aria-modal="true" aria-labelledby="subSeenTitle">
+      <div
+        ref="seenDialogRef"
+        class="prod-dialog sub-seen-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="subSeenTitle"
+        tabindex="-1"
+        @keydown="onSeenDialogKeydown"
+      >
         <header class="prod-dialog-head">
           <div><div class="prod-eyebrow">{{ seenKind === 'favorites' ? '收藏夹订阅' : 'UP 订阅' }} / 最近视频</div><h2 id="subSeenTitle">{{ seenTitle }}</h2></div>
           <button type="button" class="prod-icon-btn" aria-label="关闭" @click="seenOpen = false"><X :size="15" /></button>
@@ -1959,6 +2014,21 @@ onBeforeUnmount(() => {
 .sub-lookup .prod-input { flex: 1; }
 .sub-field-hint { margin: 6px 0 0; color: var(--ink-3); font-size: 12px; line-height: 1.55; }
 .sub-field-hint.is-error { color: var(--red); }
+.sub-target-field { display: grid; gap: 6px; margin-top: 12px; }
+.sub-target-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.sub-target-input:focus-within { border-color: var(--blue-line); box-shadow: 0 0 0 2px var(--blue-soft); }
+.sub-target-input > svg { flex: none; color: var(--ink-3); }
+.sub-target-input .prod-input { flex: 1; min-width: 0; padding-inline: 0; border: 0; background: transparent; box-shadow: none; }
+.sub-target-input .prod-input:focus { outline: none; }
+.sub-target-field .sub-field-hint { margin-top: 0; }
 .sub-dialog .prod-dialog-head {
   position: relative;
   z-index: 3;

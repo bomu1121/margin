@@ -973,6 +973,9 @@ pub struct Subscription {
     /// 用大模型在 AI 成稿 / 技术笔记之间自动选择。
     #[serde(default)]
     pub auto_classify: bool,
+    /// 自动任务的固定入库目录（笔记库相对路径）。空 = 沿用 `待整理/`。
+    #[serde(default)]
+    pub target_folder: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -1008,6 +1011,10 @@ pub struct SubscriptionInput {
     /// 缺省时沿用已有订阅的值；新建时默认关闭。
     #[serde(default)]
     pub auto_classify: Option<bool>,
+    /// 缺省时沿用已有订阅的值；新建时为空（`待整理/`）。
+    /// 空字符串表示显式清除映射。
+    #[serde(default)]
+    pub target_folder: Option<String>,
 }
 
 fn default_interval() -> u32 {
@@ -1018,6 +1025,39 @@ fn default_subscription_template() -> String {
 }
 fn default_subscription_prompt() -> String {
     "速览版".into()
+}
+
+/// Normalize a user-facing vault-relative folder. Each segment uses the same
+/// rules as the sidebar's folder creation, so typos are reported at save time.
+pub(crate) fn normalize_target_folder(raw: &str) -> Result<String, String> {
+    let cleaned = raw.trim().replace('\\', "/");
+    if cleaned.is_empty() {
+        return Ok(String::new());
+    }
+    if cleaned.starts_with('/') || cleaned.contains(':') {
+        return Err("入库文件夹只接受笔记库内的相对路径".into());
+    }
+    let mut segments = Vec::new();
+    for segment in cleaned.split('/') {
+        if segment.is_empty() || segment == "." {
+            continue;
+        }
+        if segment == ".." {
+            return Err("入库文件夹不能越出笔记库".into());
+        }
+        segments.push(crate::ops::sanitize_name(segment)?);
+    }
+    Ok(segments.join("/"))
+}
+
+/// Create the mapped folder now so a typo or permission problem is caught
+/// before any expensive transcription/model work starts.
+pub(crate) fn ensure_target_folder(root: &Path, folder: &str) -> Result<(), String> {
+    if folder.trim().is_empty() {
+        return Ok(());
+    }
+    let path = crate::ops::resolve_rel(root, folder)?;
+    std::fs::create_dir_all(&path).map_err(|error| format!("创建入库文件夹失败：{error}"))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

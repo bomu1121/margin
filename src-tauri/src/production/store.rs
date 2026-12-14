@@ -222,6 +222,7 @@ impl ProductionStore {
               prompt TEXT NOT NULL DEFAULT '速览版',
               filters_json TEXT NOT NULL DEFAULT '{}',
               auto_classify INTEGER NOT NULL DEFAULT 0,
+              target_folder TEXT NOT NULL DEFAULT '',
               baseline_at INTEGER NOT NULL DEFAULT 0,
               last_checked_at INTEGER NOT NULL DEFAULT 0,
               next_check_at INTEGER NOT NULL DEFAULT 0,
@@ -344,6 +345,12 @@ impl ProductionStore {
             "production_subscriptions",
             "auto_classify",
             "INTEGER NOT NULL DEFAULT 0",
+        )?;
+        ensure_column(
+            &conn,
+            "production_subscriptions",
+            "target_folder",
+            "TEXT NOT NULL DEFAULT ''",
         )?;
         ensure_column(
             &conn,
@@ -2802,11 +2809,11 @@ impl ProductionStore {
         let filters_json =
             serde_json::to_string(&input.filters).map_err(|error| error.to_string())?;
         let interval = input.interval_minutes.clamp(10, 24 * 60) as i64;
-        let existing: Option<(i64, i64, i64, String, i64, i64, i64)> = {
+        let existing: Option<(i64, i64, i64, String, i64, i64, i64, String)> = {
             let conn = self.lock()?;
             conn.query_row(
                 "SELECT baseline_at, next_check_at, enabled, kind, media_id,
-                        auto_classify, mid FROM production_subscriptions
+                        auto_classify, mid, target_folder FROM production_subscriptions
                  WHERE vault_path = ?1 AND id = ?2",
                 params![vault, id],
                 |row| {
@@ -2818,6 +2825,7 @@ impl ProductionStore {
                         row.get(4)?,
                         row.get(5)?,
                         row.get(6)?,
+                        row.get(7)?,
                     ))
                 },
             )
@@ -2846,6 +2854,13 @@ impl ProductionStore {
         let auto_classify = input
             .auto_classify
             .unwrap_or_else(|| existing.as_ref().map(|item| item.5 != 0).unwrap_or(false));
+        let target_folder = match input.target_folder.as_deref() {
+            Some(raw) => super::normalize_target_folder(raw)?,
+            None => existing
+                .as_ref()
+                .map(|item| item.7.clone())
+                .unwrap_or_default(),
+        };
         let mid = if kind == "favorites" {
             if media_id <= 0 {
                 return Err("没有识别到收藏夹".into());
@@ -2883,7 +2898,7 @@ impl ProductionStore {
             }
         }
         let conn = self.lock()?;
-        if let Some((baseline_at, next_check, was_enabled, _, _, _, _)) = existing {
+        if let Some((baseline_at, next_check, was_enabled, _, _, _, _, _)) = existing {
             let next_check = if input.enabled && (was_enabled == 0 || next_check == 0) {
                 now
             } else {
@@ -2894,7 +2909,7 @@ impl ProductionStore {
                  SET mid = ?3, name = ?4, avatar = ?5, enabled = ?6, interval_minutes = ?7,
                      template_id = ?8, prompt = ?9, filters_json = ?10, baseline_at = ?11,
                      next_check_at = ?12, updated_at = ?13, kind = ?14, media_id = ?15,
-                     auto_classify = ?16
+                     auto_classify = ?16, target_folder = ?17
                  WHERE vault_path = ?1 AND id = ?2",
                 params![
                     vault,
@@ -2913,6 +2928,7 @@ impl ProductionStore {
                     kind,
                     media_id,
                     if auto_classify { 1 } else { 0 },
+                    target_folder,
                 ],
             )
             .map_err(db_err)?;
@@ -2921,8 +2937,8 @@ impl ProductionStore {
                 "INSERT INTO production_subscriptions
                   (id, vault_path, kind, media_id, mid, name, avatar, enabled, interval_minutes, template_id,
                    prompt, filters_json, baseline_at, last_checked_at, next_check_at,
-                   last_error, consecutive_failures, created_at, updated_at, auto_classify)
-                 VALUES (?1, ?2, ?13, ?14, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, 0, ?11, '', 0, ?12, ?12, ?15)",
+                   last_error, consecutive_failures, created_at, updated_at, auto_classify, target_folder)
+                 VALUES (?1, ?2, ?13, ?14, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, 0, ?11, '', 0, ?12, ?12, ?15, ?16)",
                 params![
                     id,
                     vault,
@@ -2939,6 +2955,7 @@ impl ProductionStore {
                     kind,
                     media_id,
                     if auto_classify { 1 } else { 0 },
+                    target_folder,
                 ],
             )
             .map_err(db_err)?;
@@ -3480,7 +3497,7 @@ fn subscription_select(where_clause: &str) -> String {
                    AND v.status IN ('pending','queued','failed','blocked')),
                 (SELECT COUNT(*) FROM production_seen_videos v
                  WHERE v.vault_path = s.vault_path AND v.mid = s.mid)
-                , s.kind, s.media_id, s.auto_classify
+                , s.kind, s.media_id, s.auto_classify, s.target_folder
          FROM production_subscriptions s {where_clause}"
     )
 }
@@ -3515,6 +3532,7 @@ fn subscription_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Subscripti
         kind: row.get(24)?,
         media_id: row.get(25)?,
         auto_classify: row.get::<_, i64>(26)? != 0,
+        target_folder: row.get(27)?,
     })
 }
 
@@ -5314,6 +5332,7 @@ mod tests {
             template_id: "ai-note".into(),
             prompt: "速览版".into(),
             auto_classify: Some(true),
+            target_folder: Some("生活/做菜".into()),
             enabled: true,
             ..SubscriptionInput::default()
         };
@@ -5322,6 +5341,7 @@ mod tests {
         assert_eq!(sub.media_id, 123456);
         assert_eq!(sub.mid, -123456);
         assert!(sub.auto_classify);
+        assert_eq!(sub.target_folder, "生活/做菜");
 
         // A second subscription for the same folder must be rejected even
         // though it uses a different generated id.
@@ -5345,7 +5365,27 @@ mod tests {
         assert_eq!(edited.media_id, 123456);
         assert_eq!(edited.mid, -123456);
         assert!(edited.auto_classify);
+        assert_eq!(edited.target_folder, "生活/做菜");
         assert_eq!(edited.template_id, "tech-note");
+
+        let retargeted = store
+            .save_subscription(
+                &vault,
+                &SubscriptionInput {
+                    id: sub.id.clone(),
+                    target_folder: Some("生活\\做菜\\减脂".into()),
+                    ..SubscriptionInput::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(retargeted.target_folder, "生活/做菜/减脂");
+
+        let invalid = SubscriptionInput {
+            id: sub.id.clone(),
+            target_folder: Some("../逃出笔记库".into()),
+            ..SubscriptionInput::default()
+        };
+        assert!(store.save_subscription(&vault, &invalid).is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -342,16 +342,13 @@ async function newBoard(): Promise<void> {
   boardBusy.value = true
   boardError.value = ''
   try {
-    const created = await wb.createBoard()
+    await wb.createBoard()
     closeBoardMenu()
     researchOpen.value = false
     imageLookup.value = null
     undoVisible.value = false
-    renameText.value = created.name
-    renaming.value = true
     await nextTick()
-    renameInput.value?.focus()
-    renameInput.value?.select()
+    quickInput.value?.focus()
   } catch (cause) {
     boardError.value = api.errorText(cause)
   } finally {
@@ -627,6 +624,16 @@ onUnmounted(() => {
             </div>
           </Transition>
         </div>
+        <button
+          type="button"
+          class="wb-new-board"
+          :disabled="boardBusy"
+          title="新建画布（自动命名）"
+          @click.stop="newBoard"
+        >
+          <Plus :size="12" />
+          <span>新建</span>
+        </button>
       </div>
       <div class="wb-window-actions">
         <button

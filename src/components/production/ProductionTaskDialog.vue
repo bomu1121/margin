@@ -21,6 +21,7 @@ import {
 } from 'lucide-vue-next'
 
 import * as api from '../../lib/api'
+import { useModalDialog } from '../../lib/modalDialog'
 import { renderRichText } from '../../lib/richText'
 import { buildRunNodes, stepLabel, type RunNode } from '../../lib/runModel'
 import {
@@ -1286,6 +1287,35 @@ function close(): void {
   emit('close')
 }
 
+const { dialogRef: taskDialogRef, onDialogKeydown } = useModalDialog({
+  open: () => Boolean(props.jobId) && Boolean(job.value),
+  close,
+  canClose: () => !artifactPreview.value && !taskMoreOpen.value && !confirmDelete.value && !confirmRerun.value,
+  initialFocus: () => taskDialogRef.value,
+})
+
+const { dialogRef: deleteConfirmRef, onDialogKeydown: onDeleteConfirmKeydown } = useModalDialog({
+  open: () => confirmDelete.value,
+  close: () => {
+    confirmDelete.value = false
+  },
+  initialFocus: () => deleteConfirmRef.value?.querySelector<HTMLElement>('.ptd-confirm footer .ptd-btn') ?? null,
+})
+
+const { dialogRef: rerunConfirmRef, onDialogKeydown: onRerunConfirmKeydown } = useModalDialog({
+  open: () => confirmRerun.value,
+  close: () => {
+    confirmRerun.value = false
+  },
+  initialFocus: () => rerunConfirmRef.value?.querySelector<HTMLElement>('.ptd-confirm footer .ptd-btn') ?? null,
+})
+
+const { dialogRef: artifactDialogRef, onDialogKeydown: onArtifactDialogKeydown } = useModalDialog({
+  open: () => Boolean(artifactPreview.value),
+  close: closeArtifact,
+  initialFocus: () => artifactDialogRef.value?.querySelector<HTMLElement>('button') ?? artifactDialogRef.value,
+})
+
 async function cancel(): Promise<void> {
   if (!job.value) return
   try {
@@ -1487,7 +1517,16 @@ onBeforeUnmount(() => {
 
 <template>
   <div v-if="jobId" class="prod-overlay ptd-overlay" @click.self="close">
-    <div v-if="job" class="prod-dialog ptd-dialog" role="dialog" aria-modal="true" aria-labelledby="prodTaskTitle">
+    <div
+      v-if="job"
+      ref="taskDialogRef"
+      class="prod-dialog ptd-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="prodTaskTitle"
+      tabindex="-1"
+      @keydown="onDialogKeydown"
+    >
       <header class="ptd-head">
         <div class="ptd-heading">
           <div class="ptd-eyebrow">
@@ -1920,7 +1959,15 @@ onBeforeUnmount(() => {
       </main>
 
       <div v-if="artifactPreview" class="ptd-reader-layer" @click.self="closeArtifact">
-        <section class="ptd-reader" role="dialog" aria-modal="true" aria-labelledby="prodArtifactTitle">
+        <section
+          ref="artifactDialogRef"
+          class="ptd-reader"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="prodArtifactTitle"
+          tabindex="-1"
+          @keydown="onArtifactDialogKeydown"
+        >
           <header class="ptd-reader-head">
             <div class="ptd-reader-heading">
               <span>阶段产物 · {{ selectedStage?.label }}</span>
@@ -2012,7 +2059,14 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="confirmDelete" class="ptd-confirm-layer" @click.self="confirmDelete = false">
-        <section class="ptd-confirm" role="alertdialog" aria-modal="true">
+        <section
+          ref="deleteConfirmRef"
+          class="ptd-confirm"
+          role="alertdialog"
+          aria-modal="true"
+          tabindex="-1"
+          @keydown="onDeleteConfirmKeydown"
+        >
           <span class="ptd-confirm-icon"><Trash2 :size="16" /></span>
           <h3>删除这条任务记录？</h3>
           <p>会删除任务、日志和续跑检查点；已经入库的笔记文件不会被删除。</p>
@@ -2022,7 +2076,14 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="confirmRerun" class="ptd-confirm-layer" @click.self="confirmRerun = false">
-        <section class="ptd-confirm" role="alertdialog" aria-modal="true">
+        <section
+          ref="rerunConfirmRef"
+          class="ptd-confirm"
+          role="alertdialog"
+          aria-modal="true"
+          tabindex="-1"
+          @keydown="onRerunConfirmKeydown"
+        >
           <span class="ptd-confirm-icon is-gold"><RotateCcw :size="16" /></span>
           <h3>{{ job.status === 'success' ? '重新制作这篇笔记？' : '重跑全部？' }}</h3>
           <p v-if="job.status === 'success'">会清空中间结果并重新调用模型。当前正文会先保存为历史版本，再写入新稿。</p>

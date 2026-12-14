@@ -4,6 +4,7 @@ import QRCode from 'qrcode'
 import { ExternalLink, LoaderCircle, X } from 'lucide-vue-next'
 
 import * as api from '../../lib/api'
+import { useModalDialog } from '../../lib/modalDialog'
 import { refreshSettings } from '../../stores/production'
 import type { BiliLoginStart } from '../../types'
 
@@ -85,6 +86,12 @@ function close(): void {
   emit('close')
 }
 
+const { dialogRef, onDialogKeydown } = useModalDialog({
+  open: () => props.open,
+  close,
+  initialFocus: () => dialogRef.value?.querySelector<HTMLElement>('.prod-icon-btn') ?? null,
+})
+
 function openInBrowser(): void {
   if (login.value?.url) void api.openExternalUrl(login.value.url)
 }
@@ -103,7 +110,15 @@ onBeforeUnmount(stopPolling)
 
 <template>
   <div v-if="open" class="prod-overlay" @click.self="close">
-    <div class="prod-dialog prod-login-dialog" role="dialog" aria-modal="true" aria-labelledby="prodLoginTitle">
+    <div
+      ref="dialogRef"
+      class="prod-dialog prod-login-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="prodLoginTitle"
+      tabindex="-1"
+      @keydown="onDialogKeydown"
+    >
       <header class="prod-dialog-head">
         <div>
           <div class="prod-eyebrow">B站账号</div>

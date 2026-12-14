@@ -17,7 +17,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use std::os::windows::process::CommandExt;
 
 use chrono::{Datelike, Local, Timelike};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncBufReadExt, BufReader as AsyncBufReader};
@@ -27,19 +27,47 @@ use walkdir::WalkDir;
 pub(crate) const ADMIN_PATH: &str = r"D:\Develop\项目\教育算力共享服务平台\data-element-admin-web";
 pub(crate) const COMPUTING_PATH: &str =
     r"D:\Develop\项目\教育算力共享服务平台\data-element-computing-web";
+pub(crate) const PORTAL_AUTH_SDK_DIR: &str = "dist-portal-auth-sdk";
+pub(crate) const PORTAL_AUTH_SDK_ZIP: &str = "dist-portal-auth-sdk.zip";
+pub(crate) const PORTAL_AUTH_SDK_REMOTE_DIR: &str = "portal-auth-sdk";
+pub(crate) const PORTAL_AUTH_SDK_FILES: [&str; 3] =
+    ["portal-auth-sdk.js", "portal-auth-sdk.css", "version.json"];
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// Resolve only the two fixed projects. Deploy never accepts a path from the
-/// panel, so an iframe cannot turn into a general local-file upload primitive.
-pub(crate) fn project_zip_path(project_id: &str) -> Result<(String, PathBuf), String> {
-    match project_id {
-        "admin" => Ok(("管理端".into(), PathBuf::from(ADMIN_PATH).join("dist.zip"))),
-        "computing" => Ok((
-            "算力端".into(),
-            PathBuf::from(COMPUTING_PATH).join("dist.zip"),
-        )),
-        other => Err(format!("未知打包项目：{other}")),
+pub(crate) struct DeployArtifacts {
+    pub(crate) project_name: String,
+    pub(crate) main_zip: PathBuf,
+    pub(crate) sdk_zip: Option<PathBuf>,
+}
+
+/// Resolve only the two fixed projects and their expected deploy packages.
+/// Deploy never accepts a path from the panel, so an iframe cannot turn into a
+/// general local-file upload primitive.
+pub(crate) fn deploy_artifacts(
+    project_id: &str,
+    state_root: &Path,
+) -> Result<DeployArtifacts, String> {
+    let (project_name, project_root) = match project_id {
+        "admin" => ("管理端", PathBuf::from(ADMIN_PATH)),
+        "computing" => ("算力端", PathBuf::from(COMPUTING_PATH)),
+        other => return Err(format!("未知打包项目：{other}")),
+    };
+    let main_zip = project_root.join("dist.zip");
+    if !main_zip.is_file() {
+        return Err(format!(
+            "没有找到 {project_name} 的 dist.zip；先在打包台完成构建。"
+        ));
     }
+    let sdk_zip = if project_id == "computing" {
+        portal_auth_sdk_for_deploy(state_root, project_id, &project_root)?
+    } else {
+        None
+    };
+    Ok(DeployArtifacts {
+        project_name: project_name.to_string(),
+        main_zip,
+        sdk_zip,
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -224,6 +252,53 @@ struct ZipInfo {
     modified_ms: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PortalAuthSdkState {
+    NotApplicable,
+    Absent,
+    Ready,
+    Stale,
+    Missing,
+}
+
+impl PortalAuthSdkState {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::NotApplicable => "not-applicable",
+            Self::Absent => "none",
+            Self::Ready => "ready",
+            Self::Stale => "stale",
+            Self::Missing => "missing",
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SdkBuildArtifact {
+    path: String,
+    dir: String,
+    bytes: u64,
+    entries: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ArtifactMarker {
+    bytes: u64,
+    modified_ms: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ArtifactManifest {
+    project_id: String,
+    preset_id: String,
+    built_at_ms: i64,
+    main: ArtifactMarker,
+    sdk: Option<ArtifactMarker>,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PresetView {
@@ -254,6 +329,8 @@ struct ProjectStatus {
     presets: Vec<PresetView>,
     dist_entries: Vec<String>,
     zip: Option<ZipInfo>,
+    sdk_zip: Option<ZipInfo>,
+    sdk_state: String,
     error: String,
 }
 
@@ -295,6 +372,7 @@ struct BuildResult {
     zip_path: String,
     zip_bytes: u64,
     zip_entries: usize,
+    sdk: Option<SdkBuildArtifact>,
     renamed_from: Option<String>,
     renamed_to: Option<String>,
     removed: Vec<String>,
@@ -434,6 +512,12 @@ impl PackRunner {
                 };
                 let dist_entries = list_entries(&project.path.join("dist"));
                 let zip = zip_info(&project.path.join("dist.zip"));
+                let sdk_zip = if project.id == "computing" {
+                    zip_info(&project.path.join(PORTAL_AUTH_SDK_ZIP))
+                } else {
+                    None
+                };
+                let sdk_state = portal_auth_sdk_state(&self.root, &project.id, &project.path);
                 ProjectStatus {
                     id: project.id.clone(),
                     name: project.name.clone(),
@@ -462,6 +546,8 @@ impl PackRunner {
                         .collect(),
                     dist_entries,
                     zip,
+                    sdk_zip,
+                    sdk_state: sdk_state.as_str().to_string(),
                     error: git_error,
                 }
             })
@@ -719,10 +805,63 @@ impl PackRunner {
         let finalized = self.finalize(project, preset, rename_to, prune, &stamp)?;
         warnings.extend(finalized.warnings);
 
+        let wants_sdk = project.id == "computing" && preset.script.contains("-193");
+        let sdk_dir = if wants_sdk {
+            let dir = project.path.join(PORTAL_AUTH_SDK_DIR);
+            validate_portal_auth_sdk_dir(&dir)?;
+            Some(dir)
+        } else {
+            None
+        };
+
         percent.store(90, Ordering::Relaxed);
         self.emit(request_id, "zip", 90, "生成 dist.zip");
         let zip_path = project.path.join("dist.zip");
         let zipped = zip_dist(&project.path, &finalized.dist_dir, &zip_path)?;
+
+        let sdk = if let Some(sdk_dir) = sdk_dir {
+            percent.store(94, Ordering::Relaxed);
+            self.emit(request_id, "zip", 94, "生成 dist-portal-auth-sdk.zip");
+            let sdk_zip_path = project.path.join(PORTAL_AUTH_SDK_ZIP);
+            let zipped_sdk = zip_dist(&project.path, &sdk_dir, &sdk_zip_path)?;
+            push_log(
+                &log,
+                "stdout",
+                format!(
+                    "> sdk zip: {}（{} 项，{} 字节）",
+                    sdk_zip_path.display(),
+                    zipped_sdk.entries,
+                    zipped_sdk.bytes
+                ),
+            );
+            Some(SdkBuildArtifact {
+                path: sdk_zip_path.display().to_string(),
+                dir: sdk_dir.display().to_string(),
+                bytes: zipped_sdk.bytes,
+                entries: zipped_sdk.entries,
+            })
+        } else {
+            None
+        };
+        let main_marker = artifact_marker(&zip_path)
+            .ok_or_else(|| format!("无法读取 {} 信息", zip_path.display()))?;
+        let sdk_marker = match &sdk {
+            Some(item) => Some(
+                artifact_marker(Path::new(&item.path))
+                    .ok_or_else(|| format!("无法读取 {} 信息", item.path))?,
+            ),
+            None => None,
+        };
+        write_artifact_manifest(
+            &self.root,
+            &ArtifactManifest {
+                project_id: project.id.clone(),
+                preset_id: preset.id.clone(),
+                built_at_ms: Local::now().timestamp_millis(),
+                main: main_marker,
+                sdk: sdk_marker,
+            },
+        )?;
 
         let log_path = self.write_log(project, &stamp, &log);
         percent.store(100, Ordering::Relaxed);
@@ -741,6 +880,7 @@ impl PackRunner {
             zip_path: zipped.path.display().to_string(),
             zip_bytes: zipped.bytes,
             zip_entries: zipped.entries,
+            sdk,
             renamed_from: finalized.renamed.as_ref().map(|(from, _)| from.clone()),
             renamed_to: finalized.renamed.as_ref().map(|(_, to)| to.clone()),
             removed: finalized.removed,
@@ -847,7 +987,7 @@ impl PackRunner {
                     paths.push(project.path.join(name));
                 }
                 if preset.script.contains("-193") {
-                    paths.push(project.path.join("dist-portal-auth-sdk"));
+                    paths.push(project.path.join(PORTAL_AUTH_SDK_DIR));
                 }
             }
         }
@@ -937,6 +1077,116 @@ fn modified_ms(path: &Path) -> u64 {
         .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
         .map(|duration| duration.as_millis() as u64)
         .unwrap_or(0)
+}
+
+fn artifact_marker(path: &Path) -> Option<ArtifactMarker> {
+    let meta = fs::metadata(path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    Some(ArtifactMarker {
+        bytes: meta.len(),
+        modified_ms: modified_ms(path),
+    })
+}
+
+fn artifact_manifest_path(state_root: &Path, project_id: &str) -> PathBuf {
+    state_root
+        .join("artifacts")
+        .join(format!("{project_id}.json"))
+}
+
+fn read_artifact_manifest(state_root: &Path, project_id: &str) -> Option<ArtifactManifest> {
+    let raw = fs::read_to_string(artifact_manifest_path(state_root, project_id)).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+fn write_artifact_manifest(
+    state_root: &Path,
+    manifest: &ArtifactManifest,
+) -> Result<(), String> {
+    let path = artifact_manifest_path(state_root, &manifest.project_id);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("创建产物清单目录失败：{error}"))?;
+    }
+    let raw = serde_json::to_string_pretty(manifest)
+        .map_err(|error| format!("序列化产物清单失败：{error}"))?;
+    fs::write(&path, raw).map_err(|error| format!("保存产物清单失败：{error}"))
+}
+
+fn validate_portal_auth_sdk_dir(dir: &Path) -> Result<(), String> {
+    if !dir.is_dir() {
+        return Err(format!(
+            "193 预设没有生成 SDK 目录：{}；请检查 portal-auth-sdk 构建脚本。",
+            dir.display()
+        ));
+    }
+    for name in PORTAL_AUTH_SDK_FILES {
+        let path = dir.join(name);
+        if !path.is_file() {
+            return Err(format!(
+                "SDK 构建产物缺少 {name}：{}；请检查 portal-auth-sdk 构建结果。",
+                path.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn portal_auth_sdk_state(
+    state_root: &Path,
+    project_id: &str,
+    project_root: &Path,
+) -> PortalAuthSdkState {
+    if project_id != "computing" {
+        return PortalAuthSdkState::NotApplicable;
+    }
+    if !project_root.join(PORTAL_AUTH_SDK_DIR).is_dir() {
+        return PortalAuthSdkState::Missing;
+    }
+    let Some(manifest) = read_artifact_manifest(state_root, project_id) else {
+        return PortalAuthSdkState::Absent;
+    };
+    if manifest.project_id != project_id {
+        return PortalAuthSdkState::Absent;
+    }
+    let Some(recorded_sdk) = manifest.sdk else {
+        return PortalAuthSdkState::Absent;
+    };
+    let Some(current_sdk) = artifact_marker(&project_root.join(PORTAL_AUTH_SDK_ZIP)) else {
+        return PortalAuthSdkState::Absent;
+    };
+    let Some(current_main) = artifact_marker(&project_root.join("dist.zip")) else {
+        return PortalAuthSdkState::Stale;
+    };
+    if current_sdk != recorded_sdk || current_main != manifest.main {
+        return PortalAuthSdkState::Stale;
+    }
+    PortalAuthSdkState::Ready
+}
+
+fn portal_auth_sdk_for_deploy(
+    state_root: &Path,
+    project_id: &str,
+    project_root: &Path,
+) -> Result<Option<PathBuf>, String> {
+    match portal_auth_sdk_state(state_root, project_id, project_root) {
+        PortalAuthSdkState::NotApplicable => Ok(None),
+        PortalAuthSdkState::Ready => Ok(Some(project_root.join(PORTAL_AUTH_SDK_ZIP))),
+        PortalAuthSdkState::Missing => Err(
+            "算力端 SDK 目录不存在：请重新运行 193 预设，并确认 portal-auth-sdk 构建成功。"
+                .into(),
+        ),
+        PortalAuthSdkState::Absent => Err(
+            "算力端 SDK 包未同步：请重新运行 193 预设，同时生成 dist.zip 和 dist-portal-auth-sdk.zip。"
+                .into(),
+        ),
+        PortalAuthSdkState::Stale => Err(
+            "算力端 SDK 包已过期：dist.zip 与 SDK 包不是同一次 193 构建，请重新打包后再发布。"
+                .into(),
+        ),
+    }
 }
 
 fn zip_info(path: &Path) -> Option<ZipInfo> {
@@ -1179,9 +1429,13 @@ fn copy_entry(source: &Path, target: &Path) -> Result<(), String> {
 
 fn zip_dist(project: &Path, dist: &Path, zip_path: &Path) -> Result<ZipOutcome, String> {
     if !dist.is_dir() {
-        return Err(format!("dist 目录不存在：{}", dist.display()));
+        return Err(format!("目录不存在：{}", dist.display()));
     }
-    let temp = project.join("dist.zip.tmp");
+    let archive_name = zip_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("output.zip");
+    let temp = project.join(format!("{archive_name}.tmp"));
     let _ = fs::remove_file(&temp);
     let file = fs::File::create(&temp).map_err(|error| format!("创建 ZIP 失败：{error}"))?;
     let mut writer = zip::ZipWriter::new(std::io::BufWriter::new(file));
@@ -1234,9 +1488,11 @@ fn zip_dist(project: &Path, dist: &Path, zip_path: &Path) -> Result<ZipOutcome, 
         .map(|meta| meta.len())
         .map_err(|error| format!("读取 ZIP 大小失败：{error}"))?;
     if zip_path.exists() {
-        fs::remove_file(zip_path).map_err(|error| format!("替换旧 dist.zip 失败：{error}"))?;
+        fs::remove_file(zip_path)
+            .map_err(|error| format!("替换旧 {archive_name} 失败：{error}"))?;
     }
-    fs::rename(&temp, zip_path).map_err(|error| format!("保存 dist.zip 失败：{error}"))?;
+    fs::rename(&temp, zip_path)
+        .map_err(|error| format!("保存 {archive_name} 失败：{error}"))?;
     Ok(ZipOutcome {
         path: zip_path.to_path_buf(),
         bytes,
@@ -1534,6 +1790,80 @@ mod tests {
             ]
         );
         assert!(!project_root.join("dist-portal-auth-sdk").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn sdk_zip_and_manifest_must_come_from_the_same_build() {
+        let root = temp_dir("sdk-manifest");
+        let project_root = root.join("computing");
+        let dist_dir = project_root.join("dist");
+        let sdk_dir = project_root.join(PORTAL_AUTH_SDK_DIR);
+        fs::create_dir_all(&dist_dir).unwrap();
+        fs::create_dir_all(sdk_dir.join("assets")).unwrap();
+        fs::write(dist_dir.join("index.html"), "main").unwrap();
+        for name in PORTAL_AUTH_SDK_FILES {
+            fs::write(sdk_dir.join(name), name).unwrap();
+        }
+        fs::write(sdk_dir.join("assets/left-panel.webp"), "asset").unwrap();
+        let main_zip = zip_dist(&project_root, &dist_dir, &project_root.join("dist.zip")).unwrap();
+        let sdk_zip = zip_dist(
+            &project_root,
+            &sdk_dir,
+            &project_root.join(PORTAL_AUTH_SDK_ZIP),
+        )
+        .unwrap();
+        let state_root = root.join("state");
+        write_artifact_manifest(
+            &state_root,
+            &ArtifactManifest {
+                project_id: "computing".into(),
+                preset_id: "test-193".into(),
+                built_at_ms: 1,
+                main: artifact_marker(&main_zip.path).unwrap(),
+                sdk: Some(artifact_marker(&sdk_zip.path).unwrap()),
+            },
+        )
+        .unwrap();
+
+        assert_eq!(
+            portal_auth_sdk_state(&state_root, "computing", &project_root),
+            PortalAuthSdkState::Ready
+        );
+        assert!(portal_auth_sdk_for_deploy(&state_root, "computing", &project_root)
+            .unwrap()
+            .is_some());
+
+        let mut bytes = fs::read(&main_zip.path).unwrap();
+        bytes.push(0);
+        fs::write(&main_zip.path, bytes).unwrap();
+        assert_eq!(
+            portal_auth_sdk_state(&state_root, "computing", &project_root),
+            PortalAuthSdkState::Stale
+        );
+        assert!(portal_auth_sdk_for_deploy(&state_root, "computing", &project_root)
+            .unwrap_err()
+            .contains("已过期"));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn sdk_dir_requires_the_versioned_entry_files() {
+        let root = temp_dir("sdk-files");
+        let sdk_dir = root.join(PORTAL_AUTH_SDK_DIR);
+        fs::create_dir_all(&sdk_dir).unwrap();
+        for name in PORTAL_AUTH_SDK_FILES {
+            fs::write(sdk_dir.join(name), name).unwrap();
+        }
+        assert!(validate_portal_auth_sdk_dir(&sdk_dir).is_ok());
+        fs::remove_file(sdk_dir.join("version.json")).unwrap();
+        let error = validate_portal_auth_sdk_dir(&sdk_dir).unwrap_err();
+        assert!(error.contains("version.json"));
+        assert_eq!(
+            portal_auth_sdk_state(&root, "admin", &root),
+            PortalAuthSdkState::NotApplicable
+        );
         let _ = fs::remove_dir_all(&root);
     }
 }

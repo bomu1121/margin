@@ -2,7 +2,7 @@
 // place list on the left. The generic PluginPanelHost keeps its field bar for
 // other plugins; this view removes that control surface entirely.
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ExternalLink, LoaderCircle, RefreshCw, SlidersHorizontal, X } from 'lucide-vue-next'
 
 import * as api from '../lib/api'
@@ -33,6 +33,8 @@ const src = ref('')
 const loading = ref(false)
 const error = ref('')
 const frameKey = ref(0)
+const panelRef = ref<HTMLElement | null>(null)
+let returnFocus: HTMLElement | null = null
 const inlineEnabled = computed({
   get: () => mapLinks.enabled,
   set: (value: boolean) => setMapLinksEnabled(value),
@@ -329,11 +331,33 @@ function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape') emit('close')
 }
 
+function onPanelKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Tab' || !panelRef.value) return
+  const items = [
+    ...panelRef.value.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ),
+  ].filter((element) => element.getClientRects().length > 0)
+  const first = items[0]
+  const last = items[items.length - 1]
+  if (!first || !last) return
+  if (event.shiftKey && (document.activeElement === first || document.activeElement === panelRef.value)) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && (document.activeElement === last || document.activeElement === panelRef.value)) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
 onMounted(async () => {
+  returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
   metricSession = startPanelMetric(props.plugin.id, props.panel.id, props.noteId || '')
   await resolveLocalBase()
   await loadPoints()
   apply()
+  await nextTick()
+  panelRef.value?.querySelector<HTMLElement>('.is-close')?.focus()
   window.addEventListener('keydown', onKeydown)
   document.addEventListener('pointerdown', onDocPointerDown, true)
 })
@@ -344,6 +368,9 @@ onBeforeUnmount(() => {
   window.clearTimeout(loadTimer)
   window.removeEventListener('keydown', onKeydown)
   document.removeEventListener('pointerdown', onDocPointerDown, true)
+  const target = returnFocus
+  returnFocus = null
+  if (target?.isConnected) target.focus()
 })
 </script>
 
@@ -351,11 +378,14 @@ onBeforeUnmount(() => {
   <Teleport to="body">
     <div class="plugin-panel-overlay" @pointerdown.self="emit('close')">
       <section
+        ref="panelRef"
         class="plugin-panel map-panel"
         role="dialog"
         aria-modal="true"
         :aria-label="panel.title"
         :style="frameStyle"
+        tabindex="-1"
+        @keydown="onPanelKeydown"
       >
         <header class="plugin-panel-head">
           <div class="plugin-panel-title">

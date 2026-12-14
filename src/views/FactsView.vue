@@ -5,6 +5,7 @@ import { CheckCircle2, ChevronDown, ChevronRight, History, ListChecks, LoaderCir
 
 import * as api from '../lib/api'
 import { factStatusClass, factStatusKey, factStatusLabel } from '../lib/facts'
+import { useModalDialog } from '../lib/modalDialog'
 import { library, loadLibrary } from '../stores/library'
 import type { Fact, FactMerge } from '../types'
 
@@ -25,6 +26,13 @@ const mergeHistoryError = ref('')
 const merges = ref<FactMerge[]>([])
 const undoing = ref('')
 let noticeTimer = 0
+
+const { dialogRef: mergeDialogRef, onDialogKeydown: onMergeDialogKeydown } = useModalDialog({
+  open: () => mergeHistoryOpen.value,
+  close: closeMergeHistory,
+  canClose: () => !undoing.value,
+  initialFocus: () => mergeDialogRef.value?.querySelector<HTMLElement>('.fact-merge-close') ?? null,
+})
 
 const domainOptions = [
   { id: 'all', label: '全部事实' },
@@ -273,7 +281,15 @@ onMounted(async () => {
     </div>
 
     <div v-if="mergeHistoryOpen" class="prod-overlay fact-merge-overlay" @click.self="closeMergeHistory">
-      <div class="prod-dialog fact-merge-dialog fact-merge-history" role="dialog" aria-modal="true" aria-labelledby="factMergeHistoryTitle">
+      <div
+        ref="mergeDialogRef"
+        class="prod-dialog fact-merge-dialog fact-merge-history"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="factMergeHistoryTitle"
+        tabindex="-1"
+        @keydown="onMergeDialogKeydown"
+      >
         <div class="prod-dialog-head">
           <div>
             <h2 id="factMergeHistoryTitle">合并记录</h2>

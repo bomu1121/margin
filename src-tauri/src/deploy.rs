@@ -114,6 +114,14 @@ struct DeployHistory {
     duration_ms: u64,
     remote_root: String,
     backup_path: String,
+    #[serde(default)]
+    sdk_remote_root: String,
+    #[serde(default)]
+    sdk_backup_path: String,
+    #[serde(default)]
+    sdk_zip_bytes: u64,
+    #[serde(default)]
+    sdk_sha256: String,
     log_path: String,
     error: String,
     log_tail: Vec<String>,
@@ -171,16 +179,63 @@ struct ZipPlan {
     entries: usize,
 }
 
-struct DeploySuccess {
+struct ArtifactPlan {
+    label: &'static str,
+    zip_path: PathBuf,
+    zip_bytes: u64,
+    sha256: String,
+    zip: ZipPlan,
+    remote: RemotePlan,
+    required_files: Vec<&'static str>,
+}
+
+impl ArtifactPlan {
+    fn new(
+        label: &'static str,
+        zip_path: &Path,
+        requested_prefix: Option<&str>,
+        required_files: Vec<&'static str>,
+        remote: RemotePlan,
+    ) -> Result<Self, String> {
+        if !zip_path.is_file() {
+            return Err(format!("没有找到 {label}：{}", zip_path.display()));
+        }
+        let metadata = fs::metadata(zip_path)
+            .map_err(|error| format!("读取 {label} 信息失败：{error}"))?;
+        if metadata.len() == 0 || metadata.len() > MAX_ZIP_BYTES {
+            return Err(format!("{label}大小异常：{} 字节", metadata.len()));
+        }
+        let zip = inspect_zip(zip_path, requested_prefix, &required_files)?;
+        let sha256 = sha256_file(zip_path)?;
+        Ok(Self {
+            label,
+            zip_path: zip_path.to_path_buf(),
+            zip_bytes: metadata.len(),
+            sha256,
+            zip,
+            remote,
+            required_files,
+        })
+    }
+}
+
+struct ArtifactSuccess {
+    remote_root: String,
     backup_path: String,
     strip_components: u8,
     sha256: String,
     zip_bytes: u64,
+}
+
+struct DeploySuccess {
+    main: ArtifactSuccess,
+    sdk: Option<ArtifactSuccess>,
     duration_ms: u64,
 }
 
 pub struct DeployService {
     root: PathBuf,
+    pack_root: PathBuf,
     app: Option<AppHandle>,
     cancels: Mutex<HashMap<String, CancellationToken>>,
     run_lock: tokio::sync::Mutex<()>,
@@ -188,9 +243,10 @@ pub struct DeployService {
 }
 
 impl DeployService {
-    pub fn new(root: PathBuf, app: Option<AppHandle>) -> Self {
+    pub fn new(root: PathBuf, pack_root: PathBuf, app: Option<AppHandle>) -> Self {
         Self {
             root,
+            pack_root,
             app,
             cancels: Mutex::new(HashMap::new()),
             run_lock: tokio::sync::Mutex::new(()),
@@ -568,13 +624,7 @@ impl DeployService {
     async fn deploy(&self, params: &Value, request_id: Option<String>) -> Result<Value, String> {
         let target_id = require_str(params, "targetId")?.to_string();
         let project_id = require_str(params, "projectId")?.to_string();
-        let (project_name, zip_path) = packrunner::project_zip_path(&project_id)?;
-        if !zip_path.is_file() {
-            return Err(format!(
-                "没有找到 {} 的 dist.zip；先在打包台完成构建。",
-                project_name
-            ));
-        }
+        let artifacts = packrunner::deploy_artifacts(&project_id, &self.pack_root)?;
         let target = self.target(&target_id)?;
         if target.host_key_fingerprint.is_empty() {
             return Err("部署目标还没有确认 SSH 主机指纹".into());
@@ -595,8 +645,7 @@ impl DeployService {
                 &target,
                 &secret,
                 &project_id,
-                &project_name,
-                &zip_path,
+                &artifacts,
                 &request_id,
                 &token,
                 &mut log,
@@ -613,14 +662,30 @@ impl DeployService {
                     target_id: target.id.clone(),
                     target_name: target.name.clone(),
                     project_id: project_id.clone(),
-                    project_name: project_name.clone(),
+                    project_name: artifacts.project_name.clone(),
                     at: now_ms(),
                     status: "success".into(),
-                    zip_bytes: success.zip_bytes,
-                    sha256: success.sha256.clone(),
+                    zip_bytes: success.main.zip_bytes,
+                    sha256: success.main.sha256.clone(),
                     duration_ms: success.duration_ms,
                     remote_root: target.remote_root.clone(),
-                    backup_path: success.backup_path.clone(),
+                    backup_path: success.main.backup_path.clone(),
+                    sdk_remote_root: success
+                        .sdk
+                        .as_ref()
+                        .map(|item| item.remote_root.clone())
+                        .unwrap_or_default(),
+                    sdk_backup_path: success
+                        .sdk
+                        .as_ref()
+                        .map(|item| item.backup_path.clone())
+                        .unwrap_or_default(),
+                    sdk_zip_bytes: success.sdk.as_ref().map(|item| item.zip_bytes).unwrap_or(0),
+                    sdk_sha256: success
+                        .sdk
+                        .as_ref()
+                        .map(|item| item.sha256.clone())
+                        .unwrap_or_default(),
                     log_path: log_path.clone(),
                     error: String::new(),
                     log_tail: tail(&log, 40),
@@ -631,12 +696,16 @@ impl DeployService {
                     "targetId": target.id,
                     "targetName": target.name,
                     "projectId": project_id,
-                    "projectName": project_name,
+                    "projectName": artifacts.project_name,
                     "remoteRoot": target.remote_root,
-                    "backupPath": success.backup_path,
-                    "stripComponents": success.strip_components,
-                    "sha256": success.sha256,
-                    "zipBytes": success.zip_bytes,
+                    "backupPath": success.main.backup_path,
+                    "stripComponents": success.main.strip_components,
+                    "sha256": success.main.sha256,
+                    "zipBytes": success.main.zip_bytes,
+                    "sdkRemoteRoot": success.sdk.as_ref().map(|item| item.remote_root.clone()).unwrap_or_default(),
+                    "sdkBackupPath": success.sdk.as_ref().map(|item| item.backup_path.clone()).unwrap_or_default(),
+                    "sdkSha256": success.sdk.as_ref().map(|item| item.sha256.clone()).unwrap_or_default(),
+                    "sdkZipBytes": success.sdk.as_ref().map(|item| item.zip_bytes).unwrap_or(0),
                     "durationMs": success.duration_ms,
                     "logPath": log_path,
                     "log": log,
@@ -648,7 +717,7 @@ impl DeployService {
                     target_id: target.id.clone(),
                     target_name: target.name.clone(),
                     project_id: project_id.clone(),
-                    project_name: project_name.clone(),
+                    project_name: artifacts.project_name.clone(),
                     at: now_ms(),
                     status: if error.contains("已取消") {
                         "cancelled"
@@ -661,6 +730,10 @@ impl DeployService {
                     duration_ms: started.elapsed().as_millis() as u64,
                     remote_root: target.remote_root.clone(),
                     backup_path: String::new(),
+                    sdk_remote_root: String::new(),
+                    sdk_backup_path: String::new(),
+                    sdk_zip_bytes: 0,
+                    sdk_sha256: String::new(),
                     log_path: log_path.clone(),
                     error: error.clone(),
                     log_tail: tail(&log, 40),
@@ -678,36 +751,54 @@ impl DeployService {
         target: &DeployTarget,
         secret: &DeploySecret,
         project_id: &str,
-        project_name: &str,
-        zip_path: &Path,
+        artifacts: &packrunner::DeployArtifacts,
         request_id: &str,
         token: &CancellationToken,
         log: &mut Vec<String>,
     ) -> Result<DeploySuccess, String> {
         let started = Instant::now();
-        self.emit(request_id, "prepare", 2, "检查部署目标与 dist.zip");
+        self.emit(request_id, "prepare", 2, "检查部署目标、主包与 SDK 包");
         check_cancel(token)?;
-        let metadata =
-            fs::metadata(zip_path).map_err(|error| format!("读取 dist.zip 信息失败：{error}"))?;
-        if metadata.len() == 0 || metadata.len() > MAX_ZIP_BYTES {
-            return Err(format!("dist.zip 大小异常：{} 字节", metadata.len()));
+        let main_remote = RemotePlan::new(&target.remote_root)?;
+        let mut plans = vec![ArtifactPlan::new(
+            "主站包",
+            &artifacts.main_zip,
+            target.zip_prefix.as_deref(),
+            vec!["index.html"],
+            main_remote,
+        )?];
+        if let Some(sdk_zip) = artifacts.sdk_zip.as_deref() {
+            let sdk_remote = RemotePlan::sibling(
+                &target.remote_root,
+                packrunner::PORTAL_AUTH_SDK_REMOTE_DIR,
+            )?;
+            if sdk_remote.root == plans[0].remote.root {
+                return Err("算力端主站远端目录不能就是 portal-auth-sdk；请换一个主站目录。".into());
+            }
+            plans.push(ArtifactPlan::new(
+                "SDK 包",
+                sdk_zip,
+                None,
+                packrunner::PORTAL_AUTH_SDK_FILES.to_vec(),
+                sdk_remote,
+            )?);
         }
-        let plan = inspect_zip(zip_path, target.zip_prefix.as_deref())?;
-        let local_sha = sha256_file(zip_path)?;
-        push_log(
-            log,
-            request_id,
-            self,
-            "prepare",
-            5,
-            format!(
-                "{} · {} · {:.1} MB · {}",
-                project_name,
-                project_id,
-                metadata.len() as f64 / 1024.0 / 1024.0,
-                local_sha
-            ),
-        );
+        for plan in &plans {
+            push_log(
+                log,
+                request_id,
+                self,
+                "prepare",
+                5,
+                format!(
+                    "{} · {} · {:.1} MB · {}",
+                    plan.label,
+                    project_id,
+                    plan.zip_bytes as f64 / 1024.0 / 1024.0,
+                    plan.sha256
+                ),
+            );
+        }
 
         self.emit(request_id, "connect", 10, "建立 SSH 连接并校验主机指纹");
         let (session, _observed) = self.connect_only(target, secret, false).await?;
@@ -725,17 +816,12 @@ impl DeployService {
             .await
             .map_err(|error| format!("初始化 SFTP 失败：{error}"))?;
 
-        let remote = RemotePlan::new(&target.remote_root)?;
         let result = self
             .deploy_remote(
                 &session,
                 &sftp,
                 target,
-                zip_path,
-                metadata.len(),
-                &plan,
-                &local_sha,
-                &remote,
+                &plans,
                 request_id,
                 token,
                 log,
@@ -743,22 +829,26 @@ impl DeployService {
             .await;
         self.emit(request_id, "cleanup", 96, "清理临时文件");
         let cleanup_token = CancellationToken::new();
-        let _ = self
-            .run_remote(
-                &session,
-                &format!("rm -rf -- {}", q(&remote.release)),
-                request_id,
-                "cleanup",
-                96,
-                &cleanup_token,
-                log,
-                Duration::from_secs(60),
-            )
-            .await;
-        if result.is_ok() {
+        for plan in &plans {
             let _ = self
-                .prune_backups(&session, &sftp, &remote, request_id, &cleanup_token, log)
+                .run_remote(
+                    &session,
+                    &format!("rm -rf -- {}", q(&plan.remote.release)),
+                    request_id,
+                    "cleanup",
+                    96,
+                    &cleanup_token,
+                    log,
+                    Duration::from_secs(60),
+                )
                 .await;
+        }
+        if result.is_ok() {
+            for plan in &plans {
+                let _ = self
+                    .prune_backups(&session, &sftp, &plan.remote, request_id, &cleanup_token, log)
+                    .await;
+            }
         }
         let _ = sftp.close().await;
         let _ = session
@@ -780,156 +870,227 @@ impl DeployService {
         session: &client::Handle<HostKeyHandler>,
         sftp: &SftpSession,
         target: &DeployTarget,
-        zip_path: &Path,
-        zip_bytes: u64,
-        plan: &ZipPlan,
-        local_sha: &str,
-        remote: &RemotePlan,
+        plans: &[ArtifactPlan],
         request_id: &str,
         token: &CancellationToken,
         log: &mut Vec<String>,
     ) -> Result<DeploySuccess, String> {
-        check_cancel(token)?;
-        self.emit(request_id, "upload", 22, "准备远端临时目录");
-        let _ = self
-            .run_remote(
-                session,
-                &format!("rm -rf -- {}", q(&remote.release)),
+        for (index, plan) in plans.iter().enumerate() {
+            let base = 22 + (index as u8 * 10).min(20);
+            check_cancel(token)?;
+            self.emit(
                 request_id,
-                "prepare",
-                22,
+                "upload",
+                base,
+                format!("准备 {} 远端临时目录", plan.label),
+            );
+            let _ = self
+                .run_remote(
+                    session,
+                    &format!("rm -rf -- {}", q(&plan.remote.release)),
+                    request_id,
+                    "prepare",
+                    base,
+                    token,
+                    log,
+                    Duration::from_secs(60),
+                )
+                .await;
+            sftp.create_dir(&plan.remote.release)
+                .await
+                .map_err(|error| format!("创建 {} 远端临时目录失败：{error}", plan.label))?;
+            sftp.create_dir(&plan.remote.extract)
+                .await
+                .map_err(|error| format!("创建 {} 远端解压目录失败：{error}", plan.label))?;
+            sftp.create_dir(&plan.remote.content)
+                .await
+                .map_err(|error| format!("创建 {} 远端内容目录失败：{error}", plan.label))?;
+            self.upload_file(
+                sftp,
+                &plan.zip_path,
+                plan.zip_bytes,
+                &plan.remote.payload,
+                plan.label,
+                request_id,
                 token,
-                log,
-                Duration::from_secs(60),
             )
-            .await;
-        sftp.create_dir(&remote.release)
-            .await
-            .map_err(|error| format!("创建远端临时目录失败：{error}"))?;
-        sftp.create_dir(&remote.extract)
-            .await
-            .map_err(|error| format!("创建远端解压目录失败：{error}"))?;
-        sftp.create_dir(&remote.content)
-            .await
-            .map_err(|error| format!("创建远端内容目录失败：{error}"))?;
-        self.upload_file(
-            sftp,
-            zip_path,
-            zip_bytes,
-            &remote.payload,
-            request_id,
-            token,
-        )
-        .await?;
+            .await?;
 
-        check_cancel(token)?;
-        self.emit(request_id, "verify", 58, "校验远端 dist.zip 的 SHA256");
-        let remote_sha = self
-            .run_remote(
-                session,
-                &format!("sha256sum -- {}", q(&remote.payload)),
+            check_cancel(token)?;
+            self.emit(
                 request_id,
                 "verify",
-                58,
+                base + 4,
+                format!("校验远端 {} 的 SHA256", plan.label),
+            );
+            let remote_sha = self
+                .run_remote(
+                    session,
+                    &format!("sha256sum -- {}", q(&plan.remote.payload)),
+                    request_id,
+                    "verify",
+                    base + 4,
+                    token,
+                    log,
+                    Duration::from_secs(120),
+                )
+                .await?
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .to_string();
+            if remote_sha != plan.sha256 {
+                return Err(format!(
+                    "远端 {} SHA256 不一致（本地 {}，远端 {remote_sha}）。未切换线上目录。",
+                    plan.label, plan.sha256
+                ));
+            }
+            push_log(
+                log,
+                request_id,
+                self,
+                "verify",
+                base + 5,
+                format!("{} SHA256 一致，开始解压", plan.label),
+            );
+
+            check_cancel(token)?;
+            self.emit(
+                request_id,
+                "extract",
+                base + 6,
+                format!("解压 {} 到临时版本目录", plan.label),
+            );
+            self.run_remote(
+                session,
+                &format!(
+                    "unzip -q -o -- {} -d {}",
+                    q(&plan.remote.payload),
+                    q(&plan.remote.extract)
+                ),
+                request_id,
+                "extract",
+                base + 6,
                 token,
                 log,
-                Duration::from_secs(120),
+                REMOTE_TIMEOUT,
             )
-            .await?
-            .split_whitespace()
-            .next()
-            .unwrap_or_default()
-            .to_string();
-        if remote_sha != local_sha {
-            return Err(format!(
-                "远端 SHA256 不一致（本地 {local_sha}，远端 {remote_sha}）。未切换线上目录。"
-            ));
-        }
-        push_log(log, request_id, self, "verify", 62, "SHA256 一致，开始解压");
-
-        check_cancel(token)?;
-        self.emit(request_id, "extract", 64, "解压到临时版本目录");
-        self.run_remote(
-            session,
-            &format!(
-                "unzip -q -o -- {} -d {}",
-                q(&remote.payload),
-                q(&remote.extract)
-            ),
-            request_id,
-            "extract",
-            64,
-            token,
-            log,
-            REMOTE_TIMEOUT,
-        )
-        .await?;
-        let source = if plan.source_prefix.is_empty() {
-            format!("{}/.", remote.extract)
-        } else {
-            format!("{}/{}/.", remote.extract, plan.source_prefix)
-        };
-        let source_dir = if plan.source_prefix.is_empty() {
-            remote.extract.clone()
-        } else {
-            format!("{}/{}", remote.extract, plan.source_prefix)
-        };
-        if !sftp
-            .try_exists(&source_dir)
-            .await
-            .map_err(|error| format!("检查解压结果失败：{error}"))?
-        {
-            return Err(format!("ZIP 内没有预期的目录：{}", plan.source_prefix));
-        }
-        self.run_remote(
-            session,
-            &format!("cp -a -- {} {}", q(&source), q(&remote.content)),
-            request_id,
-            "extract",
-            70,
-            token,
-            log,
-            REMOTE_TIMEOUT,
-        )
-        .await?;
-        if !sftp
-            .try_exists(&format!("{}/index.html", remote.content))
-            .await
-            .map_err(|error| format!("检查 index.html 失败：{error}"))?
-        {
-            return Err("部署内容缺少 index.html；没有切换线上目录".into());
-        }
-
-        check_cancel(token)?;
-        let root_exists = sftp
-            .try_exists(&target.remote_root)
-            .await
-            .map_err(|error| format!("检查线上目录失败：{error}"))?;
-        let backup = if root_exists {
-            self.emit(request_id, "backup", 76, "备份当前线上目录");
-            sftp.rename(&target.remote_root, &remote.backup)
+            .await?;
+            let source = if plan.zip.source_prefix.is_empty() {
+                format!("{}/.", plan.remote.extract)
+            } else {
+                format!("{}/{}/.", plan.remote.extract, plan.zip.source_prefix)
+            };
+            let source_dir = if plan.zip.source_prefix.is_empty() {
+                plan.remote.extract.clone()
+            } else {
+                format!("{}/{}", plan.remote.extract, plan.zip.source_prefix)
+            };
+            if !sftp
+                .try_exists(&source_dir)
                 .await
-                .map_err(|error| format!("备份线上目录失败：{error}"))?;
-            Some(remote.backup.clone())
-        } else {
-            None
-        };
+                .map_err(|error| format!("检查 {} 解压结果失败：{error}", plan.label))?
+            {
+                return Err(format!(
+                    "{} 的 ZIP 内没有预期目录：{}",
+                    plan.label, plan.zip.source_prefix
+                ));
+            }
+            self.run_remote(
+                session,
+                &format!("cp -a -- {} {}", q(&source), q(&plan.remote.content)),
+                request_id,
+                "extract",
+                base + 8,
+                token,
+                log,
+                REMOTE_TIMEOUT,
+            )
+            .await?;
+            for file in &plan.required_files {
+                let path = format!("{}/{}", plan.remote.content, file);
+                if !sftp
+                    .try_exists(&path)
+                    .await
+                    .map_err(|error| format!("检查 {} 的 {file} 失败：{error}", plan.label))?
+                {
+                    return Err(format!(
+                        "{} 部署内容缺少 {file}；没有切换线上目录",
+                        plan.label
+                    ));
+                }
+            }
+        }
 
-        // 从备份成功开始，线上目录已经不存在；之后的任何失败或取消都必须恢复备份。
-        let switched: Result<DeploySuccess, String> = async {
+        // 两个包都完成上传、校验和解压后才动线上目录。
+        let mut backups: Vec<Option<String>> = vec![None; plans.len()];
+        for (index, plan) in plans.iter().enumerate() {
             check_cancel(token)?;
-            self.emit(request_id, "switch", 82, "切换到新版本");
-            sftp.rename(&remote.content, &target.remote_root)
+            let root_exists = sftp
+                .try_exists(&plan.remote.root)
                 .await
-                .map_err(|error| format!("切换线上目录失败：{error}"))?;
+                .map_err(|error| format!("检查 {} 线上目录失败：{error}", plan.label))?;
+            if !root_exists {
+                continue;
+            }
+            self.emit(
+                request_id,
+                "backup",
+                76 + (index as u8 * 2).min(4),
+                format!("备份当前 {} 线上目录", plan.label),
+            );
+            if let Err(error) = sftp.rename(&plan.remote.root, &plan.remote.backup).await {
+                let message = format!("备份 {} 线上目录失败：{error}", plan.label);
+                let not_switched = vec![false; plans.len()];
+                let restore_errors = self
+                    .restore_artifacts(
+                        session,
+                        sftp,
+                        plans,
+                        &backups,
+                        &not_switched,
+                        request_id,
+                        log,
+                    )
+                    .await;
+                return Err(with_restore_note(message, restore_errors));
+            }
+            backups[index] = Some(plan.remote.backup.clone());
+        }
+
+        // 从第一次备份成功开始，线上目录已经不存在；之后的任何失败或取消都必须恢复。
+        let mut switched = vec![false; plans.len()];
+        let main_backup = backups[0].clone().unwrap_or_default();
+        let switched_result: Result<(), String> = async {
+            for (index, plan) in plans.iter().enumerate() {
+                check_cancel(token)?;
+                self.emit(
+                    request_id,
+                    "switch",
+                    82 + (index as u8 * 3).min(6),
+                    format!("切换到新版本 · {}", plan.label),
+                );
+                sftp.rename(&plan.remote.content, &plan.remote.root)
+                    .await
+                    .map_err(|error| format!("切换 {} 线上目录失败：{error}", plan.label))?;
+                switched[index] = true;
+                push_log(
+                    log,
+                    request_id,
+                    self,
+                    "switch",
+                    86,
+                    format!("{} 已切换", plan.label),
+                );
+            }
 
             if let Some(script) = target.post_deploy_script.as_deref() {
                 check_cancel(token)?;
-                self.emit(request_id, "script", 88, format!("执行发布后脚本 {script}"));
+                self.emit(request_id, "script", 90, format!("执行发布后脚本 {script}"));
                 let command = format!(
                     "cd -- {} && WENSU_DEPLOY=1 WENSU_BACKUP={} /bin/sh ./{}",
                     q(&target.remote_root),
-                    q(backup.as_deref().unwrap_or("")),
+                    q(&main_backup),
                     script
                 );
                 self.run_remote(
@@ -937,7 +1098,7 @@ impl DeployService {
                     &command,
                     request_id,
                     "script",
-                    88,
+                    90,
                     token,
                     log,
                     REMOTE_TIMEOUT,
@@ -945,106 +1106,139 @@ impl DeployService {
                 .await
                 .map_err(|error| format!("发布后脚本失败：{error}"))?;
             }
-
-            Ok(DeploySuccess {
-                backup_path: backup.clone().unwrap_or_default(),
-                strip_components: plan.strip_components,
-                sha256: local_sha.to_string(),
-                zip_bytes,
-                duration_ms: 0,
-            })
+            Ok(())
         }
         .await;
 
-        match switched {
-            Ok(success) => Ok(success),
+        match switched_result {
+            Ok(()) => {
+                let main = ArtifactSuccess {
+                    remote_root: plans[0].remote.root.clone(),
+                    backup_path: backups[0].clone().unwrap_or_default(),
+                    strip_components: plans[0].zip.strip_components,
+                    sha256: plans[0].sha256.clone(),
+                    zip_bytes: plans[0].zip_bytes,
+                };
+                let sdk = plans.get(1).map(|plan| ArtifactSuccess {
+                    remote_root: plan.remote.root.clone(),
+                    backup_path: backups[1].clone().unwrap_or_default(),
+                    strip_components: plan.zip.strip_components,
+                    sha256: plan.sha256.clone(),
+                    zip_bytes: plan.zip_bytes,
+                });
+                Ok(DeploySuccess {
+                    main,
+                    sdk,
+                    duration_ms: 0,
+                })
+            }
             Err(error) => {
-                let restore = self
-                    .restore_after_failed_switch(
+                let restore_errors = self
+                    .restore_artifacts(
                         session,
                         sftp,
-                        target,
-                        backup.as_deref(),
-                        &remote.replaced,
+                        plans,
+                        &backups,
+                        &switched,
                         request_id,
                         log,
                     )
                     .await;
-                match restore {
-                    Ok(()) => Err(format!("{error}（已恢复原版本）")),
-                    Err(restore_error) => {
-                        Err(format!("{error}；恢复原版本失败：{restore_error}"))
-                    }
-                }
+                Err(with_restore_note(error, restore_errors))
             }
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn restore_after_failed_switch(
+    async fn restore_artifacts(
         &self,
         session: &client::Handle<HostKeyHandler>,
         sftp: &SftpSession,
-        target: &DeployTarget,
-        backup: Option<&str>,
-        discard: &str,
+        plans: &[ArtifactPlan],
+        backups: &[Option<String>],
+        switched: &[bool],
         request_id: &str,
         log: &mut Vec<String>,
-    ) -> Result<(), String> {
-        self.emit(request_id, "restore", 92, "部署失败，恢复原版本");
+    ) -> Vec<String> {
+        self.emit(request_id, "restore", 92, "部署失败，恢复主站包与 SDK 包");
         let cleanup_token = CancellationToken::new();
-        let root_exists = sftp
-            .try_exists(&target.remote_root)
-            .await
-            .map_err(|error| format!("检查线上目录失败：{error}"))?;
-        if root_exists {
-            if sftp
-                .try_exists(discard)
-                .await
-                .map_err(|error| format!("检查临时目录失败：{error}"))?
-            {
-                self.run_remote(
-                    session,
-                    &format!("rm -rf -- {}", q(discard)),
-                    request_id,
-                    "restore",
-                    92,
-                    &cleanup_token,
-                    log,
-                    Duration::from_secs(60),
-                )
-                .await?;
+        let mut errors = Vec::new();
+        for (index, plan) in plans.iter().enumerate().rev() {
+            let root_exists = match sftp.try_exists(&plan.remote.root).await {
+                Ok(value) => value,
+                Err(error) => {
+                    errors.push(format!("检查 {} 线上目录失败：{error}", plan.label));
+                    continue;
+                }
+            };
+            let mut moved_failed = false;
+            if root_exists && (switched[index] || backups[index].is_some()) {
+                if sftp.try_exists(&plan.remote.replaced).await.unwrap_or(false) {
+                    if let Err(error) = self
+                        .run_remote(
+                            session,
+                            &format!("rm -rf -- {}", q(&plan.remote.replaced)),
+                            request_id,
+                            "restore",
+                            92,
+                            &cleanup_token,
+                            log,
+                            Duration::from_secs(60),
+                        )
+                        .await
+                    {
+                        errors.push(format!("清理 {} 旧临时目录失败：{error}", plan.label));
+                        continue;
+                    }
+                }
+                if let Err(error) = sftp.rename(&plan.remote.root, &plan.remote.replaced).await {
+                    errors.push(format!("移开失败 {} 新版本失败：{error}", plan.label));
+                    continue;
+                }
+                moved_failed = true;
             }
-            sftp.rename(&target.remote_root, discard)
-                .await
-                .map_err(|error| format!("移开失败的新版本失败：{error}"))?;
+            let restored = match &backups[index] {
+                Some(backup) => match sftp.rename(backup, &plan.remote.root).await {
+                    Ok(()) => true,
+                    Err(error) => {
+                        errors.push(format!("恢复 {} 原版本失败：{error}", plan.label));
+                        false
+                    }
+                },
+                None => false,
+            };
+            // 恢复成功后清掉失败的新版本；备份恢复失败时保留它，避免线上两份都没了。
+            if moved_failed && (restored || backups[index].is_none()) {
+                if let Err(error) = self
+                    .run_remote(
+                        session,
+                        &format!("rm -rf -- {}", q(&plan.remote.replaced)),
+                        request_id,
+                        "restore",
+                        93,
+                        &cleanup_token,
+                        log,
+                        Duration::from_secs(60),
+                    )
+                    .await
+                {
+                    errors.push(format!("清理 {} 失败版本失败：{error}", plan.label));
+                }
+            }
         }
-        if let Some(backup) = backup {
-            sftp.rename(backup, &target.remote_root)
-                .await
-                .map_err(|error| format!("恢复原版本失败：{error}"))?;
-        }
-        if root_exists {
-            let _ = self
-                .run_remote(
-                    session,
-                    &format!("rm -rf -- {}", q(discard)),
-                    request_id,
-                    "restore",
-                    93,
-                    &cleanup_token,
-                    log,
-                    Duration::from_secs(60),
-                )
-                .await;
-        }
-        let message = if backup.is_some() {
-            "原版本已恢复"
+        if errors.is_empty() {
+            push_log(log, request_id, self, "restore", 94, "原版本已恢复");
         } else {
-            "已移除失败的新版本"
-        };
-        push_log(log, request_id, self, "restore", 94, message);
-        Ok(())
+            push_log(
+                log,
+                request_id,
+                self,
+                "restore",
+                94,
+                format!("恢复原版本失败：{}", errors.join("；")),
+            );
+        }
+        errors
     }
 
     async fn upload_file(
@@ -1053,12 +1247,13 @@ impl DeployService {
         local: &Path,
         total: u64,
         remote: &str,
+        label: &str,
         request_id: &str,
         token: &CancellationToken,
     ) -> Result<(), String> {
         let mut source = tokio::fs::File::open(local)
             .await
-            .map_err(|error| format!("打开 dist.zip 失败：{error}"))?;
+            .map_err(|error| format!("打开 {label} 失败：{error}"))?;
         let mut target = sftp
             .open_with_flags(
                 remote,
@@ -1069,12 +1264,12 @@ impl DeployService {
         let mut buffer = vec![0u8; 256 * 1024];
         let mut sent = 0u64;
         let mut last_percent = 22u8;
-        self.emit(request_id, "upload", 22, "上传 dist.zip");
+        self.emit(request_id, "upload", 22, format!("上传 {label}"));
         loop {
             check_cancel(token)?;
             let read = tokio::select! {
                 _ = token.cancelled() => return Err("已取消".into()),
-                read = source.read(&mut buffer) => read.map_err(|error| format!("读取 dist.zip 失败：{error}"))?,
+                read = source.read(&mut buffer) => read.map_err(|error| format!("读取 {label} 失败：{error}"))?,
             };
             if read == 0 {
                 break;
@@ -1092,7 +1287,7 @@ impl DeployService {
                     "upload",
                     percent,
                     format!(
-                        "上传 dist.zip · {:.1}%",
+                        "上传 {label} · {:.1}%",
                         sent as f64 / total.max(1) as f64 * 100.0
                     ),
                 );
@@ -1262,15 +1457,27 @@ impl DeployService {
         if history.backup_path.is_empty() {
             return Err("这条部署记录没有可回滚的备份".into());
         }
-        let remote = RemotePlan::new(&target.remote_root)?;
-        let backup_prefix = format!("{}/{}", remote.parent, remote.backup_prefix);
-        if !history.backup_path.starts_with(&backup_prefix) {
-            return Err("部署记录中的备份路径不属于当前目标".into());
-        }
-        let backup_name = &history.backup_path[backup_prefix.len()..];
-        if !valid_component(backup_name, 120) {
-            return Err("部署记录中的备份路径不合法".into());
-        }
+        let main_remote = RemotePlan::new(&target.remote_root)?;
+        validate_history_backup(&main_remote, &history.backup_path, "主站包")?;
+        let sdk_remote = if history.sdk_remote_root.is_empty() {
+            None
+        } else {
+            let expected = RemotePlan::sibling(
+                &target.remote_root,
+                packrunner::PORTAL_AUTH_SDK_REMOTE_DIR,
+            )?;
+            if expected.root != history.sdk_remote_root {
+                return Err("部署记录中的 SDK 目录不属于当前目标".into());
+            }
+            Some(expected)
+        };
+        let sdk_history_backup = match (&sdk_remote, history.sdk_backup_path.as_str()) {
+            (Some(plan), path) if !path.is_empty() => {
+                validate_history_backup(plan, path, "SDK 包")?;
+                Some(path.to_string())
+            }
+            _ => None,
+        };
         let request_id = request_id
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_else(|| format!("rollback-{}", Uuid::new_v4().simple()));
@@ -1282,7 +1489,7 @@ impl DeployService {
         let started = Instant::now();
         let mut log = Vec::new();
         self.emit(&request_id, "connect", 8, "连接服务器准备回滚");
-        let result: Result<(String, bool), String> = async {
+        let result: Result<(String, bool, String, bool), String> = async {
             let secret = self.read_secret(&target.id)?;
             let (session, _) = self.connect_only(&target, &secret, false).await?;
             let channel = session
@@ -1303,26 +1510,69 @@ impl DeployService {
             {
                 return Err("备份目录已经不存在".into());
             }
+            if let Some(backup) = &sdk_history_backup {
+                if !sftp
+                    .try_exists(backup)
+                    .await
+                    .map_err(|error| format!("检查 SDK 备份失败：{error}"))?
+                {
+                    return Err("SDK 备份目录已经不存在".into());
+                }
+            }
             check_cancel(&token)?;
             self.emit(&request_id, "backup", 35, "移开当前版本");
             // 回滚时把当前版本存成标准备份目录，让它参与 BACKUP_KEEP 清理，
             // 而不是留下永不清理的 .wensu-*-replaced-* 目录。
-            let replaced = remote.backup.clone();
-            let had_current = sftp
+            let main_new_backup = main_remote.backup.clone();
+            let had_main_current = sftp
                 .try_exists(&target.remote_root)
                 .await
                 .map_err(|error| format!("检查当前版本失败：{error}"))?;
-            if had_current {
-                sftp.rename(&target.remote_root, &replaced)
+            if had_main_current {
+                sftp.rename(&target.remote_root, &main_new_backup)
                     .await
                     .map_err(|error| format!("移开当前版本失败：{error}"))?;
             }
+            let sdk_new_backup = sdk_remote.as_ref().map(|plan| plan.backup.clone());
+            let had_sdk_current = if let Some(plan) = &sdk_remote {
+                sftp.try_exists(&plan.root)
+                    .await
+                    .map_err(|error| format!("检查当前 SDK 版本失败：{error}"))?
+            } else {
+                false
+            };
+            if had_sdk_current {
+                if let (Some(plan), Some(backup)) = (&sdk_remote, &sdk_new_backup) {
+                    sftp.rename(&plan.root, backup)
+                        .await
+                        .map_err(|error| format!("移开当前 SDK 版本失败：{error}"))?;
+                }
+            }
             self.emit(&request_id, "switch", 75, "恢复备份目录");
             if let Err(error) = sftp.rename(&history.backup_path, &target.remote_root).await {
-                if had_current {
-                    let _ = sftp.rename(&replaced, &target.remote_root).await;
+                if had_main_current {
+                    let _ = sftp.rename(&main_new_backup, &target.remote_root).await;
                 }
-                return Err(format!("恢复备份失败：{error}"));
+                if had_sdk_current {
+                    if let (Some(plan), Some(backup)) = (&sdk_remote, &sdk_new_backup) {
+                        let _ = sftp.rename(backup, &plan.root).await;
+                    }
+                }
+                return Err(format!("恢复主站包备份失败：{error}"));
+            }
+            if let (Some(plan), Some(backup)) = (&sdk_remote, &sdk_history_backup) {
+                if let Err(error) = sftp.rename(backup, &plan.root).await {
+                    let _ = sftp.rename(&target.remote_root, &history.backup_path).await;
+                    if had_main_current {
+                        let _ = sftp.rename(&main_new_backup, &target.remote_root).await;
+                    }
+                    if had_sdk_current {
+                        if let Some(current) = &sdk_new_backup {
+                            let _ = sftp.rename(current, &plan.root).await;
+                        }
+                    }
+                    return Err(format!("恢复 SDK 包备份失败：{error}"));
+                }
             }
             push_log(
                 &mut log,
@@ -1330,17 +1580,31 @@ impl DeployService {
                 self,
                 "switch",
                 90,
-                format!("已恢复 {}", history.backup_path),
+                if sdk_remote.is_some() {
+                    "已恢复主站包与 SDK 包".to_string()
+                } else {
+                    format!("已恢复 {}", history.backup_path)
+                },
             );
             let cleanup_token = CancellationToken::new();
             let _ = self
-                .prune_backups(&session, &sftp, &remote, &request_id, &cleanup_token, &mut log)
+                .prune_backups(&session, &sftp, &main_remote, &request_id, &cleanup_token, &mut log)
                 .await;
+            if let Some(plan) = &sdk_remote {
+                let _ = self
+                    .prune_backups(&session, &sftp, plan, &request_id, &cleanup_token, &mut log)
+                    .await;
+            }
             let _ = sftp.close().await;
             let _ = session
                 .disconnect(russh::Disconnect::ByApplication, "", "rollback complete")
                 .await;
-            Ok((replaced, had_current))
+            Ok((
+                main_new_backup,
+                had_main_current,
+                sdk_new_backup.unwrap_or_default(),
+                had_sdk_current,
+            ))
         }
         .await;
         if let Ok(mut items) = self.cancels.lock() {
@@ -1348,7 +1612,7 @@ impl DeployService {
         }
         let log_path = self.write_log(&history_row, &log);
         match result {
-            Ok((replaced, had_current)) => {
+            Ok((main_backup, had_main_current, sdk_backup, had_sdk_current)) => {
                 let item = DeployHistory {
                     id: history_row,
                     target_id: target.id.clone(),
@@ -1361,7 +1625,22 @@ impl DeployService {
                     sha256: String::new(),
                     duration_ms: started.elapsed().as_millis() as u64,
                     remote_root: target.remote_root.clone(),
-                    backup_path: if had_current { replaced } else { String::new() },
+                    backup_path: if had_main_current {
+                        main_backup
+                    } else {
+                        String::new()
+                    },
+                    sdk_remote_root: sdk_remote
+                        .as_ref()
+                        .map(|plan| plan.root.clone())
+                        .unwrap_or_default(),
+                    sdk_backup_path: if had_sdk_current {
+                        sdk_backup
+                    } else {
+                        String::new()
+                    },
+                    sdk_zip_bytes: 0,
+                    sdk_sha256: String::new(),
                     log_path: log_path.clone(),
                     error: String::new(),
                     log_tail: tail(&log, 40),
@@ -1391,6 +1670,10 @@ impl DeployService {
                     duration_ms: started.elapsed().as_millis() as u64,
                     remote_root: target.remote_root.clone(),
                     backup_path: String::new(),
+                    sdk_remote_root: String::new(),
+                    sdk_backup_path: String::new(),
+                    sdk_zip_bytes: 0,
+                    sdk_sha256: String::new(),
                     log_path: log_path.clone(),
                     error: error.clone(),
                     log_tail: tail(&log, 40),
@@ -1425,6 +1708,7 @@ impl DeployService {
 }
 
 struct RemotePlan {
+    root: String,
     parent: String,
     release: String,
     extract: String,
@@ -1437,8 +1721,20 @@ struct RemotePlan {
 
 impl RemotePlan {
     fn new(root: &str) -> Result<Self, String> {
+        let root = normalize_remote_root(root)?;
+        Self::from_normalized_root(root)
+    }
+
+    fn sibling(root: &str, name: &str) -> Result<Self, String> {
+        let root = normalize_remote_root(root)?;
+        let (parent, _) = split_remote(&root)
+            .ok_or_else(|| "远端目录必须是绝对路径".to_string())?;
+        Self::from_normalized_root(join_remote(&parent, name))
+    }
+
+    fn from_normalized_root(root: String) -> Result<Self, String> {
         let (parent, base) =
-            split_remote(root).ok_or_else(|| "远端目录必须是绝对路径".to_string())?;
+            split_remote(&root).ok_or_else(|| "远端目录必须是绝对路径".to_string())?;
         let suffix = &Uuid::new_v4().simple().to_string()[..10];
         let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
         let release = join_remote(&parent, &format!(".wensu-{base}-release-{stamp}-{suffix}"));
@@ -1449,6 +1745,7 @@ impl RemotePlan {
         let backup = join_remote(&parent, &format!("{backup_prefix}{stamp}-{suffix}"));
         let replaced = join_remote(&parent, &format!(".wensu-{base}-replaced-{stamp}-{suffix}"));
         Ok(Self {
+            root,
             parent,
             release,
             extract,
@@ -1560,10 +1857,18 @@ fn secret_from_input(
     }
 }
 
-fn inspect_zip(path: &Path, requested_prefix: Option<&str>) -> Result<ZipPlan, String> {
-    let file = fs::File::open(path).map_err(|error| format!("打开 dist.zip 失败：{error}"))?;
-    let mut archive =
-        zip::ZipArchive::new(file).map_err(|error| format!("dist.zip 格式无效：{error}"))?;
+fn inspect_zip(
+    path: &Path,
+    requested_prefix: Option<&str>,
+    required_files: &[&str],
+) -> Result<ZipPlan, String> {
+    let archive_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("ZIP");
+    let file = fs::File::open(path).map_err(|error| format!("打开 {archive_name} 失败：{error}"))?;
+    let mut archive = zip::ZipArchive::new(file)
+        .map_err(|error| format!("{archive_name} 格式无效：{error}"))?;
     let mut names = Vec::new();
     for index in 0..archive.len() {
         let entry = archive
@@ -1590,22 +1895,29 @@ fn inspect_zip(path: &Path, requested_prefix: Option<&str>) -> Result<ZipPlan, S
         names.push(name);
     }
     if names.is_empty() {
-        return Err("dist.zip 是空的".into());
+        return Err(format!("{archive_name} 是空的"));
     }
 
     let prefix = match requested_prefix {
         Some(value) => normalize_zip_prefix(value)?,
-        None => detect_zip_prefix(&names)?,
+        None => detect_zip_prefix(&names, required_files)?,
     };
-    let index_html = if prefix.is_empty() {
-        "index.html".to_string()
-    } else {
-        format!("{prefix}/index.html")
-    };
-    if !names.iter().any(|name| name == &index_html) {
+    let mut missing = Vec::new();
+    for file in required_files {
+        let required = if prefix.is_empty() {
+            (*file).to_string()
+        } else {
+            format!("{prefix}/{file}")
+        };
+        if !names.iter().any(|name| name == &required) {
+            missing.push(*file);
+        }
+    }
+    if !missing.is_empty() {
         return Err(format!(
-            "ZIP 内目录 {} 下没有 index.html；请检查 ZIP 内目录是否正确",
-            if prefix.is_empty() { "(根目录)" } else { prefix.as_str() }
+            "ZIP 内目录 {} 下缺少 {}；请检查 ZIP 内目录是否正确",
+            if prefix.is_empty() { "(根目录)" } else { prefix.as_str() },
+            missing.join("、")
         ));
     }
     let prefix_dir = format!("{prefix}/");
@@ -1621,13 +1933,27 @@ fn inspect_zip(path: &Path, requested_prefix: Option<&str>) -> Result<ZipPlan, S
     })
 }
 
-fn detect_zip_prefix(names: &[String]) -> Result<String, String> {
+fn detect_zip_prefix(names: &[String], required_files: &[&str]) -> Result<String, String> {
+    let Some(anchor) = required_files.first() else {
+        return Err("没有指定 ZIP 必检文件".into());
+    };
     let mut candidates: Vec<(usize, String)> = Vec::new();
     for name in names {
-        if name.rsplit('/').next() != Some("index.html") {
+        if name.rsplit('/').next() != Some(*anchor) {
             continue;
         }
         let parent = name.rsplit_once('/').map(|(parent, _)| parent).unwrap_or("");
+        let complete = required_files.iter().all(|file| {
+            let expected = if parent.is_empty() {
+                (*file).to_string()
+            } else {
+                format!("{parent}/{file}")
+            };
+            names.iter().any(|name| name == &expected)
+        });
+        if !complete {
+            continue;
+        }
         let depth = if parent.is_empty() {
             0
         } else {
@@ -1638,7 +1964,10 @@ fn detect_zip_prefix(names: &[String]) -> Result<String, String> {
         }
     }
     if candidates.is_empty() {
-        return Err("ZIP 里没有 index.html，无法确定部署根目录".into());
+        return Err(format!(
+            "ZIP 里没有完整的 {}，无法确定部署根目录",
+            required_files.join("、")
+        ));
     }
     let shallowest = candidates.iter().map(|(depth, _)| *depth).min().unwrap_or(0);
     candidates.retain(|(depth, _)| *depth == shallowest);
@@ -1649,7 +1978,8 @@ fn detect_zip_prefix(names: &[String]) -> Result<String, String> {
             .collect::<Vec<_>>();
         values.sort();
         return Err(format!(
-            "ZIP 内有多个 index.html 目录：{}；请在部署目标里填写 ZIP 内目录，例如 dist/production",
+            "ZIP 内有多个包含 {} 的目录：{}；请在部署目标里填写 ZIP 内目录，例如 dist/production",
+            required_files.join("、"),
             values.join("、")
         ));
     }
@@ -1783,6 +2113,30 @@ fn join_remote(parent: &str, name: &str) -> String {
 
 fn q(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+fn validate_history_backup(
+    plan: &RemotePlan,
+    backup_path: &str,
+    label: &str,
+) -> Result<(), String> {
+    let backup_prefix = format!("{}/{}", plan.parent, plan.backup_prefix);
+    if !backup_path.starts_with(&backup_prefix) {
+        return Err(format!("部署记录中的 {label} 备份路径不属于当前目标"));
+    }
+    let backup_name = &backup_path[backup_prefix.len()..];
+    if !valid_component(backup_name, 120) {
+        return Err(format!("部署记录中的 {label} 备份路径不合法"));
+    }
+    Ok(())
+}
+
+fn with_restore_note(error: String, restore_errors: Vec<String>) -> String {
+    if restore_errors.is_empty() {
+        format!("{error}（已恢复原版本）")
+    } else {
+        format!("{error}；恢复原版本失败：{}", restore_errors.join("；"))
+    }
 }
 
 fn require_str<'a>(params: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -2049,7 +2403,7 @@ mod tests {
             &path,
             &["dist/production/index.html", "dist/production/js/app.js"],
         );
-        let plan = inspect_zip(&path, None).unwrap();
+        let plan = inspect_zip(&path, None, &["index.html"]).unwrap();
         assert_eq!(plan.strip_components, 2);
         assert_eq!(plan.source_prefix, "dist/production");
         assert_eq!(plan.entries, 2);
@@ -2061,10 +2415,50 @@ mod tests {
         let root = temp_dir("zip-flat");
         let path = root.join("dist.zip");
         write_zip(&path, &["dist/index.html", "dist/assets/index.js"]);
-        let plan = inspect_zip(&path, None).unwrap();
+        let plan = inspect_zip(&path, None, &["index.html"]).unwrap();
         assert_eq!(plan.strip_components, 1);
         assert_eq!(plan.source_prefix, "dist");
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn sdk_zip_plan_requires_versioned_entry_files() {
+        let root = temp_dir("zip-sdk");
+        let path = root.join("dist-portal-auth-sdk.zip");
+        write_zip(
+            &path,
+            &[
+                "dist-portal-auth-sdk/portal-auth-sdk.js",
+                "dist-portal-auth-sdk/portal-auth-sdk.css",
+                "dist-portal-auth-sdk/version.json",
+                "dist-portal-auth-sdk/assets/left-panel.webp",
+            ],
+        );
+        let plan = inspect_zip(&path, None, &packrunner::PORTAL_AUTH_SDK_FILES).unwrap();
+        assert_eq!(plan.source_prefix, packrunner::PORTAL_AUTH_SDK_DIR);
+        assert_eq!(plan.strip_components, 1);
+        assert_eq!(plan.entries, 4);
+
+        let incomplete = root.join("incomplete.zip");
+        write_zip(
+            &incomplete,
+            &[
+                "dist-portal-auth-sdk/portal-auth-sdk.js",
+                "dist-portal-auth-sdk/portal-auth-sdk.css",
+            ],
+        );
+        let error =
+            inspect_zip(&incomplete, None, &packrunner::PORTAL_AUTH_SDK_FILES).unwrap_err();
+        assert!(error.contains("version.json"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn sdk_remote_root_is_a_sibling_of_the_main_site() {
+        let plan = RemotePlan::sibling("/docker/site/model-web", "portal-auth-sdk").unwrap();
+        assert_eq!(plan.root, "/docker/site/portal-auth-sdk");
+        assert_eq!(plan.parent, "/docker/site");
+        assert!(plan.backup.starts_with("/docker/site/.wensu-portal-auth-sdk-backup-"));
     }
 
     #[test]
@@ -2079,11 +2473,11 @@ mod tests {
                 "dist/test/index.html",
             ],
         );
-        let error = inspect_zip(&path, None).unwrap_err();
-        assert!(error.contains("多个 index.html"));
+        let error = inspect_zip(&path, None, &["index.html"]).unwrap_err();
+        assert!(error.contains("多个包含 index.html"));
         assert!(error.contains("dist/production"));
 
-        let plan = inspect_zip(&path, Some("dist/production")).unwrap();
+        let plan = inspect_zip(&path, Some("dist/production"), &["index.html"]).unwrap();
         assert_eq!(plan.strip_components, 2);
         assert_eq!(plan.source_prefix, "dist/production");
         assert_eq!(plan.entries, 1);
@@ -2095,10 +2489,10 @@ mod tests {
         let root = temp_dir("zip-prefix");
         let path = root.join("dist.zip");
         write_zip(&path, &["dist/production/index.html"]);
-        assert!(inspect_zip(&path, Some("/dist")).is_err());
-        assert!(inspect_zip(&path, Some("dist/../etc")).is_err());
-        assert!(inspect_zip(&path, Some("dist/development")).is_err());
-        assert!(inspect_zip(&path, Some("dist/production")).is_ok());
+        assert!(inspect_zip(&path, Some("/dist"), &["index.html"]).is_err());
+        assert!(inspect_zip(&path, Some("dist/../etc"), &["index.html"]).is_err());
+        assert!(inspect_zip(&path, Some("dist/development"), &["index.html"]).is_err());
+        assert!(inspect_zip(&path, Some("dist/production"), &["index.html"]).is_ok());
         let _ = fs::remove_dir_all(root);
     }
 
@@ -2107,7 +2501,7 @@ mod tests {
         let root = temp_dir("zip-unsafe");
         let path = root.join("dist.zip");
         write_zip(&path, &["dist/../index.html"]);
-        let error = inspect_zip(&path, None).unwrap_err();
+        let error = inspect_zip(&path, None, &["index.html"]).unwrap_err();
         assert!(error.contains("不安全路径"));
         let _ = fs::remove_dir_all(root);
     }
@@ -2123,7 +2517,7 @@ mod tests {
             .add_symlink("dist/index.html", "/etc/passwd", options)
             .unwrap();
         writer.finish().unwrap();
-        let error = inspect_zip(&path, None).unwrap_err();
+        let error = inspect_zip(&path, None, &["index.html"]).unwrap_err();
         assert!(error.contains("符号链接"));
         let _ = fs::remove_dir_all(root);
     }
@@ -2143,7 +2537,7 @@ mod tests {
         let root = temp_dir("probe-network");
         let key = root.join("id_ed25519");
         fs::write(&key, b"not a real key; probe does not authenticate").unwrap();
-        let service = DeployService::new(root.join("state"), None);
+        let service = DeployService::new(root.join("state"), root.join("packrunner"), None);
         let value = service
             .probe(&json!({
                 "name": "github",

@@ -4,7 +4,7 @@
 //! - 先建立基线，再把基线之后的新视频写进持久待处理队列；
 //! - 发现与制作分离：发现只负责“不丢”，制作受额度、依赖和重试控制；
 //! - 同一笔记库 + 同一 mid + 同一 bvid 只处理一次；失败会保留并自动重试；
-//! - 自动任务进入顶层 `待整理/`，最终目录由用户自己移动；
+//! - 自动任务默认进入顶层 `待整理/`；订阅可指定固定目录，最终目录仍由用户调整；
 //! - 串行检查、请求间隔至少 2 秒、遇到 412/-352 暂停，避免把账号打进风控。
 
 use std::path::Path;
@@ -132,7 +132,17 @@ fn auto_options(sub: &Subscription, service: &ProductionService, template_id: &s
     options.tags = Vec::new();
     options.auto = true;
     options.subscription_id = sub.id.clone();
+    apply_target_folder(&mut options, &sub.target_folder);
     options
+}
+
+fn apply_target_folder(options: &mut JobOptions, target_folder: &str) {
+    let folder = target_folder.trim();
+    if folder.is_empty() {
+        return;
+    }
+    options.destination = "folder".into();
+    options.folder = folder.to_string();
 }
 
 fn video_source(video: &BiliVideoRef) -> SourceSpec {
@@ -967,6 +977,18 @@ mod tests {
         assert!(!filters.allows("AI 直播回放", 600));
         // 时长未知时不拿 0 当“太短”，避免漏掉直播回放/首映。
         assert!(filters.allows("AI 模型", 0));
+    }
+
+    #[test]
+    fn target_folder_becomes_a_fixed_job_destination() {
+        let mut options = JobOptions::default();
+        apply_target_folder(&mut options, "");
+        assert!(options.destination.is_empty());
+        assert!(options.folder.is_empty());
+
+        apply_target_folder(&mut options, " 生活/做菜 ");
+        assert_eq!(options.destination, "folder");
+        assert_eq!(options.folder, "生活/做菜");
     }
 
     #[test]

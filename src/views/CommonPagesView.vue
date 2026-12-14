@@ -24,6 +24,7 @@ import {
   openCommonPage,
   saveCommonPage,
 } from '../stores/commonPages'
+import { confirmAction } from '../stores/confirm'
 import type { CommonPage } from '../types'
 
 const query = ref('')
@@ -318,7 +319,13 @@ async function submit(): Promise<void> {
 }
 
 async function removePage(page: CommonPage): Promise<void> {
-  if (!window.confirm(`从常用页移除「${page.title}」？`)) return
+  const ok = await confirmAction({
+    title: `从常用页移除「${page.title}」？`,
+    detail: '只会移除常用页入口，不会删除网页本身。',
+    confirmLabel: '移除',
+    tone: 'danger',
+  })
+  if (!ok) return
   try {
     await deleteCommonPage(page.id)
     if (editingId.value === page.id) closeEditor()
