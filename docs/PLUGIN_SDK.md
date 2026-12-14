@@ -497,13 +497,14 @@ groupferry-runner（Windows 微信 4.2.1 视觉执行端）
 宿主 packrunner_rpc（固定路径 + npm 脚本白名单 + dist 整理）
    │ 临时 PATH → nvm/v<version>；cmd /C npm run <preset>
    ▼
-项目 dist/ → 清理/改名 → 项目根目录 dist.zip
+项目 dist/（+ 算力端 193 的 dist-portal-auth-sdk/）→ 清理/改名
+   → 项目根目录 dist.zip + dist-portal-auth-sdk.zip
    │ deploy.read / deploy.run
    ▼
-宿主 deploy_rpc（固定 dist.zip + 主机指纹 + SFTP）
-   │ SHA256 → 解压 → 备份 → 原子换目录 → 可选 .sh
+宿主 deploy_rpc（固定产物 + 主机指纹 + SFTP）
+   │ 两份 SHA256 → 解压 → 备份 → 同步原子换目录 → 可选 .sh
    ▼
-远端目录（失败/取消自动恢复备份，支持回滚）
+远端主站目录 + 同级 portal-auth-sdk（失败/取消一起恢复，支持联合回滚）
 ```
 
 固定项目与常用的打包预设：
@@ -517,6 +518,8 @@ groupferry-runner（Windows 微信 4.2.1 视觉执行端）
 
 - 管理端输出 `dist/<env>`。`production-193` / `production-187` 可按面板设置改名为 `production`，因为服务器脚本只认这个名称；默认清理 `dist` 中其他环境目录，只保留本次产物。ZIP 内保留 `dist/<env>/...`。
 - 算力端主包是扁平 `dist/`，多个子包并行构建；构建后不再裁剪 `dist`，直接生成 `dist.zip`，ZIP 内保留 `dist/...`。
+- 算力端 `build:test-193` / `build:prod-193` 还会把 `dist-portal-auth-sdk/` 压成项目根目录的 `dist-portal-auth-sdk.zip`，ZIP 内保留 `dist-portal-auth-sdk/` 一层。打包前会校验 `portal-auth-sdk.js`、`portal-auth-sdk.css`、`version.json` 三个入口文件；少一个就拒绝生成发布产物。
+- 每次构建会在 `%APPDATA%\com.yebian.notes\packrunner\artifacts\<project>.json` 记录主包和 SDK 包的大小/修改时间。发布前按这份清单检查两份 ZIP 是否仍来自同一次构建；任一 ZIP 被替换或缺失都会显示“SDK 包已过期/未同步”，不会把新主包和旧 SDK 混发。
 - 需要改名的目标目录已存在时，先备份到 `%APPDATA%\com.yebian.notes\packrunner\backups\<project>\`；直接构建到同名目录（如 `build:prod` → `dist/production`）由构建工具覆盖，不再另备份。构建日志写入 `logs\`，新 `dist.zip` 写入项目根目录。
 
 构建前清理（默认开启，和构建后“只保留本次环境”是两个开关）：
@@ -542,11 +545,12 @@ groupferry-runner（Windows 微信 4.2.1 视觉执行端）
 
 固定安全边界：
 
-- 只能发布 `data-element-admin-web` / `data-element-computing-web` 根目录下的 `dist.zip`。面板传 `projectId`，宿主自己解析路径；不接受任意本地文件、任意 ZIP 或任意命令。
+- 只能发布 `data-element-admin-web` / `data-element-computing-web` 根目录下的固定产物。管理端只读 `dist.zip`；算力端同时要求 `dist.zip` 与 `dist-portal-auth-sdk.zip` 且清单匹配。面板传 `projectId`，宿主自己解析路径；不接受任意本地文件、任意 ZIP 或任意命令。
 - 远端目录必须是绝对路径，拒绝 `/`、`..`、空片段和非 ASCII 路径；发布后脚本只能是远端目录内的相对 `.sh` 文件。
 - 必须先通过 `probe` 读取并保存 SSH 主机指纹（只握手、不认证），部署时指纹不匹配直接拒绝。
-- 上传后先在远端计算 `sha256sum`，与本地 SHA256 比对；不一致不切换线上目录。随后解压、检查 `index.html`、把当前线上目录改名为备份，再把新内容原子改名为线上目录。
-- 备份成功之后，切换失败、发布后脚本失败或用户取消，都会把新版本移开并把备份改回线上目录；临时目录用独立取消令牌清理，不因用户取消而遗留。
+- 上传后分别对主包和 SDK 包计算远端 `sha256sum`，任一不一致都不切换线上目录。随后分别解压、检查主包 `index.html` 与 SDK 三个入口文件；全部通过后，先把主站目录和同级 `portal-auth-sdk/` 都改名为备份，再依次原子换入。
+- 算力端 SDK 固定部署到主站远端目录的父目录下，例如主站 `/docker/site/model-web` → SDK `/docker/site/portal-auth-sdk`；不会并进主站 `dist/`，也不会占用主站备份前缀。
+- 备份成功之后，任一包切换失败、发布后脚本失败或用户取消，都会把两份新版本一起移开并恢复两份备份；临时目录用独立取消令牌清理，不因用户取消而遗留。
 - 保留最近 5 个 `.wensu-<name>-backup-*`；回滚也把当前版本存成同前缀备份，因此参与同一套保留策略，不再产生永远不清理的 `replaced` 目录。
 - ZIP 内目录：自动模式会找最浅的 `index.html` 作为部署根。若一个 ZIP 里有多个环境（如 `dist/development`、`dist/production`、`dist/test` 各有 `index.html`），宿主会报错并列出候选，不会擅自选一个；面板在「ZIP 内目录」里填 `dist/production` 即可只发布该目录，其余环境忽略。
 - ZIP 中如果包含符号链接条目直接拒绝；回滚记录里的备份路径必须是备份目录下的单一合法名称，不能借 `../` 指向其他目录。
@@ -559,4 +563,4 @@ groupferry-runner（Windows 微信 4.2.1 视觉执行端）
 - `russh` 0.66 默认使用 aws-lc-rs。此前仓库级 `.cargo/config.toml` 全局设置 `AWS_LC_SYS_NO_ASM=1`，但 `aws-lc-sys` 只允许该开关用于 debug，导致 Windows release 安装包无法构建。该全局配置已移除；发布构建需要 NASM，本机已通过 `winget` 安装的 WinLibs 提供。只有临时 debug 环境缺 NASM 时，才应在单个进程设置该变量。
 - 部署运行被宿主串行化，同一时间只允许一个部署或回滚；面板不提供并发发布。
 
-验证记录：插件 `npm run verify` 通过（0.2.0，JS **57.83 kB / gzip 19.31 kB**，CSS **23.39 kB / gzip 4.84 kB**，SDK **1.2.0 / `4e20c9984765`**）；宿主 `npx vue-tsc -b`、`cargo check --lib --no-default-features` 通过；`packrunner` 单元测试 **7/7**，覆盖改名/只保留目标环境、保留其他环境、ZIP 外层、目录名穿越、Node 版本固定、预清理范围，以及扁平布局仅 193 预设清理 `dist-portal-auth-sdk`；`deploy` 单元测试 **10/10**，覆盖 ZIP 路径安全、符号链接拒绝、ZIP 层级、远端目录、脚本路径和 DPAPI 往返；另有 `github.com:22` 真实 SSH 握手冒烟 **1/1**。真实子进程 PATH 已验证管理端 `node16` 返回 Node 16.20.2 / npm 8.19.4，算力端 Node 22.12.0 / npm 10.9.0。真实 dev 浅色 `/pack` 已实拍管理端 Node 16.20.2 + `build:test-193:clean`、算力端 Node 22.12.0 + `build:prod-193`，截图 `shots/packrunner-final-admin.png` / `shots/packrunner-final-computing.png`。**没有由插件实际执行一次 `npm run build:*`**，也**没有对真实服务器执行一次 SSH 部署**；Windows-only、固定路径、硬编码预设和固定产物即是设计边界。
+验证记录：插件 `npm run verify` 通过（0.2.0，JS **57.83 kB / gzip 19.31 kB**，CSS **23.39 kB / gzip 4.84 kB**，SDK **1.2.0 / `4e20c9984765`**）；宿主 `cargo check --lib --no-default-features` 通过。`packrunner` 相关过滤测试 **10/10** 通过，覆盖改名/只保留目标环境、保留其他环境、ZIP 外层、目录名穿越、Node 版本固定、预清理范围、扁平布局仅 193 预设清理 `dist-portal-auth-sdk`，以及 SDK ZIP 与配对清单；`deploy` 相关过滤测试 **12/12** 通过，覆盖 ZIP 路径安全、符号链接拒绝、ZIP 层级、远端目录、脚本路径、DPAPI 往返、SDK 同级目录、双包联合恢复和回滚历史兼容；真实 SSH 网络冒烟另有 **1** 个默认 ignored，未在本次验证中重跑。`npx vue-tsc -b` 因工作区移动端依赖未安装而失败（`dexie`、`@capacitor/core`、`yaml`、`minisearch`、`@capacitor/cli`、`vite-plugin-pwa`），与本次改动无关。真实子进程 PATH 已验证管理端 `node16` 返回 Node 16.20.2 / npm 8.19.4，算力端 Node 22.12.0 / npm 10.9.0。真实 dev 浅色 `/pack` 已实拍管理端 Node 16.20.2 + `build:test-193:clean`、算力端 Node 22.12.0 + `build:prod-193`，截图 `shots/packrunner-final-admin.png` / `shots/packrunner-final-computing.png`。**没有由插件实际执行一次 `npm run build:*`**，也**没有对真实服务器执行一次 SSH 部署**；Windows-only、固定路径、硬编码预设和固定产物即是设计边界。
