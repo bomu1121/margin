@@ -1,8 +1,10 @@
 param(
   [string]$Root = 'C:\YebianSync',
   [string]$TaskName = 'YebianSync',
+  [string]$CaddyTaskName = 'YebianSyncCaddy',
   [string]$WatchdogTaskName = 'YebianSyncWatchdog',
-  [string]$HealthUrl = 'http://10.88.0.1:8787/v1/health',
+  [string]$HealthUrl = 'http://127.0.0.1:8787/v1/health',
+  [string]$PublicUrl = 'https://119.91.210.85',
   [int]$IntervalMinutes = 1,
   [switch]$Install,
   [switch]$DryRun
@@ -27,6 +29,45 @@ function Test-RelayHealth {
   }
 }
 
+function Test-CaddyHttpsHealth {
+  $base = $PublicUrl.TrimEnd('/')
+  $uri = [Uri]$base
+  $tcp = New-Object Net.Sockets.TcpClient
+  $ssl = $null
+  $reader = $null
+  try {
+    $connect = $tcp.BeginConnect('127.0.0.1', $uri.Port, $null, $null)
+    if (-not $connect.AsyncWaitHandle.WaitOne(5000)) {
+      return $false
+    }
+    $tcp.EndConnect($connect)
+    $validation = [Net.Security.RemoteCertificateValidationCallback] {
+      param($sender, $certificate, $chain, $errors)
+      return $errors -eq [Net.Security.SslPolicyErrors]::None
+    }
+    $ssl = New-Object Net.Security.SslStream($tcp.GetStream(), $false, $validation)
+    $ssl.AuthenticateAsClient($uri.Host)
+    $request = "GET /v1/health HTTP/1.1`r`nHost: $($uri.Host)`r`nConnection: close`r`n`r`n"
+    $bytes = [Text.Encoding]::ASCII.GetBytes($request)
+    $ssl.Write($bytes, 0, $bytes.Length)
+    $ssl.Flush()
+    $reader = New-Object IO.StreamReader($ssl, [Text.Encoding]::ASCII, $false, 4096, $true)
+    $statusLine = $reader.ReadLine()
+    return [string]$statusLine -match '^HTTP/\d\.\d 2\d\d '
+  } catch {
+    return $false
+  } finally {
+    if ($reader) { $reader.Dispose() }
+    if ($ssl) { $ssl.Dispose() }
+    $tcp.Dispose()
+  }
+}
+
+function Test-CaddyTaskRunning {
+  $task = Get-ScheduledTask -TaskName $CaddyTaskName -ErrorAction SilentlyContinue
+  return $task -and $task.State -eq 'Running'
+}
+
 if ($Install) {
   $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
   $principal = New-Object Security.Principal.WindowsPrincipal($identity)
@@ -43,7 +84,7 @@ if ($Install) {
 
   $action = New-ScheduledTaskAction `
     -Execute 'powershell.exe' `
-    -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$scriptPath`" -Root `"$Root`" -TaskName `"$TaskName`" -HealthUrl `"$HealthUrl`""
+    -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$scriptPath`" -Root `"$Root`" -TaskName `"$TaskName`" -CaddyTaskName `"$CaddyTaskName`" -HealthUrl `"$HealthUrl`" -PublicUrl `"$PublicUrl`""
   $startupTrigger = New-ScheduledTaskTrigger -AtStartup
   $repeatTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) `
     -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes) `
@@ -70,28 +111,49 @@ if ($Install) {
   return
 }
 
-if (Test-RelayHealth) {
-  exit 0
-}
-
-Write-WatchdogLog 'relay health check failed; restarting YebianSync'
-Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-Start-Sleep -Seconds 2
-Start-ScheduledTask -TaskName $TaskName
-
-for ($attempt = 1; $attempt -le 12; $attempt++) {
+$relayHealthy = Test-RelayHealth
+if (-not $relayHealthy) {
+  Write-WatchdogLog 'relay health check failed; restarting YebianSync'
+  Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
   Start-Sleep -Seconds 2
-  if (Test-RelayHealth) {
-    Write-WatchdogLog "relay recovered after $attempt health check(s)"
-    exit 0
+  Start-ScheduledTask -TaskName $TaskName
+
+  for ($attempt = 1; $attempt -le 12; $attempt++) {
+    Start-Sleep -Seconds 2
+    if (Test-RelayHealth) {
+      $relayHealthy = $true
+      Write-WatchdogLog "relay recovered after $attempt health check(s)"
+      break
+    }
   }
 }
 
-$task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-$info = Get-ScheduledTaskInfo -TaskName $TaskName -ErrorAction SilentlyContinue
-Write-WatchdogLog (
-  'relay did not recover; state={0} last_result={1}' -f
-  ($(if ($task) { $task.State } else { 'missing' })),
-  ($(if ($info) { $info.LastTaskResult } else { 'unknown' }))
-)
-exit 1
+if (-not $relayHealthy) {
+  $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+  $info = Get-ScheduledTaskInfo -TaskName $TaskName -ErrorAction SilentlyContinue
+  Write-WatchdogLog (
+    'relay did not recover; state={0} last_result={1}' -f
+    ($(if ($task) { $task.State } else { 'missing' })),
+    ($(if ($info) { $info.LastTaskResult } else { 'unknown' }))
+  )
+}
+
+$caddyHealthy = $true
+if (-not (Test-CaddyTaskRunning)) {
+  Write-WatchdogLog 'caddy task is not running; starting it'
+  Start-ScheduledTask -TaskName $CaddyTaskName -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 3
+  if (-not (Test-CaddyTaskRunning)) {
+    $caddyHealthy = $false
+    Write-WatchdogLog 'caddy task could not be started'
+  }
+}
+if ($caddyHealthy -and -not (Test-CaddyHttpsHealth)) {
+  $caddyHealthy = $false
+  Write-WatchdogLog 'caddy https probe failed while task appears running; check firewall and C:\YebianSync\caddy.log'
+}
+
+if (-not $relayHealthy -or -not $caddyHealthy) {
+  exit 1
+}
+exit 0

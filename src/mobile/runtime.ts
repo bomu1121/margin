@@ -4,21 +4,20 @@ import {
   Capacitor,
 } from '@capacitor/core'
 import {
+  clearDeviceCredentials,
   clearLibraryData,
   getState,
   mobileDb,
+  prepareMobileDatabase,
   readSyncSettings,
   readSyncSnapshot,
-  saveSyncSettings,
   saveSyncSnapshot,
   setState,
 } from './db'
 import {
-  embeddedBuildVersion,
-  embeddedConnectionLabel,
   defaultSyncSettings,
-  embeddedSyncConfigId,
-  hasEmbeddedSyncConnection,
+  embeddedBuildVersion,
+  mobileBuildLabel,
 } from './config'
 import { seedDemoLibrary } from './demo'
 import {
@@ -28,6 +27,7 @@ import {
 } from './diagnostics'
 import { nextHlc } from './hlc'
 import {
+  pairLibrary,
   pushOutbox,
   recordSyncError,
   syncLibrary,
@@ -91,7 +91,7 @@ export async function bootstrapMobile(): Promise<void> {
   installGlobalDiagnostics()
   logDiagnostic('启动', '移动阅读器开始启动', 'info', {
     build: embeddedBuildVersion || '未标记构建',
-    connection: embeddedConnectionLabel,
+    connection: mobileBuildLabel,
     online: navigator.onLine,
     secureContext: window.isSecureContext,
     fetch: typeof fetch,
@@ -103,31 +103,26 @@ export async function bootstrapMobile(): Promise<void> {
     ).CapacitorHttpAndroidInterface,
   })
   try {
+    const migrated = await prepareMobileDatabase()
+    if (migrated) {
+      logDiagnostic('启动', '已清理旧版长期凭证及其缓存', 'warn')
+    }
     window.addEventListener('online', () => {
       mobileRuntime.online = true
       logDiagnostic('网络', '设备恢复联网', 'info')
-      void syncNow({ quiet: true })
+      if (isLibraryPaired()) void syncNow({ quiet: true })
     })
     window.addEventListener('offline', () => {
       mobileRuntime.online = false
       logDiagnostic('网络', '设备已离线', 'warn')
     })
-    if (hasEmbeddedSyncConnection) {
-      const appliedConfig = await getState('embedded-sync-config-id', '')
-      if (appliedConfig !== embeddedSyncConfigId) {
-        await saveSyncSettings({ ...defaultSyncSettings })
-        await setState('embedded-sync-config-id', embeddedSyncConfigId)
-        logDiagnostic('启动', '已应用安装包内预置的同步配置', 'info')
-      }
-    }
     await refreshMobileData()
     if (
-      mobileRuntime.settings.vaultId
-      && mobileRuntime.settings.token
+      isLibraryPaired()
       && mobileRuntime.notes.length === 0
       && mobileRuntime.snapshot.cursor > 0
     ) {
-      const rescanKey = `library-rescan-0.1.5:${embeddedSyncConfigId}`
+      const rescanKey = `library-rescan:${embeddedBuildVersion || 'dev'}`
       if (!await getState(rescanKey, false)) {
         logDiagnostic('数据库', '本地库为空但游标非零，安排一次完整快照重扫', 'warn', {
           cursor: mobileRuntime.snapshot.cursor,
@@ -142,17 +137,22 @@ export async function bootstrapMobile(): Promise<void> {
         await refreshMobileData()
       }
     }
-    if (mobileRuntime.settings.vaultId && mobileRuntime.settings.token) {
+    if (isLibraryPaired()) {
       logDiagnostic('启动', '安排自动同步', 'info')
       void syncNow({ quiet: true })
     } else {
-      logDiagnostic('启动', '尚未配置笔记库，跳过自动同步', 'warn')
+      logDiagnostic('启动', '尚未配对笔记库，跳过自动同步', 'warn')
     }
   } catch (error) {
     mobileRuntime.error = userFacingSyncError(error)
     mobileRuntime.ready = true
     logDiagnosticError('启动', error, '移动阅读器启动失败')
   }
+}
+
+export function isLibraryPaired(): boolean {
+  const settings = mobileRuntime.settings
+  return Boolean(settings.vaultId && settings.deviceId && settings.deviceToken)
 }
 
 export function noteById(id: string): MobileNote | undefined {
@@ -170,34 +170,30 @@ export async function startDemo(): Promise<void> {
   await refreshMobileData()
 }
 
-export async function connectLibrary(settings: SyncSettings): Promise<void> {
+export async function connectWithPairingCode(input: string): Promise<void> {
   if (mobileRuntime.syncing) {
-    throw new Error('后台同步正在进行，请等待完成后再保存连接')
+    throw new Error('后台同步正在进行，请等待完成后再配对')
   }
-  const clean: SyncSettings = {
-    serverUrl: settings.serverUrl.trim() || defaultSyncSettings.serverUrl || '/sync-api',
-    vaultId: settings.vaultId.trim(),
-    token: settings.token.trim(),
-  }
-  if (!clean.vaultId || !clean.token) throw new Error('笔记库 ID 和 Token 不能为空')
-  logDiagnostic('连接', '保存笔记库连接配置', 'info', {
-    serverUrl: clean.serverUrl,
-    vaultId: clean.vaultId,
-    tokenLength: clean.token.length,
-  })
-  await clearLibraryData()
-  await saveSyncSettings(clean)
+  logDiagnostic('配对', '使用一次性连接码连接笔记库', 'info')
+  await pairLibrary(input)
   await refreshMobileData()
-  await syncNow()
+  try {
+    await syncNow()
+  } catch (error) {
+    throw new Error(`配对成功，但首次下载失败：${userFacingSyncError(error)}`)
+  }
 }
 
 export async function disconnectLibrary(): Promise<void> {
-  mobileRuntime.settings = { ...mobileRuntime.settings, vaultId: '', token: '' }
-  await saveSyncSettings(mobileRuntime.settings)
+  if (mobileRuntime.syncing) {
+    throw new Error('后台同步正在进行，请等待完成后再断开连接')
+  }
+  await clearDeviceCredentials()
+  mobileRuntime.error = ''
   await refreshMobileData()
 }
 
-export type SyncRunResult = 'completed' | 'busy' | 'demo' | 'unconfigured'
+export type SyncRunResult = 'completed' | 'failed' | 'busy' | 'demo' | 'unconfigured'
 
 export async function syncNow(options: { quiet?: boolean } = {}): Promise<SyncRunResult> {
   if (mobileRuntime.syncing) {
@@ -208,8 +204,8 @@ export async function syncNow(options: { quiet?: boolean } = {}): Promise<SyncRu
     logDiagnostic('同步', '当前是示例库，跳过同步', 'info')
     return 'demo'
   }
-  if (!mobileRuntime.settings.vaultId || !mobileRuntime.settings.token) {
-    logDiagnostic('同步', '缺少笔记库 ID 或 Token，跳过同步', 'warn')
+  if (!isLibraryPaired()) {
+    logDiagnostic('同步', '尚未完成设备配对，跳过同步', 'warn')
     return 'unconfigured'
   }
   mobileRuntime.syncing = true
@@ -236,8 +232,9 @@ export async function syncNow(options: { quiet?: boolean } = {}): Promise<SyncRu
     mobileRuntime.error = message
     logDiagnosticError('同步', error, '同步任务失败')
     await recordSyncError(error)
+    await refreshMobileData()
     if (!options.quiet) throw error
-    return 'completed'
+    return 'failed'
   } finally {
     mobileRuntime.syncing = false
   }
@@ -248,7 +245,8 @@ async function flushPendingQuietly(): Promise<void> {
     mobileRuntime.demo
     || !mobileRuntime.online
     || !mobileRuntime.settings.vaultId
-    || !mobileRuntime.settings.token
+    || !mobileRuntime.settings.deviceId
+    || !mobileRuntime.settings.deviceToken
   ) {
     return
   }
@@ -282,7 +280,9 @@ async function queueAnnotation(annotation: MobileAnnotation, kind: 'upsert' | 'd
     pk: annotation.id,
     kind,
     hlc: annotation.remoteHlc || nextHlc(),
-    device_id: localStorage.getItem('wensu.mobile.device-id') || '',
+    device_id: mobileRuntime.settings.deviceId
+      || localStorage.getItem('wensu.mobile.device-id')
+      || '',
     codec: 'json',
     payload: kind === 'delete' ? { id: annotation.id } : annotationRow(annotation),
   }
@@ -373,7 +373,9 @@ export async function removeAnnotation(id: string): Promise<void> {
       pk: id,
       kind: 'delete',
       hlc: deleted.remoteHlc,
-      device_id: localStorage.getItem('wensu.mobile.device-id') || '',
+      device_id: mobileRuntime.settings.deviceId
+        || localStorage.getItem('wensu.mobile.device-id')
+        || '',
       codec: 'json',
       payload: { id },
     }

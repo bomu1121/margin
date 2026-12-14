@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import QRCode from 'qrcode'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import { disable as disableAutostart, enable as enableAutostart } from '@tauri-apps/plugin-autostart'
-import { CheckCircle2, Copy, KeyRound, LoaderCircle, LogOut, RefreshCw, Trash2 } from 'lucide-vue-next'
+import { CheckCircle2, Copy, KeyRound, LoaderCircle, LogOut, QrCode, RefreshCw, Smartphone, Trash2 } from 'lucide-vue-next'
 
 import * as api from '../../lib/api'
 import { engineTemplates, isEngineTemplate, legacyTemplates, promptNames } from '../../lib/productionEngine'
@@ -40,8 +41,17 @@ const syncHealthBusy = ref(false)
 const syncError = ref('')
 const syncNotice = ref('')
 const syncForm = reactive({ serverUrl: '', token: '', vaultId: '', autoEnabled: true, autoMinutes: 1 })
+const pairing = ref<api.PairingSession | null>(null)
+const pairingQr = ref('')
+const pairingBusy = ref(false)
+const pairingError = ref('')
+const pairingClock = ref(Date.now())
+const pairedDevices = ref<api.PairingDevice[]>([])
+const pairingDevicesBusy = ref(false)
+const pairedDevicesError = ref('')
 let syncTimer = 0
 let syncHealthTimer = 0
+let pairingClockTimer = 0
 const syncFormDirty = ref(false)
 
 function markSyncFormDirty(): void {
@@ -598,6 +608,12 @@ async function loadSync(): Promise<void> {
       syncForm.autoEnabled = status.configured ? status.autoEnabled : true
       syncForm.autoMinutes = status.autoMinutes || 1
     }
+    if (status.configured) {
+      void loadPairedDevices()
+    } else {
+      pairedDevices.value = []
+      pairedDevicesError.value = ''
+    }
   } catch (cause) {
     syncError.value = api.errorText(cause)
   }
@@ -677,6 +693,72 @@ async function adoptRecommendedServer(): Promise<void> {
   }
 }
 
+async function createPairing(): Promise<void> {
+  pairingBusy.value = true
+  pairingError.value = ''
+  syncNotice.value = ''
+  try {
+    const session = await api.syncCreatePairing(300)
+    pairing.value = session
+    pairingQr.value = await QRCode.toDataURL(session.payload, {
+      width: 300,
+      margin: 1,
+      color: { dark: '#14171a', light: '#ffffff' },
+    })
+    pairingClock.value = Date.now()
+  } catch (cause) {
+    pairingError.value = api.errorText(cause)
+  } finally {
+    pairingBusy.value = false
+  }
+}
+
+async function copyPairingCode(): Promise<void> {
+  if (!pairing.value) return
+  await writeText(pairing.value.code)
+  syncNotice.value = '连接码已复制。请在手机的「设置 → 连接笔记库」中输入。'
+}
+
+async function loadPairedDevices(): Promise<void> {
+  if (!syncStatus.value?.configured || pairingDevicesBusy.value) return
+  pairingDevicesBusy.value = true
+  pairedDevicesError.value = ''
+  try {
+    pairedDevices.value = await api.syncListDevices()
+  } catch (cause) {
+    pairedDevicesError.value = api.errorText(cause)
+  } finally {
+    pairingDevicesBusy.value = false
+  }
+}
+
+async function revokePairedDevice(device: api.PairingDevice): Promise<void> {
+  if (!window.confirm(`撤销“${device.name}”的同步权限？该手机需要重新输入连接码才能再次同步。`)) return
+  pairedDevicesError.value = ''
+  try {
+    await api.syncRevokeDevice(device.id)
+    syncNotice.value = `已撤销 ${device.name}`
+    await loadPairedDevices()
+  } catch (cause) {
+    pairedDevicesError.value = api.errorText(cause)
+  }
+}
+
+const pairingRemaining = computed(() => Math.max(0, Math.ceil(((pairing.value?.expiresAt || 0) - pairingClock.value) / 1000)))
+const pairingExpired = computed(() => Boolean(pairing.value) && pairingRemaining.value <= 0)
+
+function pairingRemainingLabel(): string {
+  const seconds = pairingRemaining.value
+  if (seconds <= 0) return '已过期'
+  const minutes = Math.floor(seconds / 60)
+  return minutes > 0 ? `${minutes} 分 ${seconds % 60} 秒` : `${seconds} 秒`
+}
+
+function deviceTime(ms: number): string {
+  if (!ms) return '尚未同步'
+  return new Date(ms).toLocaleString('zh-CN', { hour12: false })
+}
+
 const syncAge = computed(() => {
   const at = syncStatus.value?.lastSyncAt ?? 0
   if (!at) return '从未'
@@ -710,14 +792,24 @@ onMounted(async () => {
   void loadAutoSettings()
   void loadSync()
   void loadSyncHealth()
-  syncTimer = window.setInterval(() => void loadSync(), 10_000)
+  void loadPairedDevices()
+  syncTimer = window.setInterval(() => {
+    void loadSync()
+    if (active.value === 'sync' && document.visibilityState === 'visible') void loadPairedDevices()
+  }, 10_000)
+  pairingClockTimer = window.setInterval(() => {
+    pairingClock.value = Date.now()
+  }, 1_000)
   // Probing involves a network round trip; only do it while the user is
   // looking at the sync panel.
   syncHealthTimer = window.setInterval(() => {
     if (active.value === 'sync' && document.visibilityState === 'visible') void loadSyncHealth()
   }, 30_000)
   watch(active, (value) => {
-    if (value === 'sync') void loadSyncHealth()
+    if (value === 'sync') {
+      void loadSyncHealth()
+      void loadPairedDevices()
+    }
     if (value === 'asr' && production.settings?.hasAsrKey && !asrUsage.value && !asrUsageLoading.value) {
       void queryAsrUsage()
     }
@@ -728,6 +820,7 @@ onMounted(async () => {
 onUnmounted(() => {
   if (syncTimer) window.clearInterval(syncTimer)
   if (syncHealthTimer) window.clearInterval(syncHealthTimer)
+  if (pairingClockTimer) window.clearInterval(pairingClockTimer)
 })
 </script>
 
@@ -1203,63 +1296,130 @@ onUnmounted(() => {
 
       <section v-if="active === 'sync'" class="prod-settings-panel is-active">
         <div class="prod-panel-head"><h2>云同步</h2><p>保存后自动同步，不需要手动点按钮：本地改动几秒内推送，远端按下面的间隔拉取。冲突自动处理。</p></div>
+
+        <div class="prod-pair-card">
+          <div class="prod-pair-head">
+            <div class="prod-pair-title">
+              <span class="prod-pair-icon" aria-hidden="true"><Smartphone :size="18" /></span>
+              <div>
+                <h2>连接手机</h2>
+                <p>在文溯手机版输入一次性连接码即可。连接后手机自动获得自己的同步凭证，不需要 VPN、服务器地址或 Token。</p>
+              </div>
+            </div>
+            <button type="button" class="prod-btn is-primary" :disabled="pairingBusy || !syncStatus?.configured" @click="createPairing">
+              <LoaderCircle v-if="pairingBusy" :size="13" class="prod-spin" /><QrCode v-else :size="14" />生成连接码
+            </button>
+          </div>
+
+          <div v-if="pairing" class="prod-pair-grid" :class="{ 'is-expired': pairingExpired }">
+            <div class="prod-pair-qr">
+              <img v-if="pairingQr" :src="pairingQr" alt="手机配对二维码" />
+            </div>
+            <div class="prod-pair-detail">
+              <span class="prod-pair-label">一次性连接码</span>
+              <button type="button" class="prod-pair-code" title="复制连接码" @click="copyPairingCode">
+                <b>{{ pairing.code }}</b><Copy :size="14" />
+              </button>
+              <p v-if="!pairingExpired" class="prod-pair-meta">还有 {{ pairingRemainingLabel() }} 有效 · 只可使用一次</p>
+              <p v-else class="prod-warning-line is-error">连接码已过期，请重新生成。</p>
+              <p class="prod-pair-steps">1. 打开手机「文溯」→「设置」→「连接笔记库」<br />2. 输入上面的连接码，完成首次同步<br />3. 之后无需再次配对，联网自动同步</p>
+              <div class="prod-inline-actions">
+                <button type="button" class="prod-btn" :disabled="pairingExpired" @click="copyPairingCode"><Copy :size="13" />复制连接码</button>
+                <button type="button" class="prod-btn" :disabled="pairingBusy" @click="createPairing"><RefreshCw :size="13" />换一个</button>
+              </div>
+            </div>
+          </div>
+          <p v-if="!syncStatus?.configured" class="prod-wizard-hint">先完成下方同步服务初始化，才能为手机生成连接码。</p>
+          <p v-if="pairingError" class="prod-warning-line is-error">{{ pairingError }}</p>
+        </div>
+
+        <div class="prod-pair-devices">
+          <div class="prod-pair-devices-head">
+            <div>
+              <h2>已连接的手机</h2>
+              <p>每台手机使用独立凭证，可在这里单独撤销。</p>
+            </div>
+            <button type="button" class="prod-btn" :disabled="pairingDevicesBusy || !syncStatus?.configured" @click="loadPairedDevices">
+              <LoaderCircle v-if="pairingDevicesBusy" :size="13" class="prod-spin" /><RefreshCw v-else :size="13" />刷新
+            </button>
+          </div>
+          <p v-if="pairedDevicesError" class="prod-warning-line is-error">{{ pairedDevicesError }}</p>
+          <p v-if="!pairedDevices.length" class="prod-pair-empty">还没有已连接的手机。</p>
+          <div v-for="device in pairedDevices" :key="device.id" class="prod-pair-device">
+            <span class="prod-pair-device-icon"><Smartphone :size="15" /></span>
+            <div class="prod-pair-device-copy">
+              <b>{{ device.name }}</b>
+              <span>配对 {{ deviceTime(device.createdAt) }} · 最近同步 {{ deviceTime(device.lastSeenAt) }}</span>
+            </div>
+            <button type="button" class="prod-btn is-danger" @click="revokePairedDevice(device)"><Trash2 :size="13" />撤销</button>
+          </div>
+        </div>
+
+        <details class="prod-advanced">
+          <summary>高级：同步服务器与当前设备凭据</summary>
+          <div class="settings-group-head">
+            <h2>服务器与身份</h2>
+            <p>同一笔记库 ID 对应同一份操作日志；Token 只保存在本机，不会写入手机连接码。</p>
+          </div>
+          <div v-if="syncHealth?.configured" class="prod-sync-health" :class="syncHealth.current.ok ? 'is-ok' : 'is-bad'">
+            <span class="prod-sync-dot" aria-hidden="true"></span>
+            <div class="prod-sync-body">
+              <p class="prod-sync-title">
+                <strong>{{ syncHealth.current.ok ? '服务器可达' : '服务器不可达' }}</strong>
+                <span>{{ syncHealth.current.url }}</span>
+                <span v-if="syncHealth.current.ok">{{ syncHealth.current.latencyMs }}ms</span>
+                <span v-else-if="syncHealth.current.status">HTTP {{ syncHealth.current.status }}</span>
+              </p>
+              <p class="prod-sync-hint">
+                {{ syncHealth.hint }}
+                <template v-if="!syncHealth.current.ok && syncHealth.current.error">（{{ syncHealth.current.error }}）</template>
+              </p>
+              <p v-if="syncHealth.current.legacy" class="prod-sync-warn">当前使用的是已停用的旧同步地址。</p>
+              <p v-if="syncHealth.recommendedUrl" class="prod-sync-warn">检测到可用地址：{{ syncHealth.recommendedUrl }}</p>
+            </div>
+            <div class="prod-sync-actions">
+              <button v-if="syncHealth.recommendedUrl" type="button" class="prod-btn is-primary" :disabled="syncBusy" @click="adoptRecommendedServer">切换到可用地址</button>
+              <button type="button" class="prod-btn" :disabled="syncHealthBusy" @click="loadSyncHealth"><LoaderCircle v-if="syncHealthBusy" :size="13" class="prod-spin" /><RefreshCw v-else :size="13" />重新体检</button>
+            </div>
+          </div>
+          <div class="prod-form-grid">
+            <label class="prod-field is-wide"><span>服务器地址</span>
+              <input v-model="syncForm.serverUrl" class="prod-input" placeholder="https://119.91.210.85" autocomplete="off" @input="markSyncFormDirty" />
+            </label>
+            <label class="prod-field"><span>笔记库 ID</span>
+              <input v-model="syncForm.vaultId" class="prod-input" placeholder="sync-server create-vault 输出" autocomplete="off" @input="markSyncFormDirty" />
+            </label>
+            <label class="prod-field"><span>Token <em v-if="syncStatus?.hasToken" class="prod-field-state">已保存</em></span>
+              <input v-model="syncForm.token" type="password" class="prod-input" autocomplete="off" placeholder="留空不修改" @input="markSyncFormDirty" />
+            </label>
+          </div>
+          <div class="settings-group-head" style="margin-top: 22px">
+            <h2>自动同步</h2>
+            <p>本地改动几秒内推送；远端按间隔拉取。手动同步只用于立即对齐。</p>
+          </div>
+          <div class="settings-toggle-row">
+            <div class="settings-toggle-copy">
+              <b>保持自动同步</b>
+              <span>关闭后仍可手动同步，但不会在后台推送或拉取。</span>
+            </div>
+            <div class="settings-sync-inline">
+              <label>远端每 <input v-model.number="syncForm.autoMinutes" type="number" min="1" max="1440" class="prod-input" @input="markSyncFormDirty" /> 分钟拉取</label>
+              <SettingsSwitch
+                :model-value="syncForm.autoEnabled"
+                label="保持自动同步"
+                @update:model-value="(value) => { syncForm.autoEnabled = value; markSyncFormDirty() }"
+              />
+            </div>
+          </div>
+          <div class="prod-inline-actions">
+            <button type="button" class="prod-btn is-primary" :disabled="syncBusy" @click="saveSync"><LoaderCircle v-if="syncBusy" :size="13" class="prod-spin" /><CheckCircle2 v-else :size="13" />保存配置</button>
+            <button type="button" class="prod-btn" :disabled="syncBusy || !syncStatus?.configured" @click="runSync"><RefreshCw :size="13" />手动同步一次</button>
+          </div>
+        </details>
+
         <div class="settings-group-head">
-          <h2>服务器与身份</h2>
-          <p>同一笔记库 ID 对应同一份操作日志；Token 只保存在本机。</p>
-        </div>
-        <div v-if="syncHealth?.configured" class="prod-sync-health" :class="syncHealth.current.ok ? 'is-ok' : 'is-bad'">
-          <span class="prod-sync-dot" aria-hidden="true"></span>
-          <div class="prod-sync-body">
-            <p class="prod-sync-title">
-              <strong>{{ syncHealth.current.ok ? '服务器可达' : '服务器不可达' }}</strong>
-              <span>{{ syncHealth.current.url }}</span>
-              <span v-if="syncHealth.current.ok">{{ syncHealth.current.latencyMs }}ms</span>
-              <span v-else-if="syncHealth.current.status">HTTP {{ syncHealth.current.status }}</span>
-            </p>
-            <p class="prod-sync-hint">
-              {{ syncHealth.hint }}
-              <template v-if="!syncHealth.current.ok && syncHealth.current.error">（{{ syncHealth.current.error }}）</template>
-            </p>
-            <p v-if="syncHealth.current.legacy" class="prod-sync-warn">18787 是已停用的旧 SSH 隧道端口。</p>
-            <p v-if="syncHealth.recommendedUrl" class="prod-sync-warn">检测到可用地址：{{ syncHealth.recommendedUrl }}</p>
-          </div>
-          <div class="prod-sync-actions">
-            <button v-if="syncHealth.recommendedUrl" type="button" class="prod-btn is-primary" :disabled="syncBusy" @click="adoptRecommendedServer">切换到可用地址</button>
-            <button type="button" class="prod-btn" :disabled="syncHealthBusy" @click="loadSyncHealth"><LoaderCircle v-if="syncHealthBusy" :size="13" class="prod-spin" /><RefreshCw v-else :size="13" />重新体检</button>
-          </div>
-        </div>
-        <div class="prod-form-grid">
-          <label class="prod-field is-wide"><span>服务器地址</span>
-            <input v-model="syncForm.serverUrl" class="prod-input" placeholder="https://sync.example.com" autocomplete="off" @input="markSyncFormDirty" />
-          </label>
-          <label class="prod-field"><span>笔记库 ID</span>
-            <input v-model="syncForm.vaultId" class="prod-input" placeholder="sync-server create-vault 输出" autocomplete="off" @input="markSyncFormDirty" />
-          </label>
-          <label class="prod-field"><span>Token <em v-if="syncStatus?.hasToken" class="prod-field-state">已保存</em></span>
-            <input v-model="syncForm.token" type="password" class="prod-input" autocomplete="off" placeholder="留空不修改" @input="markSyncFormDirty" />
-          </label>
-        </div>
-        <div class="settings-group-head" style="margin-top: 22px">
-          <h2>自动同步</h2>
-          <p>本地改动几秒内推送；远端按间隔拉取。手动同步只用于立即对齐。</p>
-        </div>
-        <div class="settings-toggle-row">
-          <div class="settings-toggle-copy">
-            <b>保持自动同步</b>
-            <span>关闭后仍可手动同步，但不会在后台推送或拉取。</span>
-          </div>
-          <div class="settings-sync-inline">
-            <label>远端每 <input v-model.number="syncForm.autoMinutes" type="number" min="1" max="1440" class="prod-input" @input="markSyncFormDirty" /> 分钟拉取</label>
-            <SettingsSwitch
-              :model-value="syncForm.autoEnabled"
-              label="保持自动同步"
-              @update:model-value="(value) => { syncForm.autoEnabled = value; markSyncFormDirty() }"
-            />
-          </div>
-        </div>
-        <div class="prod-inline-actions">
-          <button type="button" class="prod-btn is-primary" :disabled="syncBusy" @click="saveSync"><LoaderCircle v-if="syncBusy" :size="13" class="prod-spin" /><CheckCircle2 v-else :size="13" />保存配置</button>
-          <button type="button" class="prod-btn" :disabled="syncBusy || !syncStatus?.configured" @click="runSync"><RefreshCw :size="13" />手动同步一次</button>
+          <h2>同步状态</h2>
+          <p>桌面端改动会在后台自动推送；手机下次联网时拉取。</p>
         </div>
         <p v-if="syncStatus" class="prod-wizard-hint" style="margin-top: 9px">设备 {{ syncStatus.deviceId.slice(0, 8) }} · 游标 {{ syncStatus.cursor }} · 上次同步 {{ syncAge }}（{{ syncTime(syncStatus.lastSyncAt) }}）</p>
         <p v-if="syncStale" class="prod-warning-line is-error">自动同步已经很久没有成功：上次同步在 {{ syncAge }}。上面显示“服务器可达”才说明传输是通的。</p>

@@ -568,6 +568,7 @@ fn two_devices_converge_over_real_http() {
         let state = AppState {
             store,
             admin_token: String::new(),
+            public_url: String::new(),
             relay: std::sync::Arc::new(
                 yebian_sync_server::groupferry_relay::GroupFerryRelay::default(),
             ),

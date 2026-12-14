@@ -1,28 +1,22 @@
 import type { SyncSettings } from './types'
 
+export const DEFAULT_PUBLIC_SYNC_SERVER = 'https://119.91.210.85'
+
 const embeddedServerUrl = String(import.meta.env.VITE_MOBILE_SYNC_SERVER_URL || '').trim()
-const embeddedVaultId = String(import.meta.env.VITE_MOBILE_VAULT_ID || '').trim()
-const embeddedToken = String(import.meta.env.VITE_MOBILE_TOKEN || '').trim()
 export const embeddedBuildVersion = String(import.meta.env.VITE_MOBILE_BUILD_VERSION || '').trim()
-
-export const hasEmbeddedSyncConnection = Boolean(
-  embeddedServerUrl && embeddedVaultId && embeddedToken,
-)
-
-export const embeddedSyncConfigId = hasEmbeddedSyncConnection
-  ? `${embeddedServerUrl}|${embeddedVaultId}|${embeddedToken.length}|${embeddedToken.slice(-8)}`
-  : ''
+export const defaultSyncServerUrl = (embeddedServerUrl || DEFAULT_PUBLIC_SYNC_SERVER)
+  .trim()
+  .replace(/\/+$/, '')
 
 export const defaultSyncSettings: SyncSettings = {
-  serverUrl: embeddedServerUrl || '/sync-api',
-  vaultId: embeddedVaultId,
-  token: embeddedToken,
+  serverUrl: defaultSyncServerUrl,
+  vaultId: '',
+  deviceId: '',
+  deviceToken: '',
+  deviceName: '',
+  pairedAt: 0,
 }
 
-export const embeddedConnectionLabel = embeddedServerUrl.startsWith('http://10.88.')
-  ? `WireGuard 无线同步${embeddedBuildVersion ? ` · ${embeddedBuildVersion}` : ''}`
-  : 'USB 调试连接已预置'
-
-export const embeddedConnectionHint = embeddedServerUrl.startsWith('http://10.88.')
-  ? '请先启用 WireGuard 的“yebian”隧道。通常不需要修改下面的字段。'
-  : '这个安装包会通过 USB 使用电脑上的同步连接。通常不需要修改下面的字段。'
+export const mobileBuildLabel = embeddedBuildVersion
+  ? `云端配对 · ${embeddedBuildVersion}`
+  : '云端配对'

@@ -1,241 +1,200 @@
-# 部署到自己的服务器
+# 部署与运维
 
-服务端只有一个 Rust 二进制 + 一个 SQLite 文件 + 一个 blob 目录。下面是三条路径，按你的服务器情况选一条。
+当前方案是 **Windows Server + Caddy 公网 IP HTTPS + 一次性连接码**。
 
-## 0. 通用步骤（三条路径都要做）
+- 同步服务只监听 `127.0.0.1:8787`，不对公网暴露。
+- Caddy 监听公网 `80/443`，用 Let's Encrypt 的 IP 证书提供 `https://119.91.210.85`，并反向代理到 `127.0.0.1:8787`。
+- Caddy 全局选项 `default_sni 119.91.210.85` 让直接用 IP 连接、握手不带 SNI 的客户端也能拿到证书；本机经 `127.0.0.1` 验证同一张证书时也依赖它。
+- 桌面端生成一次性连接码（12 位，默认 5 分钟有效），手机输入一次后获得独立设备凭证；之后联网自动同步，不需要 VPN、USB 或电脑常开。
+- 手机安装包不包含桌面端的长期 vault Token 或笔记库 ID。
 
-1. 上传仓库（在开发机上）：
-   ```bash
-   scp -r sync-server user@SERVER_IP:/tmp/yebian-sync-src
-   ```
-2. 在服务器上安装：
-   ```bash
-   sudo bash /tmp/yebian-sync-src/sync-server/deploy/install.sh /tmp/yebian-sync-src
-   ```
-   安装脚本会自动：装编译依赖、装 Rust（如果没有）、编译 release、建 `yebian-sync` 系统用户、写 systemd 服务、启动。
-3. 建库并保存 token（只打印一次）：
-   ```bash
-   sudo -u yebian-sync /usr/local/bin/yebian-sync-server create-vault default \
-     --db /var/lib/yebian-sync/sync.sqlite \
-     --blobs /var/lib/yebian-sync/blobs
-   ```
-4. 腾讯云安全组：
-   - 只放行 **22/tcp**（SSH，最好限制来源 IP）。
-   - **不要**对公网放行 8787；服务默认只监听 127.0.0.1 或 Tailscale 地址。
-   - 走域名 HTTPS 时再放行 80/443。
-5. 备份：
-   ```bash
-   sudo bash /tmp/yebian-sync-src/sync-server/deploy/backup.sh
-   ```
-   建议加一条 cron（见脚本头部）。
+## 防火墙要求
 
-## A. 域名 + Caddy（最接近正式产品）
+腾讯云轻量服务器「Windows Server-AF6t」（广州，`119.91.210.85`）需要放行：
 
-需要：一个域名、服务器在境外/香港，或大陆服务器已完成 ICP 备案。
+| 端口 | 来源 | 用途 |
+| --- | --- | --- |
+| `80/tcp` | `0.0.0.0/0` | Let's Encrypt HTTP-01 验证，以及 HTTP 自动跳转 HTTPS |
+| `443/tcp` | `0.0.0.0/0` | 手机与桌面端的公网 HTTPS 同步 |
+| `22/tcp` | 仅运维来源 IP | 部署和排障；不要长期对全部 IPv4 开放 |
 
-```bash
-# 1) 先按 loopback 方式安装
-BIND_OVERRIDE=127.0.0.1:8787 sudo -E bash /tmp/yebian-sync-src/sync-server/deploy/install.sh /tmp/yebian-sync-src
+`8787/tcp` 不要对公网开放。旧的 `51820/udp`（WireGuard）规则可以删除。
 
-# 2) 安装 Caddy
-sudo apt install -y caddy        # Debian/Ubuntu
-# 或按 https://caddyserver.com/docs/install 安装
+> 大陆服务器直接使用 IP 证书可以避开域名 ICP 备案要求，但前提是云防火墙确实放行 80/443，且 Caddy 能完成 ACME 验证。若公网入口不可达，Caddy 无法签发证书，客户端会看到连接失败或证书错误。
 
-# 3) 配置反向代理
-sudo cp /tmp/yebian-sync-src/sync-server/deploy/Caddyfile.example /etc/caddy/Caddyfile
-sudo sed -i 's/sync.example.com/你的域名/' /etc/caddy/Caddyfile
-sudo systemctl reload caddy
+## 部署到 Windows Server
+
+Caddy 需要 **v2.11.9 或更新版本**，因为 IP 地址证书和 Let's Encrypt `shortlived` profile 依赖该版本。服务器上的固定路径：
+
+```text
+C:\YebianSync\
+  yebian-sync-server.exe
+  caddy.exe
+  Caddyfile
+  windows-install.ps1
+  windows-caddy.ps1
+  windows-watchdog.ps1
+  windows-backup.ps1
+  data\sync.sqlite
+  data\blobs\
+  caddy-data\
+  caddy.log
+  watchdog.log
 ```
 
-客户端填 `https://你的域名`。Caddy 自动申请 Let's Encrypt 证书，客户端不需要额外信任配置。
-
-## B. 私有网络（没有域名 / 大陆服务器推荐）
-
-服务只绑在私有网络地址上，公网完全看不到 8787。
-
-### B1. Tailscale（最省事）
-
-```bash
-curl -fsSL https://tailscale.com/install.sh | sh
-sudo tailscale up
-```
-
-然后重新跑安装脚本（它会自动把服务绑到 Tailscale IPv4）：
-
-```bash
-sudo bash /tmp/yebian-sync-src/sync-server/deploy/install.sh /tmp/yebian-sync-src
-```
-
-在每台客户端设备装 Tailscale 并登录同一账号，客户端填：
-
-```
-http://100.x.y.z:8787
-```
-
-`100.x.y.z` 是服务器的 Tailscale IP（`tailscale ip -4`）。
-
-> Tailscale 的控制面在境外；大陆网络下可能需要代理或改用 B2。
-
-### B2. WireGuard（完全自建）
-
-在服务器和客户端之间建一个 WireGuard 网段（例如 `10.88.0.1/24`），服务绑到 `10.88.0.1:8787`：
-
-```bash
-BIND_OVERRIDE=10.88.0.1:8787 sudo -E bash /tmp/yebian-sync-src/sync-server/deploy/install.sh /tmp/yebian-sync-src
-```
-
-安全组只放行 `51820/udp`（WireGuard）和 22。客户端填 `http://10.88.0.1:8787`。
-
-### B3. SSH 隧道（零额外服务）
-
-每台客户端启动时跑：
-
-```bash
-ssh -N -L 8787:127.0.0.1:8787 user@SERVER_IP
-```
-
-客户端填 `http://127.0.0.1:8787`。隧道本身由 SSH 加密；缺点是每台设备要维持一条隧道。
-
-## C. 公网 IP + 自签证书
-
-不推荐：需要给客户端加自定义根证书（当前客户端还没做这个设置）。有域名就用 A，没有就用 B。
-
-## D. Windows Server（本次实际使用）
-
-Windows Server 不能跑 `install.sh`，用下面这套。服务仍然只监听 `127.0.0.1:8787`，客户端通过 SSH 隧道访问。
+### 1. 在开发机编译静态 CRT 版本
 
 ```powershell
-# 1) 在开发机编译静态 CRT 的 Windows 版本
 $env:RUSTFLAGS = "-C target-feature=+crt-static"
 cargo build --release --manifest-path sync-server/Cargo.toml
+```
 
-# 2) 传到服务器
+产物：`sync-server/target/release/yebian-sync-server.exe`。
+
+### 2. 上传二进制与部署文件
+
+```powershell
 scp sync-server/target/release/yebian-sync-server.exe `
-  Administrator@SERVER_IP:C:/YebianSync/yebian-sync-server.exe
+  Administrator@119.91.210.85:C:/YebianSync/yebian-sync-server.exe
 
-# 3) 建库（token 只打印一次）
-ssh Administrator@SERVER_IP `
+scp sync-server/deploy/Caddyfile.windows-ip `
+  Administrator@119.91.210.85:C:/YebianSync/Caddyfile
+scp sync-server/deploy/windows-install.ps1 `
+  sync-server/deploy/windows-caddy.ps1 `
+  sync-server/deploy/windows-watchdog.ps1 `
+  sync-server/deploy/windows-backup.ps1 `
+  Administrator@119.91.210.85:C:/YebianSync/
+```
+
+若服务器上还没有 `C:\YebianSync\caddy.exe`，先安装官方 Caddy v2.11.9+ 并把可执行文件放到该路径。
+
+### 3. 首次建库（已有数据库时跳过）
+
+```powershell
+ssh Administrator@119.91.210.85 `
   'C:\YebianSync\yebian-sync-server.exe create-vault default --db C:\YebianSync\data\sync.sqlite --blobs C:\YebianSync\data\blobs'
+```
 
-# 4) 注册开机任务（SYSTEM 运行）
-scp sync-server/deploy/windows-install.ps1 Administrator@SERVER_IP:C:/YebianSync/
-scp sync-server/deploy/windows-watchdog.ps1 Administrator@SERVER_IP:C:/YebianSync/
-ssh Administrator@SERVER_IP `
+命令会打印一次 `vault_id` 和长期 `token`。它们只保存在桌面端的同步设置里，不要写进文档或提交到 Git。
+
+### 4. 安装并启动
+
+```powershell
+ssh Administrator@119.91.210.85 `
   'powershell -NoProfile -ExecutionPolicy Bypass -File C:\YebianSync\windows-install.ps1'
-```
-
-客户端（开发机）建立隧道并设为登录自启：
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File sync-server/deploy/windows-tunnel.ps1
-```
-
-它会在当前用户的 Startup 目录写一个隐藏运行的 VBS，断线每 5 秒重连。客户端「云同步」填：
-
-- 服务器地址：`http://127.0.0.1:8787`
-- 笔记库 ID / Token：第 3 步打印的值
-
-### 群渡远程执行端中继
-
-同一个二进制同时提供群渡请求中继，不需要另开端口或另建服务。只要客户端能访问 `http://10.88.0.1:8787`（WireGuard）或域名 HTTPS，就可以在群渡「群」页填写该地址并生成配对码。中继只转发 `/api/runner/*`，不保存二维码、正文或宿主执行端令牌。
-
-配对凭证会写入 `C:\YebianSync\data\groupferry-relay.json`，服务重启后自动恢复。房间按“12 小时无活动”过期，宿主或执行端持续连接时会自动续期，因此正常使用不需要每 12 小时重新生成配对。`windows-install.ps1` 会同时注册每分钟一次的 `YebianSyncWatchdog`；监听进程异常退出时，它会自动重启服务并记录到 `C:\YebianSync\watchdog.log`。
-
-部署新版本后无需额外配置；旧二进制没有 `/v1/groupferry/*` 路由，需要替换 `yebian-sync-server.exe` 并重启 `YebianSync` 任务。
-
-服务器每日备份（停止服务 1 秒，复制 SQLite + WAL + blobs，保留 14 份）：
-
-```powershell
-scp sync-server/deploy/windows-backup.ps1 Administrator@SERVER_IP:C:/YebianSync/
-ssh Administrator@SERVER_IP `
-  'schtasks /Create /F /SC DAILY /ST 03:30 /TN YebianSyncBackup /TR "powershell -NoProfile -ExecutionPolicy Bypass -File C:\YebianSync\windows-backup.ps1" /RU SYSTEM /RL HIGHEST'
-```
-
-腾讯云轻量防火墙只需要给客户端出口 IP 放行 **22/tcp**；`8787` 不要对公网开放。
-
-## E. Windows Server（WireGuard，推荐）
-
-比 SSH 隧道更适合长期运行：服务端加入 WireGuard 网段，客户端直接访问 `10.88.0.1:8787`，不再依赖登录自启的 SSH 隧道。
-
-前提：服务器和客户端安装 WireGuard for Windows；服务器已有 `C:\YebianSync\yebian-sync-server.exe`、`data/` 和 `YebianSync` 计划任务（先按 D 的 1–4 步完成）。
-
-先把两个脚本传到服务器：
-
-```powershell
-scp sync-server/deploy/windows-wireguard-server.ps1 `
-    sync-server/deploy/windows-wireguard-bind.ps1 `
-    Administrator@SERVER_IP:C:/YebianSync/
-```
-
-### E1. 服务器生成配置并启动 WireGuard
-
-```powershell
-# 默认生成 server + 2 个客户端，服务监听 UDP 51820
-powershell -NoProfile -ExecutionPolicy Bypass `
-  -File C:\YebianSync\windows-wireguard-server.ps1
-
-# 三台设备 / 换公网 IP 时：
-# -ClientCount 3 -ServerEndpoint 新IP
 ```
 
 脚本会：
 
-- 生成 `wg0.conf`、`client1.conf`、`client2.conf`；
-- 把私钥文件 ACL 收紧到 Administrators / SYSTEM；
-- 创建 UDP 51820 和仅允许 `10.88.0.0/24` 访问 8787 的防火墙规则；
-- 安装并启动 `WireGuardTunnel$wg0`。
+1. 停止并重注册开机任务 `YebianSync`，参数固定为：
+   ```text
+   --db C:\YebianSync\data\sync.sqlite
+   --blobs C:\YebianSync\data\blobs
+   --bind 127.0.0.1:8787
+   --public-url https://119.91.210.85
+   ```
+2. 校验 `C:\YebianSync\Caddyfile`，注册并启动开机任务 `YebianSyncCaddy`。
+3. 检查本机 `http://127.0.0.1:8787/v1/health`、`https://119.91.210.85/v1/health` 和 Caddy 任务状态。
+4. 注册每分钟运行一次的 `YebianSyncWatchdog`；同步服务异常时重启 `YebianSync`，Caddy 任务异常时拉起 `YebianSyncCaddy`。
 
-**不要**在已有配置上直接重跑：默认会拒绝，避免旧客户端全部失效。确实要换密钥时显式加 `-Rotate`，脚本会先备份到 `C:\YebianSync\wg-backup-<时间>`。
+### 5. 验证
 
-### E2. 服务绑定到 WireGuard 地址
+服务器本机：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass `
-  -File C:\YebianSync\windows-wireguard-bind.ps1
+curl.exe -s http://127.0.0.1:8787/v1/health
+curl.exe -sS --connect-to 119.91.210.85:443:127.0.0.1:443 https://119.91.210.85/v1/health
 ```
 
-默认把计划任务改成：
+外部客户端（开发机或手机网络）：
+
+```powershell
+curl.exe -sS https://119.91.210.85/v1/health
+```
+
+`/v1/health` 应返回 `{"ok":true,...}`，其中 `features.device_pairing` 为 `1`。
+
+完整调用验收：
+
+1. 桌面端「设置 → 云同步 → 连接手机」生成 12 位连接码。
+2. 手机端输入连接码调用 `POST /v1/pair`，取得设备 Token。
+3. 设备 Token 可调用快照/操作日志接口，但不能生成新连接码或管理设备。
+4. 桌面端设备列表能看到该手机。
+5. 桌面端撤销手机后，该设备 Token 再次请求返回 `401`。
+6. 手机关闭 VPN、电脑休眠后，手机仍能独立通过公网自动同步。
+
+## 手机安装包
+
+本机执行：
+
+```powershell
+npm run android:apk:pairing
+```
+
+或直接执行：
+
+```powershell
+node --no-warnings tools/build-mobile-pairing.mjs
+```
+
+产物：
 
 ```text
---bind 10.88.0.1:8787
+artifacts/wensu-reader-0.2.0-pairing-debug.apk
 ```
 
-脚本会拒绝 `0.0.0.0`（除非显式 `-AllowPublicBind`），并在 `http://10.88.0.1:8787/v1/health` 上重试自检。
+安装后：
 
-### E3. 客户端
+1. 电脑打开「设置 → 云同步 → 连接手机」，生成连接码。
+2. 手机打开文溯「设置 → 设备与同步」，输入 12 位连接码（或粘贴完整配对文本）。
+3. 配对成功后首次自动下载笔记库，随后联网自动同步；离线时仍可阅读、检索和标注。
 
-1. 把服务器上的 `clientN.conf` 拷到对应设备，WireGuard 客户端导入；
-2. 服务器上的 client 配置拷走后删除；
-3. 文溯「云同步」服务器地址改为：
+Caddy 的 HTTPS 入口依赖 Let's Encrypt IP 证书，不需要手机安装任何根证书。安装包关闭了明文 HTTP 访问。
 
-```text
-http://10.88.0.1:8787
+## 备份
+
+服务器每日备份（停止同步服务约 1 秒，复制 SQLite + WAL + blobs，保留 14 份）：
+
+```powershell
+ssh Administrator@119.91.210.85 `
+  'schtasks /Create /F /SC DAILY /ST 03:30 /TN YebianSyncBackup /TR "powershell -NoProfile -ExecutionPolicy Bypass -File C:\YebianSync\windows-backup.ps1" /RU SYSTEM /RL HIGHEST'
 ```
 
-不是 `127.0.0.1`，也不是旧的 `18787`。
+## 群渡远程执行端中继
 
-### E4. 云防火墙
+同一个二进制仍提供群渡请求中继，不需要另开端口。客户端访问 `https://119.91.210.85` 后，`/v1/groupferry/*` 由同一进程处理。中继只转发 `/api/runner/*`，不保存二维码、正文或宿主执行端令牌。
 
-腾讯云/安全组只放行：
-
-- `51820/udp`，来源限客户端公网 IP；
-- `22/tcp` 只给运维来源。
-
-`8787` 仍然不要对公网开放；客户端通过 WireGuard 内网访问。
+配对凭证保存在 `C:\YebianSync\data\groupferry-relay.json`，重启后自动恢复。
 
 ## 升级
 
-```bash
-scp -r sync-server user@SERVER_IP:/tmp/yebian-sync-src
-sudo bash /tmp/yebian-sync-src/sync-server/deploy/install.sh /tmp/yebian-sync-src
-```
-
-数据在 `/var/lib/yebian-sync/`，升级不会动它。
+1. 重新编译并上传 `yebian-sync-server.exe`。
+2. 上传更新后的 `windows-install.ps1`、`windows-caddy.ps1`、`windows-watchdog.ps1`。
+3. 重新运行 `windows-install.ps1`。数据目录 `C:\YebianSync\data\` 不会被覆盖。
 
 ## 排查
 
-```bash
-systemctl status yebian-sync
-journalctl -u yebian-sync -n 100 --no-pager
-curl -s http://127.0.0.1:8787/v1/health
+```powershell
+Get-ScheduledTask -TaskName YebianSync,YebianSyncCaddy,YebianSyncWatchdog | Select-Object TaskName,State
+Get-ScheduledTaskInfo -TaskName YebianSync
+Get-ScheduledTaskInfo -TaskName YebianSyncCaddy
+Get-Content C:\YebianSync\watchdog.log -Tail 50
+Get-Content C:\YebianSync\caddy.log -Tail 80
 ```
+
+常见判断：
+
+- `http://127.0.0.1:8787/v1/health` 通、`https://119.91.210.85/v1/health` 不通：先看 `caddy.log` 的 ACME 错误和腾讯云安全组 80/443。
+- 本机 `curl --connect-to` 报 `SEC_E_ILLEGAL_MESSAGE`：确认 `Caddyfile` 全局块里有 `default_sni 119.91.210.85`，并重启 `YebianSyncCaddy`。
+- SSH 22 超时：检查轻量服务器防火墙中 22 规则的来源 IP 是否包含当前出口 IP。
+- 手机配对失败：确认 `https://119.91.210.85/v1/health` 在移动网络可达，且 `/v1/health` 返回 `features.device_pairing = 1`。
+- 不要把 vault Token、设备 Token、连接码或私钥写入日志、文档或 Git。
+
+## 已弃用的旧方案
+
+以下方式不再作为当前手机同步路径，相关脚本仅作历史参考：
+
+- USB `adb reverse` 直连与 APK 内嵌长期 Token。
+- WireGuard 私有网段 `10.88.0.0/24` 和 `http://10.88.0.1:8787`。
+- SSH 本地转发 `127.0.0.1:18787`。
+- Tailscale / Cloudflare Tunnel 作为移动同步前置条件。

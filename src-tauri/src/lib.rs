@@ -1153,6 +1153,60 @@ async fn sync_now(state: State<'_, AppState>) -> Result<sync::SyncReport, String
     .map_err(|error| error.to_string())?
 }
 
+#[tauri::command]
+async fn sync_create_pairing(
+    state: State<'_, AppState>,
+    ttl_seconds: Option<i64>,
+) -> Result<sync::PairingSession, String> {
+    let engine = state.sync.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        sync::health::heal_loopback(&engine);
+        let current = engine.state()?;
+        if !current.configured {
+            return Err("同步尚未配置，无法生成手机连接码".to_string());
+        }
+        let (server, token) = engine.credentials()?;
+        sync::pairing::create_pairing_code(&server, &current.vault_id, &token, ttl_seconds)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn sync_list_devices(state: State<'_, AppState>) -> Result<Vec<sync::PairingDevice>, String> {
+    let engine = state.sync.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        sync::health::heal_loopback(&engine);
+        let current = engine.state()?;
+        if !current.configured {
+            return Ok(Vec::new());
+        }
+        let (server, token) = engine.credentials()?;
+        sync::pairing::list_devices(&server, &current.vault_id, &token)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn sync_revoke_device(
+    state: State<'_, AppState>,
+    device_id: String,
+) -> Result<(), String> {
+    let engine = state.sync.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        sync::health::heal_loopback(&engine);
+        let current = engine.state()?;
+        if !current.configured {
+            return Err("同步尚未配置".to_string());
+        }
+        let (server, token) = engine.credentials()?;
+        sync::pairing::revoke_device(&server, &current.vault_id, &token, &device_id)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 fn open_whiteboard_window(app: &AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("whiteboard") {
         let _ = window.show();
@@ -3283,6 +3337,9 @@ pub fn run() {
             sync_configure,
             sync_set_auto,
             sync_now,
+            sync_create_pairing,
+            sync_list_devices,
+            sync_revoke_device,
             open_whiteboard,
             whiteboard_board,
             whiteboard_boards,

@@ -31,6 +31,7 @@
     "android:apk": "npm run android:sync && cd android && gradlew.bat assembleDebug",
     "android:apk:usb": "node --no-warnings tools/build-mobile-usb.mjs",
     "android:apk:wireless": "node --no-warnings tools/build-mobile-usb.mjs --wireless",
+    "android:apk:pairing": "node --no-warnings tools/build-mobile-pairing.mjs",
     "mobile:usb": "node --no-warnings tools/mobile-usb.mjs",
     "preview": "vite preview",
     "preview:mobile": "vite preview --config vite.mobile.config.ts",

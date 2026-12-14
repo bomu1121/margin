@@ -1,8 +1,8 @@
 //! Reachability probe for the sync server.
 //!
 //! The sync address is per-device configuration, but it is easy to leave a
-//! retired transport behind (the old SSH tunnel used `127.0.0.1:18787`). A dead
-//! loopback address looks "configured" in the UI while nothing syncs, so the
+//! retired transport behind (the old SSH tunnel and WireGuard endpoints). A
+//! retired address looks "configured" in the UI while nothing syncs, so the
 //! app probes the server and reports what is actually reachable instead.
 //!
 //! See `docs/SYNC_STATE.md` for the deployed topology.
@@ -13,9 +13,8 @@ use serde::Serialize;
 
 use super::SyncEngine;
 
-/// Addresses worth trying when the configured one is a dead loopback.
-/// WireGuard is the current transport; keep this list short and explicit.
-pub const CANDIDATE_SERVERS: &[&str] = &["http://10.88.0.1:8787"];
+/// Production endpoint used when migrating a retired transport address.
+pub const CANDIDATE_SERVERS: &[&str] = &["https://119.91.210.85"];
 
 const PROBE_TIMEOUT: Duration = Duration::from_millis(2_000);
 const CANDIDATE_TIMEOUT: Duration = Duration::from_millis(1_500);
@@ -29,10 +28,11 @@ pub struct ServerProbe {
     pub status: u16,
     pub latency_ms: i64,
     pub error: String,
-    /// `loopback` | `tailscale` | `private` | `public` | `invalid`
+    /// `loopback` | `private` | `public` | `invalid` (plus VPN names for
+    /// diagnostics of older configurations).
     pub kind: String,
     pub loopback: bool,
-    /// The retired SSH-tunnel address (`127.0.0.1:18787`).
+    /// An address from the retired SSH-tunnel or WireGuard deployments.
     pub legacy: bool,
 }
 
@@ -97,9 +97,30 @@ fn describe(url: &str) -> ServerProbe {
         url: url.to_string(),
         kind: classify(&host, loopback).to_string(),
         loopback,
-        legacy: loopback && port == 18787,
+        legacy: is_retired_server_parts(url, &host, port),
         ..ServerProbe::default()
     }
+}
+
+fn is_retired_server_parts(url: &str, host: &str, port: u16) -> bool {
+    let scheme = reqwest::Url::parse(url)
+        .ok()
+        .map(|value| value.scheme().to_ascii_lowercase())
+        .unwrap_or_default();
+    scheme == "http"
+        && ((host == "127.0.0.1" && (port == 18787 || port == 8787))
+            || (host == "10.88.0.1" && port == 8787))
+}
+
+/// Addresses belonging to the retired SSH-tunnel and WireGuard deployments.
+pub fn is_retired_server(url: &str) -> bool {
+    let parsed = match reqwest::Url::parse(url.trim()) {
+        Ok(value) => value,
+        Err(_) => return false,
+    };
+    let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
+    let port = parsed.port_or_known_default().unwrap_or(0);
+    is_retired_server_parts(url.trim(), &host, port)
 }
 
 pub fn is_loopback(url: &str) -> bool {
@@ -149,18 +170,19 @@ fn short_error(error: reqwest::Error) -> String {
     if error.is_timeout() {
         "连接超时".to_string()
     } else if error.is_connect() {
-        "连接失败（端口未开放，或虚拟网络未连接）".to_string()
+        "连接失败（端口未开放，或服务器离线）".to_string()
     } else {
         error.to_string()
     }
 }
 
-/// Probe the active server, plus the known fallback when it is a loopback.
+/// Probe the active server, plus the production endpoint for retired or dead
+/// loopback configurations.
 pub fn diagnose(engine: &SyncEngine) -> Result<HealthReport, String> {
     let state = engine.state()?;
     let current = probe(&state.server_url, PROBE_TIMEOUT);
     let mut candidates = Vec::new();
-    if !current.ok && current.loopback {
+    if !current.ok && (current.loopback || current.legacy) {
         for candidate in CANDIDATE_SERVERS {
             candidates.push(probe(candidate, CANDIDATE_TIMEOUT));
         }
@@ -197,27 +219,34 @@ fn hint_for(configured: bool, current: &ServerProbe, recommended: &str) -> Strin
     if !recommended.is_empty() {
         return format!("当前地址不可达，但 {recommended} 可达。");
     }
-    if current.loopback {
-        return "当前是本机 loopback 地址，服务器不可达。先在系统里连上 WireGuard / Tailscale，或把地址改成服务器在虚拟网络里的地址。".to_string();
+    if current.legacy {
+        return "当前使用的是已停用的旧同步地址，请切换到新的公网 HTTPS 同步服务。".to_string();
     }
-    "服务器不可达。检查虚拟网络是否连接、地址和端口是否正确。".to_string()
+    if current.loopback {
+        return "当前是本机 loopback 地址，服务器不可达。请启动同步服务，或把地址改为可访问的同步服务地址。".to_string();
+    }
+    "服务器不可达。检查同步服务是否运行、地址和端口是否正确。".to_string()
 }
 
-/// If the configured address is a dead loopback and a known candidate answers,
-/// move to it. Returns the adopted address.
+/// If the configured address is retired or a dead loopback and a known
+/// candidate answers, move to it. Returns the adopted address.
 ///
-/// Only loopback addresses are healed: a public or tailnet address that is
-/// temporarily offline must not be silently replaced.
+/// Retired transport addresses and dead loopbacks are healed. A public or
+/// tailnet address that is temporarily offline must not be silently replaced.
 pub fn heal_loopback(engine: &SyncEngine) -> Option<String> {
     heal(engine, CANDIDATE_SERVERS)
 }
 
 fn heal(engine: &SyncEngine, candidates: &[&str]) -> Option<String> {
     let state = engine.state().ok()?;
-    if !state.configured || !is_loopback(&state.server_url) {
+    if !state.configured {
         return None;
     }
-    if probe(&state.server_url, HEAL_TIMEOUT).ok {
+    let retired = is_retired_server(&state.server_url);
+    if !retired && !is_loopback(&state.server_url) {
+        return None;
+    }
+    if !retired && probe(&state.server_url, HEAL_TIMEOUT).ok {
         return None;
     }
     for candidate in candidates {
@@ -228,7 +257,7 @@ fn heal(engine: &SyncEngine, candidates: &[&str]) -> Option<String> {
             return None;
         }
         log::warn!(
-            "sync address moved from {} to {}: old address unreachable",
+            "sync address moved from {} to {}: retired or unreachable old address",
             state.server_url,
             candidate
         );
@@ -352,10 +381,66 @@ mod tests {
         assert!(legacy.legacy);
         assert_eq!(legacy.kind, "loopback");
 
-        let direct = describe("http://10.88.0.1:8787");
-        assert!(!direct.loopback);
-        assert!(!direct.legacy);
-        assert_eq!(direct.kind, "private");
+        let old_private = describe("http://10.88.0.1:8787");
+        assert!(!old_private.loopback);
+        assert!(old_private.legacy);
+        assert_eq!(old_private.kind, "private");
+
+        let public = describe("https://119.91.210.85");
+        assert!(!public.loopback);
+        assert!(!public.legacy);
+        assert_eq!(public.kind, "public");
+    }
+
+    #[test]
+    fn retired_address_detection_covers_all_old_endpoints() {
+        assert!(is_retired_server("http://127.0.0.1:18787"));
+        assert!(is_retired_server("http://127.0.0.1:8787"));
+        assert!(is_retired_server("http://10.88.0.1:8787"));
+        assert!(!is_retired_server("http://10.88.0.1:9000"));
+        assert!(!is_retired_server("https://119.91.210.85"));
+    }
+
+    #[test]
+    fn heal_moves_a_retired_wireguard_address_and_keeps_identity() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let address = listener.local_addr().expect("addr");
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let mut request = [0u8; 1024];
+            let _ = stream.read(&mut request);
+            let body = "{\"ok\":true}";
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+        });
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|value| value.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!(
+            "yb-sync-retired-{}-{stamp}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let engine = SyncEngine::open(&dir.join("yebian.sqlite")).expect("engine");
+        engine
+            .configure("http://10.88.0.1:8787", "keep-me", "vault-test")
+            .expect("configure");
+        let candidate = format!("http://{address}");
+        let adopted = heal(&engine, &[candidate.as_str()]).expect("adopt");
+        server.join().expect("server");
+        assert_eq!(adopted, candidate);
+        let state = engine.state().expect("state");
+        assert_eq!(state.server_url, candidate);
+        assert_eq!(state.vault_id, "vault-test");
+        assert!(state.has_token);
+        assert_eq!(engine.credentials().expect("credentials").1, "keep-me");
+        drop(engine);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

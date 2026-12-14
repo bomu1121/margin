@@ -1,0 +1,24 @@
+{
+	admin off
+	default_sni 119.91.210.85
+	storage file_system C:/YebianSync/caddy-data
+	log {
+		output file C:/YebianSync/caddy.log {
+			roll_size 10mb
+			roll_keep 5
+		}
+		level INFO
+	}
+}
+
+https://119.91.210.85 {
+	tls {
+		issuer acme {
+			dir https://acme-v02.api.letsencrypt.org/directory
+			profile shortlived
+		}
+	}
+
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8787
+}

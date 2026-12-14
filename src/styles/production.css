@@ -1256,6 +1256,40 @@
 .prod-sync-warn { margin: 0; color: var(--gold); font-size: 12px; line-height: 1.55; }
 .prod-sync-actions { flex: none; display: flex; flex-wrap: wrap; gap: 6px; }
 @media (max-width: 720px) { .prod-sync-health { flex-wrap: wrap; } .prod-sync-actions { width: 100%; } }
+.prod-pair-card { margin: 0 0 15px; padding: 14px; border: 1px solid var(--blue-line); border-radius: 7px; background: color-mix(in srgb, var(--blue-soft) 36%, var(--surface)); }
+.prod-pair-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.prod-pair-title { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.prod-pair-icon { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--blue-line); border-radius: 6px; background: var(--surface); color: var(--blue); }
+.prod-pair-title h2, .prod-pair-devices-head h2 { margin: 0; color: var(--ink); font-family: var(--serif); font-size: 17px; font-weight: 400; }
+.prod-pair-title p, .prod-pair-devices-head p { margin: 2px 0 0; color: var(--ink-3); font-size: 12px; line-height: 1.55; }
+.prod-pair-grid { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 16px; align-items: center; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--blue-line); }
+.prod-pair-grid.is-expired .prod-pair-qr, .prod-pair-grid.is-expired .prod-pair-code { opacity: .42; }
+.prod-pair-qr { display: grid; place-items: center; padding: 7px; border-radius: 7px; background: #fff; }
+.prod-pair-qr img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+.prod-pair-detail { display: grid; gap: 7px; min-width: 0; }
+.prod-pair-label { color: var(--ink-3); font-size: 12px; }
+.prod-pair-code { display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; width: fit-content; max-width: 100%; padding: 8px 10px; border: 1px dashed var(--blue); border-radius: 5px; background: var(--surface); color: var(--ink); cursor: pointer; }
+.prod-pair-code b { font-family: var(--mono); font-size: 17px; font-weight: 600; letter-spacing: .06em; white-space: nowrap; }
+.prod-pair-code:hover { background: var(--blue-soft); }
+.prod-pair-meta { margin: 0; color: var(--blue); font-family: var(--mono); font-size: 12px; }
+.prod-pair-steps { margin: 0; color: var(--ink-2); font-size: 12px; line-height: 1.65; }
+.prod-pair-devices { margin: 0 0 14px; padding: 13px 14px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); }
+.prod-pair-devices-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.prod-pair-empty { margin: 0; padding: 11px; border: 1px dashed var(--line-2); border-radius: 5px; color: var(--ink-3); font-size: 12px; text-align: center; }
+.prod-pair-device { display: flex; align-items: center; gap: 9px; padding: 9px 0; border-top: 1px solid var(--line); }
+.prod-pair-device:first-of-type { border-top: 0; }
+.prod-pair-device-icon { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 5px; background: var(--surface); color: var(--ink-2); }
+.prod-pair-device-copy { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.prod-pair-device-copy b { color: var(--ink); font-size: 13px; font-weight: 500; }
+.prod-pair-device-copy span { overflow-wrap: anywhere; color: var(--ink-3); font-size: 12px; line-height: 1.45; }
+.prod-advanced { margin: 13px 0; }
+.prod-advanced > .settings-group-head { margin-top: 12px; }
+@media (max-width: 720px) {
+  .prod-pair-head { flex-direction: column; }
+  .prod-pair-grid { grid-template-columns: 1fr; }
+  .prod-pair-qr { width: 170px; }
+  .prod-pair-code b { font-size: 15px; }
+}
 .prod-price-card { margin-top: 13px; padding: 11px 12px; border: 1px solid var(--blue-line); border-radius: 6px; background: color-mix(in srgb, var(--blue-soft) 52%, var(--surface)); }
 .prod-price-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; margin-bottom: 8px; }
 .prod-price-head b { color: var(--ink); font-family: var(--sans); font-size: 12px; font-weight: 500; }

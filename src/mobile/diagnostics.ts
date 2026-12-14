@@ -38,7 +38,50 @@ export const diagnosticState = reactive({
 function redact(value: string): string {
   return value
     .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1[redacted]')
-    .replace(/((?:token|access_token|authorization)=)[^&\s]+/gi, '$1[redacted]')
+    .replace(
+      /((?:device[_-]?token|access[_-]?token|refresh[_-]?token|token|authorization|api[_-]?key|password|secret|pairing[_-]?code|code)=)[^&\s]+/gi,
+      '$1[redacted]',
+    )
+    .replace(
+      /("(?:deviceToken|device_token|access_token|refresh_token|token|authorization|cookie|password|secret|api_key|apiKey|pairingCode|pairing_code|code)"\s*:\s*")[^"]*(")/gi,
+      '$1[redacted]$2',
+    )
+}
+
+function sensitiveKey(key: string): boolean {
+  const normalized = key.replace(/[^a-z0-9]/gi, '').toLowerCase()
+  return normalized === 'token'
+    || normalized.endsWith('token')
+    || normalized === 'authorization'
+    || normalized === 'cookie'
+    || normalized === 'setcookie'
+    || normalized === 'password'
+    || normalized.endsWith('password')
+    || normalized === 'secret'
+    || normalized.endsWith('secret')
+    || normalized === 'apikey'
+    || normalized === 'xapikey'
+    || normalized === 'code'
+    || normalized === 'pairingcode'
+}
+
+function sanitizeValue(value: unknown, seen: WeakSet<object>, depth: number): unknown {
+  if (value === null || value === undefined) return value
+  if (typeof value === 'string') return redact(value.slice(0, 1600))
+  if (typeof value !== 'object') return value
+  if (depth >= 6) return '[truncated]'
+  if (seen.has(value)) return '[circular]'
+  seen.add(value)
+  if (Array.isArray(value)) {
+    return value.slice(0, 100).map((item) => sanitizeValue(item, seen, depth + 1))
+  }
+  const result: Record<string, unknown> = {}
+  for (const [key, item] of Object.entries(value).slice(0, 80)) {
+    result[key] = sensitiveKey(key)
+      ? '[redacted]'
+      : sanitizeValue(item, seen, depth + 1)
+  }
+  return result
 }
 
 function detailText(detail: unknown): string {
@@ -53,7 +96,7 @@ function detailText(detail: unknown): string {
     text = detail
   } else {
     try {
-      text = JSON.stringify(detail)
+      text = JSON.stringify(sanitizeValue(detail, new WeakSet<object>(), 0))
     } catch {
       text = String(detail)
     }
@@ -93,7 +136,7 @@ export function logDiagnostic(
     : level === 'warn'
       ? console.warn
       : console.info
-  consoleMethod(`[文溯 ${scope}] ${message}`, detail ?? '')
+  consoleMethod(`[文溯 ${scope}] ${entry.message}`, entry.detail)
 }
 
 export function logDiagnosticError(scope: string, error: unknown, context = ''): void {

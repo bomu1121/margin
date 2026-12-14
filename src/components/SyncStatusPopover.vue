@@ -264,7 +264,7 @@ const serverHint = computed(() => {
   const parts = [health.value.hint || (probe.ok ? '服务器可达。' : '连接失败。')]
   if (!probe.ok && probe.status) parts.push(`HTTP ${probe.status}`)
   if (!probe.ok && probe.error) parts.push(probe.error)
-  if (probe.legacy) parts.push('18787 是已停用的旧端口。')
+  if (probe.legacy) parts.push('当前使用的是已停用的旧同步地址。')
   return parts.join(' ')
 })
 

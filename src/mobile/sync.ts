@@ -4,9 +4,10 @@ import {
   mobileDb,
   readSyncSettings,
   readSyncSnapshot,
+  replaceLibraryWithPairing,
   saveSyncSnapshot,
 } from './db'
-import { defaultSyncSettings } from './config'
+import { defaultSyncServerUrl } from './config'
 import { logDiagnostic, logDiagnosticError } from './diagnostics'
 import { noteIdForPath, noteMetadata } from './noteParser'
 import type {
@@ -51,12 +52,162 @@ interface ApplySummary {
   noteCount: number
 }
 
+export interface PairingTarget {
+  serverUrl: string
+  code: string
+}
+
+interface PairingResponse {
+  vault_id?: unknown
+  device_id?: unknown
+  device_name?: unknown
+  device_token?: unknown
+}
+
+interface RequestJsonOptions {
+  hideResponseBody?: boolean
+}
+
+const PAIRING_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+const PAIRING_CODE_LENGTH = 12
+
+function stringValue(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function recordValue(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null
+}
+
+export function normalizePairingCode(value: string): string {
+  const normalized = value
+    .replace(/[^A-Za-z0-9]/g, '')
+    .toUpperCase()
+  if (
+    normalized.length !== PAIRING_CODE_LENGTH
+    || [...normalized].some((character) => !PAIRING_CODE_ALPHABET.includes(character))
+  ) {
+    throw new Error('连接码无效，请核对电脑端显示的 12 位字母和数字')
+  }
+  return normalized
+}
+
+function isLoopbackHostname(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase()
+  return host === 'localhost' || host === '::1' || host.startsWith('127.')
+}
+
+function normalizePairingServerUrl(
+  value: string,
+  allowLocalHttp = import.meta.env.DEV,
+): string {
+  const raw = value.trim().replace(/\/+$/, '')
+  let parsed: URL
+  try {
+    parsed = new URL(raw)
+  } catch {
+    throw new Error('配对服务地址格式不正确')
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new Error('配对服务地址不能包含账号、查询参数或片段')
+  }
+  if (parsed.protocol !== 'https:') {
+    if (!(allowLocalHttp && parsed.protocol === 'http:' && isLoopbackHostname(parsed.hostname))) {
+      throw new Error('配对服务地址必须使用 HTTPS')
+    }
+  }
+  return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '')
+}
+
+function unwrapPairingPayload(value: unknown, depth = 0): Record<string, unknown> | null {
+  if (depth > 2) return null
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (!trimmed.startsWith('{')) return null
+    try {
+      return unwrapPairingPayload(JSON.parse(trimmed) as unknown, depth + 1)
+    } catch {
+      return null
+    }
+  }
+  const record = recordValue(value)
+  if (!record) return null
+  if ('payload' in record && record.payload !== undefined) {
+    const nested = unwrapPairingPayload(record.payload, depth + 1)
+    if (nested) {
+      return {
+        ...nested,
+        ...(record.server !== undefined ? { server: record.server } : {}),
+        ...(record.code !== undefined ? { code: record.code } : {}),
+      }
+    }
+  }
+  return record
+}
+
+export function parsePairingInput(
+  input: string,
+  fallbackServerUrl = defaultSyncServerUrl,
+): PairingTarget {
+  const trimmed = input.trim()
+  if (!trimmed) throw new Error('请输入电脑端生成的连接码')
+  let rawCode = trimmed
+  let serverValue = fallbackServerUrl
+  if (trimmed.startsWith('{')) {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(trimmed) as unknown
+    } catch {
+      throw new Error('配对信息不是有效的 JSON，请重新复制电脑端的完整内容')
+    }
+    const payload = unwrapPairingPayload(parsed)
+    if (!payload) throw new Error('配对信息格式不正确')
+    const type = stringValue(payload.type)
+    if (type && type !== 'wensu-pair') {
+      throw new Error('这不是文溯手机配对信息')
+    }
+    const version = payload.v
+    if (version !== undefined && Number(version) !== 1) {
+      throw new Error('这版手机阅读器不支持该配对信息版本，请更新应用')
+    }
+    rawCode = stringValue(payload.code)
+    serverValue = stringValue(payload.server) || fallbackServerUrl
+  }
+  return {
+    serverUrl: normalizePairingServerUrl(serverValue),
+    code: normalizePairingCode(rawCode),
+  }
+}
+
+function pairingDeviceName(): string {
+  return /Android/i.test(navigator.userAgent) ? 'Android 手机' : '文溯手机'
+}
+
+function pairingRequestError(error: unknown): Error {
+  const message = error instanceof Error ? error.message : String(error)
+  if (/HTTP 400\b/.test(message)) {
+    return new Error('连接码无效或已过期，请在电脑端重新生成')
+  }
+  if (/HTTP 404\b/.test(message)) {
+    return new Error('配对服务地址不可用，请检查电脑端显示的服务地址')
+  }
+  if (/HTTP 5\d\d\b/.test(message)) {
+    return new Error('配对服务暂时不可用，请稍后重试')
+  }
+  if (/Failed to fetch|NetworkError|Load failed|timed out|timeout|failed to connect|ERR_/i.test(message)) {
+    return new Error('网络连接失败，请检查手机网络后重试')
+  }
+  return error instanceof Error ? error : new Error(message)
+}
+
 export function userFacingSyncError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error)
-  if (/Failed to fetch|NetworkError|Load failed/i.test(message)) {
-    if (defaultSyncSettings.serverUrl.startsWith('http://10.88.')) {
-      return `同步请求失败：${message}。请确认 WireGuard 已连接，具体阶段见“同步诊断”。`
-    }
+  if (/HTTP 401\b/.test(message)) {
+    return '这台手机的同步凭证已失效，请在电脑端重新生成连接码并重新配对。'
+  }
+  if (/Failed to fetch|NetworkError|Load failed|timed out|timeout|failed to connect/i.test(message)) {
     return `同步请求失败：${message}。请查看“同步诊断”中的具体阶段。`
   }
   return message
@@ -75,31 +226,35 @@ function canUseNativeHttp(url: string): boolean {
   return Capacitor.isNativePlatform() && /^https?:\/\//i.test(url)
 }
 
-function requestHeaders(settings: SyncSettings, init: RequestInit): Record<string, string> {
-  return {
-    Authorization: `Bearer ${settings.token}`,
+function requestHeaders(token: string, init: RequestInit): Record<string, string> {
+  const headers: Record<string, string> = {
     ...(init.body ? { 'Content-Type': 'application/json' } : {}),
     ...Object.fromEntries(new Headers(init.headers).entries()),
   }
+  if (token) headers.Authorization = `Bearer ${token}`
+  return headers
 }
 
 async function nativeHttpRequest(
   url: string,
-  settings: SyncSettings,
+  token: string,
+  serverUrl: string,
   path: string,
   init: RequestInit,
   responseType: HttpResponseType,
 ): Promise<{ status: number; data: unknown }> {
   logDiagnostic('网络', '使用 Android 原生 HTTP 请求', 'info', {
+    serverUrl,
     method: init.method || 'GET',
     path: path.split('?')[0],
+    authenticated: Boolean(token),
     responseType,
   })
   try {
     const response = await CapacitorHttp.request({
       url,
       method: init.method || 'GET',
-      headers: requestHeaders(settings, init),
+      headers: requestHeaders(token, init),
       data: typeof init.body === 'string' ? JSON.parse(init.body) as unknown : undefined,
       responseType,
       connectTimeout: 10_000,
@@ -119,26 +274,34 @@ async function nativeHttpRequest(
 }
 
 async function requestJson<T>(
-  settings: SyncSettings,
+  serverUrl: string,
   path: string,
   init: RequestInit = {},
+  token = '',
+  options: RequestJsonOptions = {},
 ): Promise<T> {
-  const url = apiUrl(settings.serverUrl, path)
+  const url = apiUrl(serverUrl, path)
   const method = init.method || 'GET'
+  const safePath = path.split('?')[0]
+  logDiagnostic('网络', `${method} ${safePath} 开始请求`, 'info', {
+    serverUrl: trimBase(serverUrl),
+    path: safePath,
+    authenticated: Boolean(token),
+  })
   if (canUseNativeHttp(url)) {
-    const response = await nativeHttpRequest(url, settings, path, init, 'json')
+    const response = await nativeHttpRequest(url, token, serverUrl, path, init, 'json')
     if (response.status < 200 || response.status >= 300) {
-      const detail = typeof response.data === 'string'
-        ? response.data
-        : JSON.stringify(response.data)
-      const error = new Error(
-        `同步服务器返回 HTTP ${response.status}${detail ? `：${detail.slice(0, 180)}` : ''}`,
-      )
+      const detail = options.hideResponseBody
+        ? ''
+        : typeof response.data === 'string'
+          ? response.data
+          : JSON.stringify(response.data)
+      const error = new Error(`同步服务器返回 HTTP ${response.status}${detail ? `：${detail.slice(0, 180)}` : ''}`)
       logDiagnostic(
         '网络',
         `${method} ${path.split('?')[0]} 返回 HTTP ${response.status}`,
         'error',
-        detail.slice(0, 500),
+        detail ? detail.slice(0, 500) : { status: response.status, responseBody: '[hidden]' },
       )
       throw error
     }
@@ -152,26 +315,76 @@ async function requestJson<T>(
   try {
     response = await fetch(url, {
       ...init,
-      headers: requestHeaders(settings, init),
+      headers: requestHeaders(token, init),
     })
   } catch (error) {
-    logDiagnosticError('网络', error, `${method} ${path.split('?')[0]} 请求失败`)
+    logDiagnosticError('网络', error, `${method} ${safePath} 请求失败`)
     throw error
   }
   if (!response.ok) {
-    const detail = await response.text().catch(() => '')
+    const detail = options.hideResponseBody
+      ? ''
+      : await response.text().catch(() => '')
     const error = new Error(
       `同步服务器返回 HTTP ${response.status}${detail ? `：${detail.slice(0, 180)}` : ''}`,
     )
     logDiagnostic(
       '网络',
-      `${method} ${path.split('?')[0]} 返回 HTTP ${response.status}`,
+      `${method} ${safePath} 返回 HTTP ${response.status}`,
       'error',
-      detail.slice(0, 500),
+      detail ? detail.slice(0, 500) : { status: response.status, responseBody: '[hidden]' },
     )
     throw error
   }
+  logDiagnostic('网络', `${method} ${safePath} 返回 HTTP ${response.status}`, 'info')
   return response.json() as Promise<T>
+}
+
+export async function pairLibrary(input: string): Promise<SyncSettings> {
+  const target = parsePairingInput(input)
+  const deviceName = pairingDeviceName()
+  logDiagnostic('配对', '开始一次性设备配对', 'info', {
+    serverUrl: target.serverUrl,
+    inputFormat: input.trim().startsWith('{') ? 'payload' : 'code',
+  })
+  let response: PairingResponse
+  try {
+    response = await requestJson<PairingResponse>(
+      target.serverUrl,
+      '/v1/pair',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          code: target.code,
+          device_name: deviceName,
+        }),
+      },
+      '',
+      { hideResponseBody: true },
+    )
+  } catch (error) {
+    throw pairingRequestError(error)
+  }
+  const vaultId = stringValue(response.vault_id)
+  const deviceId = stringValue(response.device_id)
+  const deviceToken = stringValue(response.device_token)
+  if (!vaultId || !deviceId || !deviceToken) {
+    throw new Error('配对服务器返回的信息不完整，请稍后重试')
+  }
+  const settings: SyncSettings = {
+    serverUrl: target.serverUrl,
+    vaultId,
+    deviceId,
+    deviceToken,
+    deviceName: stringValue(response.device_name) || deviceName,
+    pairedAt: Date.now(),
+  }
+  await replaceLibraryWithPairing(settings)
+  logDiagnostic('配对', '设备凭证已保存到本机', 'info', {
+    serverUrl: settings.serverUrl,
+    deviceName: settings.deviceName,
+  })
+  return settings
 }
 
 async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
@@ -222,9 +435,10 @@ async function downloadBlob(settings: SyncSettings, hash: string): Promise<strin
   if (canUseNativeHttp(url)) {
     const response = await nativeHttpRequest(
       url,
-      settings,
+      settings.deviceToken,
+      settings.serverUrl,
       path,
-      { headers: { Authorization: `Bearer ${settings.token}` } },
+      {},
       'arraybuffer',
     )
     if (response.status < 200 || response.status >= 300) {
@@ -236,9 +450,15 @@ async function downloadBlob(settings: SyncSettings, hash: string): Promise<strin
     bytes = decodeBase64(response.data)
   } else {
     const response = await fetch(url, {
-      headers: { Authorization: `Bearer ${settings.token}` },
+      headers: { Authorization: `Bearer ${settings.deviceToken}` },
     })
-    if (!response.ok) throw new Error(`下载正文失败：HTTP ${response.status}`)
+    if (!response.ok) {
+      logDiagnostic('正文', '正文请求失败', 'error', {
+        path,
+        status: response.status,
+      })
+      throw new Error(`下载正文失败：HTTP ${response.status}`)
+    }
     bytes = new Uint8Array(await response.arrayBuffer())
   }
   const actual = await sha256Hex(bytes.buffer.slice(
@@ -424,8 +644,10 @@ async function pullAll(settings: SyncSettings): Promise<number> {
   logDiagnostic('同步', '开始增量拉取', 'info', { cursor })
   for (;;) {
     const response = await requestJson<PullResponse>(
-      settings,
+      settings.serverUrl,
       `/v1/vaults/${encodeURIComponent(settings.vaultId)}/ops?cursor=${cursor}&limit=${PULL_LIMIT}`,
+      {},
+      settings.deviceToken,
     )
     for (const entry of response.ops) {
       const op = entry.op
@@ -471,7 +693,12 @@ async function applySnapshot(settings: SyncSettings): Promise<number> {
     serverUrl: settings.serverUrl,
     vaultId: settings.vaultId,
   })
-  const snapshot = await requestJson<SnapshotResponse>(settings, `/v1/vaults/${encodeURIComponent(settings.vaultId)}/snapshot`)
+  const snapshot = await requestJson<SnapshotResponse>(
+    settings.serverUrl,
+    `/v1/vaults/${encodeURIComponent(settings.vaultId)}/snapshot`,
+    {},
+    settings.deviceToken,
+  )
   if (!Array.isArray(snapshot.files) || !Array.isArray(snapshot.annotations)) {
     const error = new Error('快照响应格式错误：files 或 annotations 不是数组')
     logDiagnostic('同步', error.message, 'error', snapshot)
@@ -510,12 +737,13 @@ export async function pushOutbox(settings: SyncSettings): Promise<number> {
   let sent = 0
   for (const batch of batches) {
     await requestJson<{ accepted: string[] }>(
-      settings,
+      settings.serverUrl,
       `/v1/vaults/${encodeURIComponent(settings.vaultId)}/ops`,
       {
         method: 'POST',
         body: JSON.stringify({ ops: batch.map((entry) => entry.op) }),
       },
+      settings.deviceToken,
     )
     await mobileDb.outbox.bulkDelete(batch.map((entry) => entry.id))
     await mobileDb.annotations
@@ -529,8 +757,8 @@ export async function pushOutbox(settings: SyncSettings): Promise<number> {
 
 export async function syncLibrary(): Promise<{ pulledCursor: number; pushed: number }> {
   const settings = await readSyncSettings()
-  if (!settings.vaultId.trim() || !settings.token.trim()) {
-    throw new Error('请先填写笔记库 ID 和 Token')
+  if (!settings.vaultId.trim() || !settings.deviceToken.trim() || !settings.deviceId.trim()) {
+    throw new Error('请先在电脑端生成连接码，并在这台手机上完成配对')
   }
   const before = await readSyncSnapshot()
   const mode = before.cursor === 0 ? 'snapshot' : 'incremental'

@@ -937,6 +937,20 @@ export interface SyncHealth {
   hint: string
 }
 
+export interface PairingSession {
+  code: string
+  expiresAt: number
+  serverUrl: string
+  payload: string
+}
+
+export interface PairingDevice {
+  id: string
+  name: string
+  createdAt: number
+  lastSeenAt: number
+}
+
 export function syncStatus(): Promise<SyncState> {
   return invoke<SyncState>('sync_status')
 }
@@ -955,6 +969,18 @@ export function syncSetAuto(enabled: boolean, minutes: number): Promise<void> {
 
 export function syncNow(): Promise<SyncReport> {
   return invoke<SyncReport>('sync_now')
+}
+
+export function syncCreatePairing(ttlSeconds = 300): Promise<PairingSession> {
+  return invoke<PairingSession>('sync_create_pairing', { ttlSeconds })
+}
+
+export function syncListDevices(): Promise<PairingDevice[]> {
+  return invoke<PairingDevice[]>('sync_list_devices')
+}
+
+export function syncRevokeDevice(deviceId: string): Promise<void> {
+  return invoke<void>('sync_revoke_device', { deviceId })
 }
 
 export function markNoteSeen(noteId: string): Promise<void> {

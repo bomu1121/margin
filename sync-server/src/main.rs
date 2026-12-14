@@ -11,6 +11,7 @@ fn main() {
     let mut blobs = PathBuf::from("blobs");
     let mut bind = "127.0.0.1:8787".to_string();
     let mut admin_token = std::env::var("SYNC_ADMIN_TOKEN").unwrap_or_default();
+    let mut public_url = std::env::var("SYNC_PUBLIC_URL").unwrap_or_default();
     let mut name = "default".to_string();
     let mut relay_state: Option<PathBuf> = None;
 
@@ -31,6 +32,10 @@ fn main() {
             }
             "--admin-token" if index + 1 < args.len() => {
                 admin_token = args[index + 1].clone();
+                index += 2;
+            }
+            "--public-url" if index + 1 < args.len() => {
+                public_url = args[index + 1].clone();
                 index += 2;
             }
             "--relay-state" if index + 1 < args.len() => {
@@ -78,6 +83,7 @@ fn main() {
         let state = AppState {
             store,
             admin_token,
+            public_url: public_url.trim().trim_end_matches('/').to_string(),
             relay: std::sync::Arc::new(
                 yebian_sync_server::groupferry_relay::GroupFerryRelay::load(relay_state),
             ),

@@ -29,7 +29,10 @@ export interface MobileAnnotation extends Annotation {
 export interface SyncSettings {
   serverUrl: string
   vaultId: string
-  token: string
+  deviceId: string
+  deviceToken: string
+  deviceName: string
+  pairedAt: number
 }
 
 export interface SyncSnapshot {

@@ -11,9 +11,9 @@ import {
   Sparkles,
 } from 'lucide-vue-next'
 
-import { embeddedConnectionLabel } from '../config'
+import { mobileBuildLabel } from '../config'
 import { diagnosticState } from '../diagnostics'
-import { mobileRuntime, startDemo, syncNow } from '../runtime'
+import { isLibraryPaired, mobileRuntime, startDemo, syncNow } from '../runtime'
 
 const filter = ref<'all' | 'annotated'>('all')
 const selectedTag = ref('')
@@ -41,7 +41,7 @@ const continueNote = computed(() => {
 
 const syncLabel = computed(() => {
   if (mobileRuntime.demo) return '示例库'
-  if (!mobileRuntime.settings.vaultId) return '未连接'
+  if (!isLibraryPaired()) return '未连接'
   if (mobileRuntime.syncing) return '同步中'
   if (mobileRuntime.pending) return `${mobileRuntime.pending} 条待同步`
   if (!mobileRuntime.online) return '离线可用'
@@ -84,7 +84,7 @@ async function manualSync(): Promise<void> {
       <div>
         <span class="mobile-kicker">WENSU READER</span>
         <h1>文溯</h1>
-        <p class="library-build">{{ embeddedConnectionLabel }}</p>
+        <p class="library-build">{{ mobileBuildLabel }}</p>
       </div>
       <button
         type="button"
@@ -101,7 +101,7 @@ async function manualSync(): Promise<void> {
     </header>
 
     <section
-      v-if="mobileRuntime.settings.vaultId && mobileRuntime.syncing"
+      v-if="isLibraryPaired() && mobileRuntime.syncing"
       class="mobile-alert is-progress"
     >
       <RefreshCw :size="16" class="is-spinning" />
@@ -112,7 +112,7 @@ async function manualSync(): Promise<void> {
     </section>
 
     <section
-      v-else-if="mobileRuntime.settings.vaultId && mobileRuntime.snapshot.lastError"
+      v-else-if="isLibraryPaired() && mobileRuntime.snapshot.lastError"
       class="mobile-alert"
     >
       <CloudOff :size="16" />
@@ -125,7 +125,7 @@ async function manualSync(): Promise<void> {
       <span class="mobile-kicker">OFFLINE-FIRST READING</span>
       <h2>把正在读的笔记带到地铁里</h2>
       <p>
-        先在电脑上运行一次同步，再把手机连接到同一个笔记库。正文、标注和检索索引都保存在本机。
+        在电脑端生成一次性连接码，手机输入一次即可自动下载并同步。正文、标注和检索索引都保存在本机。
       </p>
       <RouterLink class="mobile-primary-action" to="/settings">
         连接笔记库

@@ -1,14 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   Check,
   Clipboard,
   Cloud,
   Download,
-  Eye,
-  EyeOff,
   Moon,
-  RotateCcw,
   Smartphone,
   Sun,
   Trash2,
@@ -17,9 +14,7 @@ import {
 import { clearLibraryData } from '../db'
 import {
   embeddedBuildVersion,
-  embeddedConnectionHint,
-  embeddedConnectionLabel,
-  hasEmbeddedSyncConnection,
+  mobileBuildLabel,
 } from '../config'
 import {
   clearDiagnostics,
@@ -27,14 +22,14 @@ import {
   diagnosticsText,
 } from '../diagnostics'
 import {
-  connectLibrary,
+  connectWithPairingCode,
   disconnectLibrary,
+  isLibraryPaired,
   mobileRuntime,
   refreshMobileData,
   startDemo,
   syncNow,
 } from '../runtime'
-import type { SyncSettings } from '../types'
 import { userFacingSyncError } from '../sync'
 import { appearance, setThemeMode } from '../../stores/appearance'
 
@@ -43,8 +38,8 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
 }
 
-const form = ref<SyncSettings>({ ...mobileRuntime.settings })
-const showToken = ref(false)
+const pairingCode = ref('')
+const pairingPayload = ref('')
 const busy = ref(false)
 const message = ref('')
 const confirmingClear = ref(false)
@@ -52,9 +47,19 @@ const installPrompt = ref<BeforeInstallPromptEvent | null>(null)
 const diagnosticCopied = ref(false)
 
 const canInstall = computed(() => Boolean(installPrompt.value))
-const configured = computed(() => Boolean(
-  mobileRuntime.settings.vaultId && mobileRuntime.settings.token,
-))
+const configured = computed(() => isLibraryPaired())
+const pairedDeviceName = computed(() => mobileRuntime.settings.deviceName || 'Android 手机')
+const pairedTime = computed(() => {
+  const value = mobileRuntime.settings.pairedAt
+  if (!value) return '未知'
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(value)
+})
 const syncState = computed(() => {
   if (!configured.value) return '未连接'
   if (mobileRuntime.syncing) return '同步中'
@@ -74,16 +79,19 @@ const lastSync = computed(() => {
 })
 const recentDiagnostics = computed(() => diagnosticState.entries.slice(-100).reverse())
 
-watch(() => mobileRuntime.settings, (settings) => {
-  form.value = { ...settings }
-}, { deep: true })
-
 async function connect(): Promise<void> {
+  const input = pairingPayload.value.trim() || pairingCode.value.trim()
+  if (!input) {
+    message.value = '请输入电脑端生成的 12 位一次性连接码'
+    return
+  }
   busy.value = true
   message.value = ''
   try {
-    await connectLibrary(form.value)
-    message.value = '连接成功，正文已经下载到本机'
+    await connectWithPairingCode(input)
+    pairingCode.value = ''
+    pairingPayload.value = ''
+    message.value = '配对成功，正文已下载到本机；以后联网会自动同步'
   } catch (error) {
     message.value = userFacingSyncError(error)
   } finally {
@@ -100,7 +108,11 @@ async function manualSync(): Promise<void> {
       ? '同步完成'
       : result === 'busy'
         ? '后台同步仍在进行，请等待当前同步完成'
-        : '当前无法开始同步'
+        : result === 'unconfigured'
+          ? '请先完成设备配对'
+          : result === 'demo'
+            ? '示例库不需要同步'
+            : '同步失败，请查看下方诊断'
   } catch (error) {
     message.value = userFacingSyncError(error)
   } finally {
@@ -119,8 +131,16 @@ async function demo(): Promise<void> {
 }
 
 async function disconnect(): Promise<void> {
-  await disconnectLibrary()
-  message.value = '已从这台设备断开；已下载内容仍可阅读'
+  busy.value = true
+  message.value = ''
+  try {
+    await disconnectLibrary()
+    message.value = '已从这台设备断开；已下载内容仍可阅读'
+  } catch (error) {
+    message.value = userFacingSyncError(error)
+  } finally {
+    busy.value = false
+  }
 }
 
 async function clearCache(): Promise<void> {
@@ -194,7 +214,7 @@ onBeforeUnmount(() => {
     <header class="settings-head">
       <span class="mobile-kicker">DEVICE & SYNC</span>
       <h1>设置</h1>
-      <p>手机端只开放阅读、检索和标注。制作台、插件与 AI 功能留在桌面端。</p>
+      <p>手机端只开放阅读、检索和标注。首次输入电脑端的一次性连接码，之后联网自动同步。</p>
     </header>
 
     <section class="settings-card">
@@ -202,7 +222,7 @@ onBeforeUnmount(() => {
         <div>
           <h2>笔记库同步</h2>
           <span>
-            {{ configured ? `上次同步 ${lastSync}` : '尚未连接' }}
+            {{ configured ? `上次同步 ${lastSync}` : mobileBuildLabel }}
             · 构建 {{ embeddedBuildVersion || '开发版' }}
           </span>
         </div>
@@ -218,71 +238,91 @@ onBeforeUnmount(() => {
         </span>
       </div>
 
-      <details v-if="hasEmbeddedSyncConnection" class="settings-advanced">
-        <summary>{{ embeddedConnectionLabel }}</summary>
-        <p>{{ embeddedConnectionHint }}</p>
-        <label class="settings-field">
-          <span>服务器地址</span>
-          <input v-model="form.serverUrl" inputmode="url" autocomplete="url" placeholder="/sync-api" />
-        </label>
-        <label class="settings-field">
-          <span>笔记库 ID</span>
-          <input v-model="form.vaultId" autocomplete="off" autocapitalize="off" spellcheck="false" />
-        </label>
-        <label class="settings-field">
-          <span>访问 Token</span>
-          <span class="settings-secret">
-            <input
-              v-model="form.token"
-              :type="showToken ? 'text' : 'password'"
-              autocomplete="off"
-              autocapitalize="off"
-              spellcheck="false"
-            />
-            <button type="button" :aria-label="showToken ? '隐藏 Token' : '显示 Token'" @click="showToken = !showToken">
-              <EyeOff v-if="showToken" :size="16" />
-              <Eye v-else :size="16" />
-            </button>
-          </span>
-        </label>
-      </details>
-      <template v-else>
-        <label class="settings-field">
-          <span>服务器地址</span>
-          <input v-model="form.serverUrl" inputmode="url" autocomplete="url" placeholder="/sync-api" />
-          <small>开发默认经 Vite 代理；正式部署时填写同源的同步地址，例如 /。</small>
-        </label>
-        <label class="settings-field">
-          <span>笔记库 ID</span>
-          <input v-model="form.vaultId" autocomplete="off" autocapitalize="off" spellcheck="false" />
-        </label>
-        <label class="settings-field">
-          <span>访问 Token</span>
-          <span class="settings-secret">
-            <input
-              v-model="form.token"
-              :type="showToken ? 'text' : 'password'"
-              autocomplete="off"
-              autocapitalize="off"
-              spellcheck="false"
-            />
-            <button type="button" :aria-label="showToken ? '隐藏 Token' : '显示 Token'" @click="showToken = !showToken">
-              <EyeOff v-if="showToken" :size="16" />
-              <Eye v-else :size="16" />
-            </button>
-          </span>
-        </label>
+      <template v-if="configured">
+        <div class="settings-pairing-summary">
+          <div>
+            <span>本机设备</span>
+            <b>{{ pairedDeviceName }}</b>
+          </div>
+          <div>
+            <span>配对时间</span>
+            <b>{{ pairedTime }}</b>
+          </div>
+        </div>
+        <p class="settings-pairing-guide">
+          这台手机拥有独立同步凭证。电脑不在线时，服务器仍会保存已同步内容；地铁中可直接阅读本机离线副本。
+        </p>
+        <details class="settings-advanced">
+          <summary>连接信息</summary>
+          <p>同步服务地址：{{ mobileRuntime.settings.serverUrl }}</p>
+          <p>设备凭证仅保存在本机，不会显示或写入诊断日志。</p>
+        </details>
+        <div class="settings-actions">
+          <button
+            type="button"
+            class="mobile-primary-action"
+            :disabled="busy || mobileRuntime.syncing"
+            @click="manualSync"
+          >
+            <Cloud :size="15" />
+            {{ busy || mobileRuntime.syncing ? '正在同步' : '立即同步' }}
+          </button>
+          <button
+            type="button"
+            class="mobile-secondary-action"
+            :disabled="busy || mobileRuntime.syncing"
+            @click="disconnect"
+          >
+            <Smartphone :size="15" />
+            断开连接
+          </button>
+        </div>
       </template>
-      <div class="settings-actions">
-        <button type="button" class="mobile-primary-action" :disabled="busy || mobileRuntime.syncing" @click="connect">
-          <Cloud :size="15" />
-          {{ busy || mobileRuntime.syncing ? '正在同步' : configured ? '保存并同步' : '连接笔记库' }}
-        </button>
-        <button v-if="configured && !mobileRuntime.demo" type="button" class="mobile-secondary-action" :disabled="busy || mobileRuntime.syncing" @click="manualSync">
-          <RotateCcw :size="15" />立即同步
-        </button>
-      </div>
-      <p v-if="message" class="settings-message" :class="{ 'is-error': /失败|错误|HTTP|不能为空|失败/.test(message) }">
+
+      <template v-else>
+        <p class="settings-pairing-guide">
+          在电脑端打开「设置 → 云同步 → 连接手机」，生成一次性连接码。输入后自动下载笔记，之后无需再次配对。
+        </p>
+        <label class="settings-field">
+          <span>一次性连接码</span>
+          <input
+            v-model="pairingCode"
+            autocomplete="one-time-code"
+            autocapitalize="characters"
+            spellcheck="false"
+            placeholder="XXXX-XXXX-XXXX"
+            maxlength="18"
+          />
+          <small>连接码 5 分钟内有效，只能使用一次。</small>
+        </label>
+        <details class="settings-advanced">
+          <summary>高级：粘贴电脑端完整配对信息</summary>
+          <p>使用二维码识别工具复制完整内容时，可粘贴到这里；普通使用无需展开。</p>
+          <label class="settings-field">
+            <span>配对信息</span>
+            <textarea
+              v-model="pairingPayload"
+              rows="4"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              placeholder='{"type":"wensu-pair",...}'
+            ></textarea>
+          </label>
+        </details>
+        <div class="settings-actions">
+          <button
+            type="button"
+            class="mobile-primary-action"
+            :disabled="busy || mobileRuntime.syncing"
+            @click="connect"
+          >
+            <Cloud :size="15" />
+            {{ busy || mobileRuntime.syncing ? '正在配对并下载' : '配对并下载' }}
+          </button>
+        </div>
+      </template>
+      <p v-if="message" class="settings-message" :class="{ 'is-error': /失败|错误|HTTP|无效|过期|网络|不可用|不完整|不能为空|凭证|无法/.test(message) }">
         {{ message }}
       </p>
       <p v-if="mobileRuntime.snapshot.lastError" class="settings-message is-error">
@@ -344,9 +384,6 @@ onBeforeUnmount(() => {
       <div class="settings-actions">
         <button type="button" class="mobile-secondary-action" @click="demo">
           <Download :size="15" />载入示例库
-        </button>
-        <button type="button" class="mobile-secondary-action" @click="disconnect">
-          断开连接
         </button>
       </div>
       <button type="button" class="settings-danger" :disabled="busy" @click="clearCache">
