@@ -4,18 +4,20 @@ import {
   ArrowRight,
   BookOpen,
   Check,
+  ChevronDown,
   CloudOff,
   Download,
   RefreshCw,
   Search,
   Sparkles,
+  UserRound,
 } from 'lucide-vue-next'
 
 import { mobileBuildLabel } from '../config'
 import { diagnosticState } from '../diagnostics'
 import { isLibraryPaired, mobileRuntime, startDemo, syncNow } from '../runtime'
 
-const filter = ref<'all' | 'annotated'>('all')
+const viewMode = ref<'all' | 'annotated' | 'uploader'>('all')
 const selectedTag = ref('')
 
 const allTags = computed(() => {
@@ -29,10 +31,62 @@ const allTags = computed(() => {
 })
 
 const notes = computed(() => mobileRuntime.notes.filter((note) => {
-  if (filter.value === 'annotated' && !note.hasAnnotations) return false
+  if (viewMode.value === 'annotated' && !note.hasAnnotations) return false
   if (selectedTag.value && !note.tags.includes(selectedTag.value)) return false
   return true
 }))
+
+function publishedDate(note: { published: string }): string {
+  return note.published.trim()
+}
+
+function comparePublished(left: string, right: string): number {
+  if (!left && !right) return 0
+  if (!left) return 1
+  if (!right) return -1
+  return right.localeCompare(left)
+}
+
+const uploaderGroups = computed(() => {
+  const groups = new Map<string, typeof notes.value>()
+  for (const note of notes.value) {
+    const name = note.author.trim() || '未知 UP 主'
+    const groupedNotes = groups.get(name)
+    if (groupedNotes) groupedNotes.push(note)
+    else groups.set(name, [note])
+  }
+  return [...groups.entries()]
+    .map(([name, groupedNotes]) => {
+      const sorted = groupedNotes
+        .slice()
+        .sort((left, right) =>
+          comparePublished(publishedDate(left), publishedDate(right))
+          || left.title.localeCompare(right.title, 'zh-Hans-CN'),
+        )
+      const latestPublished = sorted.map(publishedDate).find(Boolean) ?? ''
+      const latestUpdatedAt = sorted.reduce(
+        (latest, note) => Math.max(latest, note.updatedAt),
+        0,
+      )
+      return {
+        name,
+        notes: sorted,
+        count: sorted.length,
+        latestPublished,
+        latestUpdatedAt,
+      }
+    })
+    .sort((left, right) =>
+      comparePublished(left.latestPublished, right.latestPublished)
+      || left.name.localeCompare(right.name, 'zh-Hans-CN'),
+    )
+})
+
+const libraryCountLabel = computed(() => (
+  viewMode.value === 'uploader'
+    ? `${uploaderGroups.value.length} 位 UP 主`
+    : `${notes.value.length} 篇`
+))
 
 const continueNote = computed(() => {
   const lastId = localStorage.getItem('wensu.mobile.last-note') || ''
@@ -66,6 +120,12 @@ function relativeDate(timestamp: number): string {
   if (days === 1) return '昨天'
   if (days < 30) return `${days} 天前`
   return new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric' }).format(timestamp)
+}
+
+function uploaderDateLabel(latestPublished: string, latestUpdatedAt: number): string {
+  if (!latestPublished) return relativeDate(latestUpdatedAt)
+  const timestamp = Date.parse(latestPublished)
+  return Number.isNaN(timestamp) ? latestPublished : relativeDate(timestamp)
 }
 
 async function manualSync(): Promise<void> {
@@ -159,11 +219,12 @@ async function manualSync(): Promise<void> {
       </RouterLink>
 
       <div class="library-filters">
-        <div class="library-segments" role="group" aria-label="笔记筛选">
-          <button type="button" :aria-pressed="filter === 'all'" @click="filter = 'all'">全部</button>
-          <button type="button" :aria-pressed="filter === 'annotated'" @click="filter = 'annotated'">有标注</button>
+        <div class="library-segments" role="group" aria-label="笔记浏览方式">
+          <button type="button" :aria-pressed="viewMode === 'all'" @click="viewMode = 'all'">全部</button>
+          <button type="button" :aria-pressed="viewMode === 'annotated'" @click="viewMode = 'annotated'">有标注</button>
+          <button type="button" :aria-pressed="viewMode === 'uploader'" @click="viewMode = 'uploader'">UP 主</button>
         </div>
-        <span>{{ notes.length }} 篇</span>
+        <span>{{ libraryCountLabel }}</span>
       </div>
 
       <div v-if="allTags.length" class="tag-scroller" aria-label="标签筛选">
@@ -183,7 +244,55 @@ async function manualSync(): Promise<void> {
         </button>
       </div>
 
-      <section class="note-index" aria-label="笔记列表">
+      <section
+        v-if="viewMode === 'uploader'"
+        class="uploader-index"
+        aria-label="按 UP 主浏览"
+      >
+        <details
+          v-for="group in uploaderGroups"
+          :key="group.name"
+          class="uploader-group"
+        >
+          <summary>
+            <span class="uploader-avatar" aria-hidden="true">
+              <UserRound :size="16" :stroke-width="1.7" />
+            </span>
+            <span class="uploader-summary">
+              <strong>{{ group.name }}</strong>
+              <small>
+                {{ group.count }} 篇 ·
+                {{ uploaderDateLabel(group.latestPublished, group.latestUpdatedAt) }}
+              </small>
+            </span>
+            <ChevronDown :size="15" :stroke-width="1.8" class="uploader-caret" />
+          </summary>
+          <div class="uploader-notes">
+            <RouterLink
+              v-for="note in group.notes"
+              :key="note.id"
+              :to="`/note/${note.id}`"
+              class="note-index-row uploader-note-row"
+            >
+              <div class="note-index-main">
+                <div class="note-index-meta">
+                  <time>{{ relativeDate(note.updatedAt) }}</time>
+                  <span v-if="note.hasAnnotations" class="annotation-dot">标注</span>
+                </div>
+                <h2>{{ note.title }}</h2>
+                <p>{{ note.text.slice(0, 72) }}{{ note.text.length > 72 ? '…' : '' }}</p>
+                <div v-if="note.tags.length" class="note-index-tags">
+                  <span v-for="tag in note.tags.slice(0, 3)" :key="tag">{{ shortTag(tag) }}</span>
+                </div>
+              </div>
+              <ArrowRight :size="16" />
+            </RouterLink>
+          </div>
+        </details>
+        <p v-if="!uploaderGroups.length" class="mobile-empty-copy">这个筛选下还没有 UP 主。</p>
+      </section>
+
+      <section v-else class="note-index" aria-label="笔记列表">
         <RouterLink
           v-for="note in notes"
           :key="note.id"
