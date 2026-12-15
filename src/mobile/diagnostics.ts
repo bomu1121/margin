@@ -14,6 +14,14 @@ export interface DiagnosticEntry {
 const STORAGE_KEY = 'wensu.mobile.diagnostics.v1'
 const MAX_ENTRIES = 240
 
+// Chromium reports a ResizeObserver loop as a window error even though the
+// browser retries the layout on the next frame and nothing actually failed.
+// Recording it as an error floods diagnostics and hides real sync failures.
+function isBenignLayoutNotice(message: string): boolean {
+  return /^ResizeObserver loop (completed with undelivered notifications|limit exceeded)\b/i
+    .test(message.trim())
+}
+
 function readStoredEntries(): DiagnosticEntry[] {
   try {
     const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]') as unknown
@@ -25,6 +33,7 @@ function readStoredEntries(): DiagnosticEntry[] {
         && typeof value.at === 'number'
         && typeof value.scope === 'string'
         && typeof value.message === 'string'
+        && !isBenignLayoutNotice(value.message)
     }).slice(-MAX_ENTRIES)
   } catch {
     return []
@@ -167,6 +176,7 @@ export function installGlobalDiagnostics(): void {
   if (globalHandlersInstalled) return
   globalHandlersInstalled = true
   window.addEventListener('error', (event) => {
+    if (isBenignLayoutNotice(event.message || '')) return
     logDiagnostic('页面异常', event.message || '未知页面异常', 'error', {
       source: event.filename,
       line: event.lineno,
