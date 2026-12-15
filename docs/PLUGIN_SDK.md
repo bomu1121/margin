@@ -539,28 +539,32 @@ groupferry-runner（Windows 微信 4.2.1 视觉执行端）
 部署能力是打包台的延伸，不单独做完整终端。宿主新增两个窄能力：
 
 - `deploy.read`：读取部署目标与部署历史，对应 Rust 方法 `targets` / `history`。
-- `deploy.run`：保存/删除目标、探测主机指纹、部署、取消和回滚，对应 `saveTarget` / `deleteTarget` / `probe` / `deploy` / `cancel` / `rollback`。
+- `deploy.run`：保存/复制/删除目标、探测主机指纹、部署、取消和回滚，对应 `saveTarget` / `duplicateTarget` / `deleteTarget` / `probe` / `deploy` / `cancel` / `rollback`。
 
 面板仍然只通过 `pane.call` 调用能力，不接触 Tauri、私钥文件、已保存密码或任意 shell。密码和私钥口令只作为一次 RPC 参数进入宿主，保存时用 Windows DPAPI 加密到 `%APPDATA%\com.yebian.notes\deploy\secrets\<target>.dpapi`；读取目标列表不会返回明文。目标与历史分别在 `targets.json` / `history.json`，日志在 `logs\`。
 
 固定安全边界：
 
-- 只能发布 `data-element-admin-web` / `data-element-computing-web` 根目录下的固定产物。管理端只读 `dist.zip`；算力端同时要求 `dist.zip` 与 `dist-portal-auth-sdk.zip` 且清单匹配。面板传 `projectId`，宿主自己解析路径；不接受任意本地文件、任意 ZIP 或任意命令。
+- 只能发布 `data-element-admin-web` / `data-element-computing-web` 根目录下的固定产物。管理端只读 `dist.zip`；算力端同时要求 `dist.zip` 与 `dist-portal-auth-sdk.zip`。面板传 `projectId`，宿主自己解析路径；不接受任意本地文件、任意 ZIP 或任意命令。
+- 部署目标可绑定 `admin`（管理端）或 `computing`（算力端）。算力端必须使用绑定 `computing` 的目标；未绑定的旧目标只兼容管理端。算力端目标保存时会清空 `zipPrefix`（宿主也会忽略遗留值），按扁平 ZIP 自动识别 `dist/`，避免误套管理端的 `dist/test` 前缀。面板支持复制已有目标，连接参数和 DPAPI 凭据只在宿主内复制，不向面板回传明文；复制到其他项目时必须提供新的远端目录，不会沿用原项目路径。发布站遇到不匹配目标时会给出「复制为当前项目目标」入口并预填项目默认目录（管理端 `/docker/site/model-management`、算力端 `/docker/site/model`），用户确认后可保存。
+- 算力端 SDK 配对优先使用打包台写入的产物清单；如果两份 ZIP 在打包台之外被同时重建、清单已过期，则回退比较 `dist/index.html` 的 ZIP 时间与 SDK `version.json` 的 `builtAt`，相差不超过 10 分钟才视为同一次构建；只有一份 ZIP 与旧清单不符时仍判定过期。
 - 远端目录必须是绝对路径，拒绝 `/`、`..`、空片段和非 ASCII 路径；发布后脚本只能是远端目录内的相对 `.sh` 文件。
 - 必须先通过 `probe` 读取并保存 SSH 主机指纹（只握手、不认证），部署时指纹不匹配直接拒绝。
+- 认证成功后、上传前先做远端预检：确认 `sha256sum` / `unzip` / `cp` / `rm` 存在，并确认发布父目录存在且可写；预检失败不会上传或改动线上目录。
 - 上传后分别对主包和 SDK 包计算远端 `sha256sum`，任一不一致都不切换线上目录。随后分别解压、检查主包 `index.html` 与 SDK 三个入口文件；全部通过后，先把主站目录和同级 `portal-auth-sdk/` 都改名为备份，再依次原子换入。
-- 算力端 SDK 固定部署到主站远端目录的父目录下，例如主站 `/docker/site/model-web` → SDK `/docker/site/portal-auth-sdk`；不会并进主站 `dist/`，也不会占用主站备份前缀。
+- 算力端 SDK 固定部署到主站远端目录的父目录下，例如主站 `/docker/site/model` → SDK `/docker/site/portal-auth-sdk`；不会并进主站 `dist/`，也不会占用主站备份前缀。
 - 备份成功之后，任一包切换失败、发布后脚本失败或用户取消，都会把两份新版本一起移开并恢复两份备份；临时目录用独立取消令牌清理，不因用户取消而遗留。
 - 保留最近 5 个 `.wensu-<name>-backup-*`；回滚也把当前版本存成同前缀备份，因此参与同一套保留策略，不再产生永远不清理的 `replaced` 目录。
-- ZIP 内目录：自动模式会找最浅的 `index.html` 作为部署根。若一个 ZIP 里有多个环境（如 `dist/development`、`dist/production`、`dist/test` 各有 `index.html`），宿主会报错并列出候选，不会擅自选一个；面板在「ZIP 内目录」里填 `dist/production` 即可只发布该目录，其余环境忽略。
+- 回滚会校验记录必须属于当前目标、远端目录未变更、状态为 `success` / `rollback` 且项目绑定一致；移开当前主站或 SDK 版本中途失败时会恢复已移开的目录，避免回滚把线上主站留在缺失状态。
+- ZIP 内目录：自动模式会找最浅的 `index.html` 作为部署根。若管理端 ZIP 里有多个环境（如 `dist/development`、`dist/production`、`dist/test` 各有 `index.html`），宿主会报错并列出候选，不会擅自选一个；面板在「ZIP 内目录」里填 `dist/production` 即可只发布该目录，其余环境忽略。算力端始终按自动模式处理扁平 ZIP。
 - ZIP 中如果包含符号链接条目直接拒绝；回滚记录里的备份路径必须是备份目录下的单一合法名称，不能借 `../` 指向其他目录。
 
 真实限制：
 
-- 本轮只有 Rust 单元测试与编译验证，**尚未对真实 SSH 服务器完成一次 live 部署**；指纹校验、密码/私钥认证、SFTP 上传、远端 `sha256sum` / `unzip` / `mv` 的真实服务器兼容性仍需首次联调确认。
+- 本轮只做了本地 Rust 单元测试/编译、前端构建校验和本机插件更新，**尚未对真实 SSH 服务器完成一次 live 部署**；指纹校验、密码/私钥认证、SFTP 上传、远端 `sha256sum` / `unzip` / `mv` 的真实服务器兼容性仍需首次联调确认。
 - 已用默认 `#[ignore]` 的网络冒烟测试对 `github.com:22` 完成一次真实 SSH 握手并读回 `SHA256:` 指纹（不认证、不上传），证明 `russh` / aws-lc 在 Windows 能运行；这不等于发布链路已验证。
 - 依赖远端存在 POSIX shell、`sha256sum`、`unzip`、`cp` 和可写的父目录；不支持 Windows OpenSSH 服务器或没有 SFTP 子系统的环境。
 - `russh` 0.66 默认使用 aws-lc-rs。此前仓库级 `.cargo/config.toml` 全局设置 `AWS_LC_SYS_NO_ASM=1`，但 `aws-lc-sys` 只允许该开关用于 debug，导致 Windows release 安装包无法构建。该全局配置已移除；发布构建需要 NASM，本机已通过 `winget` 安装的 WinLibs 提供。只有临时 debug 环境缺 NASM 时，才应在单个进程设置该变量。
 - 部署运行被宿主串行化，同一时间只允许一个部署或回滚；面板不提供并发发布。
 
-验证记录：插件 `npm run verify` 通过（0.2.0，JS **57.83 kB / gzip 19.31 kB**，CSS **23.39 kB / gzip 4.84 kB**，SDK **1.2.0 / `4e20c9984765`**）；宿主 `cargo check --lib --no-default-features` 通过。`packrunner` 相关过滤测试 **10/10** 通过，覆盖改名/只保留目标环境、保留其他环境、ZIP 外层、目录名穿越、Node 版本固定、预清理范围、扁平布局仅 193 预设清理 `dist-portal-auth-sdk`，以及 SDK ZIP 与配对清单；`deploy` 相关过滤测试 **12/12** 通过，覆盖 ZIP 路径安全、符号链接拒绝、ZIP 层级、远端目录、脚本路径、DPAPI 往返、SDK 同级目录、双包联合恢复和回滚历史兼容；真实 SSH 网络冒烟另有 **1** 个默认 ignored，未在本次验证中重跑。`npx vue-tsc -b` 因工作区移动端依赖未安装而失败（`dexie`、`@capacitor/core`、`yaml`、`minisearch`、`@capacitor/cli`、`vite-plugin-pwa`），与本次改动无关。真实子进程 PATH 已验证管理端 `node16` 返回 Node 16.20.2 / npm 8.19.4，算力端 Node 22.12.0 / npm 10.9.0。真实 dev 浅色 `/pack` 已实拍管理端 Node 16.20.2 + `build:test-193:clean`、算力端 Node 22.12.0 + `build:prod-193`，截图 `shots/packrunner-final-admin.png` / `shots/packrunner-final-computing.png`。**没有由插件实际执行一次 `npm run build:*`**，也**没有对真实服务器执行一次 SSH 部署**；Windows-only、固定路径、硬编码预设和固定产物即是设计边界。
+验证记录：插件 `npm run verify` 通过（0.2.0，JS **94.61 kB / gzip 30.14 kB**，CSS **49.29 kB / gzip 8.56 kB**，SDK **1.2.0 / `4e20c9984765`**）；宿主 `cargo check --lib --no-default-features` 通过。`packrunner` 相关过滤测试 **10/10** 通过，覆盖改名/只保留目标环境、保留其他环境、ZIP 外层、目录名穿越、Node 版本固定、预清理范围、扁平布局仅 193 预设清理 `dist-portal-auth-sdk`，以及 SDK ZIP 与配对清单、清单过期后的 ZIP 构建时间回退；`deploy` 相关过滤测试 **22 passed / 1 ignored** 通过，覆盖 ZIP 路径安全、符号链接拒绝、ZIP 层级、远端目录、脚本路径、DPAPI 往返、SDK 同级目录、目标复制、目标项目绑定、算力端忽略旧 `zipPrefix`、远端预检命令、回滚记录校验，以及基于本地模拟远端的双包部署/联合回滚、SDK 切换失败恢复、发布后脚本失败恢复和回滚中途失败恢复；被 ignored 的是真实 SSH 网络冒烟，本次未运行。`npx vue-tsc -b` 因工作区移动端依赖未安装而失败（`dexie`、`@capacitor/core`、`yaml`、`minisearch`、`@capacitor/cli`、`vite-plugin-pwa`），与本次改动无关。**本轮没有执行真实 SSH 连接或任何发布/回滚操作。**

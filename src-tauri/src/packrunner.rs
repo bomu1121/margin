@@ -16,7 +16,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-use chrono::{Datelike, Local, Timelike};
+use chrono::{Datelike, Local, TimeZone, Timelike};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter};
@@ -33,6 +33,7 @@ pub(crate) const PORTAL_AUTH_SDK_REMOTE_DIR: &str = "portal-auth-sdk";
 pub(crate) const PORTAL_AUTH_SDK_FILES: [&str; 3] =
     ["portal-auth-sdk.js", "portal-auth-sdk.css", "version.json"];
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const SDK_PAIR_TOLERANCE_MS: i64 = 10 * 60 * 1000;
 
 pub(crate) struct DeployArtifacts {
     pub(crate) project_name: String,
@@ -1142,28 +1143,124 @@ fn portal_auth_sdk_state(
     if project_id != "computing" {
         return PortalAuthSdkState::NotApplicable;
     }
-    if !project_root.join(PORTAL_AUTH_SDK_DIR).is_dir() {
-        return PortalAuthSdkState::Missing;
+    let main_zip = project_root.join("dist.zip");
+    let sdk_zip = project_root.join(PORTAL_AUTH_SDK_ZIP);
+    if !sdk_zip.is_file() {
+        return if project_root.join(PORTAL_AUTH_SDK_DIR).is_dir() {
+            PortalAuthSdkState::Absent
+        } else {
+            PortalAuthSdkState::Missing
+        };
     }
-    let Some(manifest) = read_artifact_manifest(state_root, project_id) else {
-        return PortalAuthSdkState::Absent;
-    };
-    if manifest.project_id != project_id {
-        return PortalAuthSdkState::Absent;
-    }
-    let Some(recorded_sdk) = manifest.sdk else {
-        return PortalAuthSdkState::Absent;
-    };
-    let Some(current_sdk) = artifact_marker(&project_root.join(PORTAL_AUTH_SDK_ZIP)) else {
-        return PortalAuthSdkState::Absent;
-    };
-    let Some(current_main) = artifact_marker(&project_root.join("dist.zip")) else {
-        return PortalAuthSdkState::Stale;
-    };
-    if current_sdk != recorded_sdk || current_main != manifest.main {
+    if !main_zip.is_file() {
         return PortalAuthSdkState::Stale;
     }
-    PortalAuthSdkState::Ready
+    if !zip_has_entries(&main_zip, &["dist/index.html"]) || !zip_has_sdk_entries(&sdk_zip) {
+        return PortalAuthSdkState::Stale;
+    }
+    // 打包台自己的构建有清单快速路径；只有两份 ZIP 都与旧清单不一致时，
+    // 才视为手动或外部重建，并按 ZIP 内真实构建时间判断配对关系。
+    if let Some(manifest) = read_artifact_manifest(state_root, project_id) {
+        if manifest.project_id == project_id {
+            let main_matches = artifact_marker(&main_zip) == Some(manifest.main);
+            let sdk_matches = manifest.sdk.is_some()
+                && artifact_marker(&sdk_zip) == manifest.sdk;
+            if main_matches && sdk_matches {
+                return PortalAuthSdkState::Ready;
+            }
+            if main_matches || sdk_matches {
+                return PortalAuthSdkState::Stale;
+            }
+        }
+    }
+    let main_time = match zip_entry_local_ms(&main_zip, "dist/index.html") {
+        Ok(value) => value,
+        Err(_) => return PortalAuthSdkState::Stale,
+    };
+    let sdk_time = match sdk_zip_built_at_ms(&sdk_zip) {
+        Ok(value) => value,
+        Err(_) => match zip_entry_local_ms(&sdk_zip, "dist-portal-auth-sdk/version.json") {
+            Ok(value) => value,
+            Err(_) => return PortalAuthSdkState::Stale,
+        },
+    };
+    if (main_time - sdk_time).abs() <= SDK_PAIR_TOLERANCE_MS {
+        PortalAuthSdkState::Ready
+    } else {
+        PortalAuthSdkState::Stale
+    }
+}
+
+fn zip_has_entries(path: &Path, entries: &[&str]) -> bool {
+    let Ok(file) = fs::File::open(path) else {
+        return false;
+    };
+    let Ok(mut archive) = zip::ZipArchive::new(file) else {
+        return false;
+    };
+    entries
+        .iter()
+        .all(|name| archive.by_name(name).is_ok())
+}
+
+fn zip_has_sdk_entries(path: &Path) -> bool {
+    let Ok(file) = fs::File::open(path) else {
+        return false;
+    };
+    let Ok(mut archive) = zip::ZipArchive::new(file) else {
+        return false;
+    };
+    PORTAL_AUTH_SDK_FILES.iter().all(|name| {
+        archive
+            .by_name(&format!("{PORTAL_AUTH_SDK_DIR}/{name}"))
+            .is_ok()
+    })
+}
+
+fn zip_entry_local_ms(path: &Path, name: &str) -> Result<i64, String> {
+    let file = fs::File::open(path).map_err(|error| format!("打开 ZIP 失败：{error}"))?;
+    let mut archive =
+        zip::ZipArchive::new(file).map_err(|error| format!("ZIP 格式无效：{error}"))?;
+    let entry = archive
+        .by_name(name)
+        .map_err(|_| format!("ZIP 缺少 {name}"))?;
+    let dt = entry
+        .last_modified()
+        .ok_or_else(|| format!("{name} 缺少修改时间"))?;
+    let local = Local
+        .with_ymd_and_hms(
+            dt.year() as i32,
+            dt.month() as u32,
+            dt.day() as u32,
+            dt.hour() as u32,
+            dt.minute() as u32,
+            dt.second() as u32,
+        )
+        .single()
+        .ok_or_else(|| format!("{name} 修改时间无效"))?;
+    Ok(local.timestamp_millis())
+}
+
+fn sdk_zip_built_at_ms(path: &Path) -> Result<i64, String> {
+    let file = fs::File::open(path).map_err(|error| format!("打开 SDK ZIP 失败：{error}"))?;
+    let mut archive =
+        zip::ZipArchive::new(file).map_err(|error| format!("SDK ZIP 格式无效：{error}"))?;
+    let mut entry = archive
+        .by_name("dist-portal-auth-sdk/version.json")
+        .map_err(|_| "SDK ZIP 缺少 dist-portal-auth-sdk/version.json".to_string())?;
+    let mut raw = String::new();
+    entry
+        .read_to_string(&mut raw)
+        .map_err(|error| format!("读取 SDK version.json 失败：{error}"))?;
+    let value: Value = serde_json::from_str(&raw)
+        .map_err(|error| format!("SDK version.json 无效：{error}"))?;
+    let built_at = value
+        .get("builtAt")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "SDK version.json 缺少 builtAt".to_string())?;
+    let parsed = chrono::DateTime::parse_from_rfc3339(built_at)
+        .map_err(|error| format!("SDK builtAt 无效：{error}"))?;
+    Ok(parsed.timestamp_millis())
 }
 
 fn portal_auth_sdk_for_deploy(
@@ -1845,6 +1942,102 @@ mod tests {
             .unwrap_err()
             .contains("已过期"));
 
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn sdk_pairing_falls_back_to_zip_build_times_without_manifest() {
+        use std::io::Write as _;
+
+        fn write_zip_at(path: &Path, entries: &[(&str, &str)], at: chrono::DateTime<Local>) {
+            let file = fs::File::create(path).unwrap();
+            let mut writer = zip::ZipWriter::new(file);
+            let modified = zip::DateTime::from_date_and_time(
+                at.year() as u16,
+                at.month() as u8,
+                at.day() as u8,
+                at.hour() as u8,
+                at.minute() as u8,
+                at.second() as u8,
+            )
+            .unwrap();
+            let options = zip::write::SimpleFileOptions::default()
+                .last_modified_time(modified);
+            for (name, content) in entries {
+                writer.start_file(*name, options).unwrap();
+                writer.write_all(content.as_bytes()).unwrap();
+            }
+            writer.finish().unwrap();
+        }
+
+        let root = temp_dir("sdk-external");
+        let project_root = root.join("computing");
+        fs::create_dir_all(&project_root).unwrap();
+        let state_root = root.join("state");
+        let sdk_time = Local.with_ymd_and_hms(2026, 12, 14, 18, 36, 35).single().unwrap();
+        let built_at = sdk_time
+            .to_utc()
+            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        let version = format!("{{\"builtAt\":\"{built_at}\"}}");
+        write_zip_at(
+            &project_root.join(PORTAL_AUTH_SDK_ZIP),
+            &[
+                ("dist-portal-auth-sdk/portal-auth-sdk.js", "js"),
+                ("dist-portal-auth-sdk/portal-auth-sdk.css", "css"),
+                ("dist-portal-auth-sdk/version.json", version.as_str()),
+            ],
+            sdk_time,
+        );
+        let main_time = sdk_time + chrono::Duration::seconds(47);
+        let main_zip = project_root.join("dist.zip");
+        write_zip_at(&main_zip, &[("dist/index.html", "main")], main_time);
+        assert_eq!(
+            portal_auth_sdk_state(&state_root, "computing", &project_root),
+            PortalAuthSdkState::Ready
+        );
+        assert!(portal_auth_sdk_for_deploy(&state_root, "computing", &project_root)
+            .unwrap()
+            .is_some());
+        write_artifact_manifest(
+            &state_root,
+            &ArtifactManifest {
+                project_id: "computing".into(),
+                preset_id: "test-193".into(),
+                built_at_ms: 1,
+                main: ArtifactMarker {
+                    bytes: 1,
+                    modified_ms: 1,
+                },
+                sdk: Some(ArtifactMarker {
+                    bytes: 1,
+                    modified_ms: 1,
+                }),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            portal_auth_sdk_state(&state_root, "computing", &project_root),
+            PortalAuthSdkState::Ready
+        );
+
+        write_zip_at(
+            &main_zip,
+            &[("dist/index.html", "rebuilt main")],
+            main_time + chrono::Duration::hours(2),
+        );
+        assert_eq!(
+            portal_auth_sdk_state(&state_root, "computing", &project_root),
+            PortalAuthSdkState::Stale
+        );
+        assert!(portal_auth_sdk_for_deploy(&state_root, "computing", &project_root)
+            .unwrap_err()
+            .contains("已过期"));
+
+        fs::remove_file(&project_root.join(PORTAL_AUTH_SDK_ZIP)).unwrap();
+        assert_eq!(
+            portal_auth_sdk_state(&state_root, "computing", &project_root),
+            PortalAuthSdkState::Missing
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
