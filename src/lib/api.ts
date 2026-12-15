@@ -813,8 +813,8 @@ export function browserOpen(
   bounds: BrowserBounds,
   visible = true,
   label?: string,
-): Promise<void> {
-  return invoke<void>('browser_open', { url, bounds, visible, label })
+): Promise<number> {
+  return invoke<number>('browser_open', { url, bounds, visible, label })
 }
 
 export function browserSetBounds(bounds: BrowserBounds, label?: string): Promise<void> {

@@ -14,7 +14,7 @@
 - 页面是正常顶层导航，不受 iframe frame 策略限制；
 - Rust 侧只接受 `http/https`，拒绝 `file:`、`javascript:` 等协议。
 
-这不是 Chromium 多进程隔离，也不是第二个浏览器窗口；它仍是当前应用 WebView2 的一份子视图。
+它仍是挂在主窗口里的 WebView2 子视图，不是第二个浏览器窗口。现在内置浏览器使用独立配置目录 `%LOCALAPPDATA%\com.yebian.notes\embedded-browser`，因此与主界面壳层的 WebView2 浏览器进程隔离：恶意网页即使把渲染进程或浏览器进程拖死，宿主界面和笔记数据仍在自己的进程里。
 
 ## 2. 代码位置
 
@@ -50,6 +50,8 @@ browser_close()
 - `browser-page`：页面开始/完成加载时回传当前 URL 和 loading；
 - `browser-title`：文档标题变化；
 - `browser-new-window`：页面请求新窗口；
+- `browser-process-failed`：WebView2 报告渲染进程无响应、渲染进程退出或浏览器进程退出，携带 `kind` 与 `reason`；
+- `browser-dialog-blocked`：拦截了 `alert` / `confirm` / `prompt` 弹窗（2 秒内最多提示一次）；
 - `on_new_window` 返回 `Deny`，前端收到 URL 后在**同一视图**里导航，不创建第二个窗口。
 
 ## 3. 打开规则
@@ -67,11 +69,12 @@ browser_close()
 
 ### 3.1 登录持久化
 
-- 内置浏览器和主窗口共用 WebView2 的持久配置目录 `%LOCALAPPDATA%\com.yebian.notes\EBWebView`；Cookie、LocalStorage 不随标签关闭或应用重启清空。
+- 旧版内置浏览器和主窗口共用 WebView2 配置目录 `%LOCALAPPDATA%\com.yebian.notes\EBWebView`。现在内置浏览器改用独立配置 `embedded-browser\EBWebView`，Cookie 不随标签关闭或应用重启清空。
+- 升级后的第一次创建内置浏览器时，先以 `about:blank` 创建隔离视图，再通过 WebView2 Cookie API 从主窗口旧配置一次性导出全部 Cookie（含 HttpOnly / Secure / remember token），逐条写入隔离配置；成功后在配置目录写入 `legacy-cookies-imported` 标记，失败会在下次创建时重试。WebView2 运行时独占锁定磁盘上的 `Cookies` 文件，直接复制 SQLite 会被拒绝，所以改用官方 API 迁移。旧配置里的 localStorage / IndexedDB 会话不会迁移，依赖它们的站点可能需要重新登录一次。
 - GitLab 自建实例的 `/users/sign_in` 登录页会自动勾选 `Remember me`。脚本只在登录页查找 `input[name="user[remember_me]"]`，只改复选框状态，不读取、不保存用户名或密码。
 - 原因：GitLab 未勾选 `Remember me` 时只发短会话 `_gitlab_session`；即使 Cookie 还在，项目页也会返回 `302 /users/sign_in`。勾选后由 GitLab 发长期 remember token，应用重启仍可沿用。
 - 2026-12-10 dev 实测：登录页复选框为 `checked=true`（hidden `0` + checkbox `1`）；用真实账号登录后，`remember_user_token`、`known_sign_in` 的到期时间为 2026-12-24。完整重启宿主后直接打开项目页，标题和项目内容正常，未跳回 `/users/sign_in`（截图 `shots/gitlab-persist-after-restart.png`）。
-- 边界：实际有效期由 GitLab 的 `remember_for` 配置决定（默认通常 2 周）；应用不保存账号密码。清除 `EBWebView` 目录、GitLab 服务端失效或管理员关闭 remember me 后仍需要重新登录。
+- 边界：实际有效期由 GitLab 的 `remember_for` 配置决定（默认通常 2 周）；应用不保存账号密码。清除 `embedded-browser\EBWebView` 目录、GitLab 服务端失效或管理员关闭 remember me 后仍需要重新登录。
 
 ## 4. 尺寸与生命周期
 
@@ -81,6 +84,15 @@ browser_close()
 - **≤1080px 覆盖层**：仍然使用 rail 的实际矩形，不假设固定 400px；scrim 关闭页边时同步隐藏。
 - **HMR / 原生视图被外部关闭**：切回时先调用 `browser_url()`；返回 `null` 说明视图已不存在，重置 `opened` 并重建，避免出现「tab 还在、页面是空」的幽灵状态。
 - **窗口恢复/异常矩形**：bounds 不在 rail 内时直接拒绝，不把页面甩到窗口另一侧。
+
+### 4.1 防卡死与恢复
+
+- **弹窗隔离**：注册 WebView2 `ScriptDialogOpening`，`alert` / `confirm` / `prompt` 不调用 `Accept`，由 WebView2 立即驳回（页面继续运行，confirm 得到 false、prompt 得到 null），因此不会出现原生模态框风暴或把键盘焦点锁死；`beforeunload` 则自动 `Accept`，避免网页用离开确认拦住刷新、导航和关闭。前端显示一条不阻塞操作的拦截提示。
+- **脚本堆上限**：内置浏览器独立配置目录带 `--js-flags=--max-old-space-size=768`，单个 V8 堆上限 768 MiB，普通页面不受影响，死循环分配内存的脚本会被 V8 提前终止。
+- **资源保护线程**：每 500ms 通过 WebView2 `ICoreWebView2Environment8::GetProcessInfos` 读取内置浏览器配置对应环境的精确进程清单（PID + 进程类型），不靠可空或被截断的命令行猜测。单个渲染进程私有内存超过 1.5 GiB、所有内置浏览器渲染进程合计超过 4 GiB，或内置浏览器主进程超过 1 GiB 时，直接终止对应进程；主界面和系统其他 WebView2 应用不在监视范围内。只在存在内置浏览器视图时运行。
+- **心跳看门狗**：每 2 秒向每个内置浏览器页面注入一句极小的 `ExecuteScript` 并等待回调；5 秒内没有回调就判定主线程卡死，由后端直接关闭该子视图并发出 `browser-process-failed`（`reason=watchdog-timeout`）。这条路径不依赖 WebView2 自身较慢且不一定触发的 `RENDER_PROCESS_UNRESPONSIVE` 检测。
+- **自动恢复**：收到心跳超时、WebView2 `RENDER_PROCESS_UNRESPONSIVE` / `RENDER_PROCESS_EXITED` 或资源保护终止事件时，前端关闭已失效的原生子视图并重新创建，最多 60 秒内自动恢复 2 次；连续 30 秒稳定后清零计数。超过上限就停在恢复浮层，提供「重新加载 / 在系统浏览器打开 / 关闭标签」，不再反复重载坏页面。`BROWSER_PROCESS_EXITED` 时会关闭全部内置浏览器子视图以释放失效环境，再重建当前活动标签。事件带实例序号，旧子视图迟到的事件会被忽略，不会误杀刚重建的新页面。
+- **边界**：以上资源保护和进程失败事件是 Windows WebView2 路径；其他平台仍只得到 Tauri 的 `data_directory` 能力。保护阈值按整机内存安全优先设定，极少数合法重页面（>1.5 GiB 单渲染进程或 >4 GiB 合计）会被回收并触发恢复，页面内未保存状态会丢失；无法防御显卡驱动、操作系统级故障或 WebView2 自身漏洞。`iframe` 降级路径没有这套保护。
 
 ## 5. 工具条
 
