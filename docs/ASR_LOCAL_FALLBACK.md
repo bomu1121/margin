@@ -2,6 +2,8 @@
 
 > 页边安装包不打包 ASR 模型；本机已单独安装 FunASR 本地服务（P263），页边只在主 ASR 失败/拒答时调用它。其他机器需要各自安装。
 
+> **2026-12-16 重建**：原 `D:\Develop\yebian-asr`（FunASR + torch + 2GB ModelScope 缓存）已不在本机，8790 无监听，导致主 ASR 拒答后兜底失败。现重建为轻量版：`D:\Develop\yebian-asr\serve_local.py`（标准库 HTTP + `sherpa_onnx`），直接加载本地已有的 `D:\Develop\local-media-asr\src-tauri\models\paraformer-large\model.int8.onnx`（232 MB）与 `tokens.txt`，ffmpeg 解码，监听 `127.0.0.1:8790`，接口仍为 `/v1/audio/transcriptions`、`/health`、`/v1/models`。当前无标点模型（输出无标点）。旧 `D:\Develop\yebian-asr` 的 FunASR 步骤已不适用；以新目录 `README.md` 为准。2026-12-16 实测：模型加载约 1 秒，被 MiMo 拒答的缓存分段 `run_7c9279a1…/part-000.mp3` 0.91 秒转出 351 字；自启 `YebianASR.vbs` 已重新安装。
+
 ## 接入契约
 
 服务只需实现一个接口：
