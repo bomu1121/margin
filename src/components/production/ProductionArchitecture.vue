@@ -278,15 +278,15 @@ const oldFlow = [
         </section>
       </div>
 
-      <section class="new-eval" aria-label="评测门禁">
+      <section class="new-eval" aria-label="评测与回归">
         <div class="new-block-head">
           <span class="block-no">04</span>
-          <div><b>评测门禁</b><small>改引擎前先过这些检查</small></div>
+          <div><b>评测与回归</b><small>改引擎前先过这些检查</small></div>
         </div>
         <div class="eval-grid">
           <div><b>契约单测</b><span>标题长度、篇幅上限、禁止小节、工具白名单</span></div>
           <div><b>模拟 LLM 循环测试</b><span>429 重试、工具限次、自动修复、上下文压缩</span></div>
-          <div><b>真实问题基线</b><span>找地址 / 解释选段 / 机制深挖：正确性、篇幅、轮次、花费</span></div>
+          <div><b>真实问题实跑</b><span>本轮“找地址”6 回合 / 4.7 万 prompt tokens；其余用例待接自动化基线</span></div>
         </div>
       </section>
     </div>
