@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import { createWatchIgnored } from './vite.watch.ts'
 
 const rootDir = fileURLToPath(new URL('.', import.meta.url))
 const nativeBuild = process.env.VITE_MOBILE_NATIVE === '1'
@@ -97,15 +98,7 @@ export default defineConfig({
       },
     },
     watch: {
-      ignored: [
-        '**/src-tauri/**',
-        '**/sample-vault/**',
-        '**/shots/**',
-        '**/docs/**',
-        '**/dist/**',
-        '**/dist-mobile/**',
-        '**/.yebian/**',
-      ],
+      ignored: createWatchIgnored(rootDir),
     },
   },
 })
