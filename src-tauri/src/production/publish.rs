@@ -117,6 +117,8 @@ pub fn publish(store: &ProductionStore, input: PublishInput<'_>) -> Result<Strin
                 root_id: input.job.options.expand_root_id.clone(),
                 root_title: input.job.options.expand_root_title.clone(),
                 question: input.job.options.expand_question.clone(),
+                quote: input.job.options.expand_quote.clone(),
+                block_id: input.job.options.expand_block_id.clone(),
                 why: input.job.options.expand_why.clone(),
                 depth: input.job.options.expand_depth,
             })

@@ -79,7 +79,6 @@ import type {
   HistoryIngestReport,
   TraceNoteInput,
   BiliUpProfile,
-  ExpandBranchProposal,
   ExpandStartInput,
   ExpandTree,
   ProductionSubscription,
@@ -332,20 +331,6 @@ export function productionConflictCheck(request: ProductionStartRequest): Promis
 
 export function productionStart(request: ProductionStartRequest): Promise<ProductionJob> {
   return invoke<ProductionJob>('production_start', { request })
-}
-
-export function productionExpandProposals(
-  noteId: string,
-  notePath = '',
-  focus = '',
-  count = 4,
-): Promise<ExpandBranchProposal[]> {
-  return invoke<ExpandBranchProposal[]>('production_expand_proposals', {
-    noteId,
-    notePath,
-    focus,
-    count,
-  })
 }
 
 export function productionExpandStart(input: ExpandStartInput): Promise<ProductionJob> {

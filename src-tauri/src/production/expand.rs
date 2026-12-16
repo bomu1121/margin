@@ -1,34 +1,21 @@
-//! Knowledge expansion: propose branches from a note and record a note tree.
+//! Knowledge expansion: grow a note tree from a selected excerpt or a question.
 //!
-//! The parent note stays untouched and readable; a chosen branch becomes a new
-//! standalone note. Lineage lives in front matter (`父笔记ID` / `根笔记ID` /
-//! `分支问题` / `分支层级`), so moving a file or rebuilding the index never
-//! breaks the tree. Proposal -> choose -> write mirrors STORM's outline-first
-//! flow, while the "source stays immutable + derived pages carry provenance"
-//! split follows the LLM Wiki / claude-obsidian pattern.
+//! The parent note stays untouched and readable; a branch becomes a new
+//! standalone note. The reader either selects a passage in the article or asks
+//! a free-form question. Lineage lives in front matter (`父笔记ID` / `根笔记ID` /
+//! `分支问题` / `分支引用` / `分支层级`), so moving a file or rebuilding the index
+//! never breaks the tree. This follows the "source stays immutable + derived
+//! pages carry provenance" split from the LLM Wiki / claude-obsidian pattern.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use tokio_util::sync::CancellationToken;
 
-use super::clients::{self, AiConfig};
 use super::{JobOptions, SourceSpec, StartJobRequest};
 
 const MAX_PARENT_CHARS: usize = 36_000;
-const PROPOSAL_CONTEXT_CHARS: usize = 14_000;
-const DEFAULT_PROPOSAL_COUNT: u32 = 4;
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct BranchProposal {
-    pub title: String,
-    pub question: String,
-    #[serde(default)]
-    pub why: String,
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -36,8 +23,19 @@ pub struct ExpandStartInput {
     pub parent_id: String,
     #[serde(default)]
     pub parent_path: String,
+    #[serde(default)]
     pub title: String,
+    /// Free-form question typed by the reader; may be empty when the branch is
+    /// anchored to a selected excerpt instead.
+    #[serde(default)]
     pub question: String,
+    /// The exact excerpt selected in the parent note, when the reader asked to
+    /// go deeper on a specific part of the article.
+    #[serde(default)]
+    pub quote: String,
+    /// Block id of the first selected segment, kept for future anchor checks.
+    #[serde(default)]
+    pub block_id: String,
     #[serde(default)]
     pub why: String,
     #[serde(default)]
@@ -52,6 +50,10 @@ pub struct ExpandNode {
     pub title: String,
     pub parent_id: String,
     pub question: String,
+    #[serde(default)]
+    pub quote: String,
+    #[serde(default)]
+    pub block_id: String,
     #[serde(default)]
     pub why: String,
     pub depth: u32,
@@ -169,137 +171,24 @@ fn clip_chars(text: &str, limit: usize) -> String {
     format!("{clipped}\n\n（原文较长，以上为前 {limit} 字。）")
 }
 
-pub fn child_questions(root: &Path, parent_id: &str) -> Vec<String> {
-    let mut questions = Vec::new();
-    for path in crate::vault::walk_notes(root) {
-        let Ok(raw) = fs::read_to_string(&path) else {
-            continue;
-        };
-        if crate::vault::front_scalar_of(&raw, "父笔记ID").as_deref() != Some(parent_id) {
-            continue;
-        }
-        if let Some(question) = crate::vault::front_scalar_of(&raw, "分支问题") {
-            let question = question.trim().to_string();
-            if !question.is_empty() && !questions.contains(&question) {
-                questions.push(question);
-            }
-        }
-    }
-    questions
-}
-
-const PROPOSAL_SYSTEM: &str = "你是知识拓展助手。给定一篇父笔记，提出若干个彼此不同、值得继续深挖的分支方向。\n\
-\
-要求：\n\
-- 每个分支都从一个具体问题出发，能独立写出一篇新笔记，不是泛泛的主题词。\n\
-- 分支之间不要同义重复；已经有子分支的问题不要再提。\n\
-- 优先给出能让父笔记的观点落到实践、检验边界、对照反例或追到来源的方向，不要只做同义复述。\n\
-- 不要编造父笔记里没有出现的事实；可以使用“如何验证”“在什么条件下成立”这类提问。\n\
-\
-只输出 JSON 数组，不要 Markdown 围栏，不要解释。每项字段：\n\
-{\"title\":\"分支标题（不超过20字，可独立成篇）\",\"question\":\"这个分支要回答的具体问题\",\"why\":\"为什么值得从这个父笔记分出来（不超过40字）\"}";
-
-pub async fn propose(
-    ai: &AiConfig,
-    source: &NoteSource,
-    existing: &[String],
-    focus: &str,
-    count: Option<u32>,
-    token: &CancellationToken,
-) -> Result<Vec<BranchProposal>, String> {
-    let wanted = count.unwrap_or(DEFAULT_PROPOSAL_COUNT).clamp(2, 6) as usize;
-    let focus = focus.trim();
-    let mut user = format!("父笔记标题：{}\n", source.title);
-    if !existing.is_empty() {
-        user.push_str("\n已有的子分支（不要重复）：\n");
-        for question in existing {
-            user.push_str(&format!("- {question}\n"));
-        }
-    }
-    if !focus.is_empty() {
-        user.push_str(&format!("\n用户希望偏重的方向：{focus}\n"));
-    }
-    user.push_str(&format!(
-        "\n父笔记正文：\n{}\n\n请给出 {wanted} 个分支，只输出 JSON 数组。",
-        clip_chars(&source.body, PROPOSAL_CONTEXT_CHARS)
-    ));
-    let result = clients::chat(ai, PROPOSAL_SYSTEM, &user, token).await?;
-    parse_proposals(&result.content, wanted)
-}
-
-pub fn parse_proposals(content: &str, count: usize) -> Result<Vec<BranchProposal>, String> {
-    let cleaned = clients::strip_fence(content);
-    let json_text = if let (Some(start), Some(end)) = (cleaned.find('['), cleaned.rfind(']')) {
-        &cleaned[start..=end]
-    } else if let (Some(start), Some(end)) = (cleaned.find('{'), cleaned.rfind('}')) {
-        &cleaned[start..=end]
-    } else {
-        return Err("模型没有返回可用的分支，请重试".into());
-    };
-    let value: serde_json::Value = serde_json::from_str(json_text)
-        .map_err(|_| "模型返回的分支不是有效 JSON，请重试".to_string())?;
-    let items = value
-        .as_array()
-        .cloned()
-        .or_else(|| {
-            ["branches", "proposals", "items", "directions"]
-                .iter()
-                .find_map(|key| value.get(*key).and_then(|item| item.as_array()).cloned())
-        })
-        .unwrap_or_default();
-    let mut proposals: Vec<BranchProposal> = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
-    for item in items {
-        let title = clean_field(item.get("title"), 60);
-        let question = clean_field(
-            item.get("question").or_else(|| item.get("q")),
-            400,
-        );
-        let why = clean_field(item.get("why").or_else(|| item.get("reason")), 200);
-        if title.is_empty() || question.is_empty() {
-            continue;
-        }
-        let key = question.replace(char::is_whitespace, "").to_lowercase();
-        if key.is_empty() || !seen.insert(key) {
-            continue;
-        }
-        proposals.push(BranchProposal {
-            title,
-            question,
-            why,
-        });
-        if proposals.len() >= count.max(1) {
-            break;
-        }
-    }
-    if proposals.is_empty() {
-        return Err("模型没有返回可用的分支，请重试".into());
-    }
-    Ok(proposals)
-}
-
-fn clean_field(value: Option<&serde_json::Value>, limit: usize) -> String {
-    let Some(raw) = value.and_then(|item| item.as_str()) else {
-        return String::new();
-    };
-    raw.trim()
-        .trim_matches(|ch| matches!(ch, '"' | '\'' | '“' | '”'))
-        .trim()
-        .chars()
-        .take(limit)
-        .collect::<String>()
-}
-
-/// Build the job request for one chosen branch. The parent note is copied into
+/// Build the job request for one branch. The parent note is copied into
 /// the job material (read-only) and its stable id is persisted first so later
 /// renames cannot orphan the lineage.
 pub fn build_request(root: &Path, input: &ExpandStartInput) -> Result<StartJobRequest, String> {
     let question = input.question.trim();
-    if question.is_empty() {
-        return Err("分支问题不能为空".into());
+    let quote = input.quote.trim();
+    if question.is_empty() && quote.is_empty() {
+        return Err("请先在原文里选中一段，或者写下你想了解的问题".into());
     }
     if question.chars().count() > 600 {
         return Err("分支问题最多 600 字".into());
+    }
+    if quote.chars().count() > 2_000 {
+        return Err("选中的原文太长，请缩小范围后再拓展".into());
+    }
+    let block_id = input.block_id.trim();
+    if block_id.chars().count() > 120 {
+        return Err("原文锚点格式不正确".into());
     }
     let why = input.why.trim();
     let extra = input.extra.trim();
@@ -310,13 +199,32 @@ pub fn build_request(root: &Path, input: &ExpandStartInput) -> Result<StartJobRe
     if parent.body.trim().is_empty() {
         return Err("父笔记正文为空，无法拓展".into());
     }
+    if !quote.is_empty() {
+        // The excerpt must come from the note the branch claims as its parent;
+        // whitespace differences from selection normalization are allowed.
+        let compact = |value: &str| value.split_whitespace().collect::<Vec<_>>().join("");
+        if !compact(&parent.body).contains(&compact(quote)) {
+            return Err("选中的原文在当前笔记里找不到，可能笔记已经变化，请重新选择".into());
+        }
+    }
     crate::vault::ensure_id(&parent.abs_path, &parent.id)
         .map_err(|error| format!("无法固定父笔记 id：{error}"))?;
 
     let title = {
         let raw = input.title.trim().trim_matches(|ch| matches!(ch, '"' | '\'' | '“' | '”'));
         if raw.is_empty() {
-            question.chars().take(40).collect::<String>()
+            if !question.is_empty() {
+                question.chars().take(40).collect::<String>()
+            } else {
+                let stem: String = quote
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .chars()
+                    .take(32)
+                    .collect();
+                format!("延伸：{stem}")
+            }
         } else {
             raw.chars().take(80).collect::<String>()
         }
@@ -336,7 +244,16 @@ pub fn build_request(root: &Path, input: &ExpandStartInput) -> Result<StartJobRe
     let mut material = String::new();
     material.push_str("## 本次拓展任务\n");
     material.push_str(&format!("父笔记：《{}》\n", parent.title));
-    material.push_str(&format!("分支问题：{question}\n"));
+    if !quote.is_empty() {
+        material.push_str("用户在父笔记中选中的原文：\n> ");
+        material.push_str(&quote.replace('\n', "\n> "));
+        material.push('\n');
+    }
+    if !question.is_empty() {
+        material.push_str(&format!("用户的问题：{question}\n"));
+    } else {
+        material.push_str("用户没有另写问题，只想把上面这段原文讲得更透彻。\n");
+    }
     if !why.is_empty() {
         material.push_str(&format!("分处理由：{why}\n"));
     }
@@ -346,7 +263,20 @@ pub fn build_request(root: &Path, input: &ExpandStartInput) -> Result<StartJobRe
     material.push_str("\n## 父笔记正文\n\n");
     material.push_str(&clip_chars(&parent.body, MAX_PARENT_CHARS));
 
-    let mut note_task = format!("本次只拓展一个分支。\n分支问题：{question}\n");
+    let mut note_task = String::from("本次只拓展一个分支。\n");
+    if !quote.is_empty() {
+        note_task.push_str(&format!(
+            "用户在父笔记中选中了下面这段原文，希望更充分地理解它：\n「{}」\n",
+            quote.replace('\n', " ")
+        ));
+    }
+    if !question.is_empty() {
+        note_task.push_str(&format!("用户的问题：{question}\n"));
+    } else {
+        note_task.push_str(
+            "用户没有额外限定问题：请围绕这段原文里出现的概念、背景、因果或没有展开的细节，挑最值得补充的部分讲透，不要泛泛复述父笔记。\n",
+        );
+    }
     if !why.is_empty() {
         note_task.push_str(&format!("分处理由：{why}\n"));
     }
@@ -354,7 +284,7 @@ pub fn build_request(root: &Path, input: &ExpandStartInput) -> Result<StartJobRe
         note_task.push_str(&format!("用户补充要求：{extra}\n"));
     }
     note_task.push_str(
-        "只回答这个分支，不重复父笔记已经讲清的内容；沿用父笔记的关键概念时先用一句话交代。\n\
+        "只回答这个分支（或把选中的这一段讲透），不重复父笔记已经讲清的内容；沿用父笔记的关键概念时先用一句话交代。\n\
 把父笔记已有的事实、你新推出的判断、仍需核实的部分分开写，推断要明确标成推断。\n\
 结尾给出「## 可以怎么用」：1–3 条能在现实里尝试或验证的做法，不要写空泛口号。",
     );
@@ -383,6 +313,8 @@ pub fn build_request(root: &Path, input: &ExpandStartInput) -> Result<StartJobRe
             expand_root_id: root_id,
             expand_root_title: root_title,
             expand_question: question.to_string(),
+            expand_quote: quote.to_string(),
+            expand_block_id: block_id.to_string(),
             expand_why: why.to_string(),
             expand_depth: depth,
             ..JobOptions::default()
@@ -397,6 +329,8 @@ struct ScannedNode {
     parent_id: String,
     root_id: String,
     question: String,
+    quote: String,
+    block_id: String,
     why: String,
     depth: u32,
     created_at: i64,
@@ -418,6 +352,8 @@ pub fn tree(root: &Path, note_id: &str, note_path: &str) -> Result<ExpandTree, S
         let parent_id = crate::vault::front_scalar_of(&raw, "父笔记ID").unwrap_or_default();
         let declared_root = crate::vault::front_scalar_of(&raw, "根笔记ID").unwrap_or_default();
         let question = crate::vault::front_scalar_of(&raw, "分支问题").unwrap_or_default();
+        let quote = crate::vault::front_scalar_of(&raw, "分支引用").unwrap_or_default();
+        let block_id = crate::vault::front_scalar_of(&raw, "分支引用块").unwrap_or_default();
         let why = crate::vault::front_scalar_of(&raw, "分支理由").unwrap_or_default();
         let depth = crate::vault::front_scalar_of(&raw, "分支层级")
             .and_then(|value| value.parse::<u32>().ok())
@@ -442,6 +378,8 @@ pub fn tree(root: &Path, note_id: &str, note_path: &str) -> Result<ExpandTree, S
             parent_id,
             root_id: declared_root,
             question,
+            quote,
+            block_id,
             why,
             depth,
             created_at: crate::vault::mtime_ms(&path),
@@ -470,6 +408,8 @@ pub fn tree(root: &Path, note_id: &str, note_path: &str) -> Result<ExpandTree, S
                     title: source.title,
                     parent_id: String::new(),
                     question: String::new(),
+                    quote: String::new(),
+                    block_id: String::new(),
                     why: String::new(),
                     depth: 0,
                     created_at: 0,
@@ -573,6 +513,8 @@ pub fn tree(root: &Path, note_id: &str, note_path: &str) -> Result<ExpandTree, S
                 title: node.title.clone(),
                 parent_id: node.parent_id.clone(),
                 question: node.question.clone(),
+                quote: node.quote.clone(),
+                block_id: node.block_id.clone(),
                 why: node.why.clone(),
                 depth,
                 created_at: node.created_at,
@@ -611,25 +553,60 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_branch_json_with_or_without_fences() {
-        let raw = "```json\n[{\"title\":\"复利怎么落地\",\"question\":\"创新能力如何形成复利？\",\"why\":\"把判断变成可检验的路径\"},{\"title\":\"反例在哪\",\"question\":\"什么条件下创新不会带来竞争壁垒？\",\"why\":\"补上边界\"}]\n```";
-        let items = parse_proposals(raw, 4).expect("proposals");
-        assert_eq!(items.len(), 2);
-        assert_eq!(items[0].title, "复利怎么落地");
-        assert_eq!(items[1].why, "补上边界");
+    fn quote_only_branch_binds_the_selected_excerpt() {
+        let root = std::env::temp_dir().join(format!("yebian-expand-quote-{}", uuid::Uuid::new_v4().simple()));
+        let folder = root.join("主题");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(
+            folder.join("复利.md"),
+            "---\nid: parent-1\n标题: \"创新复利\"\n---\n\n# 创新复利\n\n真正决定化工竞争胜负的是创新能力带来的长期复利。\n",
+        )
+        .unwrap();
+        let input = ExpandStartInput {
+            parent_id: "parent-1".into(),
+            parent_path: "主题/复利.md".into(),
+            title: String::new(),
+            question: String::new(),
+            quote: "创新能力带来的长期复利".into(),
+            block_id: "block-3".into(),
+            why: String::new(),
+            extra: String::new(),
+        };
+        let request = build_request(&root, &input).expect("quote branch");
+        assert_eq!(request.options.expand_quote, "创新能力带来的长期复利");
+        assert_eq!(request.options.expand_block_id, "block-3");
+        assert_eq!(request.options.expand_question, "");
+        assert!(request.title.starts_with("延伸："), "{}", request.title);
+        assert!(request.source.text.contains("用户在父笔记中选中的原文"));
+        assert!(request.source.text.contains("创新能力带来的长期复利"));
+        assert!(request.options.note_task.contains("创新能力带来的长期复利"));
+        assert!(request.options.note_task.contains("没有额外限定问题"));
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
-    fn parses_object_form_and_drops_duplicates() {
-        let raw = r#"{"branches":[{"title":"A","question":"同一个问题？"},{"title":"B","question":"同一个 问题？"},{"title":"C","question":"另一个问题","reason":"因为"}]}"#;
-        let items = parse_proposals(raw, 4).expect("proposals");
-        assert_eq!(items.len(), 2);
-        assert_eq!(items[1].why, "因为");
-    }
-
-    #[test]
-    fn rejects_non_json_answers() {
-        assert!(parse_proposals("我觉得可以拓展三个方向", 4).is_err());
+    fn reject_empty_branch_and_quote_missing_from_parent() {
+        let root = std::env::temp_dir().join(format!("yebian-expand-reject-{}", uuid::Uuid::new_v4().simple()));
+        fs::create_dir_all(root.join("主题")).unwrap();
+        fs::write(
+            root.join("主题/父笔记.md"),
+            "---\nid: parent-1\n标题: \"父笔记\"\n---\n\n# 父笔记\n\n正文内容\n",
+        )
+        .unwrap();
+        let empty = ExpandStartInput {
+            parent_id: "parent-1".into(),
+            parent_path: "主题/父笔记.md".into(),
+            ..Default::default()
+        };
+        assert!(build_request(&root, &empty).is_err());
+        let foreign = ExpandStartInput {
+            parent_id: "parent-1".into(),
+            parent_path: "主题/父笔记.md".into(),
+            quote: "这句并不在笔记里".into(),
+            ..Default::default()
+        };
+        assert!(build_request(&root, &foreign).is_err());
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -648,6 +625,8 @@ mod tests {
             parent_path: "主题/复利.md".into(),
             title: "如何验证复利".into(),
             question: "怎样判断创新投入真的形成了复利？".into(),
+            quote: "创新能力带来长期复利".into(),
+            block_id: "block-2".into(),
             why: "把判断变成可观察指标".into(),
             extra: "给三个可执行的检验".into(),
         };
@@ -660,6 +639,9 @@ mod tests {
         assert_eq!(request.options.conflict_action, "");
         assert!(request.source.text.contains("父笔记正文"));
         assert!(request.source.text.contains("长期复利"));
+        assert!(request.source.text.contains("用户的问题：怎样判断创新投入真的形成了复利？"));
+        assert_eq!(request.options.expand_quote, "创新能力带来长期复利");
+        assert_eq!(request.options.expand_block_id, "block-2");
         assert!(request.options.note_task.contains("可观察指标"));
         let _ = fs::remove_dir_all(&root);
     }
@@ -715,6 +697,8 @@ mod tests {
             parent_path: "主题/父笔记.md".into(),
             title: "如何验证复利".into(),
             question: "怎样验证复利？".into(),
+            quote: String::new(),
+            block_id: String::new(),
             why: "把判断变成可检验的指标".into(),
             extra: String::new(),
         };
@@ -781,6 +765,8 @@ mod tests {
             parent_path: "根目录父笔记.md".into(),
             title: "根目录子笔记".into(),
             question: "怎样从根目录继续？".into(),
+            quote: String::new(),
+            block_id: String::new(),
             why: String::new(),
             extra: String::new(),
         };

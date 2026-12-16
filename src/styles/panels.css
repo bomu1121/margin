@@ -2774,6 +2774,13 @@ body.is-video-resizing * { cursor: nwse-resize !important; }
   background: color-mix(in srgb, var(--ink) 8%, transparent);
   color: var(--ink);
 }
+.anno-selection-expand {
+  color: var(--blue);
+}
+.anno-selection-expand:hover {
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  color: var(--blue);
+}
 .anno-selection-close {
   width: 28px;
   height: 28px;

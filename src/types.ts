@@ -244,6 +244,8 @@ export interface ProductionOptions {
   expandRootId?: string
   expandRootTitle?: string
   expandQuestion?: string
+  expandQuote?: string
+  expandBlockId?: string
   expandWhy?: string
   expandDepth?: number
 }
@@ -896,19 +898,21 @@ export interface ProductionStartRequest {
   options: ProductionOptions
 }
 
-export interface ExpandBranchProposal {
-  title: string
-  question: string
-  why: string
-}
-
 export interface ExpandStartInput {
   parentId: string
   parentPath?: string
-  title: string
-  question: string
+  title?: string
+  question?: string
+  quote?: string
+  blockId?: string
   why?: string
   extra?: string
+}
+
+export interface ExpandSeed {
+  quote: string
+  blockId: string
+  key: number
 }
 
 export interface ExpandNode {
@@ -917,6 +921,8 @@ export interface ExpandNode {
   title: string
   parentId: string
   question: string
+  quote: string
+  blockId: string
   why: string
   depth: number
   createdAt: number

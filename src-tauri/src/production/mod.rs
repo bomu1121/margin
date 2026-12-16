@@ -207,6 +207,13 @@ pub struct JobOptions {
     pub expand_root_title: String,
     #[serde(default)]
     pub expand_question: String,
+    /// Excerpt the reader selected in the parent note, if the branch started
+    /// from a passage instead of a free-form question.
+    #[serde(default)]
+    pub expand_quote: String,
+    /// Block id of the first selected segment, for future anchor validation.
+    #[serde(default)]
+    pub expand_block_id: String,
     #[serde(default)]
     pub expand_why: String,
     #[serde(default)]
@@ -265,6 +272,8 @@ impl Default for JobOptions {
             expand_root_id: String::new(),
             expand_root_title: String::new(),
             expand_question: String::new(),
+            expand_quote: String::new(),
+            expand_block_id: String::new(),
             expand_why: String::new(),
             expand_depth: 0,
         }

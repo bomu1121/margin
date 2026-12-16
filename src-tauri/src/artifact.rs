@@ -108,6 +108,13 @@ pub struct ArtifactExpand {
     pub root_title: String,
     #[serde(default)]
     pub question: String,
+    /// Exact excerpt selected in the parent note, when the branch is bound to a
+    /// passage of the article rather than only to a free-form question.
+    #[serde(default)]
+    pub quote: String,
+    /// Block id of the first selected segment, kept as an optional anchor.
+    #[serde(default)]
+    pub block_id: String,
     #[serde(default)]
     pub why: String,
     #[serde(default)]

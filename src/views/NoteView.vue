@@ -27,7 +27,7 @@ import { onThemeChange } from '../lib/theme'
 import { canOpenHistoricalMap, extractMapPoints, type MapPoint } from '../lib/mapText'
 import { mapLinks, openMapPoint, setMapLinks } from '../stores/mapLinks'
 import { planAnchorRelocations } from '../lib/annotationAnchor'
-import type { Annotation, AnnotationSegment, ChatCitation, Fact, NoteCitation, NoteDetail, ProductionConflict, ProductionDuplicateNote, ProductionJob, ProductionStartRequest, ProductionVersion } from '../types'
+import type { Annotation, AnnotationSegment, ChatCitation, ExpandSeed, Fact, NoteCitation, NoteDetail, ProductionConflict, ProductionDuplicateNote, ProductionJob, ProductionStartRequest, ProductionVersion } from '../types'
 import { factHasEvidence, factRailState, factSourceSummary, factStatusClass, factStatusKey } from '../lib/facts'
 import { confirmAction } from '../stores/confirm'
 import { library, refreshNotes } from '../stores/library'
@@ -70,6 +70,7 @@ const consolidatingVersions = ref(false)
 const quickResetBusy = ref(false)
 const quickResetError = ref('')
 const quickResetEngine = ref<EngineTemplateId>('ai-note')
+const expandSeed = ref<ExpandSeed | null>(null)
 const noteJobOutcome = ref<'' | 'success' | 'error'>('')
 const quickResetConflict = ref<ProductionConflict | null>(null)
 const quickResetPending = ref<{ request: ProductionStartRequest; seq: number } | null>(null)
@@ -134,6 +135,9 @@ const railWidth = computed(() => Math.min(railPreferredWidth.value, railMaxWidth
 // another note closes it again so the reading column remains the default focus.
 const railCollapsed = ref(true)
 let railNoteId = ''
+// Navigating inside the expansion tree should keep the rail open so the tree
+// and lineage stay in view; ordinary note links keep the existing collapse.
+let keepRailOnNextNote = false
 // Codex switches its trailing panel to an overlay before the reading column
 // drops below 352px. The file tree stays put; the panel floats above the page.
 const isRailOverlay = computed(() => viewportWidth.value <= 1080)
@@ -562,7 +566,7 @@ const floatingStyle = computed<{ left: string; top: string; width: string } | un
   const docRect = docScroll.value?.getBoundingClientRect()
   const contentTop = Math.max(12, (docRect?.top ?? 0) + 8)
   if (floatingStage.value === 'toolbar') {
-    const width = 232
+    const width = 292
     const docRight = docRect?.right ?? window.innerWidth - 12
     // Prefer the free reading margin to the right of the selected line; this
     // keeps both the selection and the paragraph underneath uncovered.
@@ -758,6 +762,7 @@ async function openExpandedNote(id: string): Promise<void> {
     try {
       const found = await api.getNote(id)
       if (found) {
+        keepRailOnNextNote = true
         void router.push({ path: `/note/${id}` })
         return
       }
@@ -766,7 +771,10 @@ async function openExpandedNote(id: string): Promise<void> {
     }
     await new Promise((resolve) => window.setTimeout(resolve, 200))
   }
-  if (note.value?.id === fromId) void router.push({ path: `/note/${id}` })
+  if (note.value?.id === fromId) {
+    keepRailOnNextNote = true
+    void router.push({ path: `/note/${id}` })
+  }
 }
 
 async function stopNoteJob(): Promise<void> {
@@ -2098,7 +2106,11 @@ watch(
     resetQuickReset()
     if (id) {
       const nextId = String(id)
-      if (nextId !== railNoteId) railCollapsed.value = true
+      expandSeed.value = null
+      if (nextId !== railNoteId) {
+        if (keepRailOnNextNote) keepRailOnNextNote = false
+        else railCollapsed.value = true
+      }
       railNoteId = nextId
       void load(nextId)
     }
@@ -2459,6 +2471,21 @@ function commitPendingSelection(): void {
   window.getSelection()?.removeAllRanges()
   paintHighlights()
   void nextTick(refreshFloatingAnchor)
+}
+
+function branchFromSelection(): void {
+  const quote = pendingQuote.value.replace(/\s+/g, ' ').trim()
+  const blockId = pendingBlockId.value || pendingSegments.value[0]?.blockId || ''
+  if (!quote) return
+  resetPending()
+  floatingAnno.value = false
+  floatingAnnoId.value = ''
+  floatingStage.value = ''
+  floatingAnchor.value = null
+  annotationIndexOpen.value = false
+  expandSeed.value = { quote, blockId, key: Date.now() }
+  selectRailTab('expand')
+  void nextTick(() => railBody.value?.scrollTo({ top: 0 }))
 }
 
 function quickHighlight(color: string): void {
@@ -3847,6 +3874,7 @@ onBeforeUnmount(() => {
             :note-id="note.id"
             :note-path="note.relPath"
             :note-title="note.title"
+            :seed="expandSeed"
             @open="openExpandedNote"
           />
         </section>
@@ -4067,6 +4095,9 @@ onBeforeUnmount(() => {
         <span class="anno-selection-divider" aria-hidden="true"></span>
         <button type="button" class="anno-selection-note" title="写批注" @click="openFloatingComposer">
           <MessageSquareText :size="12" />批注
+        </button>
+        <button type="button" class="anno-selection-note anno-selection-expand" title="就这段原文继续拓展" @click="branchFromSelection">
+          <GitBranch :size="12" />拓展
         </button>
         <button type="button" class="anno-selection-close" aria-label="取消标注" title="取消（Esc）" @click="closeFloating">
           <X :size="12" />

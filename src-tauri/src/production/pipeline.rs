@@ -1239,6 +1239,10 @@ pub async fn run(
         let mode = engine_mode::resolve(&job.template_id);
         let capabilities = mode.map(|mode| mode.capabilities).unwrap_or_default();
         let mut engine_options = note_engine::NoteEngineOptions::default();
+        if let Some(active) = mode {
+            engine_options.max_rounds = active.budget.max_rounds;
+            engine_options.max_prompt_tokens = active.budget.max_prompt_tokens;
+        }
         // Do not advertise a tool that can only fail. Without a key the agent
         // still fetches links that are already in the material.
         if capabilities.search && !search.api_key.trim().is_empty() {

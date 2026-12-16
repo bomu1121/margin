@@ -345,6 +345,12 @@ fn render_note(file: &ArtifactFile, raw_body: &str) -> String {
         if !expand.question.trim().is_empty() {
             lines.push(format!("分支问题: {}", yaml(expand.question.trim())));
         }
+        if !expand.quote.trim().is_empty() {
+            lines.push(format!("分支引用: {}", yaml(expand.quote.trim())));
+        }
+        if !expand.block_id.trim().is_empty() {
+            lines.push(format!("分支引用块: {}", yaml(expand.block_id.trim())));
+        }
         if !expand.why.trim().is_empty() {
             lines.push(format!("分支理由: {}", yaml(expand.why.trim())));
         }
@@ -590,6 +596,8 @@ mod tests {
                 root_id: "root-1".into(),
                 root_title: "根笔记".into(),
                 question: "怎样判断创新投入形成了复利？".into(),
+                quote: "真正决定化工竞争胜负的是创新能力带来的长期复利".into(),
+                block_id: "block-7".into(),
                 why: "把判断变成可观察指标".into(),
                 depth: 2,
             }),
@@ -603,6 +611,8 @@ mod tests {
         assert!(note.contains("根笔记ID: \"root-1\""));
         assert!(note.contains("根笔记标题: \"根笔记\""));
         assert!(note.contains("分支问题: \"怎样判断创新投入形成了复利？\""));
+        assert!(note.contains("分支引用: \"真正决定化工竞争胜负的是创新能力带来的长期复利\""));
+        assert!(note.contains("分支引用块: \"block-7\""));
         assert!(note.contains("分支理由: \"把判断变成可观察指标\""));
         assert!(note.contains("分支层级: 2"));
         assert!(note.contains("来源任务: \"run_expand\""));

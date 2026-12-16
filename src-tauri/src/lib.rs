@@ -2000,35 +2000,6 @@ fn production_start(
 }
 
 #[tauri::command(async)]
-async fn production_expand_proposals(
-    state: State<'_, AppState>,
-    note_id: String,
-    note_path: Option<String>,
-    focus: Option<String>,
-    count: Option<u32>,
-) -> Result<Vec<production::expand::BranchProposal>, String> {
-    let root = vault_root(&state)?;
-    let root_path = Path::new(&root);
-    let source = production::expand::load_note(
-        root_path,
-        &note_id,
-        note_path.as_deref().unwrap_or(""),
-    )?;
-    let ai = state.production.ai_config()?;
-    let existing = production::expand::child_questions(root_path, &source.id);
-    let token = CancellationToken::new();
-    production::expand::propose(
-        &ai,
-        &source,
-        &existing,
-        focus.as_deref().unwrap_or(""),
-        count,
-        &token,
-    )
-    .await
-}
-
-#[tauri::command(async)]
 fn production_expand_start(
     state: State<'_, AppState>,
     input: production::expand::ExpandStartInput,
@@ -3445,7 +3416,6 @@ pub fn run() {
             production_restore_version,
             production_conflict_check,
             production_start,
-            production_expand_proposals,
             production_expand_start,
             production_expand_tree,
             production_cancel,

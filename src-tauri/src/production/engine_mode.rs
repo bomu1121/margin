@@ -44,6 +44,17 @@ pub struct EngineModeDefaults {
     pub screen_reader: Option<&'static str>,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct EngineBudget {
+    pub max_rounds: usize,
+    pub max_prompt_tokens: u64,
+}
+
+const DEFAULT_BUDGET: EngineBudget = EngineBudget {
+    max_rounds: 100,
+    max_prompt_tokens: 2_000_000,
+};
+
 #[derive(Debug, Clone)]
 pub struct EngineMode {
     pub id: &'static str,
@@ -54,6 +65,9 @@ pub struct EngineMode {
     /// Human-readable preprocessing chain; documentation/UI only.
     pub material_plan: Vec<&'static str>,
     pub defaults: EngineModeDefaults,
+    /// Per-mode safety caps. A bounded task like expansion must not inherit
+    /// the general research loop's full budget and burn the whole allowance.
+    pub budget: EngineBudget,
 }
 
 impl EngineMode {
@@ -86,7 +100,7 @@ const AI_NOTE_BRIEF: &str = "把素材写成一份可直接阅读、可检索、
 
 const WHITEBOARD_BRIEF: &str = "用户在白板上选中了一组卡片，素材已经写入 material.md。先读 material.md；卡片里的链接用 fetch_url 抓正文，有 search_web 就核实和补充。写一篇中文研究笔记到 note.md：结论先行，事实、推断、待查分开；关键事实带来源 URL；不要编造数字、人名、引语或链接。";
 
-const EXPAND_BRIEF: &str = "用户正在从一个父笔记向外拓展知识树。material.md 里有父笔记标题、正文，以及本次要展开的分支问题和理由。你的交付是一篇独立可读的中文笔记 note.md，只回答这个分支问题，不把父笔记改写成摘要，也不复述父笔记已经讲清的内容。\n\n要求：\n- 第一行 `# ` 标题写这个分支的判断或发现，能独立成立，不要写成“关于父笔记的拓展”。\n- 开头用 2–4 句交代这个分支的结论；正文把“父笔记已有的事实”“本次新推出的判断”“仍需核实的部分”分开，推断要明确标成推断。\n- 关键事实若有 search_web / fetch_url 可核实的来源，在句末附来源 URL；不要编造数字、人名、引语或链接。没有来源就如实写“待核实”，不要用猜测填空。\n- 结尾加一节 `## 可以怎么用`，给出 1–3 条能在现实里尝试、验证或继续查的做法。\n- 不写史源清单注释块，不要生成配图。";
+const EXPAND_BRIEF: &str = "用户正在从一篇父笔记向外拓展知识树。material.md 里有父笔记标题、正文，以及用户指定的内容：可能是用户在父笔记里选中的一段原文，也可能是一个直接提出的问题，或两者都有。你的交付是一篇独立可读的中文笔记 note.md，只处理这个被指定的分支，不把父笔记改写成摘要，也不复述父笔记已经讲清的内容。\n\n要求：\n- 第一行 `# ` 标题写这个分支的判断或发现，能独立成立，不要写成“关于父笔记的拓展”。\n- 如果用户绑定了原文选段，要围绕这段里出现的概念、背景、因果、争议或未展开的细节把问题讲透，而不是只把选段换一种说法；如果用户同时提了问题，优先回答用户的问题。\n- 开头用 2–4 句交代这个分支的结论；正文把“父笔记已有的事实”“本次新推出的判断”“仍需核实的部分”分开，推断要明确标成推断。\n- 关键事实若有 search_web / fetch_url 可核实的来源，在句末附来源 URL；不要编造数字、人名、引语或链接。没有来源就如实写“待核实”，不要用猜测填空。\n- 检索只为核实关键数字、口径或时效性事实：search_web 最多 3 次、fetch_url 最多 3 次；拿不到就直接写“待核实”，不要逐条追查，也不要为补全细节一直检索。\n- 完成少量核实后尽快写 note.md；写完读回确认没有截断，再结束任务。\n- 结尾加一节 `## 可以怎么用`，给出 1–3 条能在现实里尝试、验证或继续查的做法。\n- 不写史源清单注释块，不要生成配图。";
 
 pub fn modes() -> &'static [EngineMode] {
     static MODES: OnceLock<Vec<EngineMode>> = OnceLock::new();
@@ -115,6 +129,7 @@ pub fn modes() -> &'static [EngineMode] {
                         "出处（历史类）",
                     ],
                     defaults: EngineModeDefaults::default(),
+                    budget: DEFAULT_BUDGET,
                 },
                 EngineMode {
                     id: "tech-note",
@@ -141,6 +156,7 @@ pub fn modes() -> &'static [EngineMode] {
                         prompt: Some("技术笔记"),
                         screen_reader: Some("vision"),
                     },
+                    budget: DEFAULT_BUDGET,
                 },
                 EngineMode {
                     id: "whiteboard-research",
@@ -161,6 +177,7 @@ pub fn modes() -> &'static [EngineMode] {
                         "视觉导演 → 真实渲染验收",
                     ],
                     defaults: EngineModeDefaults::default(),
+                    budget: DEFAULT_BUDGET,
                 },
                 EngineMode {
                     id: "expand-note",
@@ -184,6 +201,10 @@ pub fn modes() -> &'static [EngineMode] {
                         note_mode: Some("analysis"),
                         prompt: Some("知识拓展"),
                         screen_reader: Some("off"),
+                    },
+                    budget: EngineBudget {
+                        max_rounds: 18,
+                        max_prompt_tokens: 1_000_000,
                     },
                 },
             ]
@@ -260,11 +281,23 @@ mod tests {
         assert!(mode.capabilities.mcp);
         assert!(!mode.capabilities.claims);
         assert!(!mode.capabilities.material_coverage);
-        let task = mode.task("分支问题：怎样验证复利？");
+        let task = mode.task("用户的问题：怎样验证复利？");
         assert!(task.contains("父笔记"));
         assert!(task.contains("怎样验证复利"));
         assert!(task.contains("可以怎么用"));
         assert!(!task.contains("yebian-claims"));
+        assert!(task.contains("search_web 最多 3 次"));
+        assert!(task.contains("选中的一段原文"));
+        assert!(mode.budget.max_rounds <= 20);
+        assert!(mode.budget.max_prompt_tokens <= 1_000_000);
+    }
+
+    #[test]
+    fn every_mode_has_a_positive_budget() {
+        for mode in modes() {
+            assert!(mode.budget.max_rounds > 0, "{}", mode.id);
+            assert!(mode.budget.max_prompt_tokens > 0, "{}", mode.id);
+        }
     }
 
     #[test]

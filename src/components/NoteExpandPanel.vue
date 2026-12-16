@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import {
   ArrowUpRight,
@@ -7,24 +7,19 @@ import {
   CornerDownRight,
   GitBranch,
   LoaderCircle,
-  Sparkles,
   Square,
   X,
 } from 'lucide-vue-next'
 
 import * as api from '../lib/api'
 import { refreshNotes } from '../stores/library'
-import type {
-  ExpandBranchProposal,
-  ExpandNode,
-  ExpandTree,
-  ProductionJob,
-} from '../types'
+import type { ExpandNode, ExpandSeed, ExpandTree, ProductionJob } from '../types'
 
 const props = defineProps<{
   noteId: string
   notePath: string
   noteTitle: string
+  seed?: ExpandSeed | null
 }>()
 const emit = defineEmits<{ open: [id: string] }>()
 
@@ -43,11 +38,10 @@ interface ActiveJob {
 const tree = ref<ExpandTree | null>(null)
 const treeLoading = ref(false)
 const treeError = ref('')
-const proposals = ref<ExpandBranchProposal[]>([])
-const proposalLoading = ref(false)
-const proposalError = ref('')
-const selectedIndex = ref(-1)
-const extra = ref('')
+const question = ref('')
+const boundQuote = ref('')
+const boundBlockId = ref('')
+const questionInput = ref<HTMLTextAreaElement | null>(null)
 const startBusy = ref(false)
 const startError = ref('')
 const activeJob = ref<ActiveJob | null>(null)
@@ -55,7 +49,6 @@ const stopBusy = ref(false)
 const successChild = ref<{ id: string; title: string } | null>(null)
 
 let treeSeq = 0
-let proposalSeq = 0
 let disposed = false
 let unlisten: (() => void) | null = null
 let pollTimer = 0
@@ -72,9 +65,6 @@ const hasLineage = computed(() => {
   if (!current) return false
   return Boolean(current.parentId || (tree.value && tree.value.rootId && tree.value.rootId !== current.id))
 })
-const selectedProposal = computed(() =>
-  selectedIndex.value >= 0 ? proposals.value[selectedIndex.value] ?? null : null,
-)
 const jobVisible = computed(
   () => Boolean(activeJob.value && activeJob.value.parentId === props.noteId),
 )
@@ -85,14 +75,14 @@ const jobRunning = computed(() => {
 const childCount = computed(
   () => nodes.value.filter((node) => node.parentId === currentNode.value?.id).length,
 )
+const canStart = computed(
+  () => Boolean(question.value.trim() || boundQuote.value.trim()) && !startBusy.value && !jobRunning.value,
+)
 
 function resetForNote(): void {
-  proposalSeq += 1
-  proposals.value = []
-  proposalLoading.value = false
-  proposalError.value = ''
-  selectedIndex.value = -1
-  extra.value = ''
+  question.value = ''
+  boundQuote.value = ''
+  boundBlockId.value = ''
   startBusy.value = false
   startError.value = ''
   stopBusy.value = false
@@ -153,68 +143,52 @@ async function pollActiveJob(): Promise<void> {
   }
 }
 
-async function requestProposals(): Promise<void> {
-  if (proposalLoading.value || !props.noteId) return
-  const seq = ++proposalSeq
-  proposalLoading.value = true
-  proposalError.value = ''
+function applySeed(seed: ExpandSeed | null | undefined): void {
+  if (!seed) return
+  boundQuote.value = seed.quote
+  boundBlockId.value = seed.blockId
+  question.value = ''
   startError.value = ''
-  proposals.value = []
-  selectedIndex.value = -1
-  try {
-    const result = await api.productionExpandProposals(props.noteId, props.notePath, '', 4)
-    if (seq !== proposalSeq) return
-    proposals.value = result
-    selectedIndex.value = result.length ? 0 : -1
-    if (!result.length) proposalError.value = '这次没有拿到可用的方向，再试一次。'
-  } catch (cause) {
-    if (seq === proposalSeq) proposalError.value = api.errorText(cause)
-  } finally {
-    if (seq === proposalSeq) proposalLoading.value = false
-  }
+  void nextTick(() => {
+    questionInput.value?.focus({ preventScroll: true })
+  })
 }
 
-function chooseBranch(index: number): void {
-  selectedIndex.value = index
-  startError.value = ''
-}
-
-function closeProposals(): void {
-  proposalSeq += 1
-  proposals.value = []
-  proposalLoading.value = false
-  proposalError.value = ''
-  selectedIndex.value = -1
-  extra.value = ''
+function clearBoundQuote(): void {
+  boundQuote.value = ''
+  boundBlockId.value = ''
+  void nextTick(() => questionInput.value?.focus({ preventScroll: true }))
 }
 
 async function startExpand(): Promise<void> {
-  const proposal = selectedProposal.value
-  if (!proposal || startBusy.value || jobRunning.value) return
+  if (!canStart.value) return
   startBusy.value = true
   startError.value = ''
   successChild.value = null
+  const sentQuestion = question.value.trim()
+  const sentQuote = boundQuote.value.trim()
   try {
     const job = await api.productionExpandStart({
       parentId: props.noteId,
       parentPath: props.notePath,
-      title: proposal.title,
-      question: proposal.question,
-      why: proposal.why,
-      extra: extra.value.trim(),
+      question: sentQuestion,
+      quote: sentQuote,
+      blockId: sentQuote ? boundBlockId.value.trim() : '',
     })
     activeJob.value = {
       id: job.id,
       parentId: props.noteId,
       parentPath: props.notePath,
-      title: job.title || proposal.title,
+      title: job.title || sentQuestion || '知识拓展',
       status: job.status,
       progress: job.progress,
       currentStep: job.currentStep,
       noteId: job.noteId,
       error: job.error,
     }
-    closeProposals()
+    question.value = ''
+    boundQuote.value = ''
+    boundBlockId.value = ''
     void pollActiveJob()
   } catch (cause) {
     startError.value = api.errorText(cause)
@@ -275,6 +249,14 @@ function nodeIndent(depth: number): Record<string, string> {
   return { paddingLeft: `${8 + Math.min(depth, 6) * 12}px` }
 }
 
+function nodeSummary(node: ExpandNode): string {
+  return node.question || node.quote || node.why
+}
+
+function nodeTitle(node: ExpandNode): string {
+  return [node.title, node.question, node.quote].filter(Boolean).join(' — ')
+}
+
 watch(
   () => [props.noteId, props.notePath],
   () => {
@@ -282,13 +264,20 @@ watch(
     tree.value = null
     void loadTree()
     void restoreJob()
+    applySeed(props.seed)
   },
+)
+
+watch(
+  () => props.seed?.key,
+  () => applySeed(props.seed),
 )
 
 onMounted(() => {
   disposed = false
   void loadTree()
   void restoreJob()
+  applySeed(props.seed)
   pollTimer = window.setInterval(() => {
     void pollActiveJob()
   }, 2500)
@@ -304,7 +293,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   disposed = true
   treeSeq += 1
-  proposalSeq += 1
   window.clearInterval(pollTimer)
   unlisten?.()
   unlisten = null
@@ -352,7 +340,10 @@ onBeforeUnmount(() => {
         <template v-else>来自《{{ tree?.rootTitle || '父笔记' }}》</template>
       </p>
       <p v-if="currentNode?.question" class="expand-origin-question" :title="currentNode.question">
-        分支问题：{{ currentNode.question }}
+        问题：{{ currentNode.question }}
+      </p>
+      <p v-if="currentNode?.quote" class="expand-origin-quote" :title="currentNode.quote">
+        引用：{{ currentNode.quote }}
       </p>
     </div>
 
@@ -366,7 +357,7 @@ onBeforeUnmount(() => {
         :class="{ 'is-current': node.isCurrent }"
         :style="nodeIndent(node.depth)"
         :aria-current="node.isCurrent ? 'true' : undefined"
-        :title="node.question || node.relPath"
+        :title="nodeTitle(node)"
         @click="openNode(node.id)"
       >
         <span class="expand-node-dot" aria-hidden="true">
@@ -375,16 +366,16 @@ onBeforeUnmount(() => {
         </span>
         <span class="expand-node-body">
           <span class="expand-node-title">{{ node.title }}</span>
-          <span v-if="node.question && !node.isCurrent" class="expand-node-q">{{ node.question }}</span>
+          <span v-if="nodeSummary(node) && !node.isCurrent" class="expand-node-q">{{ nodeSummary(node) }}</span>
         </span>
         <span v-if="node.isCurrent" class="expand-node-now">当前</span>
       </button>
     </div>
     <p v-else-if="!treeLoading" class="expand-hint">
-      这篇还没有分支。先让引擎提几个方向，挑一个再展开；生成的是同一文件夹里的新笔记，父笔记正文不会改动。
+      这篇还没有分支。在正文里选中想深挖的一段，或直接在下面提一个问题。
     </p>
 
-    <p v-if="nodes.length && !treeLoading" class="expand-hint">
+    <p v-if="(hasLineage || childCount > 0) && !treeLoading" class="expand-hint">
       每个分支是一篇独立笔记，父子关系记在笔记里，移动文件也不会丢。
     </p>
 
@@ -432,87 +423,59 @@ onBeforeUnmount(() => {
     </section>
 
     <section class="expand-actions">
-      <template v-if="!proposals.length">
-        <button
-          type="button"
-          class="expand-primary"
-          :disabled="proposalLoading || jobRunning"
-          @click="requestProposals"
-        >
-          <LoaderCircle v-if="proposalLoading" :size="12" class="expand-spin" />
-          <Sparkles v-else :size="12" />
-          {{ proposalLoading ? '正在读这篇笔记，提方向…' : '让引擎提几个拓展方向' }}
+      <div v-if="boundQuote" class="expand-bound">
+        <div class="expand-bound-head">
+          <span>绑定原文</span>
+          <button
+            type="button"
+            class="expand-bound-clear"
+            :disabled="startBusy || jobRunning"
+            aria-label="取消绑定这段原文"
+            title="取消绑定"
+            @click="clearBoundQuote"
+          >
+            <X :size="11" />
+          </button>
+        </div>
+        <blockquote class="expand-bound-quote">{{ boundQuote }}</blockquote>
+      </div>
+
+      <label class="expand-question-label" for="expandQuestion">
+        <span>{{ boundQuote ? '想更深入了解这段里的什么？（可留空）' : '想深入了解什么？' }}</span>
+        <textarea
+          id="expandQuestion"
+          ref="questionInput"
+          v-model="question"
+          rows="3"
+          maxlength="600"
+          :disabled="startBusy || jobRunning"
+          :placeholder="
+            boundQuote
+              ? '可留空，直接围绕上面这段展开；也可以追问，例如：这里说的长期复利具体指什么？'
+              : '直接提一个问题，例如：这里说的长期复利具体指什么？'
+          "
+          @keydown.ctrl.enter.prevent="startExpand"
+        />
+      </label>
+
+      <div class="expand-submit-row">
+        <button type="button" class="expand-primary" :disabled="!canStart" @click="startExpand">
+          <LoaderCircle v-if="startBusy" :size="12" class="expand-spin" />
+          <GitBranch v-else :size="12" />
+          {{ startBusy ? '正在开始…' : boundQuote ? '从这里长出分支' : '按这个问题长出分支' }}
         </button>
-        <p class="expand-hint expand-hint-tight">
-          只预览方向，不会改动笔记或产生新笔记；你选中一个后才生成。
-        </p>
-        <p v-if="proposalError" class="expand-error">
-          <span>{{ proposalError }}</span>
-          <button type="button" class="expand-error-x" aria-label="关闭" @click="proposalError = ''">
-            <X :size="11" />
-          </button>
-        </p>
-      </template>
+        <span class="expand-hint expand-hint-tight">同文件夹新建，父笔记正文不改动</span>
+      </div>
 
-      <template v-else>
-        <div class="expand-proposal-head">
-          <span>选一个方向展开<small v-if="childCount">（这篇已有 {{ childCount }} 个子分支）</small></span>
-          <button type="button" class="expand-icon-btn" :disabled="startBusy" @click="closeProposals">
-            收起
-          </button>
-        </div>
-        <div class="expand-proposals" role="radiogroup" aria-label="拓展方向">
-          <button
-            v-for="(item, index) in proposals"
-            :key="item.question"
-            type="button"
-            role="radio"
-            class="expand-proposal"
-            :class="{ 'is-selected': selectedIndex === index }"
-            :aria-checked="selectedIndex === index"
-            :disabled="startBusy"
-            @click="chooseBranch(index)"
-          >
-            <span class="expand-proposal-radio" aria-hidden="true" />
-            <span class="expand-proposal-body">
-              <b>{{ item.title }}</b>
-              <span class="expand-proposal-q">{{ item.question }}</span>
-              <span v-if="item.why" class="expand-proposal-why">{{ item.why }}</span>
-            </span>
-          </button>
-        </div>
-
-        <label class="expand-extra-label" for="expandExtra">
-          补充要求（可选）
-          <textarea
-            id="expandExtra"
-            v-model="extra"
-            rows="2"
-            maxlength="2000"
-            :disabled="startBusy"
-            placeholder="例如：想要能照着做的步骤，多看反例，或只谈某个行业"
-          />
-        </label>
-        <div class="expand-submit-row">
-          <button
-            type="button"
-            class="expand-primary"
-            :disabled="!selectedProposal || startBusy || jobRunning"
-            @click="startExpand"
-          >
-            <LoaderCircle v-if="startBusy" :size="12" class="expand-spin" />
-            <Sparkles v-else :size="12" />
-            {{ startBusy ? '正在开始…' : '生成子笔记' }}
-          </button>
-          <span class="expand-hint expand-hint-tight">同文件夹新建，父笔记正文不改动</span>
-        </div>
-        <p v-if="startError" class="expand-error">
-          <span>{{ startError }}</span>
-          <button type="button" class="expand-error-x" aria-label="关闭" @click="startError = ''">
-            <X :size="11" />
-          </button>
-        </p>
-      </template>
+      <p v-if="!boundQuote" class="expand-hint expand-hint-tight">
+        也可以在正文里选中一段原文，再点浮出的「拓展」——分支会绑定那段引用。
+      </p>
+      <p v-if="startError" class="expand-error">
+        <span>{{ startError }}</span>
+        <button type="button" class="expand-error-x" aria-label="关闭" @click="startError = ''">
+          <X :size="11" />
+        </button>
+      </p>
     </section>
   </section>
 </template>
@@ -531,8 +494,8 @@ onBeforeUnmount(() => {
 .expand-head,
 .expand-head-title,
 .expand-job-head,
-.expand-proposal-head,
-.expand-submit-row {
+.expand-submit-row,
+.expand-bound-head {
   display: flex;
   align-items: center;
 }
@@ -615,7 +578,8 @@ onBeforeUnmount(() => {
   color: var(--ink-3);
 }
 
-.expand-origin-question {
+.expand-origin-question,
+.expand-origin-quote {
   display: -webkit-box;
   margin: 4px 0 0;
   overflow: hidden;
@@ -624,6 +588,11 @@ onBeforeUnmount(() => {
   color: var(--ink-3);
   font-size: 11px;
   line-height: 1.5;
+}
+
+.expand-origin-quote {
+  -webkit-line-clamp: 2;
+  font-style: normal;
 }
 
 .expand-tree {
@@ -721,6 +690,94 @@ onBeforeUnmount(() => {
   border-top: 1px solid var(--line);
 }
 
+.expand-bound {
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--blue) 26%, var(--line));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--blue) 5%, transparent);
+}
+
+.expand-bound-head {
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  color: var(--ink-3);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+
+.expand-bound-clear {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.expand-bound-clear:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--ink);
+}
+
+.expand-bound-clear:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.expand-bound-quote {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  color: var(--ink-2);
+  font-family: var(--serif);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.expand-question-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--ink-3);
+  font-size: 10.5px;
+}
+
+.expand-question-label textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 68px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: 400 12px/1.55 var(--sans);
+  resize: vertical;
+}
+
+.expand-question-label textarea::placeholder {
+  color: var(--ink-3);
+  opacity: 0.8;
+}
+
+.expand-question-label textarea:focus {
+  outline: 2px solid color-mix(in srgb, var(--blue) 35%, transparent);
+  outline-offset: -1px;
+  border-color: transparent;
+}
+
+.expand-question-label textarea:disabled {
+  opacity: 0.6;
+}
+
 .expand-primary {
   display: inline-flex;
   align-items: center;
@@ -766,123 +823,6 @@ onBeforeUnmount(() => {
 .expand-link:disabled {
   opacity: 0.5;
   cursor: default;
-}
-
-.expand-proposal-head {
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--ink-2);
-  font-size: 11.5px;
-}
-
-.expand-proposal-head small {
-  margin-left: 4px;
-  color: var(--ink-3);
-  font-size: 10.5px;
-}
-
-.expand-proposals {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.expand-proposal {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 9px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: transparent;
-  color: var(--ink-2);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.expand-proposal:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--blue) 32%, var(--line));
-  background: color-mix(in srgb, var(--ink) 3%, transparent);
-}
-
-.expand-proposal.is-selected {
-  border-color: color-mix(in srgb, var(--blue) 55%, var(--line));
-  background: color-mix(in srgb, var(--blue) 8%, transparent);
-}
-
-.expand-proposal:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.expand-proposal-radio {
-  flex: none;
-  width: 11px;
-  height: 11px;
-  margin-top: 3px;
-  border: 1.5px solid var(--line-2, var(--ink-3));
-  border-radius: 50%;
-}
-
-.expand-proposal.is-selected .expand-proposal-radio {
-  border-color: var(--blue);
-  box-shadow: inset 0 0 0 2px var(--paper, transparent);
-  background: var(--blue);
-}
-
-.expand-proposal-body {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-width: 0;
-  gap: 2px;
-}
-
-.expand-proposal-body b {
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.45;
-}
-
-.expand-proposal-q {
-  font-size: 11px;
-  line-height: 1.5;
-}
-
-.expand-proposal-why {
-  color: var(--ink-3);
-  font-size: 10.5px;
-  line-height: 1.5;
-}
-
-.expand-extra-label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  color: var(--ink-3);
-  font-size: 10.5px;
-}
-
-.expand-extra-label textarea {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 50px;
-  padding: 6px 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ink);
-  font: 400 11.5px/1.5 var(--sans);
-  resize: vertical;
-}
-
-.expand-extra-label textarea:focus {
-  outline: 2px solid color-mix(in srgb, var(--blue) 35%, transparent);
-  outline-offset: -1px;
-  border-color: transparent;
 }
 
 .expand-submit-row {
