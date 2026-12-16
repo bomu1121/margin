@@ -239,6 +239,13 @@ export interface ProductionOptions {
   extraTerms?: string[]
   sourceNotes?: string
   screenReader?: 'off' | 'vision' | string
+  expandParentId?: string
+  expandParentTitle?: string
+  expandRootId?: string
+  expandRootTitle?: string
+  expandQuestion?: string
+  expandWhy?: string
+  expandDepth?: number
 }
 
 export interface ProductionUsage {
@@ -887,6 +894,41 @@ export interface ProductionStartRequest {
   title: string
   source: ProductionSource
   options: ProductionOptions
+}
+
+export interface ExpandBranchProposal {
+  title: string
+  question: string
+  why: string
+}
+
+export interface ExpandStartInput {
+  parentId: string
+  parentPath?: string
+  title: string
+  question: string
+  why?: string
+  extra?: string
+}
+
+export interface ExpandNode {
+  id: string
+  relPath: string
+  title: string
+  parentId: string
+  question: string
+  why: string
+  depth: number
+  createdAt: number
+  jobId: string
+  isCurrent: boolean
+}
+
+export interface ExpandTree {
+  rootId: string
+  rootTitle: string
+  currentId: string
+  nodes: ExpandNode[]
 }
 
 export interface ProductionSettings {

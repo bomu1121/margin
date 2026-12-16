@@ -329,6 +329,37 @@ fn render_note(file: &ArtifactFile, raw_body: &str) -> String {
             lines.push(format!("  - {}", yaml(value)));
         }
     }
+    if let Some(expand) = &file.expand {
+        if !expand.parent_id.trim().is_empty() {
+            lines.push(format!("父笔记ID: {}", yaml(expand.parent_id.trim())));
+        }
+        if !expand.parent_title.trim().is_empty() {
+            lines.push(format!("父笔记: {}", yaml(expand.parent_title.trim())));
+        }
+        if !expand.root_id.trim().is_empty() {
+            lines.push(format!("根笔记ID: {}", yaml(expand.root_id.trim())));
+        }
+        if !expand.root_title.trim().is_empty() {
+            lines.push(format!("根笔记标题: {}", yaml(expand.root_title.trim())));
+        }
+        if !expand.question.trim().is_empty() {
+            lines.push(format!("分支问题: {}", yaml(expand.question.trim())));
+        }
+        if !expand.why.trim().is_empty() {
+            lines.push(format!("分支理由: {}", yaml(expand.why.trim())));
+        }
+        if expand.depth > 0 {
+            lines.push(format!("分支层级: {}", expand.depth));
+        }
+        if let Some(run_id) = file
+            .run
+            .as_ref()
+            .map(|run| run.run_id.trim())
+            .filter(|value| !value.is_empty())
+        {
+            lines.push(format!("来源任务: {}", yaml(run_id)));
+        }
+    }
     lines.push("---".into());
     let body = strip_front_matter(raw_body).trim();
     let body = if body.starts_with("# ") {
@@ -535,6 +566,46 @@ mod tests {
         );
         assert_eq!(safe_file_stem("a/b:c"), "a_b_c");
         assert_eq!(safe_file_stem("  ..  "), "笔记");
+    }
+
+    #[test]
+    fn renders_expand_lineage_into_front_matter() {
+        let file = ArtifactFile {
+            schema: "yebian.artifact.v2".into(),
+            note_id: "child-1".into(),
+            title: "如何验证复利".into(),
+            note_type: "拓展笔记".into(),
+            source: Some(ArtifactSource {
+                kind: "text".into(),
+                label: "知识拓展".into(),
+                ..Default::default()
+            }),
+            run: Some(crate::artifact::ArtifactRun {
+                run_id: "run_expand".into(),
+                ..Default::default()
+            }),
+            expand: Some(crate::artifact::ArtifactExpand {
+                parent_id: "parent-1".into(),
+                parent_title: "创新复利".into(),
+                root_id: "root-1".into(),
+                root_title: "根笔记".into(),
+                question: "怎样判断创新投入形成了复利？".into(),
+                why: "把判断变成可观察指标".into(),
+                depth: 2,
+            }),
+            ..Default::default()
+        };
+        let note = render_note(&file, "# 如何验证复利\n\n正文");
+        assert!(note.contains("类型: \"拓展笔记\""));
+        assert!(note.contains("来源: \"知识拓展\""));
+        assert!(note.contains("父笔记ID: \"parent-1\""));
+        assert!(note.contains("父笔记: \"创新复利\""));
+        assert!(note.contains("根笔记ID: \"root-1\""));
+        assert!(note.contains("根笔记标题: \"根笔记\""));
+        assert!(note.contains("分支问题: \"怎样判断创新投入形成了复利？\""));
+        assert!(note.contains("分支理由: \"把判断变成可观察指标\""));
+        assert!(note.contains("分支层级: 2"));
+        assert!(note.contains("来源任务: \"run_expand\""));
     }
 
     #[test]

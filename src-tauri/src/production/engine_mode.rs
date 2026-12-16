@@ -86,6 +86,8 @@ const AI_NOTE_BRIEF: &str = "把素材写成一份可直接阅读、可检索、
 
 const WHITEBOARD_BRIEF: &str = "用户在白板上选中了一组卡片，素材已经写入 material.md。先读 material.md；卡片里的链接用 fetch_url 抓正文，有 search_web 就核实和补充。写一篇中文研究笔记到 note.md：结论先行，事实、推断、待查分开；关键事实带来源 URL；不要编造数字、人名、引语或链接。";
 
+const EXPAND_BRIEF: &str = "用户正在从一个父笔记向外拓展知识树。material.md 里有父笔记标题、正文，以及本次要展开的分支问题和理由。你的交付是一篇独立可读的中文笔记 note.md，只回答这个分支问题，不把父笔记改写成摘要，也不复述父笔记已经讲清的内容。\n\n要求：\n- 第一行 `# ` 标题写这个分支的判断或发现，能独立成立，不要写成“关于父笔记的拓展”。\n- 开头用 2–4 句交代这个分支的结论；正文把“父笔记已有的事实”“本次新推出的判断”“仍需核实的部分”分开，推断要明确标成推断。\n- 关键事实若有 search_web / fetch_url 可核实的来源，在句末附来源 URL；不要编造数字、人名、引语或链接。没有来源就如实写“待核实”，不要用猜测填空。\n- 结尾加一节 `## 可以怎么用`，给出 1–3 条能在现实里尝试、验证或继续查的做法。\n- 不写史源清单注释块，不要生成配图。";
+
 pub fn modes() -> &'static [EngineMode] {
     static MODES: OnceLock<Vec<EngineMode>> = OnceLock::new();
     MODES
@@ -160,6 +162,30 @@ pub fn modes() -> &'static [EngineMode] {
                     ],
                     defaults: EngineModeDefaults::default(),
                 },
+                EngineMode {
+                    id: "expand-note",
+                    label: "知识拓展（Rust 引擎）",
+                    brief: EXPAND_BRIEF.into(),
+                    capabilities: EngineCapabilities {
+                        claims: false,
+                        material_coverage: false,
+                        terms: false,
+                        search: true,
+                        mcp: true,
+                        writing_recipe: false,
+                    },
+                    material_plan: vec![
+                        "读父笔记",
+                        "可选检索",
+                        "写子笔记",
+                        "入库并记录血缘",
+                    ],
+                    defaults: EngineModeDefaults {
+                        note_mode: Some("analysis"),
+                        prompt: Some("知识拓展"),
+                        screen_reader: Some("off"),
+                    },
+                },
             ]
         })
         .as_slice()
@@ -225,6 +251,20 @@ mod tests {
         assert!(task.contains("material.md"));
         assert!(task.contains("来源 URL"));
         assert!(task.contains("研究一下这个主题"));
+    }
+
+    #[test]
+    fn expand_mode_asks_for_one_branch_with_provenance() {
+        let mode = resolve("expand-note").expect("expand-note");
+        assert!(mode.capabilities.search);
+        assert!(mode.capabilities.mcp);
+        assert!(!mode.capabilities.claims);
+        assert!(!mode.capabilities.material_coverage);
+        let task = mode.task("分支问题：怎样验证复利？");
+        assert!(task.contains("父笔记"));
+        assert!(task.contains("怎样验证复利"));
+        assert!(task.contains("可以怎么用"));
+        assert!(!task.contains("yebian-claims"));
     }
 
     #[test]

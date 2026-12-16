@@ -79,6 +79,9 @@ import type {
   HistoryIngestReport,
   TraceNoteInput,
   BiliUpProfile,
+  ExpandBranchProposal,
+  ExpandStartInput,
+  ExpandTree,
   ProductionSubscription,
   SaveAutoSettings,
   SeenVideo,
@@ -329,6 +332,28 @@ export function productionConflictCheck(request: ProductionStartRequest): Promis
 
 export function productionStart(request: ProductionStartRequest): Promise<ProductionJob> {
   return invoke<ProductionJob>('production_start', { request })
+}
+
+export function productionExpandProposals(
+  noteId: string,
+  notePath = '',
+  focus = '',
+  count = 4,
+): Promise<ExpandBranchProposal[]> {
+  return invoke<ExpandBranchProposal[]>('production_expand_proposals', {
+    noteId,
+    notePath,
+    focus,
+    count,
+  })
+}
+
+export function productionExpandStart(input: ExpandStartInput): Promise<ProductionJob> {
+  return invoke<ProductionJob>('production_expand_start', { input })
+}
+
+export function productionExpandTree(noteId: string, notePath = ''): Promise<ExpandTree> {
+  return invoke<ExpandTree>('production_expand_tree', { noteId, notePath })
 }
 
 export function productionCancel(id: string): Promise<void> {

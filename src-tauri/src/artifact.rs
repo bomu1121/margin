@@ -95,6 +95,25 @@ pub struct ArtifactAsset {
     pub bytes: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactExpand {
+    #[serde(default)]
+    pub parent_id: String,
+    #[serde(default)]
+    pub parent_title: String,
+    #[serde(default)]
+    pub root_id: String,
+    #[serde(default)]
+    pub root_title: String,
+    #[serde(default)]
+    pub question: String,
+    #[serde(default)]
+    pub why: String,
+    #[serde(default)]
+    pub depth: u32,
+}
+
 /// The sidecar format. Every field is optional so a partially written or older
 /// sidecar degrades to front-matter fields instead of hiding the note.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -149,6 +168,10 @@ pub(crate) struct ArtifactFile {
     pub error: Option<String>,
     #[serde(default)]
     pub conflict_action: String,
+    /// Present only for knowledge-expansion children; lets the outbox write
+    /// lineage into the note's front matter.
+    #[serde(default)]
+    pub expand: Option<ArtifactExpand>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

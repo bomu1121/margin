@@ -831,6 +831,11 @@ impl ProductionStore {
         if job.note_id.trim().is_empty() {
             return Ok(false);
         }
+        // Knowledge-expansion jobs always create a new child note; adopting a
+        // note with the same material would overwrite an earlier branch.
+        if job.template_id == "expand-note" {
+            return Ok(false);
+        }
         if note_file_for_id(root, &job.note_id).is_some() {
             return Ok(false);
         }
@@ -1039,7 +1044,15 @@ impl ProductionStore {
             // as the signal that this job owns an explicit file target.
             request.options.trace_note_id = target.clone();
         }
-        let note_id = if let Some(target) = target_id {
+        let expand_note = request.template_id == "expand-note";
+        let note_id = if expand_note {
+            // Every chosen branch is its own node, even if the same branch is
+            // generated again later.
+            stable_note_id(&format!(
+                "{source_key}|expand|{}",
+                uuid::Uuid::new_v4().simple()
+            ))
+        } else if let Some(target) = target_id {
             target
         } else if keep_both {
             stable_note_id(&format!("{source_key}|keep_both|{timestamp}"))

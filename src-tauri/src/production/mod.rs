@@ -10,6 +10,7 @@ pub(crate) mod cite_agent;
 mod classify;
 pub(crate) mod clients;
 mod engine_mode;
+pub mod expand;
 mod facts;
 mod history;
 mod history_ingest;
@@ -193,6 +194,23 @@ pub struct JobOptions {
     /// Screen evidence is opt-in. P0 supports `off` only.
     #[serde(default)]
     pub screen_reader: String,
+    /// Knowledge expansion lineage. Empty for ordinary production jobs; a
+    /// child note carries the parent/root ids and the branch question so the
+    /// tree can be rebuilt from front matter after a move or reindex.
+    #[serde(default)]
+    pub expand_parent_id: String,
+    #[serde(default)]
+    pub expand_parent_title: String,
+    #[serde(default)]
+    pub expand_root_id: String,
+    #[serde(default)]
+    pub expand_root_title: String,
+    #[serde(default)]
+    pub expand_question: String,
+    #[serde(default)]
+    pub expand_why: String,
+    #[serde(default)]
+    pub expand_depth: u32,
 }
 
 fn default_true() -> bool {
@@ -242,6 +260,13 @@ impl Default for JobOptions {
             extra_terms: Vec::new(),
             source_notes: String::new(),
             screen_reader: "off".into(),
+            expand_parent_id: String::new(),
+            expand_parent_title: String::new(),
+            expand_root_id: String::new(),
+            expand_root_title: String::new(),
+            expand_question: String::new(),
+            expand_why: String::new(),
+            expand_depth: 0,
         }
     }
 }

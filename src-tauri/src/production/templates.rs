@@ -282,6 +282,20 @@ pub fn builtin_templates() -> Vec<TemplateInfo> {
             &["text"],
             vec![step("trace", "联网溯源"), step("publish", "事实入库")],
         ),
+        make_template(
+            "expand-note",
+            "知识拓展",
+            "隐藏",
+            "内部",
+            "从一篇父笔记沿着选定的分支问题继续展开，生成一篇带血缘记录的子笔记。",
+            &["父笔记", "AI 拓展", "入库"],
+            &["text"],
+            vec![
+                step("source", "读取父笔记"),
+                step("agent_note", "AI 拓展"),
+                step("publish", "保存子笔记"),
+            ],
+        ),
     ]
 }
 

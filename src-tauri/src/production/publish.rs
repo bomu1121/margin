@@ -5,7 +5,8 @@ use std::path::Path;
 use chrono::Utc;
 
 use crate::artifact::{
-    ArtifactFile, ArtifactRun, ArtifactSource, ArtifactUsage, OUTBOX_DIR, REGISTRY_DIR,
+    ArtifactExpand, ArtifactFile, ArtifactRun, ArtifactSource, ArtifactUsage, OUTBOX_DIR,
+    REGISTRY_DIR,
 };
 use crate::production::store::ProductionStore;
 use crate::production::{Job, SourceSpec};
@@ -52,7 +53,7 @@ pub fn publish(store: &ProductionStore, input: PublishInput<'_>) -> Result<Strin
         .or_else(|| extract_h1(&body))
         .unwrap_or_else(|| input.job.title.clone());
     let note_type = note_type(input.job);
-    let source = source_meta(&input.job.source);
+    let source = source_meta(&input.job.template_id, &input.job.source);
     let revision = next_revision(input.root, &input.job.note_id);
     let package = input
         .root
@@ -109,6 +110,19 @@ pub fn publish(store: &ProductionStore, input: PublishInput<'_>) -> Result<Strin
         assets: Vec::new(),
         error: None,
         conflict_action: input.job.options.conflict_action.clone(),
+        expand: if input.job.template_id == "expand-note" {
+            Some(ArtifactExpand {
+                parent_id: input.job.options.expand_parent_id.clone(),
+                parent_title: input.job.options.expand_parent_title.clone(),
+                root_id: input.job.options.expand_root_id.clone(),
+                root_title: input.job.options.expand_root_title.clone(),
+                question: input.job.options.expand_question.clone(),
+                why: input.job.options.expand_why.clone(),
+                depth: input.job.options.expand_depth,
+            })
+        } else {
+            None
+        },
     };
     fs::write(
         temp.join("artifact.json"),
@@ -312,12 +326,20 @@ fn note_type(job: &Job) -> String {
         "text-note" => "学习笔记".into(),
         "tech-note" => "技术笔记".into(),
         "gameguide" => "攻略笔记".into(),
+        "expand-note" => "拓展笔记".into(),
         _ if job.source_kind == "text" => "学习笔记".into(),
         _ => "视频笔记".into(),
     }
 }
 
-fn source_meta(source: &SourceSpec) -> ArtifactSource {
+fn source_meta(template_id: &str, source: &SourceSpec) -> ArtifactSource {
+    if template_id == "expand-note" {
+        return ArtifactSource {
+            kind: "text".into(),
+            label: "知识拓展".into(),
+            ..Default::default()
+        };
+    }
     match source.kind.as_str() {
         "bili" => {
             let video = source.videos.first();
