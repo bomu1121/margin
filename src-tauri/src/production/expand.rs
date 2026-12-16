@@ -199,14 +199,10 @@ pub fn build_request(root: &Path, input: &ExpandStartInput) -> Result<StartJobRe
     if parent.body.trim().is_empty() {
         return Err("父笔记正文为空，无法拓展".into());
     }
-    if !quote.is_empty() {
-        // The excerpt must come from the note the branch claims as its parent;
-        // whitespace differences from selection normalization are allowed.
-        let compact = |value: &str| value.split_whitespace().collect::<Vec<_>>().join("");
-        if !compact(&parent.body).contains(&compact(quote)) {
-            return Err("选中的原文在当前笔记里找不到，可能笔记已经变化，请重新选择".into());
-        }
-    }
+    // The reader's excerpt is taken directly from the rendered note in the UI.
+    // Do not re-find it in raw Markdown: rendering strips bold/italic markers,
+    // link syntax and adds list markers, so substring checks reject valid
+    // selections. Length/shape checks above are the only validation needed.
     crate::vault::ensure_id(&parent.abs_path, &parent.id)
         .map_err(|error| format!("无法固定父笔记 id：{error}"))?;
 
@@ -585,12 +581,12 @@ mod tests {
     }
 
     #[test]
-    fn reject_empty_branch_and_quote_missing_from_parent() {
+    fn reject_empty_branch_and_accept_rendered_quote_with_markdown_markers() {
         let root = std::env::temp_dir().join(format!("yebian-expand-reject-{}", uuid::Uuid::new_v4().simple()));
         fs::create_dir_all(root.join("主题")).unwrap();
         fs::write(
             root.join("主题/父笔记.md"),
-            "---\nid: parent-1\n标题: \"父笔记\"\n---\n\n# 父笔记\n\n正文内容\n",
+            "---\nid: parent-1\n标题: \"父笔记\"\n---\n\n# 父笔记\n\n1. **同事 Skill（软件名，转写如此）**，素材称它有两万七千多颗星。\n",
         )
         .unwrap();
         let empty = ExpandStartInput {
@@ -599,13 +595,27 @@ mod tests {
             ..Default::default()
         };
         assert!(build_request(&root, &empty).is_err());
-        let foreign = ExpandStartInput {
+        // The editor renders bold markers away and adds a list marker; the
+        // quote copied from the rendered note is therefore not a raw substring.
+        let rendered = ExpandStartInput {
             parent_id: "parent-1".into(),
             parent_path: "主题/父笔记.md".into(),
-            quote: "这句并不在笔记里".into(),
+            quote: "同事 Skill（软件名，转写如此），素材称它有两万七千多颗星。".into(),
+            block_id: "b-test".into(),
             ..Default::default()
         };
-        assert!(build_request(&root, &foreign).is_err());
+        let request = build_request(&root, &rendered).expect("rendered quote must be accepted");
+        assert_eq!(
+            request.options.expand_quote,
+            "同事 Skill（软件名，转写如此），素材称它有两万七千多颗星。"
+        );
+        let too_long = ExpandStartInput {
+            parent_id: "parent-1".into(),
+            parent_path: "主题/父笔记.md".into(),
+            quote: "字".repeat(2_001),
+            ..Default::default()
+        };
+        assert!(build_request(&root, &too_long).is_err());
         let _ = fs::remove_dir_all(&root);
     }
 
