@@ -5,11 +5,12 @@
 //! decisions (which claims matter, which queries, which sources, when it has
 //! enough evidence) through native tool calls.
 //!
-//! It is deliberately isolated from `note_engine.rs`: own system prompt, own
-//! tools, own output contract (facts, never note.md). The only shared pieces
-//! are the fact store, search/fetch clients and the job/usage plumbing.
+//! It keeps its own system prompt, tools and output contract (facts, never
+//! note.md), but runs on the shared bounded agent runtime: tool allowlist,
+//! budget/time limits, context compaction, retries and truthful turn logs.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -17,7 +18,8 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::checkpoint::{self, CostModel};
-use super::clients::{self, AiConfig, ChatMessage, SearchConfig, ToolSpec};
+use super::agent_runtime::{self, AgentBudget, AgentHooks, FinishAction, ToolFuture, ToolOutcome};
+use super::clients::{self, AiConfig, SearchConfig, ToolSpec};
 use super::facts::{FactEvidenceInput, FactStore};
 use super::web_fetch;
 use super::{TraceItem, Usage};
@@ -209,10 +211,6 @@ pub async fn run(
 ) -> Result<TraceAgentReport, String> {
     let started = Instant::now();
     let note: String = body.chars().take(MAX_NOTE_CHARS).collect();
-    let mut state = AgentState {
-        ignore_facts,
-        ..AgentState::default()
-    };
     let inventory: Vec<String> = fixed_claims
         .map(|items| {
             items
@@ -222,11 +220,16 @@ pub async fn run(
                 .collect()
         })
         .unwrap_or_default();
-    if !inventory.is_empty() {
-        state.expected_claims = Some(inventory.iter().map(|item| normalize_claim(item)).collect());
-    }
-    let mut turns: Vec<TraceAgentTurn> = Vec::new();
-    let mut total = Usage::default();
+    let initial_state = AgentState {
+        ignore_facts,
+        expected_claims: if inventory.is_empty() {
+            None
+        } else {
+            Some(inventory.iter().map(|item| normalize_claim(item)).collect())
+        },
+        ..AgentState::default()
+    };
+    let state = Arc::new(tokio::sync::Mutex::new(initial_state));
     let system = if inventory.is_empty() {
         system_prompt(options)
     } else {
@@ -242,102 +245,89 @@ pub async fn run(
                 .join("\n")
         )
     };
-    let mut messages = vec![
-        ChatMessage::system(system),
-        ChatMessage::user(format!(
-            "笔记标题：{}\n\n正文：\n{}\n\n请开始；先找出可核查的原子主张，再逐条查。",
-            title.trim(),
-            note
-        )),
-    ];
+    let user = format!(
+        "笔记标题：{}\n\n正文：\n{}\n\n请开始；先找出可核查的原子主张，再逐条查。",
+        title.trim(),
+        note
+    );
     let tools = tool_specs();
+    let budget = AgentBudget {
+        max_rounds: options.max_rounds,
+        max_prompt_tokens: 600_000,
+        max_wall_ms: 10 * 60 * 1000,
+        max_tool_calls: 40,
+        max_tool_calls_per_name: 20,
+        max_context_chars: 160_000,
+        max_tool_output_chars: MAX_OBSERVATION_CHARS,
+    };
+    let facts_owned = facts.clone();
+    let search_owned = search.clone();
+    let ai_owned = ai.clone();
+    let options_owned = options.clone();
+    let note_id_owned = note_id.to_string();
+    let run_id_owned = run_id.to_string();
+    let token_owned = token.clone();
+    let state_tool = state.clone();
+    let on_tool = move |call: clients::ToolCall| -> ToolFuture {
+        let facts = facts_owned.clone();
+        let search = search_owned.clone();
+        let ai = ai_owned.clone();
+        let options = options_owned.clone();
+        let note_id = note_id_owned.clone();
+        let run_id = run_id_owned.clone();
+        let token = token_owned.clone();
+        let state = state_tool.clone();
+        Box::pin(async move {
+            let mut guard = state.lock().await;
+            let (observation, args) =
+                execute_tool(&facts, &note_id, &run_id, &ai, &search, &options, &mut guard, &call, &token)
+                    .await;
+            let finish = guard.finished;
+            if finish {
+                ToolOutcome::finishing(observation, args)
+            } else {
+                ToolOutcome::new(observation, args)
+            }
+        })
+    };
+    let state_finish = state.clone();
+    let on_finish = move |response: &clients::ToolChatResult| -> FinishAction {
+        if let Ok(mut guard) = state_finish.try_lock() {
+            if guard.summary.trim().is_empty() && !response.content.trim().is_empty() {
+                guard.summary = response.content.trim().chars().take(400).collect();
+            }
+        }
+        FinishAction::Accept { output: None }
+    };
+    let hooks = AgentHooks::noop();
+    let outcome = agent_runtime::run_loop(
+        ai, &system, &user, &tools, None, None, None, &budget, &hooks, &on_tool, &on_finish, token,
+    )
+    .await;
     let mut status = "success".to_string();
-    let mut stop_reason = "finish".to_string();
-    let mut rounds = 0usize;
-
-    for round in 0..options.max_rounds {
-        if token.is_cancelled() {
-            status = "cancelled".into();
-            stop_reason = "cancelled".into();
-            break;
-        }
-        rounds = round + 1;
-        let model_start = Instant::now();
-        let response = clients::chat_tools(ai, &messages, &tools, None, None, token)
-            .await
-            .map_err(|error| format!("第 {} 回合模型失败：{error}", rounds))?;
-        let model_ms = model_start.elapsed().as_millis() as u64;
-        checkpoint::add_usage(&mut total, &usage_from_tool(&response));
-        turns.push(TraceAgentTurn {
-            index: turns.len(),
-            phase: "model".into(),
-            tool: None,
-            args: None,
-            observation: String::new(),
-            content: if response.content.trim().is_empty() {
-                None
+    let (raw_turns, total, wall_ms, mut stop_reason) = match outcome {
+        Ok(outcome) => {
+            let reason = if outcome.stop_reason == "accepted" {
+                "model_stopped".into()
             } else {
-                Some(response.content.clone())
-            },
-            reasoning: response.reasoning_content.clone(),
-            model_ms,
-            tool_ms: 0,
-        });
-
-        if response.tool_calls.is_empty() {
-            if !response.content.trim().is_empty() {
-                state.summary = response.content.trim().chars().take(400).collect();
-            }
-            stop_reason = "model_stopped".into();
-            break;
+                "finish".into()
+            };
+            (outcome.turns, outcome.usage, outcome.wall_ms, reason)
         }
-
-        let calls = response.tool_calls.clone();
-        messages.push(ChatMessage::assistant(
-            if response.content.trim().is_empty() {
-                None
-            } else {
-                Some(response.content.clone())
-            },
-            calls.clone(),
-        ));
-        for call in calls {
-            if token.is_cancelled() {
+        Err(failure) => match failure.stop_reason.as_str() {
+            "cancelled" => {
                 status = "cancelled".into();
-                stop_reason = "cancelled".into();
-                break;
+                (failure.turns, failure.usage, failure.wall_ms, "cancelled".into())
             }
-            let tool_start = Instant::now();
-            let (observation, args) = execute_tool(
-                facts, note_id, run_id, ai, search, options, &mut state, &call, token,
-            )
-            .await;
-            let tool_ms = tool_start.elapsed().as_millis() as u64;
-            messages.push(ChatMessage::tool(call.id.clone(), observation.clone()));
-            turns.push(TraceAgentTurn {
-                index: turns.len(),
-                phase: "tool".into(),
-                tool: Some(call.function.name.clone()),
-                args,
-                observation: observation.chars().take(MAX_OBSERVATION_CHARS).collect(),
-                content: None,
-                reasoning: None,
-                model_ms: 0,
-                tool_ms,
-            });
-            if state.finished {
-                break;
+            "max_rounds" => {
+                status = "max_rounds".into();
+                (failure.turns, failure.usage, failure.wall_ms, "max_rounds".into())
             }
-        }
-        if state.finished {
-            stop_reason = "finish".into();
-            break;
-        }
-        if round + 1 == options.max_rounds {
-            status = "max_rounds".into();
-            stop_reason = "max_rounds".into();
-        }
-    }
+            _ => return Err(failure.error),
+        },
+    };
+
+    let state = state.lock().await;
 
     if state.finished && state.reported.is_empty() {
         stop_reason = "no_claims".into();
@@ -351,28 +341,53 @@ pub async fn run(
             .cloned()
             .collect::<Vec<_>>()
     };
-    if state.summary.trim().is_empty() {
-        state.summary = if state.reported.is_empty() {
+    let summary = if state.summary.trim().is_empty() {
+        if state.reported.is_empty() {
             "没有报告可核查主张".into()
         } else {
             format!("报告 {} 条主张", state.reported.len())
-        };
-    }
+        }
+    } else {
+        state.summary.clone()
+    };
+    let claims = state.reported.clone();
+    let search_count = state.searches;
+    let fetch_count = state.fetches;
+    drop(state);
+    let turns: Vec<TraceAgentTurn> = raw_turns
+        .into_iter()
+        .map(|turn| TraceAgentTurn {
+            index: turn.index,
+            phase: if turn.phase == "observe" {
+                "tool".into()
+            } else {
+                turn.phase
+            },
+            tool: turn.tool,
+            args: turn.args,
+            observation: turn.observation.chars().take(MAX_OBSERVATION_CHARS).collect(),
+            content: turn.content,
+            reasoning: turn.reasoning,
+            model_ms: turn.model_ms,
+            tool_ms: turn.tool_ms,
+        })
+        .collect();
+    let mut total = total;
     cost.apply(&mut total);
     checkpoint::add_usage(usage, &total);
 
     Ok(TraceAgentReport {
         status,
         stop_reason,
-        summary: state.summary,
-        claims: state.reported,
+        summary,
+        claims,
         inventory,
         missing,
         turns,
         usage: total,
-        search_count: state.searches,
-        fetch_count: state.fetches,
-        duration_ms: started.elapsed().as_millis() as u64,
+        search_count,
+        fetch_count,
+        duration_ms: wall_ms.max(started.elapsed().as_millis() as u64),
     })
 }
 
@@ -732,20 +747,6 @@ fn text_arg(args: &Value, key: &str) -> String {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_string()
-}
-
-fn usage_from_tool(result: &clients::ToolChatResult) -> Usage {
-    Usage {
-        prompt_tokens: result.prompt_tokens,
-        uncached_input_tokens: result.uncached_input_tokens,
-        completion_tokens: result.completion_tokens,
-        cached_tokens: result.cached_tokens,
-        cache_write_tokens: result.cache_write_tokens,
-        reasoning_tokens: result.reasoning_tokens,
-        provider_cost: result.provider_cost.unwrap_or(0.0),
-        provider_currency: result.provider_currency.clone().unwrap_or_default(),
-        ..Usage::default()
-    }
 }
 
 #[cfg(test)]

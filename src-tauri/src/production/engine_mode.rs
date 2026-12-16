@@ -1,23 +1,16 @@
 //! Registry of note-engine modes.
 //!
-//! The ZCode agent base (`note_engine::system_prompt`) is identical for every
-//! mode. A mode only contributes:
-//! - a task brief placed in the user message (never the system prompt);
-//! - capability switches that gate optional protocol blocks and tools;
-//! - preprocessing defaults and a material plan for the UI/docs.
-//!
-//! Preprocessing may use deterministic tools (ASR, OCR, glossary matching),
-//! but it must never run another LLM pass before the agent. The agent is the
-//! only writer and reads the raw transcript plus evidence from material.md.
-//!
-//! Keeping these in one registry stops template-id string checks from growing
-//! in the pipeline and keeps technical/research specializations honest.
+//! A mode contributes a task brief (user message), an explicit output contract,
+//! capability switches, a runtime budget (rounds, tokens, wall clock, tool
+//! limits, context size) and a material plan. The engine identity lives in
+//! `note_engine::system_prompt`, which is a Chinese note editor rather than a
+//! copied coding-agent prompt.
 
 use std::sync::OnceLock;
 
 use serde::Serialize;
 
-use super::note_engine::{CLAIMS_PROMPT, MATERIAL_COVERAGE_PROMPT};
+use super::note_engine::{CLAIMS_PROMPT, MATERIAL_COVERAGE_PROMPT, NoteContract};
 use super::prompts;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -48,11 +41,21 @@ pub struct EngineModeDefaults {
 pub struct EngineBudget {
     pub max_rounds: usize,
     pub max_prompt_tokens: u64,
+    pub max_wall_ms: u64,
+    pub max_tool_calls: usize,
+    pub max_tool_calls_per_name: usize,
+    pub max_context_chars: usize,
+    pub max_tool_output_chars: usize,
 }
 
 const DEFAULT_BUDGET: EngineBudget = EngineBudget {
-    max_rounds: 100,
-    max_prompt_tokens: 2_000_000,
+    max_rounds: 40,
+    max_prompt_tokens: 1_200_000,
+    max_wall_ms: 10 * 60 * 1000,
+    max_tool_calls: 80,
+    max_tool_calls_per_name: 20,
+    max_context_chars: 180_000,
+    max_tool_output_chars: 12_000,
 };
 
 #[derive(Debug, Clone)]
@@ -68,6 +71,8 @@ pub struct EngineMode {
     /// Per-mode safety caps. A bounded task like expansion must not inherit
     /// the general research loop's full budget and burn the whole allowance.
     pub budget: EngineBudget,
+    /// Output contract enforced by validation and repair.
+    pub contract: NoteContract,
 }
 
 impl EngineMode {
@@ -130,6 +135,7 @@ pub fn modes() -> &'static [EngineMode] {
                     ],
                     defaults: EngineModeDefaults::default(),
                     budget: DEFAULT_BUDGET,
+                    contract: NoteContract::FullNote,
                 },
                 EngineMode {
                     id: "tech-note",
@@ -157,6 +163,7 @@ pub fn modes() -> &'static [EngineMode] {
                         screen_reader: Some("vision"),
                     },
                     budget: DEFAULT_BUDGET,
+                    contract: NoteContract::FullNote,
                 },
                 EngineMode {
                     id: "whiteboard-research",
@@ -178,6 +185,7 @@ pub fn modes() -> &'static [EngineMode] {
                     ],
                     defaults: EngineModeDefaults::default(),
                     budget: DEFAULT_BUDGET,
+                    contract: NoteContract::WhiteboardResearch,
                 },
                 EngineMode {
                     id: "expand-note",
@@ -188,7 +196,7 @@ pub fn modes() -> &'static [EngineMode] {
                         material_coverage: false,
                         terms: false,
                         search: true,
-                        mcp: true,
+                        mcp: false,
                         writing_recipe: false,
                     },
                     material_plan: vec![
@@ -203,9 +211,15 @@ pub fn modes() -> &'static [EngineMode] {
                         screen_reader: Some("off"),
                     },
                     budget: EngineBudget {
-                        max_rounds: 18,
-                        max_prompt_tokens: 1_000_000,
+                        max_rounds: 12,
+                        max_prompt_tokens: 500_000,
+                        max_wall_ms: 3 * 60 * 1000,
+                        max_tool_calls: 16,
+                        max_tool_calls_per_name: 3,
+                        max_context_chars: 120_000,
+                        max_tool_output_chars: 6_000,
                     },
+                    contract: NoteContract::ExpandDeep,
                 },
             ]
         })
@@ -278,7 +292,7 @@ mod tests {
     fn expand_mode_asks_for_one_branch_with_provenance() {
         let mode = resolve("expand-note").expect("expand-note");
         assert!(mode.capabilities.search);
-        assert!(mode.capabilities.mcp);
+        assert!(!mode.capabilities.mcp);
         assert!(!mode.capabilities.claims);
         assert!(!mode.capabilities.material_coverage);
         let task = mode.task("用户的问题：怎样验证复利？");
@@ -294,6 +308,7 @@ mod tests {
         assert!(task.contains("不超过 24 字"));
         assert!(mode.budget.max_rounds <= 20);
         assert!(mode.budget.max_prompt_tokens <= 1_000_000);
+        assert!(mode.budget.max_tool_calls_per_name <= 3);
     }
 
     #[test]
@@ -301,6 +316,9 @@ mod tests {
         for mode in modes() {
             assert!(mode.budget.max_rounds > 0, "{}", mode.id);
             assert!(mode.budget.max_prompt_tokens > 0, "{}", mode.id);
+            assert!(mode.budget.max_wall_ms > 0, "{}", mode.id);
+            assert!(mode.budget.max_tool_calls > 0, "{}", mode.id);
+            assert!(mode.budget.max_context_chars > 0, "{}", mode.id);
         }
     }
 

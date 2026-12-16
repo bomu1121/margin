@@ -1,760 +1,875 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, type Component } from 'vue'
-import { Boxes, CheckCircle2, Cpu, GitBranch, Pause, PenLine, Play, RotateCcw, ScanText, XCircle } from 'lucide-vue-next'
+import { computed, ref } from 'vue'
 import {
-  LAYERS,
-  LOOP,
-  MODES,
-  STAGE,
-  TOWER,
-  boxFaces,
-  boxTop,
-  floorGrid,
-  insetPolygon,
-  layerZ,
-  loopBandPath,
-  loopHub,
-  loopPath,
-  loopPoint,
-  loopTicks,
-  pointsAttr,
-  project,
-  type LayerKey,
-  type LayerPart,
-  type Mode,
-  type PartStatus,
-  type View,
-} from './engine-scene'
-import './engine-architecture.css'
-import ProductionArchitectureReader from './ProductionArchitectureReader.vue'
+  ArrowRight,
+  Check,
+  CircleAlert,
+  Cpu,
+  FileCheck2,
+  GitBranch,
+  Layers,
+  Route,
+  ShieldCheck,
+  TriangleAlert,
+  Wrench,
+} from 'lucide-vue-next'
 
-const displayMode = ref<'overview' | 'reader'>('overview')
-const mode = ref<Mode>('ai')
-const selectedLayer = ref<LayerKey>('context')
-const view = ref<View>({ yaw: -34, pitch: 30 })
-const playing = ref(true)
-const tokenAngle = ref(300)
-const dragging = ref(false)
-const didDrag = ref(false)
-const hoveredPart = ref<{ layer: LayerKey; index: number } | null>(null)
+type ViewMode = 'new' | 'old'
 
-const MODE_THEME: Record<Mode, { accent: string; soft: string; line: string }> = {
-  zcode: { accent: 'var(--ink-3)', soft: 'var(--rail)', line: 'var(--line-2)' },
-  ai: { accent: 'var(--blue)', soft: 'var(--blue-soft)', line: 'var(--blue-line)' },
-  tech: { accent: 'var(--gold)', soft: 'var(--gold-soft)', line: 'var(--gold-line)' },
+interface ContractCard {
+  id: string
+  name: string
+  kind: string
+  who: string
+  tools: string
+  budget: string
+  output: string
+  check: string
+  tone: 'blue' | 'gold' | 'green' | 'rose'
 }
 
-const MODE_TAGLINE: Record<Mode, string> = {
-  zcode: '短提示 · 全工具 · 多回合',
-  ai: '素材直入 · 配方进 user',
-  tech: '有画面先看 · 文本源只做术语',
-}
+const view = ref<ViewMode>('new')
+const selectedContract = ref('fact')
 
-const SLOT_COUNTS: Record<LayerKey, number> = LAYERS.reduce((counts, layer) => {
-  counts[layer.key] = Math.max(...Object.values(MODES).map((mode) => mode.parts[layer.key].length))
-  return counts
-}, {} as Record<LayerKey, number>)
-
-const modeOptions: Array<{ key: Mode; icon: Component }> = [
-  { key: 'zcode', icon: Boxes },
-  { key: 'ai', icon: PenLine },
-  { key: 'tech', icon: ScanText },
+const contracts: ContractCard[] = [
+  {
+    id: 'full',
+    name: '完整笔记',
+    kind: 'full_note',
+    who: 'AI 成稿 · 技术笔记',
+    tools: '文件读写 / 目录 / 受控抓取 / 受控 bash / 可选 MCP 与检索',
+    budget: '40 回合 · 120 万 prompt tokens · 80 次工具 · 10 分钟',
+    output: 'note.md 完整正文 + 视觉阶段 + 出处',
+    check: '标题 ≤ 80 字、代码围栏闭合、素材不编造',
+    tone: 'blue',
+  },
+  {
+    id: 'research',
+    name: '研究笔记',
+    kind: 'whiteboard_research',
+    who: '白板研究',
+    tools: '文件读写 / 目录 / 受控抓取 / 联网检索 / 可选 MCP',
+    budget: '40 回合 · 120 万 prompt tokens · 单工具 ≤ 20 次',
+    output: 'note.md 研究笔记（事实 / 推断 / 待查分开）',
+    check: '标题 ≤ 48 字、来源 URL、代码围栏闭合',
+    tone: 'gold',
+  },
+  {
+    id: 'fact',
+    name: '短问答',
+    kind: 'expand_fact',
+    who: '知识拓展 · 找地址 / 定义 / 名称',
+    tools: '文件读写 / 目录 / 受控抓取 / 联网检索 · 无 bash / 无 MCP',
+    budget: '12 回合 · 50 万 prompt tokens · 单工具 ≤ 3 次 · 3 分钟',
+    output: 'note.md 短笔记（≤ 1200 字，开头直接答案）',
+    check: '标题 ≤ 24 字 · 禁止“可以怎么用”等完整笔记小节 · 超长/跑题自动打回修复',
+    tone: 'green',
+  },
+  {
+    id: 'deep',
+    name: '讲清选段 / 深挖分支',
+    kind: 'expand_explain · expand_deep',
+    who: '知识拓展 · 选中原文追问 / 机制解释',
+    tools: '文件读写 / 目录 / 受控抓取 / 联网检索 · 无 bash / 无 MCP',
+    budget: '12 回合 · 50 万 prompt tokens · 单工具 ≤ 3 次 · 3 分钟',
+    output: 'note.md 聚焦笔记（≤ 5000 / ≤ 8000 字）',
+    check: '标题 ≤ 24 字 · 事实/推断/待核实分开 · 深挖时才要求“可以怎么用”',
+    tone: 'rose',
+  },
 ]
 
-const LEDGER_GROUPS: Array<{ key: 'keep' | 'change' | 'skip'; title: string; icon: Component; items: string[] }> = [
-  { key: 'keep', title: '继承的原理', icon: CheckCircle2, items: ['短系统提示', '原生 tool calling', '多回合 / 无 finish', '模型不调工具即结束', '写文件产出 note.md'] },
-  { key: 'change', title: '底座改造', icon: GitBranch, items: ['Electron / Node → Rust 进程内', '全工具 → 6 个本地工具', '上下文收窄到 workspace', '产物：Outbox / 成本 / 断点'] },
-  { key: 'skip', title: '没抄', icon: XCircle, items: ['110KB 主会话提示', '聊天层 / 后续对话', 'AGENTS.md / skills 注入'] },
+const activeContract = computed(
+  () => contracts.find((item) => item.id === selectedContract.value) ?? contracts[0],
+)
+
+const pipelineSteps = [
+  { label: '入口任务', detail: '成稿 / 技术 / 白板 / 拓展', icon: Route },
+  { label: '任务契约', detail: '身份 · 工具 · 预算 · 验收', icon: FileCheck2 },
+  { label: '共享运行时', detail: '循环 · 压缩 · 限次 · 取消', icon: Cpu },
+  { label: 'Provider 层', detail: '工具调用 · 重试 · 超时', icon: Layers },
+  { label: '校验与入库', detail: '修复 ≤ 2 次 · 血缘 · 事件', icon: ShieldCheck },
 ]
 
-const active = computed(() => MODES[mode.value])
-const changed = computed(() => new Set(active.value.changed))
-const themeVars = computed<Record<string, string>>(() => ({
-  '--accent': MODE_THEME[mode.value].accent,
-  '--accent-soft': MODE_THEME[mode.value].soft,
-  '--accent-line': MODE_THEME[mode.value].line,
-}))
-
-const isChanged = (key: LayerKey): boolean => changed.value.has(key)
-const tagFor = (key: LayerKey): string => (mode.value === 'zcode' ? '参照' : isChanged(key) ? '改动' : '继承')
-const tagClassFor = (key: LayerKey): string => (isChanged(key) ? 'is-changed' : mode.value === 'zcode' ? 'is-ref' : 'is-inherit')
-
-const PART_MARK: Record<PartStatus, string> = { keep: '=', add: '+', change: '~', remove: '−', ref: '·' }
-const PART_NAME: Record<PartStatus, string> = { keep: '继承', add: '新增', change: '替换', remove: '移除', ref: '参照' }
-const partMark = (status: PartStatus): string => PART_MARK[status]
-const partName = (status: PartStatus): string => PART_NAME[status]
-const partClass = (status: PartStatus): string => `is-${status}`
-
-interface ModuleView {
-  index: number
-  empty: boolean
-  status?: PartStatus
-  label?: string
-}
-
-const moduleClass = (module: ModuleView): string => (module.empty || !module.status ? 'is-empty' : partClass(module.status))
-const moduleTitle = (module: ModuleView): string =>
-  module.empty || !module.status || !module.label ? '' : `${partMark(module.status)} ${partName(module.status)} · ${module.label}`
-
-function enterModule(layer: LayerKey, module: ModuleView): void {
-  if (module.empty) return
-  hoveredPart.value = { layer, index: module.index }
-}
-
-function leaveModule(module: ModuleView): void {
-  if (module.empty) return
-  hoveredPart.value = null
-}
-
-function countParts(key: Mode) {
-  const parts = LAYERS.flatMap((layer) => MODES[key].parts[layer.key])
-  return {
-    add: parts.filter((part) => part.status === 'add').length,
-    change: parts.filter((part) => part.status === 'change').length,
-    remove: parts.filter((part) => part.status === 'remove').length,
-    keep: parts.filter((part) => part.status === 'keep').length,
-    ref: parts.filter((part) => part.status === 'ref').length,
-    total: parts.length,
-  }
-}
-
-const activeStats = computed(() => countParts(mode.value))
-const statSummary = computed(() => {
-  const stats = activeStats.value
-  const parts = [`${active.value.changed.length} 层`]
-  if (stats.add) parts.push(`+${stats.add}`)
-  if (stats.remove) parts.push(`−${stats.remove}`)
-  if (stats.change) parts.push(`~${stats.change}`)
-  return parts.join(' · ')
-})
-const baselineLabel = computed(() => (mode.value === 'zcode' ? 'ZCode CLI general-purpose' : '共享底座 · ZCode 原理 + Rust 落地'))
-
-function isPartHot(layer: LayerKey, index: number): boolean {
-  return hoveredPart.value?.layer === layer && hoveredPart.value.index === index
-}
-
-const floorShadow = computed(() => boxTop(18, 24, 0, TOWER.baseW + 34, TOWER.baseD + 34, view.value))
-
-const base = computed(() => {
-  const faces = boxFaces(0, 0, TOWER.baseZ, TOWER.baseW, TOWER.baseD, TOWER.baseT, view.value)
-  const boltZ = TOWER.baseZ + TOWER.baseT / 2 + 0.5
-  return {
-    faces,
-    rim: insetPolygon(faces.top, 0.972),
-    seam: [faces.top[0], faces.top[1]],
-    bolts: [
-      [-1, -1],
-      [1, -1],
-      [1, 1],
-      [-1, 1],
-    ].map(([sx, sy]) => project({ x: sx * (TOWER.baseW / 2 - 20), y: sy * (TOWER.baseD / 2 - 18), z: boltZ }, view.value)),
-  }
-})
-
-const slabs = computed(() => LAYERS.map((layer, index) => {
-  const z = layerZ(index)
-  const faces = boxFaces(0, 0, z, TOWER.w, TOWER.d, TOWER.t, view.value)
-  const parts: LayerPart[] = active.value.parts[layer.key]
-  const slotCount = SLOT_COUNTS[layer.key]
-  const moduleGap = 5
-  const moduleSpan = TOWER.w - 58
-  const moduleW = (moduleSpan - moduleGap * (slotCount - 1)) / slotCount
-  const moduleY = -TOWER.d / 2 - 14
-  const moduleZ = z + 1
-  const modules = Array.from({ length: slotCount }, (_, partIndex) => {
-    const cx = -moduleSpan / 2 + moduleW / 2 + partIndex * (moduleW + moduleGap)
-    const moduleFaces = boxFaces(cx, moduleY, moduleZ, moduleW, 20, 14, view.value)
-    const part = parts[partIndex]
-    if (!part) {
-      return {
-        index: partIndex,
-        empty: true,
-        faces: moduleFaces,
-        edge: [moduleFaces.front[2], moduleFaces.front[3]],
-      }
-    }
-    return {
-      ...part,
-      index: partIndex,
-      empty: false,
-      faces: moduleFaces,
-      edge: [moduleFaces.front[2], moduleFaces.front[3]],
-    }
-  })
-  return {
-    ...layer,
-    index,
-    z,
-    parts,
-    modules,
-    faces,
-    rim: insetPolygon(faces.top, 0.94),
-    shadow: index < LAYERS.length - 1 ? boxTop(14, 9, z + TOWER.t / 2 + 0.8, TOWER.w - 14, TOWER.d - 14, view.value) : null,
-    screws: [
-      project({ x: -TOWER.w / 2 + 22, y: -TOWER.d / 2 + 18, z: z + TOWER.t / 2 + 0.6 }, view.value),
-      project({ x: TOWER.w / 2 - 22, y: -TOWER.d / 2 + 18, z: z + TOWER.t / 2 + 0.6 }, view.value),
-    ],
-    topEdge: [faces.front[2], faces.front[3]],
-    bottomEdge: [faces.front[0], faces.front[1]],
-    changeEdge: [faces.top[0], faces.top[1]],
-  }
-}))
-
-const TOP_Z = layerZ(LAYERS.length - 1) + TOWER.t / 2
-const postSpecs = [
-  { key: 'back-left', x: -TOWER.w / 2 - 9, y: TOWER.d / 2 + 9, front: false },
-  { key: 'back-right', x: TOWER.w / 2 + 9, y: TOWER.d / 2 + 9, front: false },
-  { key: 'front-left', x: -TOWER.w / 2 - 9, y: -TOWER.d / 2 - 9, front: true },
-  { key: 'front-right', x: TOWER.w / 2 + 9, y: -TOWER.d / 2 - 9, front: true },
+const oldPainPoints = [
+  { title: '身份错位', before: 'ZCode 编码子代理人设 + “NEVER create files”', after: '中文笔记编辑人设 + 明确 note.md 交付契约' },
+  { title: '单一产出', before: '所有任务只产 note.md，问地址也写长综述', after: '5 种输出契约，事实问答强制短答案' },
+  { title: '预算事后判死', before: '无上下文管理，烧完 token 整单失败', after: '上下文截断 + 自动压缩 + 实时预算门' },
+  { title: '工具不设限', before: '固定全量工具；bash 无超时；抓取自写一份', after: '按契约白名单、工具级限次、bash 20s、复用受控抓取' },
+  { title: '网络无重试', before: 'chat_tools 一次失败即终止长任务', after: '429/5xx/超时退避重试，保留已完成回合' },
+  { title: '假日志 / 无评测', before: 'phases 写死、compacted 恒为 0，测试只测边角', after: '真实 turns/phases/compaction + 模拟 LLM 循环与契约回归测试' },
 ]
 
-const posts = computed(() => postSpecs.map((spec) => ({
-  ...spec,
-  bottom: project({ x: spec.x, y: spec.y, z: 0 }, view.value),
-  top: project({ x: spec.x, y: spec.y, z: TOP_Z + 5 }, view.value),
-  bolts: LAYERS.map((_, index) => project({ x: spec.x, y: spec.y, z: layerZ(index) }, view.value)),
-})))
-const backPosts = computed(() => posts.value.filter((post) => !post.front))
-
-const grid = computed(() => floorGrid(view.value))
-
-const loop = computed(() => {
-  const center = loopHub(view.value)
-  const stations = [
-    { deg: -90, name: '模型调用', layer: 'prompt' as LayerKey },
-    { deg: 0, name: 'tool_calls', layer: 'tools' as LayerKey },
-    { deg: 90, name: '工具执行', layer: 'tools' as LayerKey },
-    { deg: 180, name: '观察结果', layer: 'context' as LayerKey },
-  ].map((station) => {
-    const point = loopPoint(station.deg, view.value)
-    const dx = point.x - center.x
-    const dy = point.y - center.y
-    const length = Math.hypot(dx, dy) || 1
-    const labelX = point.x + (dx / length) * 42
-    const labelY = point.y + (dy / length) * 34
-    const textWidth = [...station.name].reduce((sum, char) => sum + (/[\u4e00-\u9fa5]/.test(char) ? 10 : 6), 0)
-    const labelW = textWidth + 30
-    const clampedX = Math.max(labelW / 2 + 22, Math.min(STAGE.w - labelW / 2 - 22, labelX))
-    return {
-      ...station,
-      point,
-      label: { x: clampedX, y: labelY, w: labelW, h: 18 },
-    }
-  })
-  const hubRx = 52
-  const hubRy = 20
-  const hubLift = 10
-  return {
-    band: loopBandPath(view.value),
-    flow: loopPath(view.value),
-    ticks: loopTicks(view.value),
-    center,
-    standBase: project({ x: LOOP.cx, y: LOOP.cy, z: 0 }, view.value),
-    captionStyle: { left: `${(center.x / STAGE.w) * 100}%`, top: `${((center.y + 56) / STAGE.h) * 100}%` },
-    hub: {
-      top: { cx: center.x, cy: center.y - hubLift },
-      bottom: { cx: center.x, cy: center.y + hubLift },
-      rx: hubRx,
-      ry: hubRy,
-      side: `M ${center.x - hubRx} ${center.y - hubLift} L ${center.x - hubRx} ${center.y + hubLift} A ${hubRx} ${hubRy} 0 0 0 ${center.x + hubRx} ${center.y + hubLift} L ${center.x + hubRx} ${center.y - hubLift}`,
-    },
-    arrows: [45, 135, 225, 315].map((deg) => {
-      const point = loopPoint(deg, view.value)
-      const before = loopPoint(deg - 4, view.value)
-      const after = loopPoint(deg + 4, view.value)
-      const length = Math.hypot(after.x - before.x, after.y - before.y) || 1
-      const ux = (after.x - before.x) / length
-      const uy = (after.y - before.y) / length
-      const nx = -uy
-      const ny = ux
-      const tip = { x: point.x + ux * 8, y: point.y + uy * 8 }
-      const back1 = { x: point.x - ux * 4 + nx * 4, y: point.y - uy * 4 + ny * 4 }
-      const back2 = { x: point.x - ux * 4 - nx * 4, y: point.y - uy * 4 - ny * 4 }
-      return `M ${tip.x.toFixed(1)} ${tip.y.toFixed(1)} L ${back1.x.toFixed(1)} ${back1.y.toFixed(1)} L ${back2.x.toFixed(1)} ${back2.y.toFixed(1)} Z`
-    }),
-    stations,
-  }
-})
-
-const token = computed(() => loopPoint(tokenAngle.value, view.value, LOOP.r, LOOP.z + 2))
-const tokenTrail = computed(() => loopPoint(tokenAngle.value - 18, view.value, LOOP.r, LOOP.z + 2))
-
-const gate = computed(() => project({ x: -TOWER.w / 2, y: -TOWER.d / 2, z: layerZ(3) + 8 }, view.value))
-const gateLabel = computed(() => ({ zcode: '任务 + workspace', ai: 'material.md', tech: '转写 + OCR + 术语' }[mode.value]))
-const gateTitle = computed(() => (mode.value === 'zcode' ? '任务入口' : 'agent_note 入口'))
-const feedExitY = computed(() => ({ zcode: 244, ai: 250, tech: 232 }[mode.value]))
-
-const feedLink = computed(() => {
-  const target = gate.value
-  const exitY = feedExitY.value
-  return `M 340 ${exitY} C 392 ${exitY} 396 ${target.y.toFixed(1)} ${target.x.toFixed(1)} ${target.y.toFixed(1)}`
-})
-
-const loopLink = computed(() => {
-  const right = loopPoint(0, view.value)
-  const baseLeft = project({ x: -TOWER.baseW / 2, y: 0, z: TOWER.baseZ + TOWER.baseT / 2 }, view.value)
-  return `M ${right.x.toFixed(1)} ${right.y.toFixed(1)} C ${(right.x + 30).toFixed(1)} ${right.y.toFixed(1)} ${(baseLeft.x - 26).toFixed(1)} ${baseLeft.y.toFixed(1)} ${baseLeft.x.toFixed(1)} ${baseLeft.y.toFixed(1)}`
-})
-
-function setMode(next: Mode) {
-  mode.value = next
-  selectedLayer.value = MODES[next].signature
-  hoveredPart.value = null
-}
-
-function selectLayer(next: LayerKey) {
-  if (didDrag.value) return
-  selectedLayer.value = next
-}
-
-let dragStart: { x: number; y: number; yaw: number; pitch: number } | null = null
-let downTarget: Element | null = null
-
-function onPointerDown(event: PointerEvent) {
-  if ((event.target as Element | null)?.closest('.feed-panel, .engine-rail, .loop-station-svg, .stage-tool')) return
-  downTarget = event.target as Element | null
-  dragStart = { x: event.clientX, y: event.clientY, yaw: view.value.yaw, pitch: view.value.pitch }
-  dragging.value = true
-  didDrag.value = false
-  ;(event.currentTarget as Element | null)?.setPointerCapture(event.pointerId)
-}
-
-function onPointerMove(event: PointerEvent) {
-  if (!dragStart) return
-  const dx = event.clientX - dragStart.x
-  const dy = event.clientY - dragStart.y
-  if (Math.hypot(dx, dy) > 4) didDrag.value = true
-  view.value = {
-    yaw: Math.max(-60, Math.min(-8, dragStart.yaw + dx * 0.12)),
-    pitch: Math.max(22, Math.min(38, dragStart.pitch - dy * 0.08)),
-  }
-}
-
-function endDrag(event: PointerEvent) {
-  if (!dragStart) return
-  const wasDragging = didDrag.value
-  dragStart = null
-  dragging.value = false
-  ;(event.currentTarget as Element | null)?.releasePointerCapture?.(event.pointerId)
-  if (!wasDragging && downTarget?.closest('.slab')) {
-    const next = downTarget.closest('.slab')?.getAttribute('data-layer') as LayerKey | null
-    if (next) selectedLayer.value = next
-  }
-  downTarget = null
-  window.setTimeout(() => { didDrag.value = false }, 0)
-}
-
-function resetView() {
-  view.value = { yaw: -34, pitch: 30 }
-}
-
-let frame = 0
-let last = 0
-let reduced = false
-
-function tick(time: number) {
-  if (playing.value && !reduced && !document.hidden) {
-    if (!last) last = time
-    const delta = Math.min(64, time - last)
-    last = time
-    tokenAngle.value = (tokenAngle.value + delta * 0.045) % 360
-  } else {
-    last = 0
-  }
-  frame = requestAnimationFrame(tick)
-}
-
-onMounted(() => {
-  reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
-  if (reduced) playing.value = false
-  frame = requestAnimationFrame(tick)
-})
-
-onBeforeUnmount(() => cancelAnimationFrame(frame))
+const oldFlow = [
+  { label: 'ZCode general-purpose', sub: '编码代理系统提示', bad: true },
+  { label: '固定 NOTE_OUTPUT_CONTRACT', sub: '写死 note.md', bad: true },
+  { label: '手写 while 循环 ×4', sub: '各写各的，无共享状态机', bad: true },
+  { label: '全量工具', sub: 'bash / fetch / MCP 无按任务裁剪', bad: true },
+  { label: 'messages 无限追加', sub: '无压缩，compacted 恒为 0', bad: true },
+  { label: '仅检查 ``` 奇偶', sub: '输出质量无校验', bad: false },
+]
 </script>
 
 <template>
   <div class="architecture-shell">
     <header class="prod-page-head architecture-page-head">
       <div class="architecture-page-copy">
-        <div class="prod-eyebrow">引擎 / 框架</div>
-        <h1>Agent 框架</h1>
-        <p>一套 Rust 底座和六层结构承载三种 Agent。切换模式时，运行时与循环保持不变，只替换进料、写作配方、上下文与产物。</p>
+        <div class="prod-eyebrow">引擎 / 架构</div>
+        <h1>共享 Agent 运行时</h1>
+        <p>引擎从 ZCode 编码子代理照搬的单循环，重构为“任务契约 + 共享有界运行时 + 输出验收 + 评测门禁”。</p>
       </div>
       <div class="prod-page-actions architecture-page-actions">
-        <div class="architecture-viewswitch" role="tablist" aria-label="选择框架展示方式">
+        <div class="architecture-viewswitch" role="tablist" aria-label="引擎图版本">
           <button
             type="button"
             role="tab"
-            :aria-selected="displayMode === 'overview'"
-            :class="{ 'is-on': displayMode === 'overview' }"
-            @click="displayMode = 'overview'"
-          >三维总览</button>
+            :aria-selected="view === 'new'"
+            :class="{ 'is-on': view === 'new' }"
+            @click="view = 'new'"
+          >
+            新版引擎图
+          </button>
           <button
             type="button"
             role="tab"
-            :aria-selected="displayMode === 'reader'"
-            :class="{ 'is-on': displayMode === 'reader' }"
-            @click="displayMode = 'reader'"
-          >结构阅读</button>
+            :aria-selected="view === 'old'"
+            :class="{ 'is-on': view === 'old' }"
+            @click="view = 'old'"
+          >
+            旧版对照（已废弃）
+          </button>
         </div>
       </div>
     </header>
 
-    <ProductionArchitectureReader
-      v-if="displayMode === 'reader'"
-      :initial-mode="mode"
-      @change="mode = $event"
-    />
+    <div v-if="view === 'old'" class="engine-old" aria-label="旧版引擎示意图">
+      <div class="old-banner">
+        <CircleAlert :size="16" />
+        <div>
+          <b>旧版引擎图（2026-12 之前，已废弃，仅作对照）</b>
+          <p>照搬 ZCode general-purpose 子代理的编码提示与单循环；后续只靠叠加 user 提示词修修补补。</p>
+        </div>
+      </div>
 
-    <div v-else class="engine-page" :class="`is-${mode}`" :style="themeVars">
-    <div class="mode-switch" role="tablist" aria-label="选择要对照的 Agent">
-      <button
-        v-for="item in modeOptions"
-        :key="item.key"
-        type="button"
-        role="tab"
-        :aria-selected="mode === item.key"
-        :class="['mode-card', `is-${item.key}`, { 'is-on': mode === item.key, 'is-ref': item.key === 'zcode' }]"
-        @click="setMode(item.key)"
-      >
-        <span class="mode-icon"><component :is="item.icon" :size="15" /></span>
-        <span class="mode-copy">
-          <b>{{ MODES[item.key].label }}</b>
-          <small>{{ MODES[item.key].role }}</small>
-          <em>{{ MODE_TAGLINE[item.key] }}</em>
-        </span>
-        <span class="mode-count">
-          <b>{{ MODES[item.key].count }}</b>
-          <small v-if="item.key === 'zcode'">仅参照</small>
-          <span v-else class="mode-delta">
-            <i v-if="countParts(item.key).add" class="is-add">+{{ countParts(item.key).add }}</i>
-            <i v-if="countParts(item.key).remove" class="is-remove">−{{ countParts(item.key).remove }}</i>
-            <i v-if="countParts(item.key).change" class="is-change">~{{ countParts(item.key).change }}</i>
-          </span>
-        </span>
-      </button>
+      <div class="old-flow">
+        <div v-for="(step, index) in oldFlow" :key="step.label" class="old-step">
+          <div class="old-step-box" :class="{ 'is-bad': step.bad }">
+            <span class="old-step-index">{{ String(index + 1).padStart(2, '0') }}</span>
+            <b>{{ step.label }}</b>
+            <small>{{ step.sub }}</small>
+          </div>
+          <ArrowRight v-if="index < oldFlow.length - 1" :size="15" class="old-arrow" />
+        </div>
+      </div>
+
+      <div class="old-pain-grid">
+        <article v-for="item in oldPainPoints" :key="item.title" class="old-pain-card">
+          <div class="old-pain-head"><TriangleAlert :size="13" /><b>{{ item.title }}</b></div>
+          <p class="old-pain-before">{{ item.before }}</p>
+          <p class="old-pain-after"><Check :size="12" /><span>{{ item.after }}</span></p>
+        </article>
+      </div>
+
+      <div class="old-footnote">
+        旧版不是“模型不行”，而是把编码代理的身份、单产出契约和无约束循环套到了读中问答与笔记生成上；新版逐项替换为可执行的契约和运行时规则。
+      </div>
     </div>
 
-    <div class="feed-mobile" :class="`is-${mode}`">
-      <template v-if="mode === 'tech'">
-        <div class="feed-head"><div><span>进入 Agent 前</span><b>画面准备链</b></div><span class="feed-badge">文本源仅走术语</span></div>
-        <div class="feed-steps is-grid">
-          <div class="feed-step"><span class="feed-dot">1</span><span class="feed-copy"><b>转写（视频源）</b><small>声音 → 可识别文字</small></span></div>
-          <div class="feed-step is-key"><span class="feed-dot">2</span><span class="feed-copy"><b>画面识别（视频源）</b><small>PySceneDetect + RapidOCR</small></span></div>
-          <div class="feed-step is-key"><span class="feed-dot">3</span><span class="feed-copy"><b>术语校正（所有来源）</b><small>词表纠正，保留待确认</small></span></div>
-        </div>
-      </template>
-      <template v-else-if="mode === 'ai'">
-        <div class="feed-head"><div><span>进料</span><b>素材直入</b></div><span class="feed-badge is-neutral">不做画面预处理</span></div>
-        <div class="feed-steps">
-          <div class="feed-step"><span class="feed-dot">1</span><span class="feed-copy"><b>转写（视频）/ 文稿（文本）</b><small>声音或已有文字变成可读素材</small></span></div>
-          <div class="feed-step is-key"><span class="feed-dot">2</span><span class="feed-copy"><b>material.md</b><small>素材和任务直接进 workspace；模型自己决定读什么、写什么</small></span></div>
-        </div>
-      </template>
-      <template v-else>
-        <div class="feed-head"><div><span>参照原型</span><b>只看子代理</b></div><span class="feed-badge is-neutral">仅参照</span></div>
-        <div class="feed-ref">
-          <div class="ref-card is-ghost"><b class="is-struck">主会话 110KB 提示</b><small class="is-struck">聊天层 / AGENTS / skills 注入</small></div>
-          <div class="ref-card"><b>general-purpose 子代理</b><small>短提示 + tools:["*"] + 多回合 + 文件产出</small></div>
-        </div>
-      </template>
-      <div class="feed-gate"><span>{{ gateTitle }}</span><b>{{ gateLabel }}</b><i>→</i></div>
-    </div>
-
-    <section class="engine-stage" aria-label="Agent 积木与循环">
-      <div class="stage-inner">
-        <div class="stage-title"><span>同一套框架 / 六个切面</span><b>Agent 积木</b></div>
-        <div class="stage-tools">
-          <button type="button" class="stage-tool" :class="{ 'is-on': playing }" @click="playing = !playing">
-            <component :is="playing ? Pause : Play" :size="11" />
-            <span>{{ playing ? '暂停循环' : '播放循环' }}</span>
-          </button>
-          <button type="button" class="stage-tool" @click="resetView"><RotateCcw :size="11" /><span>复位视角</span></button>
-        </div>
-
-        <svg
-          class="engine-scene"
-          :class="{ 'is-dragging': dragging }"
-          viewBox="0 0 1160 650"
-          role="img"
-          aria-label="六层 Agent 积木塔，左侧是共用的 Agent 循环飞轮：模型调用、tool_calls、工具执行、观察结果、回到模型"
-          @pointerdown="onPointerDown"
-          @pointermove="onPointerMove"
-          @pointerup="endDrag"
-          @pointercancel="endDrag"
-        >
-          <defs>
-            <radialGradient id="engine-shadow" cx="50%" cy="50%" r="50%">
-              <stop offset="0" stop-color="#1b1813" stop-opacity=".24" />
-              <stop offset="1" stop-color="#1b1813" stop-opacity="0" />
-            </radialGradient>
-            <linearGradient id="engine-floor-glow" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="var(--accent)" stop-opacity=".12" />
-              <stop offset="1" stop-color="var(--accent)" stop-opacity="0" />
-            </linearGradient>
-            <linearGradient id="loop-band-grad" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="var(--accent)" stop-opacity=".12" />
-              <stop offset=".48" stop-color="var(--accent)" stop-opacity=".52" />
-              <stop offset="1" stop-color="var(--accent)" stop-opacity=".2" />
-            </linearGradient>
-            <linearGradient id="hub-grad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="var(--surface)" />
-              <stop offset="1" stop-color="color-mix(in srgb, var(--surface) 72%, var(--accent-soft))" />
-            </linearGradient>
-            <filter id="engine-blur" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="16" /></filter>
-            <filter id="engine-soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="6" /></filter>
-            <marker id="engine-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto">
-              <path d="M 0 0 L 8 4 L 0 8 z" fill="var(--accent)" opacity=".8" />
-            </marker>
-          </defs>
-
-          <g class="floor-grid" aria-hidden="true">
-            <line v-for="(line, index) in grid" :key="index" :x1="line[0].x" :y1="line[0].y" :x2="line[1].x" :y2="line[1].y" />
-          </g>
-          <polygon class="floor-shadow" :points="pointsAttr(floorShadow)" filter="url(#engine-blur)" aria-hidden="true" />
-          <ellipse :cx="STAGE.ox + 30" :cy="STAGE.oy + 10" rx="330" ry="88" fill="url(#engine-floor-glow)" aria-hidden="true" />
-
-          <g class="rack-back" aria-hidden="true">
-            <g v-for="post in backPosts" :key="post.key" class="rack-post">
-              <line class="post-body" :x1="post.bottom.x" :y1="post.bottom.y" :x2="post.top.x" :y2="post.top.y" />
-              <line class="post-flow" :x1="post.bottom.x" :y1="post.bottom.y" :x2="post.top.x" :y2="post.top.y" />
-              <circle class="post-cap" :cx="post.top.x" :cy="post.top.y" r="2.4" />
-            </g>
-          </g>
-
-          <g class="base-slab" aria-hidden="true">
-            <polygon class="face side" :points="pointsAttr(base.faces.side)" />
-            <polygon class="face front" :points="pointsAttr(base.faces.front)" />
-            <polygon class="face top" :points="pointsAttr(base.faces.top)" />
-            <polygon class="base-rim" :points="pointsAttr(base.rim)" />
-            <line class="base-seam" :x1="base.seam[0].x" :y1="base.seam[0].y" :x2="base.seam[1].x" :y2="base.seam[1].y" />
-            <circle v-for="(bolt, index) in base.bolts" :key="index" class="base-bolt" :cx="bolt.x" :cy="bolt.y" r="2.3" />
-          </g>
-
-          <g class="tower" aria-hidden="true">
-            <g
-              v-for="slab in slabs"
-              :key="slab.key"
-              :data-layer="slab.key"
-              :class="['slab', tagClassFor(slab.key), { 'is-selected': selectedLayer === slab.key }]"
-              @click.stop="selectLayer(slab.key)"
-            >
-              <polygon class="face side" :points="pointsAttr(slab.faces.side)" />
-              <polygon class="face front" :points="pointsAttr(slab.faces.front)" />
-              <polygon class="face top" :points="pointsAttr(slab.faces.top)" />
-              <polygon class="slab-rim" :points="pointsAttr(slab.rim)" />
-              <polygon v-if="slab.shadow" class="slab-shadow" :points="pointsAttr(slab.shadow)" filter="url(#engine-soft)" />
-              <circle v-for="(screw, screwIndex) in slab.screws" :key="screwIndex" class="slab-screw" :cx="screw.x" :cy="screw.y" r="1.5" />
-              <line class="edge-top" :x1="slab.topEdge[0].x" :y1="slab.topEdge[0].y" :x2="slab.topEdge[1].x" :y2="slab.topEdge[1].y" />
-              <line class="edge-bottom" :x1="slab.bottomEdge[0].x" :y1="slab.bottomEdge[0].y" :x2="slab.bottomEdge[1].x" :y2="slab.bottomEdge[1].y" />
-              <line v-if="isChanged(slab.key)" class="change-edge" :x1="slab.changeEdge[0].x" :y1="slab.changeEdge[0].y" :x2="slab.changeEdge[1].x" :y2="slab.changeEdge[1].y" />
-              <g
-                v-for="module in slab.modules"
-                :key="module.index"
-                :class="['slab-module', moduleClass(module), { 'is-hot': !module.empty && isPartHot(slab.key, module.index) }]"
-                @mouseenter="enterModule(slab.key, module)"
-                @mouseleave="leaveModule(module)"
-              >
-                <polygon class="face side" :points="pointsAttr(module.faces.side)" />
-                <polygon class="face front" :points="pointsAttr(module.faces.front)" />
-                <polygon class="face top" :points="pointsAttr(module.faces.top)" />
-                <line class="module-edge" :x1="module.edge[0].x" :y1="module.edge[0].y" :x2="module.edge[1].x" :y2="module.edge[1].y" />
-                <title v-if="!module.empty">{{ moduleTitle(module) }}</title>
-              </g>
-            </g>
-          </g>
-
-          <g class="loop-wheel" aria-hidden="true">
-            <path class="loop-shadow" :d="loop.band" fill-rule="evenodd" transform="translate(8 14)" filter="url(#engine-blur)" />
-            <ellipse class="loop-base" :cx="loop.standBase.x" :cy="loop.standBase.y" rx="42" ry="14" />
-            <line class="loop-stand" :x1="loop.standBase.x" :y1="loop.standBase.y" :x2="loop.center.x" :y2="loop.center.y" />
-            <path class="loop-band" :d="loop.band" fill-rule="evenodd" />
-            <line v-for="(tick, index) in loop.ticks" :key="index" class="loop-tick" :x1="tick[0].x" :y1="tick[0].y" :x2="tick[1].x" :y2="tick[1].y" />
-            <path class="loop-flow" :d="loop.flow" />
-            <path v-for="(arrow, index) in loop.arrows" :key="index" class="loop-arrow" :d="arrow" />
-            <g class="loop-hub">
-              <ellipse class="hub-bottom" :cx="loop.hub.bottom.cx" :cy="loop.hub.bottom.cy" :rx="loop.hub.rx" :ry="loop.hub.ry" />
-              <path class="hub-side" :d="loop.hub.side" />
-              <ellipse class="hub-top" :cx="loop.hub.top.cx" :cy="loop.hub.top.cy" :rx="loop.hub.rx" :ry="loop.hub.ry" />
-              <text :x="loop.center.x" :y="loop.center.y + 4" text-anchor="middle">AGENT</text>
-            </g>
-            <g v-for="(station, index) in loop.stations" :key="index" class="loop-node">
-              <ellipse class="node-shadow" :cx="station.point.x + 2" :cy="station.point.y + 4" rx="11" ry="6" />
-              <ellipse class="node-top" :cx="station.point.x" :cy="station.point.y" rx="10" ry="6" />
-              <ellipse class="node-core" :cx="station.point.x" :cy="station.point.y - 2.4" rx="2.6" ry="2.6" />
-            </g>
-            <circle class="loop-token-trail" :cx="tokenTrail.x" :cy="tokenTrail.y" r="3" />
-            <circle class="loop-token-halo" :cx="token.x" :cy="token.y" r="10" />
-            <circle class="loop-token" :cx="token.x" :cy="token.y" r="4.2" />
-          </g>
-
-          <g class="loop-station-layer">
-            <g
-              v-for="(station, index) in loop.stations"
-              :key="index"
-              class="loop-station-svg"
-              :class="{ 'is-on': selectedLayer === station.layer }"
-              :transform="`translate(${station.label.x.toFixed(1)} ${station.label.y.toFixed(1)})`"
-              role="button"
-              tabindex="0"
-              @click.stop="selectLayer(station.layer)"
-              @keydown.enter.prevent="selectLayer(station.layer)"
-              @keydown.space.prevent="selectLayer(station.layer)"
-            >
-              <rect :x="-station.label.w / 2" :y="-station.label.h / 2" :width="station.label.w" :height="station.label.h" rx="9" />
-              <circle :cx="-station.label.w / 2 + 9" cy="0" r="2.3" />
-              <text :x="-station.label.w / 2 + 15" y="3.2">{{ station.name }}</text>
-            </g>
-          </g>
-
-          <path class="loop-link" :d="loopLink" />
-          <path class="feed-link" :d="feedLink" marker-end="url(#engine-arrow)" />
-          <circle class="gate-ring" :cx="gate.x" :cy="gate.y" r="9" />
-          <circle class="gate-dot" :cx="gate.x" :cy="gate.y" r="4.2" />
-
-        </svg>
-
-        <Transition name="feed-swap" mode="out-in">
-          <div class="feed-panel" :class="`is-${mode}`" :key="mode">
-            <template v-if="mode === 'tech'">
-              <div class="feed-head"><div><span>进入 Agent 前</span><b>画面准备链</b></div><span class="feed-badge">文本源仅走术语</span></div>
-              <div class="feed-steps is-grid">
-                <div class="feed-step"><span class="feed-dot">1</span><span class="feed-copy"><b>转写（视频源）</b><small>声音 → 可识别文字</small></span></div>
-                <div class="feed-step is-key"><span class="feed-dot">2</span><span class="feed-copy"><b>画面识别（视频源）</b><small>PySceneDetect + RapidOCR</small></span></div>
-                <div class="feed-step is-key"><span class="feed-dot">3</span><span class="feed-copy"><b>术语校正（所有来源）</b><small>词表纠正，保留待确认</small></span></div>
-              </div>
-            </template>
-            <template v-else-if="mode === 'ai'">
-              <div class="feed-head"><div><span>进料</span><b>素材直入</b></div><span class="feed-badge is-neutral">不做画面预处理</span></div>
-              <div class="feed-steps">
-                <div class="feed-step"><span class="feed-dot">1</span><span class="feed-copy"><b>转写（视频）/ 文稿（文本）</b><small>声音或已有文字变成可读素材</small></span></div>
-                <div class="feed-step is-key"><span class="feed-dot">2</span><span class="feed-copy"><b>material.md</b><small>素材和任务直接进 workspace；模型自己决定读什么、写什么</small></span></div>
-              </div>
-            </template>
-            <template v-else>
-              <div class="feed-head"><div><span>参照原型</span><b>只看子代理</b></div><span class="feed-badge is-neutral">仅参照</span></div>
-              <div class="feed-ref">
-                <div class="ref-card is-ghost"><b class="is-struck">主会话 110KB 提示</b><small class="is-struck">聊天层 / AGENTS / skills 注入</small></div>
-                <div class="ref-card"><b>general-purpose 子代理</b><small>短提示 + tools:["*"] + 多回合 + 文件产出</small></div>
-              </div>
-            </template>
-            <div class="feed-gate"><span>{{ gateTitle }}</span><b>{{ gateLabel }}</b><i>→</i></div>
+    <div v-else class="engine-new" aria-label="新版引擎架构图">
+      <section class="new-pipeline" aria-label="新版引擎主链路">
+        <template v-for="(step, index) in pipelineSteps" :key="step.label">
+          <div class="pipeline-node">
+            <span class="pipeline-icon"><component :is="step.icon" :size="16" /></span>
+            <b>{{ step.label }}</b>
+            <small>{{ step.detail }}</small>
           </div>
-        </Transition>
+          <ArrowRight v-if="index < pipelineSteps.length - 1" :size="16" class="pipeline-arrow" />
+        </template>
+      </section>
 
-        <aside class="engine-rail" :class="`is-${mode}`" aria-label="当前模式的层内差异">
-          <div class="engine-rail-head">
-            <div class="rail-eyebrow">{{ mode === 'zcode' ? 'ZCode / 对照账本' : `${active.role} / 差异剖面` }}</div>
-            <div class="rail-title-row">
-              <h2>{{ active.label }}</h2>
-              <span v-if="mode === 'zcode'" class="rail-badge">参照原型</span>
-              <span v-else class="rail-badge is-live">{{ statSummary }}</span>
-            </div>
-            <p>{{ active.summary }}</p>
-            <span class="rail-baseline">对照基线 · {{ baselineLabel }}</span>
+      <div class="engine-new-grid">
+        <section class="new-block contracts-block">
+          <div class="new-block-head">
+            <span class="block-no">01</span>
+            <div><b>任务契约</b><small>显式声明，不再靠长提示词猜</small></div>
           </div>
-
-          <div v-if="mode === 'zcode'" class="rail-ledger">
-            <div v-for="group in LEDGER_GROUPS" :key="group.key" :class="['rail-ledger-group', `is-${group.key}`]">
-              <h3><component :is="group.icon" :size="10" />{{ group.title }}<b>{{ group.items.length }}</b></h3>
-              <div class="rail-ledger-list">
-                <span v-for="item in group.items" :key="item" class="ledger-item">{{ item }}</span>
-              </div>
-            </div>
-            <p class="rail-note">只保留通用文件代理的骨架，把外骨骼换成制作台自己的零件。</p>
-            <div class="rail-ref-map">
-              <div class="rail-ref-title"><span>六层参照</span><b>点击看塔体</b></div>
-              <div class="rail-ref-grid">
-                <button v-for="slab in slabs" :key="slab.key" type="button" class="rail-ref-card" @click="selectLayer(slab.key)">
-                  <span><i>0{{ slab.index + 1 }}</i>{{ slab.name }}</span>
-                  <small>{{ active.layers[slab.key] }}</small>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div v-else class="rail-layers">
+          <div class="contract-list" role="listbox" aria-label="任务契约">
             <button
-              v-for="slab in slabs"
-              :key="slab.key"
+              v-for="item in contracts"
+              :key="item.id"
               type="button"
-              :class="['rail-layer', tagClassFor(slab.key), { 'is-selected': selectedLayer === slab.key }]"
-              :aria-pressed="selectedLayer === slab.key"
-              @click="selectLayer(slab.key)"
+              role="option"
+              class="contract-card"
+              :class="[`tone-${item.tone}`, { 'is-selected': selectedContract === item.id }]"
+              :aria-selected="selectedContract === item.id"
+              @click="selectedContract = item.id"
             >
-              <span class="rail-layer-head">
-                <span class="layer-no">0{{ slab.index + 1 }}</span>
-                <span class="rail-layer-name">{{ slab.name }}</span>
-                <span class="rail-layer-tag">{{ tagFor(slab.key) }}</span>
+              <span class="contract-card-top">
+                <b>{{ item.name }}</b>
+                <code>{{ item.kind }}</code>
               </span>
-              <span v-if="isChanged(slab.key)" class="rail-parts">
-                <span
-                  v-for="part in slab.parts"
-                  :key="part.label"
-                  :class="['part-chip', partClass(part.status), { 'is-pre': part.phase === 'pre' }]"
-                  :title="part.detail ?? `${partName(part.status)}：${part.label}`"
-                  @mouseenter="hoveredPart = { layer: slab.key, index: slab.parts.indexOf(part) }"
-                  @mouseleave="hoveredPart = null"
-                >
-                  <i>{{ partMark(part.status) }}</i><span>{{ part.label }}</span><em v-if="part.phase === 'pre'">前置</em>
-                </span>
-              </span>
-              <span v-else class="rail-parts is-collapsed"><span class="inherit-line"><i>=</i>{{ slab.parts.length }} 个部件原样继承</span></span>
+              <small>{{ item.who }}</small>
             </button>
           </div>
-
-          <div class="rail-foot">
-            <template v-if="mode === 'zcode'">
-              <span class="rail-foot-note">只作对照 · 0 改动 / 6 层参照</span>
-            </template>
-            <template v-else>
-              <span><i class="is-add">+</i>新增</span>
-              <span><i class="is-remove">−</i>移除</span>
-              <span><i class="is-change">~</i>替换</span>
-              <span><i class="is-keep">=</i>继承</span>
-            </template>
-            <span class="rail-engine"><Cpu :size="9" />Rust</span>
+          <div class="contract-detail" :class="`tone-${activeContract.tone}`">
+            <dl>
+              <div><dt>可用工具</dt><dd>{{ activeContract.tools }}</dd></div>
+              <div><dt>预算</dt><dd>{{ activeContract.budget }}</dd></div>
+              <div><dt>产出</dt><dd>{{ activeContract.output }}</dd></div>
+              <div><dt>验收</dt><dd>{{ activeContract.check }}</dd></div>
+            </dl>
           </div>
-        </aside>
+        </section>
 
-        <div class="loop-center-caption" :style="loop.captionStyle"><b>同一循环</b></div>
+        <section class="new-block runtime-block">
+          <div class="new-block-head">
+            <span class="block-no">02</span>
+            <div><b>共享 Agent 运行时</b><small>一套状态机承载所有循环</small></div>
+          </div>
+          <div class="runtime-loop" role="list" aria-label="共享运行时回路">
+            <div class="loop-chip"><span>1</span>轮次 / 壁钟检查</div>
+            <ArrowRight :size="13" />
+            <div class="loop-chip is-accent"><span>2</span>上下文压缩</div>
+            <ArrowRight :size="13" />
+            <div class="loop-chip"><span>3</span>Provider 调用</div>
+            <ArrowRight :size="13" />
+            <div class="loop-chip is-accent"><span>4</span>工具白名单 / 限次</div>
+            <ArrowRight :size="13" />
+            <div class="loop-chip"><span>5</span>真实事件记录</div>
+            <ArrowRight :size="13" />
+            <div class="loop-chip is-good"><span>6</span>输出校验 / 修复</div>
+          </div>
+          <div class="runtime-cards">
+            <article>
+              <span><Layers :size="13" />上下文管理</span>
+              <p>字符预算 + 旧工具结果截断 + 整组淘汰；压缩次数写入 <code>compacted</code>。</p>
+            </article>
+            <article>
+              <span><Wrench :size="13" />工具策略</span>
+              <p>契约白名单在运行时二次拦截；单工具与总调用双上限；bash 20 秒超时；抓取走受控 <code>web_fetch</code>。</p>
+            </article>
+            <article>
+              <span><ShieldCheck :size="13" />预算与取消</span>
+              <p>轮次、prompt token、壁钟、工具次数四重上限；取消即时生效；超限给出明确 stop_reason。</p>
+            </article>
+            <article>
+              <span><GitBranch :size="13" />接入模块</span>
+              <p>note_engine（成稿 / 技术 / 白板 / 拓展）、trace_agent、cite_agent 已收敛；问笔记保留专用检索合成管线，共用 Provider 重试与超时。</p>
+            </article>
+          </div>
+        </section>
 
-        <div class="base-caption"><b>BASE</b><span>同一套任务 / 工作区 / 入库 / Rust 运行时</span></div>
-        <div class="drag-hint">拖动旋转 · 点层或小积木查看 · 差异已拆到部件</div>
+        <section class="new-block output-block">
+          <div class="new-block-head">
+            <span class="block-no">03</span>
+            <div><b>Provider + 输出验收</b><small>失败可恢复，产出有约束</small></div>
+          </div>
+          <div class="output-card">
+            <b>Provider 层</b>
+            <p>OpenAI 兼容工具调用；429 / 5xx / 超时的退避重试保留已完成回合；单请求 120 秒超时；取消会中止响应体读取。</p>
+          </div>
+          <div class="output-card">
+            <b>任务验收</b>
+            <p>标题上限、正文字数、代码围栏、事实问答题禁止完整笔记小节；失败只发定向修复提示，最多 2 轮，不重写整篇。</p>
+          </div>
+          <div class="output-card">
+            <b>产物与血缘</b>
+            <p><code>note.md</code> 正文；拓展子笔记写入父/根 ID、分支引用、引用块与问题；<code>agent-run.json</code> 记录真实 turns、phases、compaction 与 usage。</p>
+          </div>
+        </section>
       </div>
-    </section>
 
-    <div class="loop-legend-mobile" aria-label="Agent 循环顺序">
-      <span>模型调用</span><i>→</i><span>tool_calls</span><i>→</i><span>工具执行</span><i>→</i><span>观察结果</span><i>↺</i><span>回到模型</span>
-    </div>
-
-    <div class="layer-mobile">
-      <div class="layer-mobile-head"><span>六层 / 当前模式</span><b>{{ active.label }}</b></div>
-      <button
-        v-for="slab in slabs"
-        :key="slab.key"
-        type="button"
-        :class="['layer-mobile-row', tagClassFor(slab.key), { 'is-selected': selectedLayer === slab.key }]"
-        @click="selectLayer(slab.key)"
-      >
-        <span class="rail-layer-head">
-          <span class="layer-no">0{{ slab.index + 1 }}</span>
-          <span class="rail-layer-name">{{ slab.name }}</span>
-          <span class="rail-layer-tag">{{ tagFor(slab.key) }}</span>
-        </span>
-        <span v-if="mode === 'zcode' || isChanged(slab.key)" class="rail-parts">
-          <span
-            v-for="part in slab.parts"
-            :key="part.label"
-            :class="['part-chip', partClass(part.status), { 'is-pre': part.phase === 'pre' }]"
-          >
-            <i>{{ partMark(part.status) }}</i><span>{{ part.label }}</span><em v-if="part.phase === 'pre'">前置</em>
-          </span>
-        </span>
-        <span v-else class="rail-parts is-collapsed"><span class="inherit-line"><i>=</i>{{ slab.parts.length }} 个部件原样继承</span></span>
-      </button>
-    </div>
+      <section class="new-eval" aria-label="评测门禁">
+        <div class="new-block-head">
+          <span class="block-no">04</span>
+          <div><b>评测门禁</b><small>改引擎前先过这些检查</small></div>
+        </div>
+        <div class="eval-grid">
+          <div><b>契约单测</b><span>标题长度、篇幅上限、禁止小节、工具白名单</span></div>
+          <div><b>模拟 LLM 循环测试</b><span>429 重试、工具限次、自动修复、上下文压缩</span></div>
+          <div><b>真实问题基线</b><span>找地址 / 解释选段 / 机制深挖：正确性、篇幅、轮次、花费</span></div>
+        </div>
+      </section>
     </div>
   </div>
 </template>
+
+<style scoped>
+.architecture-shell {
+  --arch-blue: var(--blue);
+  --arch-blue-soft: color-mix(in srgb, var(--blue) 10%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  height: 100%;
+  min-height: 0;
+  padding: 20px 24px 40px;
+  overflow: auto;
+  color: var(--ink-2);
+  background: var(--paper);
+  font-family: var(--sans);
+}
+
+.architecture-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex: none;
+}
+
+.architecture-page-copy h1 {
+  margin: 6px 0 6px;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.architecture-page-copy p {
+  max-width: 720px;
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.architecture-viewswitch {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.architecture-viewswitch button {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-3);
+  font: 500 11.5px/1.4 var(--sans);
+  cursor: pointer;
+}
+
+.architecture-viewswitch button.is-on {
+  background: var(--arch-blue-soft);
+  color: var(--arch-blue);
+}
+
+.engine-new,
+.engine-old {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.new-pipeline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow-x: auto;
+}
+
+.pipeline-node {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  flex: 1 1 0;
+  min-width: 150px;
+  column-gap: 8px;
+}
+
+.pipeline-icon {
+  display: grid;
+  grid-row: 1 / 3;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--arch-blue-soft);
+  color: var(--arch-blue);
+}
+
+.pipeline-node b {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pipeline-node small {
+  color: var(--ink-3);
+  font-size: 10px;
+}
+
+.pipeline-arrow {
+  flex: none;
+  color: var(--ink-3);
+  opacity: 0.55;
+}
+
+.engine-new-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 1.05fr) minmax(360px, 1.45fr) minmax(260px, 0.9fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.new-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.new-block-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.block-no {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--arch-blue-soft);
+  color: var(--arch-blue);
+  font: 600 10px/1 var(--mono);
+}
+
+.new-block-head div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.new-block-head b {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.new-block-head small {
+  color: var(--ink-3);
+  font-size: 10.5px;
+}
+
+.contract-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+.contract-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-2);
+  text-align: left;
+  cursor: pointer;
+}
+
+.contract-card:hover {
+  border-color: color-mix(in srgb, var(--arch-blue) 35%, var(--line));
+}
+
+.contract-card.is-selected {
+  border-color: color-mix(in srgb, var(--arch-blue) 55%, var(--line));
+  background: var(--arch-blue-soft);
+}
+
+.contract-card-top {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.contract-card-top b {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.contract-card code {
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--arch-blue);
+  font: 500 9.5px/1.3 var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.contract-card small {
+  color: var(--ink-3);
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.contract-detail {
+  padding: 10px 11px;
+  border-left: 2px solid color-mix(in srgb, var(--arch-blue) 55%, transparent);
+  border-radius: 0 7px 7px 0;
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
+}
+
+.contract-detail dl {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+}
+
+.contract-detail dl div {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.contract-detail dt {
+  color: var(--ink-3);
+  font-size: 10px;
+}
+
+.contract-detail dd {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+.runtime-loop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ink) 2%, transparent);
+}
+
+.runtime-loop > svg {
+  color: var(--ink-3);
+  opacity: 0.55;
+}
+
+.loop-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 10px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.loop-chip span {
+  color: var(--ink-3);
+  font-family: var(--mono);
+  font-size: 9px;
+}
+
+.loop-chip.is-accent {
+  background: var(--arch-blue-soft);
+  color: var(--arch-blue);
+}
+
+.loop-chip.is-good {
+  background: color-mix(in srgb, var(--green) 10%, transparent);
+  color: var(--green);
+}
+
+.runtime-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+.runtime-cards article {
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.runtime-cards article > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.runtime-cards p {
+  margin: 5px 0 0;
+  color: var(--ink-3);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+code {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  font-family: var(--mono);
+  font-size: 0.94em;
+}
+
+.output-block {
+  gap: 8px;
+}
+
+.output-card {
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.output-card b {
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.output-card p {
+  margin: 4px 0 0;
+  color: var(--ink-3);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+.new-eval {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.eval-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.eval-grid div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.eval-grid b {
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.eval-grid span {
+  color: var(--ink-3);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+/* Old schematic */
+.old-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--red) 30%, var(--line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--red) 6%, var(--surface));
+  color: var(--red);
+}
+
+.old-banner b {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.old-banner p {
+  margin: 4px 0 0;
+  color: var(--ink-2);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.old-flow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  padding: 14px;
+  border: 1px dashed var(--line-2);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ink) 2%, transparent);
+}
+
+.old-step {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.old-step-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.old-step-box.is-bad {
+  border-color: color-mix(in srgb, var(--red) 28%, var(--line));
+}
+
+.old-step-index {
+  color: var(--ink-3);
+  font: 500 9px/1 var(--mono);
+}
+
+.old-step-box b {
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.old-step-box small {
+  color: var(--ink-3);
+  font-size: 9.5px;
+  line-height: 1.4;
+}
+
+.old-arrow {
+  display: none;
+}
+
+.old-pain-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.old-pain-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+}
+
+.old-pain-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--red);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.old-pain-before {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 10.5px;
+  line-height: 1.55;
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--red) 40%, transparent);
+}
+
+.old-pain-after {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+.old-pain-after svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--green);
+}
+
+.old-footnote {
+  padding: 11px 13px;
+  border-left: 2px solid var(--ink-3);
+  color: var(--ink-3);
+  font-size: 11px;
+  line-height: 1.65;
+  background: color-mix(in srgb, var(--ink) 2%, transparent);
+}
+
+@media (max-width: 1280px) {
+  .engine-new-grid {
+    grid-template-columns: minmax(260px, 1fr) minmax(340px, 1.3fr);
+  }
+  .output-block {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: auto repeat(3, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+
+@media (max-width: 980px) {
+  .engine-new-grid,
+  .old-pain-grid,
+  .eval-grid {
+    grid-template-columns: 1fr;
+  }
+  .output-block {
+    display: flex;
+  }
+  .runtime-cards,
+  .contract-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 680px) {
+  .architecture-shell {
+    padding: 14px 12px 30px;
+  }
+  .architecture-page-copy h1 {
+    font-size: 24px;
+  }
+  .pipeline-node {
+    min-width: 140px;
+  }
+}
+</style>

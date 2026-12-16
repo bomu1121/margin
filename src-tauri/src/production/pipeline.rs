@@ -1242,6 +1242,21 @@ pub async fn run(
         if let Some(active) = mode {
             engine_options.max_rounds = active.budget.max_rounds;
             engine_options.max_prompt_tokens = active.budget.max_prompt_tokens;
+            engine_options.max_wall_ms = active.budget.max_wall_ms;
+            engine_options.max_tool_calls = active.budget.max_tool_calls;
+            engine_options.max_tool_calls_per_name = active.budget.max_tool_calls_per_name;
+            engine_options.max_context_chars = active.budget.max_context_chars;
+            engine_options.max_tool_output_chars = active.budget.max_tool_output_chars;
+            engine_options.contract = active.contract;
+            if active.id == "expand-note" {
+                if let Some(contract) =
+                    note_engine::NoteContract::parse(&options.expand_contract)
+                {
+                    engine_options.contract = contract;
+                }
+            }
+            engine_options.allowed_tools =
+                Some(note_engine::default_allowed_tools(engine_options.contract));
         }
         // Do not advertise a tool that can only fail. Without a key the agent
         // still fetches links that are already in the material.

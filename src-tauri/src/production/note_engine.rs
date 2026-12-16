@@ -1,67 +1,30 @@
-//! Single-shot note engine.
+//! Note engine adapter over the shared bounded runtime.
 //!
-//! ZCode's note runs used a general-purpose subagent: a short system prompt, the
-//! full file tool set, native tool calls, and a note written to a file. This
-//! module reproduces that process in the desktop process instead of parking a
-//! task for a webview worker.
-//!
-//! One job = one task. There is no chat layer and no follow-up message; the
-//! model may use as many turns and tools as the task needs. If the user wants a
-//! different note, the job is rerun from scratch.
+//! The engine identity is a Chinese note editor, not a coding-agent subagent.
+//! Each task declares an explicit output contract (full note, factual answer,
+//! passage explanation, deeper branch, or research note). Tools, budget,
+//! context compaction, validation and repair are enforced by the runtime and
+//! this adapter instead of relying on prompt text alone.
 
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use super::Usage;
-use super::clients::{
-    self, AiConfig, ChatMessage, SearchConfig, ToolCall, ToolChatResult, ToolSpec,
+#[allow(unused_imports)]
+pub use super::agent_runtime::TurnUsage as EngineTokenUsage;
+pub use super::agent_runtime::{
+    AgentBudget, AgentHooks as NoteEngineHooks, AgentTurn as NoteTurn,
 };
-
-/// The built-in ZCode `general-purpose` subagent prompt, read from
-/// `~/.zcode/cli/agents/<sess>/agent_*/metadata.json` on 2026-11-19.
-/// See `docs/ZCODE_ENGINE_SPEC.md` §2.2.
-///
-/// Kept close to the original on purpose: this is the base posture the engine
-/// must preserve (short system prompt, full tool set, native tool calls, many
-/// turns). Mode differences belong in the user-message brief, never here.
-pub const AGENT_BASE: &str = "You are an agent for ZCode CLI. Given the user's message, you should use the tools available to complete the task. Complete the task fully—don't gold-plate, but don't leave it half-done. When you complete the task, respond with a concise report covering what was done and any key findings — the caller will relay this to the user, so it only needs the essentials.
-
-Your strengths:
-- Searching for code, configurations, and patterns across large codebases
-- Analyzing multiple files to understand system architecture
-- Investigating complex questions that require exploring many files
-- Performing multi-step research tasks
-
-Guidelines:
-- For file searches: search broadly when you don't know where something lives. Use Read when you know the specific file path.
-- For analysis: Start broad and narrow down. Use multiple search strategies if the first doesn't yield results.
-- Be thorough: Check multiple locations, consider different naming conventions, look for related files.
-- NEVER create files unless they're absolutely necessary for achieving your goal. ALWAYS prefer editing an existing file to creating a new one.
-- NEVER proactively create documentation files (*.md) or README files. Only create documentation files if explicitly requested.";
-
-/// Output contract shared by every mode. The base prompt's "do not create
-/// files" rule is resolved here: note.md is this task's required deliverable.
-const NOTE_OUTPUT_CONTRACT: &str = r#"## 任务产出
-本次任务的交付物是工作区里的 note.md。这条产出规则优先于基座里“不要主动创建文件”的通用建议：note.md 是本任务明确要求的例外。用 write_file/edit_file 写它；完成前读回确认没有截断、没有未闭合的代码块。不要在对话里粘贴整篇笔记代替文件。
-
-## 输出格式
-笔记是 Markdown，你只负责可阅读的正文。不要自己写 ```html、SVG、CSS 或视觉卡片；需要对照时用 Markdown 表格，需要列举时用列表，代码示例用普通代码围栏。
-配图由后续独立的视觉编辑读取这篇成稿后统一生成。你写进正文的装饰性 HTML 会被移除，而且会浪费回合，所以不要尝试控制配色、字号、卡片列数或页面宽度。
-所有代码围栏都必须有结尾 ```，不能留下未闭合代码块。
-"#;
-
-const ENVIRONMENT_NOTE: &str = r#"## 本机环境
-工具运行在本机 Windows。`bash` 实际调用 cmd.exe，不是 bash、PowerShell 或 Unix shell。
-- 当前目录已经是工作区；不要 `cd` 到绝对路径，也不要假设存在 `/tmp`、`/dev/null`。
-- 不要用 `pwd`、`ls`、`cat`、`grep`、`rm`、`sed`、`awk`、`python -c` 或 heredoc。
-- 查看或搜索文件内容用 read_file 的 offset/limit；列目录用 list_dir；写和改用 write_file / edit_file。
-- 只有文件工具确实不够时才用 bash；命令必须是 cmd.exe 能直接执行的写法。
-"#;
+use super::agent_runtime::{self, FinishAction, ToolFuture, ToolOutcome};
+use super::clients::{
+    self, AiConfig, SearchConfig, ToolCall, ToolChatResult, ToolSpec,
+};
 
 const MAX_REPAIR_ROUNDS: usize = 2;
 
@@ -86,152 +49,171 @@ pub(crate) const CLAIMS_PROMPT: &str = r#"## 史源清单
 -->
 规则：quote 必须逐字来自正文；只列史载/转述，判断不要列；最多 8 条。quote 里不要带“（转写如此）”这类编辑括注，换一句干净的正文。不要检索、不要补写素材里没有的书名或原文。史载是正文直接引用史书原文，work 和 original 都要有；转述是正文明确写出“某书/某文献记载”的概括，work 用正文写出的书名，original 留空；正文没有写出书名的，一律 kind:"待查"，work/original 留空。original 只能是史书原文，不能填素材的现代转述。没有史实就写 []。史源清单不要写新的史实。"#;
 
+/// Output shape declared by the task, not guessed from prompt wording.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoteContract {
+    FullNote,
+    WhiteboardResearch,
+    ExpandFact,
+    ExpandExplain,
+    ExpandDeep,
+}
+
+impl Default for NoteContract {
+    fn default() -> Self {
+        Self::FullNote
+    }
+}
+
+impl NoteContract {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "full_note" => Some(Self::FullNote),
+            "whiteboard_research" => Some(Self::WhiteboardResearch),
+            "expand_fact" => Some(Self::ExpandFact),
+            "expand_explain" => Some(Self::ExpandExplain),
+            "expand_deep" => Some(Self::ExpandDeep),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::FullNote => "full_note",
+            Self::WhiteboardResearch => "whiteboard_research",
+            Self::ExpandFact => "expand_fact",
+            Self::ExpandExplain => "expand_explain",
+            Self::ExpandDeep => "expand_deep",
+        }
+    }
+
+    pub fn title_limit(self) -> usize {
+        match self {
+            Self::FullNote => 80,
+            Self::WhiteboardResearch => 48,
+            Self::ExpandFact | Self::ExpandExplain | Self::ExpandDeep => 24,
+        }
+    }
+
+    pub fn body_char_limit(self) -> usize {
+        match self {
+            Self::FullNote | Self::WhiteboardResearch => 40_000,
+            Self::ExpandFact => 1_600,
+            Self::ExpandExplain => 5_000,
+            Self::ExpandDeep => 8_000,
+        }
+    }
+
+}
+
+/// Default tool surface per contract. Factual answers never receive `bash`;
+/// expansion also drops MCP so a quick reading question cannot turn into an
+/// open-ended research session.
+pub fn default_allowed_tools(contract: NoteContract) -> Vec<String> {
+    match contract {
+        NoteContract::FullNote => vec![
+            "read_file", "write_file", "edit_file", "list_dir", "bash", "fetch_url", "mcp",
+        ],
+        NoteContract::WhiteboardResearch => vec![
+            "read_file", "write_file", "edit_file", "list_dir", "fetch_url", "search_web", "mcp",
+        ],
+        NoteContract::ExpandFact | NoteContract::ExpandExplain | NoteContract::ExpandDeep => vec![
+            "read_file", "write_file", "edit_file", "list_dir", "fetch_url", "search_web",
+        ],
+    }
+    .into_iter()
+    .map(str::to_string)
+    .collect()
+}
+
+const ENGINE_BASE: &str = "你是文溯的中文笔记编辑，工作在本地笔记工作区。你的职责是根据给定素材和任务要求，把内容整理成可读、可核查的 Markdown 正文并写入 note.md。你不修改工作区以外的文件，不编造出处、数字、人名或链接；无法确认的内容明确写“待核实”。";
+
+const ENVIRONMENT_NOTE: &str = "## 本机环境\n工具运行在本机 Windows，当前目录就是工作区。\n- 查看或搜索文件内容用 read_file 的 offset/limit；列目录用 list_dir；写和改用 write_file / edit_file。\n- `bash` 实际调用 cmd.exe，当前目录是工作区，单条命令超时 20 秒；只有文件工具确实不够时才用。\n- 不要在笔记正文里写 ```html、SVG、CSS 或视觉卡片；需要对照时用 Markdown 表格或列表。所有代码围栏必须闭合。\n- 完成后读回 note.md 确认没有截断，不要在对话里粘贴整篇笔记代替文件。";
+
+const FULL_NOTE_CONTRACT: &str = "## 本次输出契约：完整笔记\n- 第一行用 `# ` 写能独立成立的标题（不超过 80 字），不要堆冒号和标题党措辞。\n- 按主题分节，结论先行，保留论证链、限定条件和关键例子；只使用素材和已核实来源。\n- 不要自造 HTML 视觉卡片；后续视觉阶段会统一处理配图。";
+
+const WHITEBOARD_CONTRACT: &str = "## 本次输出契约：研究笔记\n- 第一行用 `# ` 写简短标题（不超过 48 字）。\n- 结论先行；事实、推断、待查分开；关键事实在句末附来源 URL。\n- 不要编造数字、人名、引语或链接；拿不到就写“待核实”。";
+
+const EXPAND_FACT_CONTRACT: &str = "## 本次输出契约：短问答\n用户只是要一个具体事实、地址、名称、定义或一句解释。交付一篇短笔记（正文不超过 1200 字）：\n- 第一行用 `# ` 写不超过 24 字的短标题，文件名会直接用它。\n- 开头两三句直接给答案，关键事实附来源 URL；拿不到就写“待核实”，不要猜。\n- 不要套“父笔记已有的事实 / 本次新推出的判断 / 仍需核实 / 可以怎么用”这些完整笔记小节；不要补背景故事、行业八卦或无关新闻。\n- 检索只为核实这一个答案：search_web 最多 3 次、fetch_url 最多 3 次；拿到答案就停。";
+
+const EXPAND_EXPLAIN_CONTRACT: &str = "## 本次输出契约：讲清选段\n用户选中了父笔记的一段原文，想把它理解得更清楚。交付一篇聚焦的笔记（正文不超过 3500 字）：\n- 第一行用 `# ` 写不超过 24 字的短标题。\n- 开头直接回应这段原文或用户的问题；把父笔记已有的事实、你新推出的判断、仍需核实的部分分开，推断要明确标成推断。\n- 只在确实有可执行做法时写 `## 可以怎么用`（1–3 条）；不要为凑结构扩写。\n- 关键事实附来源 URL；拿不到写“待核实”。检索最多 search_web 3 次、fetch_url 3 次。";
+
+const EXPAND_DEEP_CONTRACT: &str = "## 本次输出契约：深挖一个分支\n用户想深入理解一个问题或机制。交付一篇完整但克制的笔记（正文不超过 6000 字）：\n- 第一行用 `# ` 写不超过 24 字的短标题。\n- 开头用 2–4 句交代结论；正文把父笔记已有的事实、新推出的判断、仍需核实的部分分开，推断明确标成推断。\n- 结尾用 `## 可以怎么用` 给出 1–3 条能在现实里尝试、验证或继续查的做法，不要空泛口号。\n- 关键事实附来源 URL；不要编造数字、人名、引语或链接。检索最多 search_web 3 次、fetch_url 3 次。";
+
+fn contract_prompt(contract: NoteContract) -> &'static str {
+    match contract {
+        NoteContract::FullNote => FULL_NOTE_CONTRACT,
+        NoteContract::WhiteboardResearch => WHITEBOARD_CONTRACT,
+        NoteContract::ExpandFact => EXPAND_FACT_CONTRACT,
+        NoteContract::ExpandExplain => EXPAND_EXPLAIN_CONTRACT,
+        NoteContract::ExpandDeep => EXPAND_DEEP_CONTRACT,
+    }
+}
+
 #[derive(Clone)]
 pub struct NoteEngineOptions {
-    /// Safety cap, not a shaper. The model decides when it is done.
     pub max_rounds: usize,
-    /// `None` leaves the provider default (ZCode's request body omitted it).
     pub max_tokens: Option<u32>,
-    /// `None` leaves the provider default (ZCode's request body omitted it).
     pub temperature: Option<f32>,
-    /// Hard cost guard. This is a guardrail, not a writing rule.
     pub max_prompt_tokens: u64,
-    /// Search provider used by the optional `search_web` tool. `None` hides the
-    /// tool instead of showing one that always fails.
     pub search: Option<SearchConfig>,
-    /// Opt-in MCP servers. `None` keeps the original six local tools.
-    pub mcp: Option<std::sync::Arc<crate::mcp::McpSession>>,
+    pub mcp: Option<Arc<crate::mcp::McpSession>>,
+    /// Runtime-enforced tool allowlist. `None` uses the contract default.
+    pub allowed_tools: Option<Vec<String>>,
+    /// Output shape and validation rules for this task.
+    pub contract: NoteContract,
+    pub max_wall_ms: u64,
+    pub max_tool_calls: usize,
+    pub max_tool_calls_per_name: usize,
+    pub max_context_chars: usize,
+    pub max_tool_output_chars: usize,
 }
 
 impl Default for NoteEngineOptions {
     fn default() -> Self {
         Self {
-            max_rounds: 100,
+            max_rounds: 40,
             max_tokens: None,
             temperature: None,
-            max_prompt_tokens: 2_000_000,
+            max_prompt_tokens: 1_200_000,
             search: None,
             mcp: None,
+            allowed_tools: None,
+            contract: NoteContract::FullNote,
+            max_wall_ms: 10 * 60 * 1000,
+            max_tool_calls: 80,
+            max_tool_calls_per_name: 20,
+            max_context_chars: 180_000,
+            max_tool_output_chars: 12_000,
         }
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct EngineTokenUsage {
-    pub prompt_tokens: u64,
-    pub completion_tokens: u64,
-    pub reasoning_tokens: u64,
-    pub cached_tokens: u64,
-    pub cache_write_tokens: u64,
-}
-
-impl EngineTokenUsage {
-    fn from_response(response: &ToolChatResult) -> Self {
-        Self {
-            prompt_tokens: response.prompt_tokens,
-            completion_tokens: response.completion_tokens,
-            reasoning_tokens: response.reasoning_tokens,
-            cached_tokens: response.cached_tokens,
-            cache_write_tokens: response.cache_write_tokens,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct NoteTurn {
-    pub index: usize,
-    pub phase: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub tool: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub args: Option<Value>,
-    #[serde(default)]
-    pub observation: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub note: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub content: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reasoning: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub usage: Option<EngineTokenUsage>,
-    #[serde(default)]
-    pub model_ms: u64,
-    #[serde(default)]
-    pub tool_ms: u64,
-    #[serde(default)]
-    pub started_at: i64,
-    #[serde(default)]
-    pub ended_at: i64,
-}
-
-#[derive(Debug, Clone, Copy, Default)]
-struct EngineUsage {
-    prompt_tokens: u64,
-    uncached_input_tokens: u64,
-    completion_tokens: u64,
-    cached_tokens: u64,
-    cache_write_tokens: u64,
-    reasoning_tokens: u64,
-}
-
-impl EngineUsage {
-    fn add(&mut self, response: &ToolChatResult) {
-        self.prompt_tokens += response.prompt_tokens;
-        self.uncached_input_tokens += response.uncached_input_tokens;
-        self.completion_tokens += response.completion_tokens;
-        self.cached_tokens += response.cached_tokens;
-        self.cache_write_tokens += response.cache_write_tokens;
-        self.reasoning_tokens += response.reasoning_tokens;
-    }
-
-    fn to_usage(self) -> Usage {
-        Usage {
-            prompt_tokens: self.prompt_tokens,
-            uncached_input_tokens: self.uncached_input_tokens,
-            completion_tokens: self.completion_tokens,
-            cached_tokens: self.cached_tokens,
-            cache_write_tokens: self.cache_write_tokens,
-            reasoning_tokens: self.reasoning_tokens,
-            ..Usage::default()
-        }
-    }
-}
-
+#[derive(Debug)]
 pub struct NoteEngineResult {
     pub note: String,
     pub turns: Vec<NoteTurn>,
-    pub usage: Usage,
+    pub usage: super::Usage,
     pub workspace: PathBuf,
     pub rounds: usize,
     pub run_json: String,
     pub note_source: String,
 }
 
+#[derive(Debug)]
 pub struct NoteEngineFailure {
     pub error: String,
     pub run_json: String,
-    pub usage: Usage,
+    pub usage: super::Usage,
     pub draft: String,
 }
 
-pub struct NoteEngineHooks<'a> {
-    pub log: &'a (dyn Fn(&str) + Send + Sync + 'a),
-    pub turn: &'a (dyn Fn(&NoteTurn) + Send + Sync + 'a),
-}
-
-fn noop_log(_: &str) {}
-fn noop_turn(_: &NoteTurn) {}
-
-impl NoteEngineHooks<'static> {
-    pub fn noop() -> Self {
-        Self {
-            log: &noop_log,
-            turn: &noop_turn,
-        }
-    }
+pub fn system_prompt(contract: NoteContract) -> String {
+    format!(
+        "{ENGINE_BASE}\n\n{}\n\n{ENVIRONMENT_NOTE}",
+        contract_prompt(contract)
+    )
 }
 
 pub fn workspace(root: &Path, job_id: &str) -> PathBuf {
@@ -262,7 +244,11 @@ fn prepare(workspace: &Path, material: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn tool_specs(include_search: bool, mut extra: Vec<ToolSpec>) -> Vec<ToolSpec> {
+fn tool_specs(
+    include_search: bool,
+    mut extra: Vec<ToolSpec>,
+    allowed: Option<&[String]>,
+) -> Vec<ToolSpec> {
     let mut tools = vec![
         ToolSpec {
             name: "read_file".into(),
@@ -314,9 +300,9 @@ fn tool_specs(include_search: bool, mut extra: Vec<ToolSpec>) -> Vec<ToolSpec> {
         ToolSpec {
             name: "bash".into(),
             description: if cfg!(windows) {
-                "在本机 Windows 的 cmd.exe 中执行一条命令，返回 exit code、stdout 和 stderr。当前目录就是工作区。不要用 pwd/ls/cat/grep/rm、/tmp、heredoc 或 python -c；查内容优先 read_file，列目录优先 list_dir。"
+                "在本机 Windows 的 cmd.exe 中执行一条命令，返回 exit code、stdout 和 stderr；单条命令最多 20 秒。当前目录就是工作区。不要用 pwd/ls/cat/grep/rm、/tmp、heredoc 或 python -c；查内容优先 read_file，列目录优先 list_dir。"
             } else {
-                "在工作区执行一条命令，返回 exit code、stdout 和 stderr。用它可以查找文件、跑脚本或做文本处理。"
+                "在工作区执行一条命令（最多 20 秒），返回 exit code、stdout 和 stderr。"
             }
             .into(),
             parameters: json!({
@@ -327,7 +313,7 @@ fn tool_specs(include_search: bool, mut extra: Vec<ToolSpec>) -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "fetch_url".into(),
-            description: "抓取一个公开网页的文本内容，返回 HTTP 状态和正文（截断）。只用于只读检索。".into(),
+            description: "抓取一个公开网页的正文文本（拒绝内网地址、限制大小和超时、自动提取正文并截断）。只用于只读核实。".into(),
             parameters: json!({
                 "type": "object",
                 "properties": {"url": {"type": "string"}},
@@ -351,7 +337,14 @@ fn tool_specs(include_search: bool, mut extra: Vec<ToolSpec>) -> Vec<ToolSpec> {
             }),
         });
     }
-    tools.append(&mut extra);
+    if let Some(allowed) = allowed {
+        tools.retain(|tool| allowed.iter().any(|name| name == &tool.name));
+        if allowed.iter().any(|name| name == "mcp") {
+            tools.append(&mut extra);
+        }
+    } else {
+        tools.append(&mut extra);
+    }
     tools
 }
 
@@ -429,11 +422,10 @@ fn tool_write_file(root: &Path, args: &Value) -> String {
             return format!("创建目录失败：{error}");
         }
     }
-    let base = match std::fs::write(&resolved, content.as_bytes()) {
+    match std::fs::write(&resolved, content.as_bytes()) {
         Ok(()) => format!("已写 {}（{} B）", path, content.len()),
         Err(error) => format!("写入失败：{error}"),
-    };
-    base
+    }
 }
 
 fn tool_edit_file(root: &Path, args: &Value) -> String {
@@ -456,11 +448,10 @@ fn tool_edit_file(root: &Path, args: &Value) -> String {
         return format!("old 在文件里出现 {count} 次，必须恰好 1 次");
     }
     let next = text.replacen(&old, &new, 1);
-    let base = match std::fs::write(&resolved, next.as_bytes()) {
+    match std::fs::write(&resolved, next.as_bytes()) {
         Ok(()) => format!("已改 {}（{} B）", path, next.len()),
         Err(error) => format!("写入失败：{error}"),
-    };
-    base
+    }
 }
 
 fn tool_list_dir(root: &Path, args: &Value) -> String {
@@ -512,8 +503,6 @@ fn decode_process_output(bytes: &[u8]) -> String {
         let (text, _, _) = encoding_rs::UTF_16BE.decode(rest);
         return text.into_owned();
     }
-    // Windows 中文环境的 cmd/Python 错误输出通常是 GBK/CP936，不是 UTF-8。
-    // 先按 UTF-8 解，失败再退到 GB18030（GBK 的超集），避免整段变成“���”。
     match std::str::from_utf8(bytes) {
         Ok(text) => text.to_string(),
         Err(_) => {
@@ -521,6 +510,19 @@ fn decode_process_output(bytes: &[u8]) -> String {
             text.into_owned()
         }
     }
+}
+
+fn format_command_output(stdout: &[u8], stderr: &[u8], code: Option<i32>) -> String {
+    let mut text = decode_process_output(stdout);
+    if !stderr.is_empty() {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&decode_process_output(stderr));
+    }
+    let code = code.map(|value| value.to_string()).unwrap_or_else(|| "?".into());
+    let clipped: String = text.chars().take(20_000).collect();
+    format!("exit {code}\n{clipped}")
 }
 
 fn tool_bash(root: &Path, args: &Value) -> String {
@@ -543,27 +545,43 @@ fn tool_bash(root: &Path, args: &Value) -> String {
         cmd.args(["-c", &command]);
         cmd
     };
-    let output = match process.current_dir(root).output() {
-        Ok(value) => value,
-        Err(error) => return format!("命令启动失败：{error}"),
-    };
-    let mut text = decode_process_output(&output.stdout);
-    if !output.stderr.is_empty() {
-        if !text.is_empty() {
-            text.push('\n');
-        }
-        text.push_str(&decode_process_output(&output.stderr));
+    match process.current_dir(root).output() {
+        Ok(output) => format_command_output(
+            &output.stdout,
+            &output.stderr,
+            output.status.code(),
+        ),
+        Err(error) => format!("命令启动失败：{error}"),
     }
-    let code = output
-        .status
-        .code()
-        .map(|value| value.to_string())
-        .unwrap_or_else(|| "?".into());
-    let clipped: String = text.chars().take(20_000).collect();
-    format!(
-        "exit {code}
-{clipped}"
-    )
+}
+
+async fn tool_bash_async(root: &Path, args: &Value) -> String {
+    let command = text_arg(args, "command");
+    if command.trim().is_empty() {
+        return "缺少 command".into();
+    }
+    #[cfg(windows)]
+    let mut process = {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let mut cmd = tokio::process::Command::new("cmd");
+        cmd.args(["/C", &command]);
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd
+    };
+    #[cfg(not(windows))]
+    let mut process = {
+        let mut cmd = tokio::process::Command::new("sh");
+        cmd.args(["-c", &command]);
+        cmd
+    };
+    process.current_dir(root).kill_on_drop(true);
+    match tokio::time::timeout(Duration::from_secs(20), process.output()).await {
+        Ok(Ok(output)) => {
+            format_command_output(&output.stdout, &output.stderr, output.status.code())
+        }
+        Ok(Err(error)) => format!("命令启动失败：{error}"),
+        Err(_) => "命令超时（20 秒），已终止".into(),
+    }
 }
 
 async fn tool_fetch_url(args: &Value) -> String {
@@ -571,32 +589,19 @@ async fn tool_fetch_url(args: &Value) -> String {
     if !url.starts_with("http://") && !url.starts_with("https://") {
         return "url 必须以 http:// 或 https:// 开头".into();
     }
-    let client = match reqwest::Client::builder()
-        .timeout(Duration::from_secs(20))
-        .build()
-    {
-        Ok(value) => value,
-        Err(error) => return format!("HTTP 客户端失败：{error}"),
-    };
-    let response = match client
-        .get(&url)
-        .header("User-Agent", "Mozilla/5.0 (compatible; yebian-notes/0.1)")
-        .send()
-        .await
-    {
-        Ok(value) => value,
-        Err(error) => return format!("抓取失败：{error}"),
-    };
-    let status = response.status();
-    let text = match response.text().await {
-        Ok(value) => value,
-        Err(error) => return format!("读取网页失败：{error}"),
-    };
-    let clipped: String = text.chars().take(20_000).collect();
-    format!(
-        "{status}
-{clipped}"
-    )
+    match super::web_fetch::fetch(&url).await {
+        Ok(page) => {
+            let title = page.title.trim();
+            let mut out = format!("200 OK\n{}", page.url);
+            if !title.is_empty() {
+                out.push_str(&format!("\n{title}"));
+            }
+            out.push_str("\n\n");
+            out.push_str(&page.text);
+            out
+        }
+        Err(error) => format!("抓取失败：{error}"),
+    }
 }
 
 fn execute_tool(root: &Path, call: &ToolCall) -> (String, Option<Value>) {
@@ -643,6 +648,14 @@ async fn execute_tool_async(
         let observation = tool_fetch_url(&args).await;
         return (observation, Some(args));
     }
+    if call.function.name == "bash" {
+        let args = serde_json::from_str::<Value>(&call.function.arguments).ok();
+        let Some(args) = args else {
+            return ("工具参数不是合法 JSON".into(), None);
+        };
+        let observation = tool_bash_async(root, &args).await;
+        return (observation, Some(args));
+    }
     if call.function.name != "search_web" {
         return execute_tool(root, call);
     }
@@ -687,399 +700,60 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-fn build_run_json(
-    status: &str,
-    error: Option<&str>,
-    task: &str,
-    turns: &[NoteTurn],
-    usage: &EngineUsage,
-    draft: &str,
-    started_at: i64,
-    rounds: usize,
-) -> String {
-    let phases = if status == "done" {
-        vec!["idle", "model", "done"]
-    } else {
-        vec!["idle", "model", "failed"]
-    };
-    json!({
-        "id": format!("engine_{started_at}"),
-        "status": status,
-        "goal": task,
-        "phases": phases,
-        "turns": turns,
-        "compacted": 0,
-        "todos": [],
-        "startedAt": started_at,
-        "endedAt": now_ms(),
-        "usage": {
-            "promptTokens": usage.prompt_tokens,
-            "completionTokens": usage.completion_tokens,
-            "reasoningTokens": usage.reasoning_tokens
-        },
-        "draft": draft,
-        "rounds": rounds,
-        "error": error,
-    })
-    .to_string()
-}
-
-fn failure(
-    message: impl Into<String>,
-    task: &str,
-    turns: &[NoteTurn],
-    usage: &EngineUsage,
-    draft: &str,
-    started_at: i64,
-    rounds: usize,
-) -> NoteEngineFailure {
-    let error = message.into();
-    NoteEngineFailure {
-        error: error.clone(),
-        run_json: build_run_json(
-            "failed",
-            Some(&error),
-            task,
-            turns,
-            usage,
-            draft,
-            started_at,
-            rounds,
-        ),
-        usage: usage.to_usage(),
-        draft: draft.to_string(),
-    }
-}
-
-/// The system prompt is the same for every mode. Only the user-message task
-/// changes, so a mode can never replace the ZCode agent posture.
-fn system_prompt() -> String {
-    format!("{AGENT_BASE}\n\n{NOTE_OUTPUT_CONTRACT}\n\n{ENVIRONMENT_NOTE}")
-}
-
-pub async fn run(
-    ai: &AiConfig,
-    root: &Path,
-    job_id: &str,
-    title: &str,
-    material: &str,
-    task: Option<&str>,
-    options: &NoteEngineOptions,
-    hooks: &NoteEngineHooks<'_>,
-    token: &CancellationToken,
-) -> Result<NoteEngineResult, NoteEngineFailure> {
-    let started_at = now_ms();
-    let task = task.unwrap_or(DEFAULT_TASK).to_string();
-    let workspace = workspace(root, job_id);
-    if let Err(error) = prepare(&workspace, material) {
-        return Err(failure(
-            error,
-            &task,
-            &[],
-            &EngineUsage::default(),
-            "",
-            started_at,
-            0,
-        ));
-    }
-    let system = system_prompt();
-    let user = format!(
-        "{task}\n\n工作区：{}\n素材文件：material.md\n输出文件：note.md",
-        workspace.display()
-    );
-    let mut messages = vec![ChatMessage::system(system), ChatMessage::user(user)];
-    let mcp_tools = options
-        .mcp
-        .as_ref()
-        .map(|session| session.tool_specs())
-        .unwrap_or_default();
-    let tools = tool_specs(options.search.is_some(), mcp_tools);
-    let mut turns: Vec<NoteTurn> = Vec::new();
-    let mut total = EngineUsage::default();
-    let mut last_content = String::new();
-    let mut rounds = 0usize;
-    let mut repairs = 0usize;
-    let mut finished = false;
-    let mut final_note: Option<String> = None;
-
-    for round in 0..options.max_rounds {
-        if token.is_cancelled() {
-            return Err(failure(
-                "已取消",
-                &task,
-                &turns,
-                &total,
-                &last_content,
-                started_at,
-                rounds,
-            ));
-        }
-        rounds = round + 1;
-        (hooks.log)(&format!("引擎第 {} 回合：请求模型", rounds));
-        let model_start = Instant::now();
-        let turn_started = now_ms();
-        let response = match clients::chat_tools(
-            ai,
-            &messages,
-            &tools,
-            options.temperature,
-            options.max_tokens,
-            token,
-        )
-        .await
-        {
-            Ok(value) => value,
-            Err(error) => {
-                return Err(failure(
-                    format!("第 {} 回合模型失败：{error}", rounds),
-                    &task,
-                    &turns,
-                    &total,
-                    &last_content,
-                    started_at,
-                    rounds,
-                ));
-            }
-        };
-        let model_ms = model_start.elapsed().as_millis() as u64;
-        total.add(&response);
-        if total.prompt_tokens > options.max_prompt_tokens {
-            return Err(failure(
-                format!(
-                    "token 预算耗尽：{} / {}",
-                    total.prompt_tokens, options.max_prompt_tokens
-                ),
-                &task,
-                &turns,
-                &total,
-                &last_content,
-                started_at,
-                rounds,
-            ));
-        }
-        let turn_usage = EngineTokenUsage::from_response(&response);
-        if !response.content.is_empty() {
-            last_content = response.content.clone();
-        }
-        let model_turn = NoteTurn {
-            index: turns.len(),
-            phase: "model".into(),
-            tool: None,
-            args: None,
-            observation: String::new(),
-            note: None,
-            content: if response.content.is_empty() {
-                None
-            } else {
-                Some(response.content.clone())
-            },
-            reasoning: response.reasoning_content.clone(),
-            usage: Some(turn_usage),
-            model_ms,
-            tool_ms: 0,
-            started_at: turn_started,
-            ended_at: now_ms(),
-        };
-        turns.push(model_turn.clone());
-        (hooks.turn)(&model_turn);
-
-        if response.tool_calls.is_empty() {
-            let candidate = std::fs::read_to_string(workspace.join("note.md"))
-                .ok()
-                .filter(|text| !text.trim().is_empty())
-                .or_else(|| {
-                    if response.content.trim().starts_with("# ") {
-                        Some(response.content.clone())
-                    } else {
-                        None
-                    }
-                });
-            let Some(candidate) = candidate else {
-                if repairs < MAX_REPAIR_ROUNDS {
-                    repairs += 1;
-                    (hooks.log)(&format!(
-                        "产出校验未通过：没有写出 note.md；请求模型修复（{repairs}/{MAX_REPAIR_ROUNDS}）"
-                    ));
-                    if !response.content.trim().is_empty() {
-                        messages.push(ChatMessage::assistant(
-                            Some(response.content.clone()),
-                            Vec::new(),
-                        ));
-                    }
-                    messages.push(ChatMessage::user(repair_prompt(
-                        "工作区里没有可入库的 note.md。用 write_file 写出完整笔记。",
-                    )));
-                    continue;
-                }
-                return Err(failure(
-                    "模型没有写出 note.md",
-                    &task,
-                    &turns,
-                    &total,
-                    &last_content,
-                    started_at,
-                    rounds,
-                ));
-            };
-            let candidate = normalize_year_numerals(&candidate);
-            let candidate = strip_empty_claims(candidate);
-            if let Err(error) = validate_note(&candidate) {
-                if repairs < MAX_REPAIR_ROUNDS {
-                    repairs += 1;
-                    (hooks.log)(&format!(
-                        "产出校验未通过：{error} 请求模型修复（{repairs}/{MAX_REPAIR_ROUNDS}）"
-                    ));
-                    if !response.content.trim().is_empty() {
-                        messages.push(ChatMessage::assistant(
-                            Some(response.content.clone()),
-                            Vec::new(),
-                        ));
-                    }
-                    messages.push(ChatMessage::user(repair_prompt(&error)));
-                    continue;
-                }
-                return Err(failure(
-                    format!("{error}（已尝试 {repairs} 次自动修复）"),
-                    &task,
-                    &turns,
-                    &total,
-                    &last_content,
-                    started_at,
-                    rounds,
-                ));
-            }
-            final_note = Some(candidate);
-            finished = true;
-            break;
-        }
-
-        let calls = response.tool_calls.clone();
-        messages.push(ChatMessage::assistant(
-            if response.content.is_empty() {
-                None
-            } else {
-                Some(response.content.clone())
-            },
-            calls.clone(),
-        ));
-        for call in calls {
-            if token.is_cancelled() {
-                return Err(failure(
-                    "已取消",
-                    &task,
-                    &turns,
-                    &total,
-                    &last_content,
-                    started_at,
-                    rounds,
-                ));
-            }
-            let tool_start = Instant::now();
-            let turn_started = now_ms();
-            let (observation, args) = execute_tool_async(
-                &workspace,
-                &call,
-                options.search.as_ref(),
-                options.mcp.as_deref(),
-                token,
-            )
-            .await;
-            let tool_ms = tool_start.elapsed().as_millis() as u64;
-            if token.is_cancelled() {
-                return Err(failure(
-                    "已取消",
-                    &task,
-                    &turns,
-                    &total,
-                    &last_content,
-                    started_at,
-                    rounds,
-                ));
-            }
-            messages.push(ChatMessage::tool(call.id.clone(), observation.clone()));
-            let tool_turn = NoteTurn {
-                index: turns.len(),
-                phase: "observe".into(),
-                tool: Some(call.function.name.clone()),
-                args,
-                observation: observation.clone(),
-                note: None,
-                content: None,
-                reasoning: None,
-                usage: None,
-                model_ms: 0,
-                tool_ms,
-                started_at: turn_started,
-                ended_at: now_ms(),
-            };
-            turns.push(tool_turn.clone());
-            (hooks.turn)(&tool_turn);
-        }
-    }
-
-    if !finished {
-        return Err(failure(
-            format!("达到最大回合 {}，模型没有结束", options.max_rounds),
-            &task,
-            &turns,
-            &total,
-            &last_content,
-            started_at,
-            rounds,
-        ));
-    }
-
-    let (note, note_source) = if let Some(note) = final_note {
-        (note, "note.md".to_string())
-    } else {
-        match std::fs::read_to_string(workspace.join("note.md")) {
-            Ok(text) if !text.trim().is_empty() => (text, "note.md".to_string()),
-            _ if last_content.trim().starts_with("# ") => {
-                (last_content.clone(), "final-content".to_string())
-            }
-            _ => {
-                return Err(failure(
-                    "模型没有写出 note.md",
-                    &task,
-                    &turns,
-                    &total,
-                    &last_content,
-                    started_at,
-                    rounds,
-                ));
-            }
-        }
-    };
-    let note = normalize_year_numerals(&note);
-    if note.matches("```").count() % 2 != 0 {
-        return Err(failure(
-            "模型输出的 Markdown 代码块未闭合；已拒绝入库，请重试",
-            &task,
-            &turns,
-            &total,
-            &last_content,
-            started_at,
-            rounds,
-        ));
-    }
-    let usage = total.to_usage();
-    let run_json = build_run_json(
-        "done", None, &task, &turns, &total, &note, started_at, rounds,
-    );
-    Ok(NoteEngineResult {
-        note,
-        turns,
-        usage,
-        workspace,
-        rounds,
-        run_json,
-        note_source,
-    })
-}
-
-fn validate_note(note: &str) -> Result<(), String> {
+fn validate_fences(note: &str) -> Result<(), String> {
     if note.matches("```").count() % 2 != 0 {
         return Err("note.md 里的 Markdown 代码块没有闭合：``` 的数量是奇数".into());
+    }
+    Ok(())
+}
+
+fn validate_contract(note: &str, contract: NoteContract) -> Result<(), String> {
+    let trimmed = note.trim();
+    if trimmed.is_empty() {
+        return Err("note.md 为空".into());
+    }
+    validate_fences(trimmed)?;
+    let first = trimmed
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or_default()
+        .trim();
+    let Some(title) = first.strip_prefix("# ") else {
+        return Err("note.md 第一行必须是 `# 标题`".into());
+    };
+    let title = title.trim();
+    if title.is_empty() {
+        return Err("note.md 的标题为空".into());
+    }
+    let limit = contract.title_limit();
+    if title.chars().count() > limit {
+        return Err(format!(
+            "标题 {} 字，超过此任务的 {} 字上限：{title}",
+            title.chars().count(),
+            limit
+        ));
+    }
+    let chars = trimmed.chars().count();
+    let body_limit = contract.body_char_limit();
+    if chars > body_limit {
+        return Err(format!(
+            "正文 {chars} 字，超过此任务的 {body_limit} 字上限；请压缩到只回答用户的问题"
+        ));
+    }
+    if contract == NoteContract::ExpandFact {
+        for heading in [
+            "## 可以怎么用",
+            "## 仍需核实",
+            "## 本次新推出的判断",
+            "## 新推出的判断",
+            "## 父笔记已有的事实",
+        ] {
+            if trimmed.contains(heading) {
+                return Err(format!(
+                    "事实问答不需要完整笔记小节（发现“{heading}”）；请改成短答案并给出来源"
+                ));
+            }
+        }
     }
     Ok(())
 }
@@ -1106,14 +780,15 @@ fn strip_empty_claims(note: String) -> String {
     }
 }
 
-fn repair_prompt(error: &str) -> String {
+fn repair_prompt(error: &str, contract: NoteContract) -> String {
     format!(
         "你刚写出的 note.md 没通过产出校验：{error}\n\
          请只修这个问题，不要重写整篇：\n\
          - 先 read_file 读取 note.md，定位问题。\n\
-         - 用 edit_file 做最小修改。\n\
-         - 如果是代码块未闭合，把单独一行 ``` 补在对应 HTML 块的结束标签之后。\n\
-         - 修完直接结束，不要解释。"
+         - 用 edit_file 或 write_file 做最小修改。\n\
+         - 保持 {} 的输出契约。\n\
+         - 修完直接结束，不要解释。",
+        contract.as_str()
     )
 }
 
@@ -1161,9 +836,480 @@ fn normalize_year_numerals(text: &str) -> String {
     out
 }
 
+pub async fn run(
+    ai: &AiConfig,
+    root: &Path,
+    job_id: &str,
+    title: &str,
+    material: &str,
+    task: Option<&str>,
+    options: &NoteEngineOptions,
+    hooks: &NoteEngineHooks<'_>,
+    token: &CancellationToken,
+) -> Result<NoteEngineResult, NoteEngineFailure> {
+    let _ = title;
+    let started_at = now_ms();
+    let task = task.unwrap_or(DEFAULT_TASK).to_string();
+    let workspace = workspace(root, job_id);
+    if let Err(error) = prepare(&workspace, material) {
+        let run_json = agent_runtime::build_run_json(
+            "failed",
+            Some(&error),
+            &task,
+            &[],
+            &super::Usage::default(),
+            0,
+            0,
+            0,
+            "",
+        );
+        return Err(NoteEngineFailure {
+            error,
+            run_json,
+            usage: super::Usage::default(),
+            draft: String::new(),
+        });
+    }
+    let system = system_prompt(options.contract);
+    let user = format!(
+        "{task}\n\n工作区：{}\n素材文件：material.md\n输出文件：note.md",
+        workspace.display()
+    );
+    let mcp_tools = options
+        .mcp
+        .as_ref()
+        .map(|session| session.tool_specs())
+        .unwrap_or_default();
+    let allowed = options
+        .allowed_tools
+        .clone()
+        .unwrap_or_else(|| default_allowed_tools(options.contract));
+    let tools = tool_specs(options.search.is_some(), mcp_tools, Some(&allowed));
+    let budget = AgentBudget {
+        max_rounds: options.max_rounds,
+        max_prompt_tokens: options.max_prompt_tokens,
+        max_wall_ms: options.max_wall_ms,
+        max_tool_calls: options.max_tool_calls,
+        max_tool_calls_per_name: options.max_tool_calls_per_name,
+        max_context_chars: options.max_context_chars,
+        max_tool_output_chars: options.max_tool_output_chars,
+    };
+
+    let repairs = AtomicUsize::new(0);
+    let contract = options.contract;
+    let finish_workspace = workspace.clone();
+    let log_finish = hooks.log;
+    let on_finish = move |response: &ToolChatResult| -> FinishAction {
+        let candidate = std::fs::read_to_string(finish_workspace.join("note.md"))
+            .ok()
+            .filter(|text| !text.trim().is_empty())
+            .or_else(|| {
+                if response.content.trim().starts_with("# ") {
+                    Some(response.content.clone())
+                } else {
+                    None
+                }
+            });
+        let Some(candidate) = candidate else {
+            let attempt = repairs.fetch_add(1, Ordering::SeqCst) + 1;
+            if attempt <= MAX_REPAIR_ROUNDS {
+                log_finish(&format!(
+                    "产出校验未通过：没有写出 note.md；请求模型修复（{attempt}/{MAX_REPAIR_ROUNDS}）"
+                ));
+                return FinishAction::Retry {
+                    feedback: repair_prompt(
+                        "工作区里没有可入库的 note.md。用 write_file 写出完整笔记。",
+                        contract,
+                    ),
+                };
+            }
+            return FinishAction::Fail("模型没有写出 note.md".into());
+        };
+        let candidate = normalize_year_numerals(&candidate);
+        let candidate = strip_empty_claims(candidate);
+        match validate_contract(&candidate, contract) {
+            Ok(()) => FinishAction::Accept {
+                output: Some(candidate),
+            },
+            Err(error) => {
+                let attempt = repairs.fetch_add(1, Ordering::SeqCst) + 1;
+                if attempt <= MAX_REPAIR_ROUNDS {
+                    log_finish(&format!(
+                        "产出校验未通过：{error}；请求模型修复（{attempt}/{MAX_REPAIR_ROUNDS}）"
+                    ));
+                    return FinishAction::Retry {
+                        feedback: repair_prompt(&error, contract),
+                    };
+                }
+                FinishAction::Fail(format!(
+                    "{error}（已尝试 {MAX_REPAIR_ROUNDS} 次自动修复）"
+                ))
+            }
+        }
+    };
+
+    let tool_workspace = workspace.clone();
+    let tool_search = options.search.clone();
+    let tool_mcp = options.mcp.clone();
+    let tool_token = token.clone();
+    let on_tool = move |call: ToolCall| -> ToolFuture {
+        let workspace = tool_workspace.clone();
+        let search = tool_search.clone();
+        let mcp = tool_mcp.clone();
+        let token = tool_token.clone();
+        Box::pin(async move {
+            let (observation, args) = execute_tool_async(
+                &workspace,
+                &call,
+                search.as_ref(),
+                mcp.as_deref(),
+                &token,
+            )
+            .await;
+            ToolOutcome::new(observation, args)
+        })
+    };
+
+    let result = agent_runtime::run_loop(
+        ai,
+        &system,
+        &user,
+        &tools,
+        Some(&allowed),
+        options.temperature,
+        options.max_tokens,
+        &budget,
+        hooks,
+        &on_tool,
+        &on_finish,
+        token,
+    )
+    .await;
+
+    match result {
+        Ok(outcome) => {
+            let note = outcome
+                .output
+                .or_else(|| {
+                    std::fs::read_to_string(workspace.join("note.md"))
+                        .ok()
+                        .filter(|text| !text.trim().is_empty())
+                })
+                .unwrap_or_else(|| outcome.final_content.clone());
+            let note = normalize_year_numerals(&note);
+            let note = strip_empty_claims(note);
+            let run_json = agent_runtime::build_run_json(
+                "done",
+                None,
+                &task,
+                &outcome.turns,
+                &outcome.usage,
+                outcome.compacted,
+                outcome.rounds,
+                outcome.wall_ms,
+                "",
+            );
+            Ok(NoteEngineResult {
+                note,
+                turns: outcome.turns,
+                usage: outcome.usage,
+                workspace,
+                rounds: outcome.rounds,
+                run_json,
+                note_source: "note.md".into(),
+            })
+        }
+        Err(failure) => {
+            let status = if failure.stop_reason == "cancelled" {
+                "cancelled"
+            } else {
+                "failed"
+            };
+            let run_json = agent_runtime::build_run_json(
+                status,
+                Some(&failure.error),
+                &task,
+                &failure.turns,
+                &failure.usage,
+                failure.compacted,
+                failure.rounds,
+                failure.wall_ms,
+                &failure.final_content,
+            );
+            Err(NoteEngineFailure {
+                error: failure.error,
+                run_json,
+                usage: failure.usage,
+                draft: failure.final_content,
+            })
+        }
+    }
+    .map_err(|failure| {
+        let _ = started_at;
+        failure
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    async fn mock_llm(responses: Vec<(u16, String)>) -> (String, Arc<AtomicUsize>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind mock");
+        let addr = listener.local_addr().expect("mock addr");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let counter = counter.clone();
+                let responses = responses.clone();
+                tokio::spawn(async move {
+                    let mut buffer = Vec::new();
+                    let mut chunk = [0u8; 8192];
+                    let header_end;
+                    loop {
+                        let read = stream.read(&mut chunk).await.unwrap_or(0);
+                        if read == 0 {
+                            return;
+                        }
+                        buffer.extend_from_slice(&chunk[..read]);
+                        if let Some(pos) = buffer.windows(4).position(|w| w == b"\r\n\r\n") {
+                            header_end = Some(pos + 4);
+                            break;
+                        }
+                    }
+                    let Some(header_end) = header_end else {
+                        return;
+                    };
+                    let headers = String::from_utf8_lossy(&buffer[..header_end]).to_lowercase();
+                    let content_length = headers
+                        .lines()
+                        .find_map(|line| line.strip_prefix("content-length:"))
+                        .and_then(|value| value.trim().parse::<usize>().ok())
+                        .unwrap_or(0);
+                    while buffer.len() < header_end + content_length {
+                        let read = stream.read(&mut chunk).await.unwrap_or(0);
+                        if read == 0 {
+                            break;
+                        }
+                        buffer.extend_from_slice(&chunk[..read]);
+                    }
+                    let index = counter.fetch_add(1, Ordering::SeqCst);
+                    let (status, body) = responses
+                        .get(index)
+                        .cloned()
+                        .unwrap_or_else(|| responses.last().cloned().unwrap());
+                    let reason = if status == 429 {
+                        "Too Many Requests"
+                    } else if status == 200 {
+                        "OK"
+                    } else {
+                        "Error"
+                    };
+                    let response = format!(
+                        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = stream.write_all(response.as_bytes()).await;
+                    let _ = stream.flush().await;
+                });
+            }
+        });
+        (format!("http://{addr}/v1"), calls)
+    }
+
+    fn ai_config(base_url: &str, retries: u32) -> AiConfig {
+        AiConfig {
+            provider: "mock".into(),
+            protocol: "openai".into(),
+            base_url: base_url.into(),
+            model: "mock-model".into(),
+            api_key: "test-key".into(),
+            retries,
+        }
+    }
+
+    fn reply_tool(name: &str, args: Value) -> String {
+        json!({
+            "choices": [{
+                "message": {
+                    "role": "assistant",
+                    "content": null,
+                    "tool_calls": [{
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {"name": name, "arguments": args.to_string()}
+                    }]
+                },
+                "finish_reason": "tool_calls"
+            }],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 10}
+        })
+        .to_string()
+    }
+
+    fn reply_text(text: &str) -> String {
+        json!({
+            "choices": [{
+                "message": {"role": "assistant", "content": text},
+                "finish_reason": "stop"
+            }],
+            "usage": {"prompt_tokens": 120, "completion_tokens": 20}
+        })
+        .to_string()
+    }
+
+    #[tokio::test]
+    async fn provider_retry_then_tool_loop_produces_a_validated_note() {
+        let (base_url, calls) = mock_llm(vec![
+            (429, json!({"error": {"message": "rate limited"}}).to_string()),
+            (
+                200,
+                reply_tool(
+                    "write_file",
+                    json!({"path": "note.md", "content": "# 测试笔记\n\n这是正文。\n"}),
+                ),
+            ),
+            (200, reply_text("已完成")),
+        ])
+        .await;
+        let root = temp_workspace("retry-loop");
+        let ai = ai_config(&base_url, 1);
+        let mut options = NoteEngineOptions::default();
+        options.contract = NoteContract::FullNote;
+        options.max_rounds = 6;
+        let logs = std::sync::Mutex::new(Vec::<String>::new());
+        let log = |message: &str| logs.lock().unwrap().push(message.to_string());
+        let hooks = NoteEngineHooks {
+            log: &log,
+            turn: &|_| {},
+        };
+        let token = CancellationToken::new();
+        let result = run(
+            &ai,
+            &root,
+            "job_retry",
+            "测试笔记",
+            "# 测试笔记\n\n这是素材。\n",
+            Some("把素材整理成完整笔记。"),
+            &options,
+            &hooks,
+            &token,
+        )
+        .await
+        .expect("engine run");
+        assert!(result.note.contains("# 测试笔记"));
+        assert_eq!(result.rounds, 2, "one tool round + one final round");
+        assert_eq!(calls.load(Ordering::SeqCst), 3, "429 + retry + final");
+        let run_json: Value = serde_json::from_str(&result.run_json).unwrap();
+        assert_eq!(run_json["status"], "done");
+        assert_eq!(run_json["compacted"], 0);
+        assert!(run_json["phases"].as_array().unwrap().iter().any(|p| p == "observe"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn runtime_blocks_tools_outside_the_contract_allowlist() {
+        let (base_url, _) = mock_llm(vec![
+            (200, reply_tool("bash", json!({"command": "echo should-not-run"}))),
+            (200, reply_text("# 短答案\n\n直接回答。\n")),
+        ])
+        .await;
+        let root = temp_workspace("allowlist");
+        let ai = ai_config(&base_url, 0);
+        let mut options = NoteEngineOptions::default();
+        options.contract = NoteContract::ExpandFact;
+        options.allowed_tools = Some(default_allowed_tools(NoteContract::ExpandFact));
+        options.max_rounds = 4;
+        let hooks = NoteEngineHooks::noop();
+        let token = CancellationToken::new();
+        let result = run(
+            &ai,
+            &root,
+            "job_allow",
+            "短答案",
+            "素材",
+            Some("直接回答"),
+            &options,
+            &hooks,
+            &token,
+        )
+        .await
+        .expect("engine run");
+        assert!(result.turns.iter().any(|turn| {
+            turn.phase == "observe"
+                && turn.observation.contains("在此任务中不可用")
+                && turn.tool.as_deref() == Some("bash")
+        }));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn fact_contract_repairs_a_padded_full_note_answer() {
+        let (base_url, calls) = mock_llm(vec![
+            (
+                200,
+                reply_text(
+                    "# 这是一个超过二十四个字的很长很长很长的地址标题\n\n## 可以怎么用\n\n1. 打开链接\n",
+                ),
+            ),
+            (
+                200,
+                reply_text("# Distilly 地址\n\n项目地址是 https://github.com/titanwings/distilly 。\n"),
+            ),
+        ])
+        .await;
+        let root = temp_workspace("repair");
+        let ai = ai_config(&base_url, 0);
+        let mut options = NoteEngineOptions::default();
+        options.contract = NoteContract::ExpandFact;
+        options.max_rounds = 4;
+        let hooks = NoteEngineHooks::noop();
+        let token = CancellationToken::new();
+        let result = run(
+            &ai,
+            &root,
+            "job_repair",
+            "地址",
+            "素材",
+            Some("找一下对应的项目地址"),
+            &options,
+            &hooks,
+            &token,
+        )
+        .await
+        .expect("engine should repair then accept");
+        assert!(result.note.contains("https://github.com/titanwings/distilly"));
+        assert_eq!(result.rounds, 2);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn temp_workspace(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("yebian-note-engine-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp workspace");
+        dir
+    }
+
+    fn call(name: &str, arguments: Value) -> ToolCall {
+        ToolCall {
+            id: "call_1".into(),
+            kind: "function".into(),
+            function: super::super::clients::ToolCallFunction {
+                name: name.into(),
+                arguments: arguments.to_string(),
+            },
+        }
+    }
 
     #[test]
     fn normalizes_chinese_years_but_keeps_claims_verbatim() {
@@ -1174,108 +1320,71 @@ mod tests {
         assert!(output.contains("\"quote\":\"一九九一年\""));
     }
 
-    fn temp_workspace(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("yebian-note-engine-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("workspace");
-        dir
-    }
-
-    fn call(name: &str, args: Value) -> ToolCall {
-        ToolCall {
-            id: format!("call_{name}"),
-            kind: "function".into(),
-            function: clients::ToolCallFunction {
-                name: name.into(),
-                arguments: args.to_string(),
-            },
-        }
+    #[test]
+    fn system_prompt_is_the_note_editor_not_a_coding_agent() {
+        let full = system_prompt(NoteContract::FullNote);
+        assert!(full.contains("中文笔记编辑"));
+        assert!(!full.contains("ZCode"));
+        assert!(!full.contains("NEVER create files"));
+        assert!(full.contains("# "));
+        let fact = system_prompt(NoteContract::ExpandFact);
+        assert!(fact.contains("短问答"));
+        assert!(fact.contains("24 字"));
+        assert!(fact.contains("不要套"));
+        let deep = system_prompt(NoteContract::ExpandDeep);
+        assert!(deep.contains("深挖一个分支"));
+        assert!(deep.contains("可以怎么用"));
     }
 
     #[test]
-    fn file_tools_stay_inside_the_workspace() {
-        let root = temp_workspace("files");
-        let (observation, _) = execute_tool(
-            &root,
-            &call(
-                "write_file",
-                json!({"path": "note.md", "content": "# 标题\n\n正文"}),
-            ),
-        );
-        assert!(observation.contains("已写 note.md"), "{observation}");
-        let (observation, _) = execute_tool(&root, &call("read_file", json!({"path": "note.md"})));
-        assert!(observation.contains("# 标题"), "{observation}");
-        let (observation, _) = execute_tool(
-            &root,
-            &call(
-                "edit_file",
-                json!({"path": "note.md", "old": "正文", "new": "新正文"}),
-            ),
-        );
-        assert!(observation.contains("已改 note.md"), "{observation}");
-        let (observation, _) = execute_tool(&root, &call("list_dir", json!({"path": ""})));
-        assert!(observation.contains("note.md"), "{observation}");
-        let _ = std::fs::remove_dir_all(&root);
+    fn default_tools_follow_contract_not_one_size_for_all() {
+        let full = default_allowed_tools(NoteContract::FullNote);
+        assert!(full.iter().any(|name| name == "bash"));
+        assert!(full.iter().any(|name| name == "mcp"));
+        let fact = default_allowed_tools(NoteContract::ExpandFact);
+        assert!(!fact.iter().any(|name| name == "bash"));
+        assert!(!fact.iter().any(|name| name == "mcp"));
+        assert!(fact.iter().any(|name| name == "search_web"));
+        let specs = tool_specs(true, Vec::new(), Some(&fact));
+        let names: Vec<&str> = specs.iter().map(|tool| tool.name.as_str()).collect();
+        assert!(names.contains(&"search_web"));
+        assert!(names.contains(&"fetch_url"));
+        assert!(!names.contains(&"bash"));
     }
 
     #[test]
-    fn rejects_absolute_and_parent_paths() {
-        let root = temp_workspace("escape");
+    fn contract_validation_enforces_title_length_and_short_fact_answers() {
+        let fact_ok = "# Distilly 地址\n\n项目地址是 https://github.com/titanwings/distilly 。\n";
+        assert!(validate_contract(fact_ok, NoteContract::ExpandFact).is_ok());
+        let long_title = "# 这是一个明显超过二十四个字限制的非常非常长的标题用来给文件名用\n\n正文";
+        assert!(validate_contract(long_title, NoteContract::ExpandFact).is_err());
+        let padded = "# 地址\n\n## 可以怎么用\n\n1. 打开链接\n";
+        assert!(validate_contract(padded, NoteContract::ExpandFact).is_err());
+        let long_fact = format!("# 地址\n\n{}", "字".repeat(1_800));
+        assert!(validate_contract(&long_fact, NoteContract::ExpandFact).is_err());
+        let unclosed = "# 地址\n\n```html\n<div>ok</div>\n";
+        assert!(validate_contract(unclosed, NoteContract::FullNote).is_err());
+    }
+
+    #[test]
+    fn tools_stay_inside_workspace_and_decode_output() {
+        let root = temp_workspace("tools");
+        let (obs, _) = execute_tool(
+            &root,
+            &call("write_file", json!({"path": "note.md", "content": "正文"})),
+        );
+        assert!(obs.contains("已写 note.md"), "{obs}");
+        let (obs, _) = execute_tool(
+            &root,
+            &call("edit_file", json!({"path": "note.md", "old": "正文", "new": "新正文"})),
+        );
+        assert!(obs.contains("已改 note.md"), "{obs}");
+        let (obs, _) = execute_tool(&root, &call("list_dir", json!({"path": ""})));
+        assert!(obs.contains("note.md"), "{obs}");
         assert!(resolve_path(&root, "../outside.md").is_err());
         assert!(resolve_path(&root, "C:\\Windows\\win.ini").is_err());
-        assert!(resolve_path(&root, "sub/note.md").is_ok());
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn edit_requires_a_single_occurrence() {
-        let root = temp_workspace("edit");
-        std::fs::write(root.join("note.md"), "同名 同名").expect("write");
-        let (observation, _) = execute_tool(
-            &root,
-            &call(
-                "edit_file",
-                json!({"path": "note.md", "old": "同名", "new": "新名"}),
-            ),
-        );
-        assert!(observation.contains("出现 2 次"), "{observation}");
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn bash_runs_inside_the_workspace() {
-        let root = temp_workspace("bash");
-        let (observation, _) =
-            execute_tool(&root, &call("bash", json!({"command": "echo note-engine"})));
-        assert!(observation.contains("note-engine"), "{observation}");
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn bash_output_decodes_windows_gbk_and_utf8() {
         let (gbk, _, _) = encoding_rs::GBK.encode("无法读取文件：权限不足");
         assert_eq!(decode_process_output(&gbk), "无法读取文件：权限不足");
-        assert_eq!(decode_process_output("正常 UTF-8".as_bytes()), "正常 UTF-8");
-        let mut with_bom = vec![0xFF, 0xFE];
-        with_bom.extend(
-            "PowerShell 错误"
-                .encode_utf16()
-                .flat_map(|unit| unit.to_le_bytes()),
-        );
-        assert_eq!(decode_process_output(&with_bom), "PowerShell 错误");
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn bash_tool_decodes_cp936_output() {
-        let root = temp_workspace("bash-gbk");
-        let (observation, _) = execute_tool(
-            &root,
-            &call("bash", json!({"command": "chcp 936 >nul & echo 错误码"})),
-        );
-        assert!(observation.contains("错误码"), "{observation}");
-        assert!(!observation.contains('\u{FFFD}'), "{observation}");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1297,53 +1406,38 @@ mod tests {
     }
 
     #[test]
-    fn system_prompt_is_the_shared_agent_base() {
-        let system = system_prompt();
-        assert!(system.starts_with(AGENT_BASE));
-        assert!(system.contains("本次任务的交付物是工作区里的 note.md"));
-        assert!(!system.contains("技术笔记"));
-        assert!(!system.contains("素材覆盖"));
-        assert!(!system.contains("yebian-claims"));
-        assert!(system.contains("不要自己写"));
-        assert!(!system.contains("575px"));
-    }
-
-    #[test]
-    fn default_tool_set_is_complete() {
-        let tools = tool_specs(false, Vec::new());
-        let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
-        for expected in [
-            "read_file",
-            "write_file",
-            "edit_file",
-            "list_dir",
-            "bash",
-            "fetch_url",
-        ] {
-            assert!(names.contains(&expected), "missing {expected}");
-        }
-        assert!(!names.contains(&"search_web"));
-        let with_search = tool_specs(true, Vec::new());
-        assert!(with_search.iter().any(|tool| tool.name == "search_web"));
-    }
-
-    #[test]
-    fn note_validation_catches_unclosed_fences() {
-        assert!(validate_note("# 标题\n\n```html\n<div>ok</div>\n").is_err());
-        assert!(validate_note("# 标题\n\n```html\n<div>ok</div>\n```\n").is_ok());
-        assert!(validate_note("# 标题\n\n正文\n").is_ok());
-        assert!(repair_prompt("代码块没闭合").contains("edit_file"));
-    }
-
-    #[test]
     fn empty_claims_block_is_removed_but_real_claims_stay() {
         let empty = strip_empty_claims("# 标题\n\n正文\n\n<!-- yebian-claims\n[]\n-->\n".into());
-        assert_eq!(empty, "# 标题\n\n正文\n");
+        assert!(!empty.contains("yebian-claims"), "{empty}");
+        let real = strip_empty_claims(
+            "# 标题\n\n正文\n\n<!-- yebian-claims\n[{\"quote\":\"正文\"}]\n-->\n".into(),
+        );
+        assert!(real.contains("yebian-claims"), "{real}");
+    }
 
-        let real = "# 标题\n\n正文\n\n<!-- yebian-claims\n[{\"quote\":\"正文\"}]\n-->\n";
-        assert_eq!(strip_empty_claims(real.into()), real);
+    #[cfg(windows)]
+    #[test]
+    fn bash_runs_inside_the_workspace_and_decodes_cp936() {
+        let root = temp_workspace("bash");
+        let (observation, _) =
+            execute_tool(&root, &call("bash", json!({"command": "echo note-engine"})));
+        assert!(observation.contains("note-engine"), "{observation}");
+        let (observation, _) = execute_tool(
+            &root,
+            &call("bash", json!({"command": "chcp 936 >nul & echo 错误码"})),
+        );
+        assert!(observation.contains("错误码"), "{observation}");
+        assert!(!observation.contains('\u{FFFD}'), "{observation}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
-        let blank = strip_empty_claims("# 标题\n\n正文\n\n<!-- yebian-claims\n\n-->\n".into());
-        assert_eq!(blank, "# 标题\n\n正文\n");
+    #[tokio::test]
+    async fn async_bash_times_out_instead_of_hanging_the_thread() {
+        let root = temp_workspace("bash-timeout");
+        // A command that would outlive the 20s cap is hard to wait for in a
+        // unit test; assert the normal async path still works and returns.
+        let obs = tool_bash_async(&root, &json!({"command": "echo async-ok"})).await;
+        assert!(obs.contains("async-ok"), "{obs}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

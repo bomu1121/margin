@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::{JobOptions, SourceSpec, StartJobRequest};
+use super::note_engine::NoteContract;
 
 const MAX_PARENT_CHARS: usize = 36_000;
 
@@ -171,6 +172,43 @@ fn clip_chars(text: &str, limit: usize) -> String {
     format!("{clipped}\n\n（原文较长，以上为前 {limit} 字。）")
 }
 
+/// Pick the output contract from what the reader actually asked for. A short
+/// factual lookup ("find the project address") must not inherit the full-note
+/// template; a passage-bound question or a "how/why" question gets a focused
+/// note; only clearly open-ended questions become a deep branch.
+pub fn classify_contract(question: &str, quote: &str) -> NoteContract {
+    let question = question.trim();
+    let lower = question.to_lowercase();
+    if question.is_empty() {
+        return if quote.trim().is_empty() {
+            NoteContract::ExpandDeep
+        } else {
+            NoteContract::ExpandExplain
+        };
+    }
+    let fact_words = [
+        "地址", "链接", "网址", "官网", "github", "仓库", "repo", "项目名", "叫什么", "英文名",
+        "全称", "缩写", "定义", "是什么", "是谁", "哪里", "哪儿", "哪一年", "什么时候",
+        "多少钱", "多大", "多少", "作者", "谁写", "发布", "版本",
+    ];
+    let deep_words = [
+        "为什么", "如何", "怎么", "怎样", "机制", "原理", "区别", "对比", "哪些", "分析", "评价",
+        "影响", "意义", "是否", "能否", "能不能", "是不是", "推导", "论证", "体系", "取舍",
+    ];
+    let deep = deep_words.iter().any(|word| question.contains(word));
+    let fact = fact_words.iter().any(|word| lower.contains(word));
+    if fact && !deep && question.chars().count() <= 48 {
+        return NoteContract::ExpandFact;
+    }
+    if !deep && !quote.trim().is_empty() && question.chars().count() <= 48 {
+        return NoteContract::ExpandExplain;
+    }
+    if !deep && !fact && question.chars().count() <= 24 {
+        return NoteContract::ExpandFact;
+    }
+    NoteContract::ExpandDeep
+}
+
 /// Build the job request for one branch. The parent note is copied into
 /// the job material (read-only) and its stable id is persisted first so later
 /// renames cannot orphan the lineage.
@@ -236,6 +274,7 @@ pub fn build_request(root: &Path, input: &ExpandStartInput) -> Result<StartJobRe
         parent.root_title.clone()
     };
     let depth = parent.depth.saturating_add(1).clamp(1, 32);
+    let contract = classify_contract(question, quote);
 
     let mut material = String::new();
     material.push_str("## 本次拓展任务\n");
@@ -284,6 +323,18 @@ pub fn build_request(root: &Path, input: &ExpandStartInput) -> Result<StartJobRe
 篇幅跟着问题走：用户只是要一个具体事实、地址、名称或一句解释时，用短笔记直接回答并给出来源，不要套完整结构；只有在追问需要展开的观点、机制、取舍或做法时，才按“事实 / 判断 / 待核实”展开，并加「## 可以怎么用」。不要为了凑结构或凑字数扩写。\n\
 标题保持简短（不超过 24 字），文件名会直接用它。",
     );
+    match contract {
+        NoteContract::ExpandFact => note_task.push_str(
+            "\n这是一次事实类短问答：只写不超过 1200 字的短笔记，开头直接给答案和来源，不要套“事实 / 判断 / 仍待核实 / 可以怎么用”的完整笔记结构。",
+        ),
+        NoteContract::ExpandExplain => note_task.push_str(
+            "\n这是解释选段：聚焦把选中的原文或用户问题讲清楚，不超过 3500 字；只有确实可执行时才写“可以怎么用”。",
+        ),
+        NoteContract::ExpandDeep => note_task.push_str(
+            "\n这是深入分支：可以展开成完整笔记，但保持克制，不把父笔记改写成摘要。",
+        ),
+        _ => {}
+    }
 
     Ok(StartJobRequest {
         template_id: "expand-note".into(),
@@ -313,6 +364,7 @@ pub fn build_request(root: &Path, input: &ExpandStartInput) -> Result<StartJobRe
             expand_block_id: block_id.to_string(),
             expand_why: why.to_string(),
             expand_depth: depth,
+            expand_contract: contract.as_str().into(),
             ..JobOptions::default()
         },
     })
@@ -572,6 +624,7 @@ mod tests {
         assert_eq!(request.options.expand_quote, "创新能力带来的长期复利");
         assert_eq!(request.options.expand_block_id, "block-3");
         assert_eq!(request.options.expand_question, "");
+        assert_eq!(request.options.expand_contract, "expand_explain");
         assert!(request.title.starts_with("延伸："), "{}", request.title);
         assert!(request.source.text.contains("用户在父笔记中选中的原文"));
         assert!(request.source.text.contains("创新能力带来的长期复利"));
@@ -645,6 +698,7 @@ mod tests {
         assert_eq!(request.options.expand_parent_id, "parent-1");
         assert_eq!(request.options.expand_root_id, "parent-1");
         assert_eq!(request.options.expand_depth, 1);
+        assert_eq!(request.options.expand_contract, "expand_deep");
         assert_eq!(request.options.folder, "主题");
         assert_eq!(request.options.conflict_action, "");
         assert!(request.source.text.contains("父笔记正文"));
@@ -812,5 +866,26 @@ mod tests {
         assert!(parent.contains(&format!("id: {parent_id}")), "{parent}");
         assert!(parent.contains("正文"), "{parent}");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn contract_follows_the_question_size() {
+        assert_eq!(
+            classify_contract("找一下对应的项目地址", "同事 Skill 的片段"),
+            NoteContract::ExpandFact
+        );
+        assert_eq!(
+            classify_contract("能查到这个提及的地址么？", "同事 Skill 的片段"),
+            NoteContract::ExpandFact
+        );
+        assert_eq!(
+            classify_contract("这里说的反复调用具体指什么？", "真正决定长期差距的是理解能否被反复调用。"),
+            NoteContract::ExpandExplain
+        );
+        assert_eq!(
+            classify_contract("怎样判断创新投入真的形成了复利？", "创新能力带来长期复利"),
+            NoteContract::ExpandDeep
+        );
+        assert_eq!(classify_contract("", "选中的一段"), NoteContract::ExpandExplain);
     }
 }

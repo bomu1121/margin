@@ -5,6 +5,7 @@
 //! existing artifact outbox so the note/frontmatter/index rules stay identical
 //! to every other producer.
 
+mod agent_runtime;
 mod checkpoint;
 pub(crate) mod cite_agent;
 mod classify;
@@ -218,6 +219,10 @@ pub struct JobOptions {
     pub expand_why: String,
     #[serde(default)]
     pub expand_depth: u32,
+    /// Explicit output contract for expansion (`expand_fact` / `expand_explain`
+    /// / `expand_deep`). Empty falls back to the mode default.
+    #[serde(default)]
+    pub expand_contract: String,
 }
 
 fn default_true() -> bool {
@@ -276,6 +281,7 @@ impl Default for JobOptions {
             expand_block_id: String::new(),
             expand_why: String::new(),
             expand_depth: 0,
+            expand_contract: String::new(),
         }
     }
 }

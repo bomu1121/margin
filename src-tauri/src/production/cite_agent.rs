@@ -5,6 +5,7 @@
 //! writes facts, verdicts, merges or note text. The source catalog and the
 //! existing candidate queue are read-only inputs.
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
@@ -12,8 +13,9 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::Usage;
+use super::agent_runtime::{self, AgentBudget, AgentHooks, FinishAction, ToolFuture, ToolOutcome};
 use super::checkpoint::{self, CostModel};
-use super::clients::{self, AiConfig, ChatMessage, SearchUsage, ToolSpec};
+use super::clients::{self, AiConfig, SearchUsage, ToolSpec};
 use super::history::{HistoryStore, LocalPassageHit, NoteCitation, NoteCitationInput};
 
 #[derive(Debug, Clone)]
@@ -691,130 +693,127 @@ pub async fn run(
     } else {
         existing_lines
     };
-    let mut messages = vec![
-        ChatMessage::system(system_prompt(options)),
-        ChatMessage::user(format!(
-            "笔记标题：{}\n\n正文：\n{}\n\n已有出处：\n{}\n\n请开始；只贴出处，不判真假。",
-            title.trim(),
-            body.chars().take(12_000).collect::<String>(),
-            existing_text
-        )),
-    ];
+    let system = system_prompt(options);
+    let user = format!(
+        "笔记标题：{}\n\n正文：\n{}\n\n已有出处：\n{}\n\n请开始；只贴出处，不判真假。",
+        title.trim(),
+        body.chars().take(12_000).collect::<String>(),
+        existing_text
+    );
     let tools = tool_specs();
-    let mut state = CiteState::default();
-    let mut turns: Vec<CiteTurn> = Vec::new();
-    let mut total = Usage::default();
-    let mut status = "success".to_string();
-
-    for round in 0..options.max_rounds {
-        if token.is_cancelled() {
-            status = "cancelled".into();
-            break;
-        }
-        let model_start = Instant::now();
-        let response = clients::chat_tools(ai, &messages, &tools, None, None, token)
-            .await
-            .map_err(|error| format!("第 {} 回合模型失败：{error}", round + 1))?;
-        let model_ms = model_start.elapsed().as_millis() as u64;
-        checkpoint::add_usage(&mut total, &usage_from_tool(&response));
-        turns.push(CiteTurn {
-            index: turns.len(),
-            phase: "model".into(),
-            tool: None,
-            args: None,
-            observation: String::new(),
-            content: if response.content.trim().is_empty() {
-                None
-            } else {
-                Some(response.content.clone())
-            },
-            reasoning: response.reasoning_content.clone(),
-            model_ms,
-            tool_ms: 0,
-        });
-        if response.tool_calls.is_empty() {
-            if !response.content.trim().is_empty() {
-                state.summary = response.content.trim().chars().take(400).collect();
-            }
-            break;
-        }
-        let calls = response.tool_calls.clone();
-        messages.push(ChatMessage::assistant(
-            if response.content.trim().is_empty() {
-                None
-            } else {
-                Some(response.content.clone())
-            },
-            calls.clone(),
-        ));
-        for call in calls {
-            if token.is_cancelled() {
-                status = "cancelled".into();
-                break;
-            }
-            let tool_start = Instant::now();
+    let state = Arc::new(tokio::sync::Mutex::new(CiteState::default()));
+    let budget = AgentBudget {
+        max_rounds: options.max_rounds,
+        max_prompt_tokens: 400_000,
+        max_wall_ms: 10 * 60 * 1000,
+        max_tool_calls: 40,
+        max_tool_calls_per_name: 20,
+        max_context_chars: 120_000,
+        max_tool_output_chars: 4_000,
+    };
+    let history_owned = history.clone();
+    let note_id_owned = note_id.to_string();
+    let body_owned = body.to_string();
+    let options_owned = options.clone();
+    let state_tool = state.clone();
+    let on_tool = move |call: clients::ToolCall| -> ToolFuture {
+        let history = history_owned.clone();
+        let note_id = note_id_owned.clone();
+        let body = body_owned.clone();
+        let options = options_owned.clone();
+        let state = state_tool.clone();
+        Box::pin(async move {
+            let mut guard = state.lock().await;
             let (observation, args) =
-                execute_tool(history, note_id, body, options, &mut state, &call);
-            let tool_ms = tool_start.elapsed().as_millis() as u64;
-            messages.push(ChatMessage::tool(call.id.clone(), observation.clone()));
-            turns.push(CiteTurn {
-                index: turns.len(),
-                phase: "tool".into(),
-                tool: Some(call.function.name.clone()),
-                args,
-                observation: observation.chars().take(4000).collect(),
-                content: None,
-                reasoning: None,
-                model_ms: 0,
-                tool_ms,
-            });
-            if state.finished {
-                break;
+                execute_tool(&history, &note_id, &body, &options, &mut guard, &call);
+            let finished = guard.finished
+                || citation_limit_reached(guard.citations.len(), options.max_citations);
+            if finished {
+                ToolOutcome::finishing(observation, args)
+            } else {
+                ToolOutcome::new(observation, args)
+            }
+        })
+    };
+    let state_finish = state.clone();
+    let on_finish = move |response: &clients::ToolChatResult| -> FinishAction {
+        if let Ok(mut guard) = state_finish.try_lock() {
+            if guard.summary.trim().is_empty() && !response.content.trim().is_empty() {
+                guard.summary = response.content.trim().chars().take(400).collect();
             }
         }
-        if state.finished {
-            break;
-        }
-        if citation_limit_reached(state.citations.len(), options.max_citations) {
-            break;
-        }
-        if round + 1 == options.max_rounds {
-            status = "max_rounds".into();
-        }
+        FinishAction::Accept { output: None }
+    };
+    let hooks = AgentHooks::noop();
+    let outcome = agent_runtime::run_loop(
+        ai, &system, &user, &tools, None, None, None, &budget, &hooks, &on_tool, &on_finish, token,
+    )
+    .await;
+    let mut status = "success".to_string();
+    let (raw_turns, mut total, wall_ms) = match outcome {
+        Ok(outcome) => (outcome.turns, outcome.usage, outcome.wall_ms),
+        Err(failure) => match failure.stop_reason.as_str() {
+            "cancelled" => {
+                status = "cancelled".into();
+                (failure.turns, failure.usage, failure.wall_ms)
+            }
+            "max_rounds" => {
+                status = "max_rounds".into();
+                (failure.turns, failure.usage, failure.wall_ms)
+            }
+            _ => return Err(failure.error),
+        },
+    };
+    let state = state.lock().await;
+    let citations = state.citations.clone();
+    if citations.is_empty() && status == "success" {
+        status = "no_sources".into();
     }
-
-    if state.citations.is_empty() {
-        status = if status == "success" {
-            "no_sources".into()
-        } else {
-            status
-        };
-    }
-    if state.summary.trim().is_empty() {
-        state.summary = if state.citations.is_empty() {
+    let summary = if state.summary.trim().is_empty() {
+        if citations.is_empty() {
             "没有找到可用出处".into()
         } else {
             format!(
                 "找到 {} 条出处，其中 {} 条待补原文",
-                state.citations.len(),
-                state
-                    .citations
+                citations.len(),
+                citations
                     .iter()
                     .filter(|item| item.status == "candidate")
                     .count()
             )
-        };
-    }
+        }
+    } else {
+        state.summary.clone()
+    };
+    drop(state);
+    let turns: Vec<CiteTurn> = raw_turns
+        .into_iter()
+        .map(|turn| CiteTurn {
+            index: turn.index,
+            phase: if turn.phase == "observe" {
+                "tool".into()
+            } else {
+                turn.phase
+            },
+            tool: turn.tool,
+            args: turn.args,
+            observation: turn.observation.chars().take(4000).collect(),
+            content: turn.content,
+            reasoning: turn.reasoning,
+            model_ms: turn.model_ms,
+            tool_ms: turn.tool_ms,
+        })
+        .collect();
     cost.apply(&mut total);
     checkpoint::add_usage(usage, &total);
 
     Ok(CiteReport {
         status,
-        summary: state.summary,
-        citations: state.citations,
+        summary,
+        citations,
         turns,
         usage: total,
-        duration_ms: started.elapsed().as_millis() as u64,
+        duration_ms: wall_ms.max(started.elapsed().as_millis() as u64),
     })
 }
 
@@ -1052,20 +1051,6 @@ fn text_arg(args: &Value, key: &str) -> String {
 
 fn normalize_ws(value: &str) -> String {
     value.split_whitespace().collect::<Vec<_>>().join("")
-}
-
-fn usage_from_tool(result: &clients::ToolChatResult) -> Usage {
-    Usage {
-        prompt_tokens: result.prompt_tokens,
-        uncached_input_tokens: result.uncached_input_tokens,
-        completion_tokens: result.completion_tokens,
-        cached_tokens: result.cached_tokens,
-        cache_write_tokens: result.cache_write_tokens,
-        reasoning_tokens: result.reasoning_tokens,
-        provider_cost: result.provider_cost.unwrap_or(0.0),
-        provider_currency: result.provider_currency.clone().unwrap_or_default(),
-        ..Usage::default()
-    }
 }
 
 #[cfg(test)]

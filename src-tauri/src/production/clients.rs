@@ -1925,13 +1925,42 @@ async fn chat_tools_openai(
         max_tokens,
         tool_choice,
     );
-    let request = client()?
-        .post(&endpoint)
-        .header(AUTHORIZATION, format!("Bearer {}", config.api_key))
-        .header(CONTENT_TYPE, "application/json")
-        .json(&body);
-    let value = send_chat_request(request, token).await?;
-    parse_tool_chat_response(&value)
+    let http = client()?;
+    let retries = config.retries.min(4);
+    let mut last_error = String::new();
+    for attempt in 0..=retries {
+        if token.is_cancelled() {
+            return Err("已取消".into());
+        }
+        // Rebuild the request for every attempt: a multi-turn agent job must
+        // survive a transient 429/5xx/timeout instead of losing all prior work.
+        let request = http
+            .post(&endpoint)
+            .header(AUTHORIZATION, format!("Bearer {}", config.api_key))
+            .header(CONTENT_TYPE, "application/json")
+            .json(&body);
+        match send_chat_request(request, token).await {
+            Ok(value) => match parse_tool_chat_response(&value) {
+                Ok(result) => return Ok(result),
+                Err(error) => last_error = error,
+            },
+            Err(error) => last_error = error,
+        }
+        if !retryable_ai_error(&last_error) || attempt == retries {
+            return Err(last_error);
+        }
+        log::warn!(
+            "tool-call request failed (attempt {}/{}), retrying: {}",
+            attempt + 1,
+            retries + 1,
+            last_error
+        );
+        tokio::select! {
+            _ = token.cancelled() => return Err("已取消".into()),
+            _ = tokio::time::sleep(Duration::from_millis(600 * (attempt as u64 + 1))) => {}
+        }
+    }
+    Err(last_error)
 }
 
 fn parse_tool_chat_response(value: &Value) -> Result<ToolChatResult, String> {
