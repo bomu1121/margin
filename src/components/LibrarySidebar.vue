@@ -2441,7 +2441,7 @@ watch(
         aria-label="笔记库"
         :style="{ height: `${totalHeight}px` }"
       >
-        <div class="tree-window" :style="{ transform: `translateY(${windowOffset}px)` }">
+        <div class="tree-window" :style="{ top: `${windowOffset}px` }">
           <template v-for="row in windowRows" :key="row.key">
             <template v-if="row.folder">
               <div v-if="renaming?.relPath === row.folder.path" class="rename-row folder-rename" :style="indent(row.depth)">

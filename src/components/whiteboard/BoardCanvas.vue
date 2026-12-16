@@ -1,10 +1,17 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
 import BoardCard from './BoardCard.vue'
 import type { AgentState } from '../../stores/whiteboard'
 import type { WhiteboardItem } from '../../lib/api'
-import { saveView, view } from '../../stores/whiteboard'
+import { board, saveView, settleView, view } from '../../stores/whiteboard'
+import {
+  nextWheelScale,
+  readDevicePixelRatio,
+  snapToDevicePixel,
+  zoomViewAt,
+  type ViewAnchor,
+} from '../../lib/whiteboardView'
 
 const props = defineProps<{
   items: WhiteboardItem[]
@@ -29,23 +36,55 @@ const emit = defineEmits<{
 
 const canvas = ref<HTMLElement | null>(null)
 const panning = ref(false)
+const dpr = ref(readDevicePixelRatio())
 let startX = 0
 let startY = 0
 let originX = 0
 let originY = 0
 let moved = false
+let wheelTimer = 0
+let wheelAnchor: ViewAnchor | null = null
 
 const stageStyle = computed(() => ({
-  transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
+  left: `${snapToDevicePixel(view.x, dpr.value)}px`,
+  top: `${snapToDevicePixel(view.y, dpr.value)}px`,
+}))
+
+const worldStyle = computed(() => ({
+  zoom: `${view.scale}`,
 }))
 
 const gridStyle = computed(() => ({
   backgroundSize: `${28 * view.scale}px ${28 * view.scale}px`,
-  backgroundPosition: `${view.x}px ${view.y}px`,
+  backgroundPosition: `${snapToDevicePixel(view.x, dpr.value)}px ${snapToDevicePixel(view.y, dpr.value)}px`,
 }))
 
 function isCard(target: EventTarget | null): boolean {
   return !!((target as HTMLElement | null)?.closest('.wb-card'))
+}
+
+function applyViewport(next: { x: number; y: number; scale: number }): void {
+  view.x = next.x
+  view.y = next.y
+  view.scale = next.scale
+}
+
+function commitWheel(): void {
+  if (!wheelTimer) return
+  window.clearTimeout(wheelTimer)
+  wheelTimer = 0
+  const anchor = wheelAnchor || undefined
+  wheelAnchor = null
+  settleView(anchor)
+  saveView()
+}
+
+function syncDpr(): void {
+  dpr.value = readDevicePixelRatio()
+}
+
+function onPointerDownCapture(event: PointerEvent): void {
+  if (event.button === 0) commitWheel()
 }
 
 function onPointerDown(event: PointerEvent): void {
@@ -54,8 +93,8 @@ function onPointerDown(event: PointerEvent): void {
   moved = false
   startX = event.clientX
   startY = event.clientY
-  originX = view.x
-  originY = view.y
+  originX = snapToDevicePixel(view.x, dpr.value)
+  originY = snapToDevicePixel(view.y, dpr.value)
   canvas.value?.setPointerCapture(event.pointerId)
 }
 
@@ -64,8 +103,8 @@ function onPointerMove(event: PointerEvent): void {
   const dx = event.clientX - startX
   const dy = event.clientY - startY
   if (Math.abs(dx) + Math.abs(dy) > 3) moved = true
-  view.x = originX + dx
-  view.y = originY + dy
+  view.x = snapToDevicePixel(originX + dx, dpr.value)
+  view.y = snapToDevicePixel(originY + dy, dpr.value)
 }
 
 function onPointerUp(event: PointerEvent): void {
@@ -77,26 +116,27 @@ function onPointerUp(event: PointerEvent): void {
     // Pointer capture can already be gone.
   }
   if (!moved) emit('clearSelection')
+  settleView()
   saveView()
 }
 
 function onWheel(event: WheelEvent): void {
   const element = canvas.value
   if (!element) return
+  if (!Number.isFinite(event.deltaY) || event.deltaY === 0) return
   const rect = element.getBoundingClientRect()
   const px = event.clientX - rect.left
   const py = event.clientY - rect.top
-  const worldX = (px - view.x) / view.scale
-  const worldY = (py - view.y) / view.scale
-  const next = Math.min(2, Math.max(0.4, view.scale * Math.exp(-event.deltaY * 0.0015)))
-  view.x = px - worldX * next
-  view.y = py - worldY * next
-  view.scale = next
-  saveView()
+  const nextScale = nextWheelScale(view.scale, event.deltaY)
+  applyViewport(zoomViewAt(view, px, py, nextScale))
+  wheelAnchor = { px, py }
+  window.clearTimeout(wheelTimer)
+  wheelTimer = window.setTimeout(commitWheel, 160)
 }
 
 function onDoubleClick(event: MouseEvent): void {
   if (isCard(event.target)) return
+  commitWheel()
   const element = canvas.value
   if (!element) return
   const rect = element.getBoundingClientRect()
@@ -104,6 +144,25 @@ function onDoubleClick(event: MouseEvent): void {
   const y = (event.clientY - rect.top - view.y) / view.scale
   emit('createSticky', x - 135, y - 95)
 }
+
+onMounted(() => {
+  window.addEventListener('resize', syncDpr)
+})
+
+watch(
+  () => board.value?.id,
+  () => {
+    window.clearTimeout(wheelTimer)
+    wheelTimer = 0
+    wheelAnchor = null
+  },
+  { flush: 'sync' },
+)
+
+onUnmounted(() => {
+  window.removeEventListener('resize', syncDpr)
+  window.clearTimeout(wheelTimer)
+})
 </script>
 
 <template>
@@ -112,6 +171,7 @@ function onDoubleClick(event: MouseEvent): void {
     class="wb-canvas"
     :class="{ 'is-panning': panning }"
     :style="gridStyle"
+    @pointerdown.capture="onPointerDownCapture"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
     @pointerup="onPointerUp"
@@ -120,24 +180,26 @@ function onDoubleClick(event: MouseEvent): void {
     @dblclick="onDoubleClick"
   >
     <div class="wb-stage" :style="stageStyle">
-      <BoardCard
-        v-for="item in props.items"
-        :key="item.id"
-        :item="item"
-        :selected="props.selectedIds.includes(item.id)"
-        :scale="view.scale"
-        :asset-url="props.assetUrls[item.assetPath] || ''"
-        :agent-state="props.agentStates[item.jobId]"
-        :link-loading="props.linkLoading[item.id]"
-        @select="(additive) => emit('select', item.id, additive)"
-        @patch="(values) => emit('patch', item, values)"
-        @commit="emit('commit', item)"
-        @remove="emit('remove', item)"
-        @open-link="(url) => emit('openLink', item, url)"
-        @open-note="emit('openNote', item)"
-        @open-research="emit('openResearch', item)"
-        @cycle-color="emit('cycleColor', item)"
-      />
+      <div class="wb-stage-world" :style="worldStyle">
+        <BoardCard
+          v-for="item in props.items"
+          :key="item.id"
+          :item="item"
+          :selected="props.selectedIds.includes(item.id)"
+          :scale="view.scale"
+          :asset-url="props.assetUrls[item.assetPath] || ''"
+          :agent-state="props.agentStates[item.jobId]"
+          :link-loading="props.linkLoading[item.id]"
+          @select="(additive) => emit('select', item.id, additive)"
+          @patch="(values) => emit('patch', item, values)"
+          @commit="emit('commit', item)"
+          @remove="emit('remove', item)"
+          @open-link="(url) => emit('openLink', item, url)"
+          @open-note="emit('openNote', item)"
+          @open-research="emit('openResearch', item)"
+          @cycle-color="emit('cycleColor', item)"
+        />
+      </div>
     </div>
   </div>
 </template>

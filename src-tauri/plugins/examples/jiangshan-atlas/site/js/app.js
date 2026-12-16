@@ -6951,9 +6951,9 @@
       bubble.style.visibility = '';
       const bW = bubble.offsetWidth || Math.max(84, Math.round(this._estimateLocalTextWidth(bubbleText.textContent, 12, 0) + 20));
       const maxLeft = Math.max(0, railW - bW);
-      const leftPx = Math.max(0, Math.min(maxLeft, handleX - bW * 0.5));
-      bubble.style.left = '0px';
-      bubble.style.transform = `translateX(${leftPx.toFixed(1)}px)`;
+      const leftPx = Math.round(Math.max(0, Math.min(maxLeft, handleX - bW * 0.5)));
+      bubble.style.left = `${leftPx}px`;
+      bubble.style.transform = 'none';
       const arrowX = Math.max(8, Math.min(bW - 8, handleX - leftPx));
       bubble.style.setProperty('--arrow-left', `${arrowX.toFixed(1)}px`);
     }

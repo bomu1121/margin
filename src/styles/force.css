@@ -173,12 +173,18 @@
 .force-canvas.is-dragging { cursor: grabbing; }
 .force-stage {
   position: absolute;
-  left: 50%;
-  top: 50%;
+  left: 0;
+  top: 0;
   width: 0;
   height: 0;
-  transform-origin: 0 0;
-  will-change: transform;
+}
+
+/* Keep graph scaling in layout instead of one cached transform bitmap: the
+   labels are live DOM text and blur whenever the cached layer is resampled. */
+.force-stage-world {
+  position: absolute;
+  left: 0;
+  top: 0;
 }
 .force-edges {
   position: absolute;

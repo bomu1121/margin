@@ -345,9 +345,13 @@ button.shell-crumb-part:hover {
 .shell-rail-tip {
   position: absolute;
   left: 46px;
-  top: 50%;
+  top: 6px;
   z-index: 90;
-  padding: 5px 8px;
+  display: flex;
+  height: 24px;
+  align-items: center;
+  padding: 0 8px;
+  margin-left: 3px;
   border: 1px solid color-mix(in srgb, var(--shell-ink) 80%, var(--shell-surface));
   border-radius: 6px;
   background: color-mix(in srgb, var(--shell-ink) 94%, var(--shell-surface));
@@ -356,11 +360,8 @@ button.shell-crumb-part:hover {
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
-  transform: translate3d(3px, -50%, 0);
-  transition: opacity 0.12s ease, transform 0.12s ease;
+  transition: opacity 0.12s ease, margin-left 0.12s ease;
   box-shadow: 0 8px 22px rgb(0 0 0 / 0.18);
-  will-change: opacity, transform;
-  backface-visibility: hidden;
 }
 
 .shell-rail-tip kbd {
@@ -372,7 +373,7 @@ button.shell-crumb-part:hover {
 .shell-rail-item:hover .shell-rail-tip,
 .shell-rail-item:focus-visible .shell-rail-tip {
   opacity: 1;
-  transform: translate3d(0, -50%, 0);
+  margin-left: 0;
 }
 
 .shell-rail-dot {
@@ -3759,7 +3760,7 @@ body.is-resizing-panel .shell-body {
 .shell-rail-tip {
   transition:
     opacity var(--shell-dur-1) ease,
-    transform var(--shell-dur-1) ease;
+    margin-left var(--shell-dur-1) ease;
 }
 
 .shell-rail-item:hover .shell-rail-tip {
@@ -3772,7 +3773,7 @@ body.is-resizing-panel .shell-body {
 
 .shell-rail-item[data-tip-muted] .shell-rail-tip {
   opacity: 0;
-  transform: translate3d(3px, -50%, 0);
+  margin-left: 3px;
   transition-delay: 0ms;
 }
 

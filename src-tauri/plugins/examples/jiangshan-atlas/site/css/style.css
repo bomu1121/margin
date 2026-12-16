@@ -3298,18 +3298,9 @@ html[lang="en"] .band-cell:last-child {
   pointer-events: none;
 }
 
-/* Year text and input changes stay on small surfaces while playback is active.
-   Release these promotion hints when playback stops. */
-#scrubber-dock.is-autoplaying #scrubber-rail-wrap,
-#scrubber-dock.is-autoplaying #scrubber-Bubble,
-#scrubber-dock.is-autoplaying .year-stepper {
-  will-change: transform;
-}
-
 /* Autoplay jumps between event nodes; the thumb glides so a 75-year hop reads as time passing.
    Manual scrubbing keeps the instant follow. */
 #scrubber-dock.is-autoplaying #scrubber-motion {
-  will-change: transform;
   transition: transform 0.22s ease-out;
 }
 

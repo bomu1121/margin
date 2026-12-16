@@ -12,6 +12,15 @@ import {
   type GraphNode,
 } from '../lib/graph'
 import { parseNote } from '../lib/markdown'
+import { readDevicePixelRatio, snapToDevicePixel } from '../lib/devicePixel'
+import {
+  clampGraphScale,
+  normalizeGraphScale,
+  nextGraphWheelScale,
+  settleGraphView,
+  zoomGraphAt,
+  type GraphAnchor,
+} from '../lib/graphView'
 import { library, loadLibrary } from '../stores/library'
 import type { Fact, NoteMeta } from '../types'
 
@@ -27,9 +36,11 @@ const MAX_TICKS = 320
 const NOTE_W = 184
 const NOTE_H = 56
 const NOTE_GAP = 10
+const WHEEL_SETTLE_MS = 160
 
 const canvasRef = ref<HTMLElement | null>(null)
 const stageRef = ref<HTMLElement | null>(null)
+const worldRef = ref<HTMLElement | null>(null)
 const edgesRef = ref<SVGSVGElement | null>(null)
 const nodesRef = ref<HTMLElement | null>(null)
 const crumbsRef = ref<HTMLElement | null>(null)
@@ -102,6 +113,8 @@ let drag = { on: false, pointerId: 0, sx: 0, sy: 0, ox: 0, oy: 0, moved: false }
 let animToken = 0
 let panelToken = 0
 let cleanup: Array<() => void> = []
+let wheelTimer = 0
+let wheelAnchor: GraphAnchor | null = null
 
 function esc(value: string): string {
   return value
@@ -561,15 +574,49 @@ function positionNodes(): void {
 }
 
 function applyView(): void {
+  const z = clampGraphScale(view.z)
   if (stageRef.value) {
-    stageRef.value.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.z})`
-    stageRef.value.dataset.zoom = view.z < 0.78 ? 'far' : view.z >= 1.02 ? 'near' : 'mid'
-    stageRef.value.style.setProperty('--fv-inv', String(1 / view.z))
+    const dpr = readDevicePixelRatio()
+    const canvas = canvasRef.value
+    const bounds = canvas?.getBoundingClientRect()
+    const centerX = (bounds?.width ?? 0) / 2
+    const centerY = (bounds?.height ?? 0) / 2
+    stageRef.value.style.left = `${snapToDevicePixel(centerX + view.x, dpr)}px`
+    stageRef.value.style.top = `${snapToDevicePixel(centerY + view.y, dpr)}px`
+    stageRef.value.dataset.zoom = z < 0.78 ? 'far' : z >= 1.02 ? 'near' : 'mid'
+    stageRef.value.style.setProperty('--fv-inv', String(1 / z))
   }
-  if (zoomValueRef.value) zoomValueRef.value.textContent = `${Math.round(view.z * 100)}%`
+  if (worldRef.value) worldRef.value.style.zoom = String(z)
+  if (zoomValueRef.value) zoomValueRef.value.textContent = `${Math.round(z * 100)}%`
+}
+
+function applySettledView(anchor?: GraphAnchor | null): void {
+  const next = settleGraphView(view, anchor ?? undefined)
+  view.x = next.x
+  view.y = next.y
+  view.z = next.z
+  applyView()
+}
+
+function clearWheelTimer(): void {
+  if (wheelTimer) {
+    window.clearTimeout(wheelTimer)
+    wheelTimer = 0
+  }
+  wheelAnchor = null
+}
+
+function commitWheel(): void {
+  if (!wheelTimer) return
+  window.clearTimeout(wheelTimer)
+  wheelTimer = 0
+  const anchor = wheelAnchor
+  wheelAnchor = null
+  applySettledView(anchor)
 }
 
 function animateView(target: { x: number; y: number; z: number }, duration: number): void {
+  clearWheelTimer()
   animToken += 1
   const token = animToken
   const from = { ...view }
@@ -577,12 +624,19 @@ function animateView(target: { x: number; y: number; z: number }, duration: numb
   const step = (now: number): void => {
     if (token !== animToken) return
     const progress = clamp((now - started) / duration, 0, 1)
+    if (progress >= 1) {
+      view.x = target.x
+      view.y = target.y
+      view.z = target.z
+      applySettledView()
+      return
+    }
     const eased = 1 - Math.pow(1 - progress, 3)
     view.x = from.x + (target.x - from.x) * eased
     view.y = from.y + (target.y - from.y) * eased
     view.z = from.z + (target.z - from.z) * eased
     applyView()
-    if (progress < 1) requestAnimationFrame(step)
+    requestAnimationFrame(step)
   }
   requestAnimationFrame(step)
 }
@@ -621,7 +675,7 @@ function fit(animate: boolean): void {
     view.x = target.x
     view.y = target.y
     view.z = target.z
-    applyView()
+    applySettledView()
   }
 }
 
@@ -1145,29 +1199,34 @@ function renderPathbar(): void {
 }
 
 function zoomBy(delta: number): void {
-  view.z = clamp(view.z + delta, 0.42, 2.4)
-  applyView()
+  clearWheelTimer()
+  view.z = normalizeGraphScale(view.z + delta)
+  applySettledView()
 }
 
 function onWheel(event: WheelEvent): void {
   event.preventDefault()
   const canvas = canvasRef.value
   if (!canvas) return
+  if (!Number.isFinite(event.deltaY) || event.deltaY === 0) return
   const rect = canvas.getBoundingClientRect()
   const cx = rect.width / 2
   const cy = rect.height / 2
   const sx = event.clientX - rect.left
   const sy = event.clientY - rect.top
-  const wx = (sx - cx - view.x) / view.z
-  const wy = (sy - cy - view.y) / view.z
-  const next = clamp(view.z * Math.exp(-event.deltaY * 0.0015), 0.42, 2.4)
-  view.x = sx - cx - wx * next
-  view.y = sy - cy - wy * next
-  view.z = next
+  const anchor = { x: sx - cx, y: sy - cy }
+  const next = zoomGraphAt(view, anchor, nextGraphWheelScale(view.z, event.deltaY))
+  view.x = next.x
+  view.y = next.y
+  view.z = next.z
+  wheelAnchor = anchor
   applyView()
+  window.clearTimeout(wheelTimer)
+  wheelTimer = window.setTimeout(commitWheel, WHEEL_SETTLE_MS)
 }
 
 function onPointerDown(event: PointerEvent): void {
+  commitWheel()
   const target = event.target as HTMLElement
   if (target.closest('.fv-node')) return
   // Overlay controls sit inside the canvas container; let their clicks
@@ -1193,8 +1252,8 @@ function onPointerMove(event: PointerEvent): void {
   const dx = event.clientX - drag.sx
   const dy = event.clientY - drag.sy
   if (Math.hypot(dx, dy) > 3) drag.moved = true
-  view.x = drag.ox + dx
-  view.y = drag.oy + dy
+  view.x = snapToDevicePixel(drag.ox + dx, readDevicePixelRatio())
+  view.y = snapToDevicePixel(drag.oy + dy, readDevicePixelRatio())
   applyView()
 }
 
@@ -1208,6 +1267,7 @@ function onPointerUp(event: PointerEvent): void {
   } catch {
     // pointer capture may already be released
   }
+  applySettledView()
 }
 
 function onNodesClick(event: MouseEvent): void {
@@ -1287,6 +1347,7 @@ function onDocumentClick(event: MouseEvent): void {
 
 function onResize(): void {
   if (!state.focus) fit(false)
+  else applyView()
 }
 
 function goTags(): void {
@@ -1330,6 +1391,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  clearWheelTimer()
   for (const off of cleanup) off()
   cleanup = []
   animToken += 1
@@ -1368,8 +1430,10 @@ onBeforeUnmount(() => {
 
     <div ref="canvasRef" class="force-canvas">
       <div ref="stageRef" class="force-stage">
-        <svg ref="edgesRef" class="force-edges" viewBox="-2000 -1500 4000 3000" aria-hidden="true"></svg>
-        <div ref="nodesRef" class="force-nodes"></div>
+        <div ref="worldRef" class="force-stage-world">
+          <svg ref="edgesRef" class="force-edges" viewBox="-2000 -1500 4000 3000" aria-hidden="true"></svg>
+          <div ref="nodesRef" class="force-nodes"></div>
+        </div>
       </div>
 
       <div ref="crumbsRef" class="force-crumbs"></div>

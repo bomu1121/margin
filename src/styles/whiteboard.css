@@ -421,8 +421,14 @@
   position: absolute;
   top: 0;
   left: 0;
-  transform-origin: 0 0;
-  will-change: transform;
+}
+
+/* No transform or will-change here: either caches one bitmap for the whole
+   board and resamples every card whenever the pan/zoom is fractional. */
+.wb-stage-world {
+  position: absolute;
+  top: 0;
+  left: 0;
 }
 
 .wb-card {
@@ -1919,11 +1925,9 @@
 @keyframes wb-card-in {
   from {
     opacity: 0;
-    transform: scale(0.96) translateY(7px);
   }
   to {
     opacity: 1;
-    transform: scale(1) translateY(0);
   }
 }
 

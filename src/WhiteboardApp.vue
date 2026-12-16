@@ -454,7 +454,7 @@ function openResearchJob(item: api.WhiteboardItem): void {
 }
 
 function zoomBy(delta: number): void {
-  wb.view.scale = Math.min(2, Math.max(0.4, wb.view.scale + delta))
+  wb.setViewScale(wb.view.scale + delta)
   wb.saveView()
 }
 

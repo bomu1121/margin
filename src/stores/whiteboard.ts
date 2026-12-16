@@ -8,6 +8,13 @@ import {
   imageFrameSize,
   imageSourceAspect,
 } from '../lib/imageCard'
+import {
+  normalizeViewScale,
+  readDevicePixelRatio,
+  settleViewAt,
+  snapToDevicePixel,
+  type ViewAnchor,
+} from '../lib/whiteboardView'
 
 export type WhiteboardItem = api.WhiteboardItem
 export type WhiteboardItemInput = api.WhiteboardItemInput
@@ -51,6 +58,24 @@ export function resetView(): void {
   view.scale = 1
 }
 
+export function snapView(): void {
+  const dpr = readDevicePixelRatio()
+  view.x = snapToDevicePixel(view.x, dpr)
+  view.y = snapToDevicePixel(view.y, dpr)
+}
+
+export function setViewScale(scale: number): void {
+  view.scale = normalizeViewScale(scale)
+  snapView()
+}
+
+export function settleView(anchor?: ViewAnchor): void {
+  const next = settleViewAt(view, anchor, readDevicePixelRatio())
+  view.x = next.x
+  view.y = next.y
+  view.scale = next.scale
+}
+
 type SavedView = { x?: number; y?: number; scale?: number }
 
 function readViewMap(): Record<string, SavedView> {
@@ -66,9 +91,12 @@ function readViewMap(): Record<string, SavedView> {
 
 function applyView(saved: SavedView | undefined): void {
   if (!saved) return
-  if (typeof saved.x === 'number') view.x = saved.x
-  if (typeof saved.y === 'number') view.y = saved.y
-  if (typeof saved.scale === 'number') view.scale = Math.min(2, Math.max(0.4, saved.scale))
+  if (typeof saved.x === 'number' && Number.isFinite(saved.x)) view.x = saved.x
+  if (typeof saved.y === 'number' && Number.isFinite(saved.y)) view.y = saved.y
+  if (typeof saved.scale === 'number' && Number.isFinite(saved.scale)) {
+    view.scale = normalizeViewScale(saved.scale)
+  }
+  snapView()
 }
 
 export function loadView(boardId = board.value?.id ?? ''): void {
@@ -93,7 +121,11 @@ export function saveView(): void {
   if (!board.value || !boards.value.some((entry) => entry.id === board.value?.id)) return
   try {
     const map = readViewMap()
-    map[board.value.id] = { x: view.x, y: view.y, scale: view.scale }
+    map[board.value.id] = {
+      x: snapToDevicePixel(view.x),
+      y: snapToDevicePixel(view.y),
+      scale: normalizeViewScale(view.scale),
+    }
     localStorage.setItem(VIEWS_KEY, JSON.stringify(map))
   } catch {
     // localStorage can be unavailable; the board still works.
