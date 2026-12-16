@@ -1,17 +1,31 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import {
+  ArrowDown,
   ArrowRight,
+  Bot,
+  Braces,
   Check,
+  ChevronRight,
   CircleAlert,
+  Clock,
   Cpu,
+  Database,
+  Eye,
   FileCheck2,
+  FileText,
   GitBranch,
+  Globe,
   Layers,
+  Lock,
+  RefreshCw,
+  RotateCcw,
   Route,
   ShieldCheck,
+  Sparkles,
   TriangleAlert,
   Wrench,
+  Zap,
 } from 'lucide-vue-next'
 
 type ViewMode = 'new' | 'old'
@@ -66,59 +80,129 @@ const contracts: ContractCard[] = [
     tone: 'green',
   },
   {
-    id: 'deep',
-    name: '讲清选段 / 深挖分支',
-    kind: 'expand_explain · expand_deep',
-    who: '知识拓展 · 选中原文追问 / 机制解释',
+    id: 'explain',
+    name: '讲清选段',
+    kind: 'expand_explain',
+    who: '知识拓展 · 绑定选段追问',
     tools: '文件读写 / 目录 / 受控抓取 / 联网检索 · 无 bash / 无 MCP',
     budget: '12 回合 · 50 万 prompt tokens · 单工具 ≤ 3 次 · 3 分钟',
-    output: 'note.md 聚焦笔记（≤ 5000 / ≤ 8000 字）',
-    check: '标题 ≤ 24 字 · 事实/推断/待核实分开 · 深挖时才要求“可以怎么用”',
+    output: 'note.md 聚焦笔记（≤ 3500 字）',
+    check: '标题 ≤ 24 字 · 事实/推断/待核实分开 · 按需才写“可以怎么用”',
     tone: 'rose',
+  },
+  {
+    id: 'deep',
+    name: '深挖分支',
+    kind: 'expand_deep',
+    who: '知识拓展 · 机制 / 为什么类问题',
+    tools: '文件读写 / 目录 / 受控抓取 / 联网检索 · 无 bash / 无 MCP',
+    budget: '12 回合 · 50 万 prompt tokens · 单工具 ≤ 3 次 · 3 分钟',
+    output: 'note.md 完整但克制的笔记（≤ 6000 字）',
+    check: '标题 ≤ 24 字 · 事实/判断/待核实分开 · 结尾“可以怎么用”',
+    tone: 'blue',
   },
 ]
 
 const activeContract = computed(
-  () => contracts.find((item) => item.id === selectedContract.value) ?? contracts[0],
+  () => contracts.find((item) => item.id === selectedContract.value) ?? contracts[2],
 )
 
-const pipelineSteps = [
-  { label: '入口任务', detail: '成稿 / 技术 / 白板 / 拓展', icon: Route },
-  { label: '任务契约', detail: '身份 · 工具 · 预算 · 验收', icon: FileCheck2 },
-  { label: '共享运行时', detail: '循环 · 压缩 · 限次 · 取消', icon: Cpu },
-  { label: 'Provider 层', detail: '工具调用 · 重试 · 超时', icon: Layers },
-  { label: '校验与入库', detail: '修复 ≤ 2 次 · 血缘 · 事件', icon: ShieldCheck },
+const entries = [
+  { label: 'AI 成稿', icon: Sparkles },
+  { label: '技术笔记', icon: Braces },
+  { label: '白板研究', icon: Layers },
+  { label: '知识拓展', icon: GitBranch },
+  { label: '溯源 / 出处', icon: ShieldCheck },
+]
+
+const loopSteps = [
+  { no: '01', title: '组装上下文', sub: 'system + task + 证据', icon: FileText },
+  { no: '02', title: '模型调用', sub: 'Provider 工具调用', icon: Cpu },
+  { no: '03', title: '工具执行', sub: '白名单 · 限次 · 超时', icon: Wrench },
+  { no: '04', title: '观察结果', sub: '截断 · 记入 turns', icon: Eye },
+]
+
+const guardrails = [
+  { icon: Clock, title: '轮次', value: '40 / 12 回合' },
+  { icon: Clock, title: '壁钟', value: '10 / 3 分钟' },
+  { icon: Zap, title: 'prompt token', value: '120 万 / 50 万' },
+  { icon: Wrench, title: '工具调用', value: '总 80 · 单工具 3–20' },
+  { icon: Database, title: '上下文压缩', value: '截断 + 整组淘汰' },
+  { icon: Lock, title: '取消令牌', value: '即时中止模型/工具' },
+]
+
+const capabilities = [
+  {
+    icon: Globe,
+    title: 'Provider 层',
+    tag: 'clients.rs',
+    items: ['OpenAI 兼容工具调用', '429 / 5xx / 超时退避重试', '单请求 120 秒超时', '取消会中止响应体读取'],
+  },
+  {
+    icon: Wrench,
+    title: '工具执行层',
+    tag: 'agent_runtime + note_engine',
+    items: ['契约白名单二次拦截', 'bash 异步 + 20 秒超时', 'fetch_url 复用受控 web_fetch', 'search_web / MCP 可选'],
+  },
+  {
+    icon: Database,
+    title: '上下文与检索',
+    tag: 'workspace + FTS5',
+    items: ['material.md 只读素材', '超过字符预算自动截断/淘汰', '旧工具结果保留头部摘要', '笔记库 FTS5 检索现成可用'],
+  },
+]
+
+const oldRows = [
+  {
+    title: '引擎身份',
+    old: 'ZCode general-purpose 编码子代理：搜代码库、NEVER create files',
+    now: '文溯中文笔记编辑：明确 note.md 交付、不编造、待核实直写',
+  },
+  {
+    title: '产出形态',
+    old: '所有任务只写一篇完整 note.md；问地址也被模板拉成长综述',
+    now: '5 种显式契约；expand_fact 强制短答案、标题 ≤ 24 字、禁止完整笔记小节',
+  },
+  {
+    title: '循环与共享',
+    old: '4 套手写 while 循环各写各的（note / trace / cite / chat）',
+    now: 'note_engine / trace_agent / cite_agent 共用 agent_runtime 状态机',
+  },
+  {
+    title: '预算与上下文',
+    old: 'messages 无限追加；预算只在累计 token 超限后判死；compacted 恒为 0',
+    now: '轮次 / 壁钟 / token / 工具次数四重门；上下文自动截断淘汰并记录真实 compacted',
+  },
+  {
+    title: '工具与网络',
+    old: '固定全量工具；bash 同步阻塞无超时；fetch_url 自写一份无内网拦截；chat_tools 无重试',
+    now: '按契约裁剪 + 运行时二次拦截；bash 异步 20s；fetch 走 web_fetch；429/5xx 退避重试',
+  },
+  {
+    title: '验收与日志',
+    old: 'validate_note 只查 ``` 奇偶；修复提示写死 HTML；phases 写死',
+    now: '标题/字数/小节/围栏校验 → 定向修复 ≤ 2 轮；真实 turns / phases / usage / duration',
+  },
 ]
 
 const oldPainPoints = [
-  { title: '身份错位', before: 'ZCode 编码子代理人设 + “NEVER create files”', after: '中文笔记编辑人设 + 明确 note.md 交付契约' },
-  { title: '单一产出', before: '所有任务只产 note.md，问地址也写长综述', after: '5 种输出契约，事实问答强制短答案' },
-  { title: '预算事后判死', before: '无上下文管理，烧完 token 整单失败', after: '上下文截断 + 自动压缩 + 实时预算门' },
-  { title: '工具不设限', before: '固定全量工具；bash 无超时；抓取自写一份', after: '按契约白名单、工具级限次、bash 20s、复用受控抓取' },
-  { title: '网络无重试', before: 'chat_tools 一次失败即终止长任务', after: '429/5xx/超时退避重试，保留已完成回合' },
-  { title: '假日志 / 无评测', before: 'phases 写死、compacted 恒为 0，测试只测边角', after: '真实 turns/phases/compaction + 模拟 LLM 循环与契约回归测试' },
+  '问“找一下对应的项目地址” → 被完整笔记模板拉成 3000 字综述与“可以怎么用”',
+  '拓展分支连续检索 20+ 轮 → 200 万 prompt token 预算耗尽，整单失败',
+  '选区来自渲染后的正文（粗体标记被去掉）→ 回原始 Markdown 匹配失败',
 ]
 
-const oldFlow = [
-  { label: 'ZCode general-purpose', sub: '编码代理系统提示', bad: true },
-  { label: '固定 NOTE_OUTPUT_CONTRACT', sub: '写死 note.md', bad: true },
-  { label: '手写 while 循环 ×4', sub: '各写各的，无共享状态机', bad: true },
-  { label: '全量工具', sub: 'bash / fetch / MCP 无按任务裁剪', bad: true },
-  { label: 'messages 无限追加', sub: '无压缩，compacted 恒为 0', bad: true },
-  { label: '仅检查 ``` 奇偶', sub: '输出质量无校验', bad: false },
-]
 </script>
 
 <template>
   <div class="architecture-shell">
-    <header class="prod-page-head architecture-page-head">
-      <div class="architecture-page-copy">
+    <header class="arch-head">
+      <div class="arch-head-copy">
         <div class="prod-eyebrow">引擎 / 架构</div>
         <h1>共享 Agent 运行时</h1>
-        <p>引擎从 ZCode 编码子代理照搬的单循环，重构为“任务契约 + 共享有界运行时 + 输出验收 + 评测门禁”。</p>
+        <p>任务契约决定身份、工具、预算与验收；一套有界运行时承载主循环；Provider、工具、上下文、校验各守一层。</p>
       </div>
-      <div class="prod-page-actions architecture-page-actions">
-        <div class="architecture-viewswitch" role="tablist" aria-label="引擎图版本">
+      <div class="arch-head-actions">
+        <div class="arch-viewswitch" role="tablist" aria-label="引擎图版本">
           <button
             type="button"
             role="tab"
@@ -141,175 +225,302 @@ const oldFlow = [
       </div>
     </header>
 
-    <div v-if="view === 'old'" class="engine-old" aria-label="旧版引擎示意图">
+    <!-- ============ 旧版对照 ============ -->
+    <div v-if="view === 'old'" class="old-wrap" aria-label="旧版引擎架构图">
       <div class="old-banner">
         <CircleAlert :size="16" />
         <div>
-          <b>旧版引擎图（2026-12 之前，已废弃，仅作对照）</b>
-          <p>照搬 ZCode general-purpose 子代理的编码提示与单循环；后续只靠叠加 user 提示词修修补补。</p>
+          <b>旧版引擎架构（2026-12 之前，已废弃，仅作对照）</b>
+          <p>照搬 ZCode general-purpose 子代理的编码提示与单循环，后续只靠叠加 user 提示词修补。</p>
         </div>
       </div>
 
-      <div class="old-flow">
-        <div v-for="(step, index) in oldFlow" :key="step.label" class="old-step">
-          <div class="old-step-box" :class="{ 'is-bad': step.bad }">
-            <span class="old-step-index">{{ String(index + 1).padStart(2, '0') }}</span>
-            <b>{{ step.label }}</b>
-            <small>{{ step.sub }}</small>
+      <div class="old-diagram">
+        <div class="old-layer">
+          <div class="old-layer-rail"><span>01</span><b>身份层</b></div>
+          <div class="old-layer-body">
+            <div class="old-node is-bad">
+              <Bot :size="15" />
+              <div><b>ZCode general-purpose 编码子代理</b><small>“搜索代码库… NEVER create files … NEVER proactively create *.md”</small></div>
+            </div>
           </div>
-          <ArrowRight v-if="index < oldFlow.length - 1" :size="15" class="old-arrow" />
+        </div>
+        <ArrowDown :size="15" class="old-down" />
+        <div class="old-layer">
+          <div class="old-layer-rail"><span>02</span><b>契约层</b></div>
+          <div class="old-layer-body">
+            <div class="old-node is-bad">
+              <FileText :size="15" />
+              <div><b>固定 NOTE_OUTPUT_CONTRACT</b><small>所有任务只写一篇完整 note.md，没有篇幅/形态区分</small></div>
+            </div>
+          </div>
+        </div>
+        <ArrowDown :size="15" class="old-down" />
+        <div class="old-layer">
+          <div class="old-layer-rail"><span>03</span><b>循环层</b></div>
+          <div class="old-layer-body old-loop-grid">
+            <div class="old-node is-bad">
+              <RefreshCw :size="15" />
+              <div><b>手写 while 循环 × 4</b><small>note_engine / trace_agent / cite_agent / research_chat 各自一套</small></div>
+            </div>
+            <div class="old-node is-bad">
+              <Database :size="15" />
+              <div><b>messages 无限追加</b><small>无上下文压缩，compacted 恒为 0，预算用完才判死</small></div>
+            </div>
+            <div class="old-node is-bad">
+              <Wrench :size="15" />
+              <div><b>固定全量工具</b><small>bash 同步阻塞无超时；fetch_url 自写一份；chat_tools 无重试</small></div>
+            </div>
+            <div class="old-node">
+              <FileCheck2 :size="15" />
+              <div><b>校验只看 ``` 奇偶</b><small>标题、篇幅、结构、是否答非所问都不检查</small></div>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div class="old-pain-grid">
-        <article v-for="item in oldPainPoints" :key="item.title" class="old-pain-card">
-          <div class="old-pain-head"><TriangleAlert :size="13" /><b>{{ item.title }}</b></div>
-          <p class="old-pain-before">{{ item.before }}</p>
-          <p class="old-pain-after"><Check :size="12" /><span>{{ item.after }}</span></p>
-        </article>
+      <div class="old-symptoms">
+        <div class="old-symptoms-head"><TriangleAlert :size="14" /><b>实际症状</b></div>
+        <ul>
+          <li v-for="item in oldPainPoints" :key="item">{{ item }}</li>
+        </ul>
       </div>
 
-      <div class="old-footnote">
-        旧版不是“模型不行”，而是把编码代理的身份、单产出契约和无约束循环套到了读中问答与笔记生成上；新版逐项替换为可执行的契约和运行时规则。
+      <div class="old-compare">
+        <div class="old-compare-head"><b>逐项优化对照</b><small>旧版问题 → 新版规则</small></div>
+        <div class="old-compare-table">
+          <div v-for="row in oldRows" :key="row.title" class="old-compare-row">
+            <b>{{ row.title }}</b>
+            <p class="is-old"><TriangleAlert :size="12" /><span>{{ row.old }}</span></p>
+            <p class="is-new"><Check :size="12" /><span>{{ row.now }}</span></p>
+          </div>
+        </div>
       </div>
     </div>
 
-    <div v-else class="engine-new" aria-label="新版引擎架构图">
-      <section class="new-pipeline" aria-label="新版引擎主链路">
-        <template v-for="(step, index) in pipelineSteps" :key="step.label">
-          <div class="pipeline-node">
-            <span class="pipeline-icon"><component :is="step.icon" :size="16" /></span>
-            <b>{{ step.label }}</b>
-            <small>{{ step.detail }}</small>
+    <!-- ============ 新版架构图 ============ -->
+    <div v-else class="new-wrap" aria-label="新版引擎架构图">
+      <div class="arch-canvas">
+        <!-- 01 调用入口 -->
+        <section class="arch-layer entry-layer">
+          <div class="layer-rail">
+            <span class="layer-no">01</span>
+            <b>调用入口</b>
+            <small>谁来发起任务</small>
           </div>
-          <ArrowRight v-if="index < pipelineSteps.length - 1" :size="16" class="pipeline-arrow" />
-        </template>
-      </section>
-
-      <div class="engine-new-grid">
-        <section class="new-block contracts-block">
-          <div class="new-block-head">
-            <span class="block-no">01</span>
-            <div><b>任务契约</b><small>显式声明，不再靠长提示词猜</small></div>
-          </div>
-          <div class="contract-list" role="listbox" aria-label="任务契约">
-            <button
-              v-for="item in contracts"
-              :key="item.id"
-              type="button"
-              role="option"
-              class="contract-card"
-              :class="[`tone-${item.tone}`, { 'is-selected': selectedContract === item.id }]"
-              :aria-selected="selectedContract === item.id"
-              @click="selectedContract = item.id"
-            >
-              <span class="contract-card-top">
-                <b>{{ item.name }}</b>
-                <code>{{ item.kind }}</code>
+          <div class="layer-body entry-body">
+            <div class="entry-list">
+              <span v-for="item in entries" :key="item.label" class="entry-chip">
+                <component :is="item.icon" :size="13" />{{ item.label }}
               </span>
-              <small>{{ item.who }}</small>
-            </button>
-          </div>
-          <div class="contract-detail" :class="`tone-${activeContract.tone}`">
-            <dl>
-              <div><dt>可用工具</dt><dd>{{ activeContract.tools }}</dd></div>
-              <div><dt>预算</dt><dd>{{ activeContract.budget }}</dd></div>
-              <div><dt>产出</dt><dd>{{ activeContract.output }}</dd></div>
-              <div><dt>验收</dt><dd>{{ activeContract.check }}</dd></div>
-            </dl>
+            </div>
+            <p class="layer-note">每个入口只负责把素材整理成任务；<b>身份、工具、预算、验收由下一层的契约决定</b>，提示词不再各自发挥。</p>
           </div>
         </section>
 
-        <section class="new-block runtime-block">
-          <div class="new-block-head">
-            <span class="block-no">02</span>
-            <div><b>共享 Agent 运行时</b><small>一套状态机承载所有循环</small></div>
+        <div class="layer-connector"><span class="connector-line" /><ArrowDown :size="14" /></div>
+
+        <!-- 02 任务契约 -->
+        <section class="arch-layer contract-layer">
+          <div class="layer-rail">
+            <span class="layer-no">02</span>
+            <b>任务契约</b>
+            <small>显式声明，不靠猜</small>
           </div>
-          <div class="runtime-loop" role="list" aria-label="共享运行时回路">
-            <div class="loop-chip"><span>1</span>轮次 / 壁钟检查</div>
-            <ArrowRight :size="13" />
-            <div class="loop-chip is-accent"><span>2</span>上下文压缩</div>
-            <ArrowRight :size="13" />
-            <div class="loop-chip"><span>3</span>Provider 调用</div>
-            <ArrowRight :size="13" />
-            <div class="loop-chip is-accent"><span>4</span>工具白名单 / 限次</div>
-            <ArrowRight :size="13" />
-            <div class="loop-chip"><span>5</span>真实事件记录</div>
-            <ArrowRight :size="13" />
-            <div class="loop-chip is-good"><span>6</span>输出校验 / 修复</div>
+          <div class="layer-body">
+            <div class="contract-grid" role="listbox" aria-label="任务契约">
+              <button
+                v-for="item in contracts"
+                :key="item.id"
+                type="button"
+                role="option"
+                class="contract-card"
+                :class="[`tone-${item.tone}`, { 'is-selected': selectedContract === item.id }]"
+                :aria-selected="selectedContract === item.id"
+                @click="selectedContract = item.id"
+              >
+                <span class="contract-top"><b>{{ item.name }}</b><code>{{ item.kind }}</code></span>
+                <small>{{ item.who }}</small>
+              </button>
+            </div>
+            <div class="contract-inspector" :class="`tone-${activeContract.tone}`">
+              <div class="inspector-head">
+                <span class="inspector-dot" />
+                <b>{{ activeContract.name }}</b>
+                <code>{{ activeContract.kind }}</code>
+                <em>决定 → 系统提示 · 工具白名单 · 预算 · 验收器</em>
+              </div>
+              <dl>
+                <div><dt>可用工具</dt><dd>{{ activeContract.tools }}</dd></div>
+                <div><dt>预算</dt><dd>{{ activeContract.budget }}</dd></div>
+                <div><dt>产出</dt><dd>{{ activeContract.output }}</dd></div>
+                <div><dt>验收</dt><dd>{{ activeContract.check }}</dd></div>
+              </dl>
+            </div>
           </div>
-          <div class="runtime-cards">
-            <article>
-              <span><Layers :size="13" />上下文管理</span>
-              <p>字符预算 + 旧工具结果截断 + 整组淘汰；压缩次数写入 <code>compacted</code>。</p>
-            </article>
-            <article>
-              <span><Wrench :size="13" />工具策略</span>
-              <p>契约白名单在运行时二次拦截；单工具与总调用双上限；bash 20 秒超时；抓取走受控 <code>web_fetch</code>。</p>
-            </article>
-            <article>
-              <span><ShieldCheck :size="13" />预算与取消</span>
-              <p>轮次、prompt token、壁钟、工具次数四重上限；取消即时生效；超限给出明确 stop_reason。</p>
-            </article>
-            <article>
-              <span><GitBranch :size="13" />接入模块</span>
-              <p>note_engine（成稿 / 技术 / 白板 / 拓展）、trace_agent、cite_agent 已收敛；问笔记保留专用检索合成管线，共用 Provider 重试与超时。</p>
+        </section>
+
+        <div class="layer-connector"><span class="connector-line" /><ArrowDown :size="14" /></div>
+
+        <!-- 03 共享运行时 -->
+        <section class="arch-layer runtime-layer">
+          <div class="layer-rail is-accent">
+            <span class="layer-no">03</span>
+            <b>共享运行时</b>
+            <small>有界状态机</small>
+          </div>
+          <div class="layer-body runtime-body">
+            <div class="runtime-main">
+              <div class="loop-flow" role="list" aria-label="主循环">
+                <template v-for="(step, index) in loopSteps" :key="step.no">
+                  <div class="loop-step" role="listitem">
+                    <span class="loop-step-icon"><component :is="step.icon" :size="15" /></span>
+                    <span class="loop-step-no">{{ step.no }}</span>
+                    <b>{{ step.title }}</b>
+                    <small>{{ step.sub }}</small>
+                  </div>
+                  <ArrowRight v-if="index < loopSteps.length - 1" :size="16" class="loop-arrow" />
+                </template>
+              </div>
+              <div class="loop-return" aria-hidden="true">
+                <span class="loop-return-line" />
+                <span class="loop-return-tag"><RotateCcw :size="12" /> 未完成且有 tool_calls：回到 01 开始下一回合</span>
+              </div>
+              <div class="loop-exit">
+                <ArrowDown :size="13" />
+                <span>无 tool_calls → 进入任务验收；校验失败只发定向修复提示（≤ 2 轮）</span>
+              </div>
+              <div class="runtime-modules">
+                <span class="modules-label">已接入模块</span>
+                <span class="module-chip is-on">note_engine<small>成稿 · 技术 · 白板 · 拓展</small></span>
+                <span class="module-chip is-on">trace_agent<small>溯源</small></span>
+                <span class="module-chip is-on">cite_agent<small>出处</small></span>
+                <span class="module-chip">research_chat<small>保留专用检索合成管线，共用 Provider 重试</small></span>
+              </div>
+            </div>
+            <aside class="guardrails" aria-label="运行时护栏">
+              <div class="guardrails-head"><ShieldCheck :size="13" /><b>护栏 Guardrails</b></div>
+              <div class="guardrail-list">
+                <div v-for="item in guardrails" :key="item.title" class="guardrail-row">
+                  <component :is="item.icon" :size="12" />
+                  <span>{{ item.title }}</span>
+                  <b>{{ item.value }}</b>
+                </div>
+              </div>
+              <div class="guardrail-foot">
+                <Check :size="12" />
+                <span>每回合检查；超限返回明确 <code>stop_reason</code>，不静默失败</span>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <div class="layer-connector is-bidirectional">
+          <span class="bidir-label">↓ 模型 / 工具请求</span>
+          <span class="connector-line" />
+          <span class="bidir-label">↑ 观察 / 结果返回</span>
+        </div>
+
+        <!-- 04 能力层 -->
+        <section class="arch-layer capability-layer">
+          <div class="layer-rail">
+            <span class="layer-no">04</span>
+            <b>能力层</b>
+            <small>运行时调用的零件</small>
+          </div>
+          <div class="layer-body capability-grid">
+            <article v-for="cap in capabilities" :key="cap.title" class="cap-card">
+              <header>
+                <span class="cap-icon"><component :is="cap.icon" :size="15" /></span>
+                <div><b>{{ cap.title }}</b><code>{{ cap.tag }}</code></div>
+              </header>
+              <ul>
+                <li v-for="line in cap.items" :key="line">{{ line }}</li>
+              </ul>
             </article>
           </div>
         </section>
 
-        <section class="new-block output-block">
-          <div class="new-block-head">
-            <span class="block-no">03</span>
-            <div><b>Provider + 输出验收</b><small>失败可恢复，产出有约束</small></div>
+        <div class="layer-connector"><span class="connector-line" /><ArrowDown :size="14" /></div>
+
+        <!-- 05 验收与产物 -->
+        <section class="arch-layer output-layer">
+          <div class="layer-rail">
+            <span class="layer-no">05</span>
+            <b>验收与产物</b>
+            <small>可检查、可追溯</small>
           </div>
-          <div class="output-card">
-            <b>Provider 层</b>
-            <p>OpenAI 兼容工具调用；429 / 5xx / 超时的退避重试保留已完成回合；单请求 120 秒超时；取消会中止响应体读取。</p>
-          </div>
-          <div class="output-card">
-            <b>任务验收</b>
-            <p>标题上限、正文字数、代码围栏、事实问答题禁止完整笔记小节；失败只发定向修复提示，最多 2 轮，不重写整篇。</p>
-          </div>
-          <div class="output-card">
-            <b>产物与血缘</b>
-            <p><code>note.md</code> 正文；拓展子笔记写入父/根 ID、分支引用、引用块与问题；<code>agent-run.json</code> 记录真实 turns、phases、compaction 与 usage。</p>
+          <div class="layer-body output-body">
+            <div class="output-step">
+              <FileCheck2 :size="15" />
+              <div><b>validate_contract</b><small>标题上限 · 字数上限 · 禁止小节 · 代码围栏</small></div>
+            </div>
+            <ChevronRight :size="15" class="output-arrow" />
+            <div class="output-step is-repair">
+              <RefreshCw :size="15" />
+              <div><b>定向修复 ≤ 2 轮</b><small>只修失败点，不重写整篇；仍失败明确报错</small></div>
+            </div>
+            <ChevronRight :size="15" class="output-arrow" />
+            <div class="output-step is-final">
+              <FileText :size="15" />
+              <div><b>note.md</b><small>正文 + 父/根 ID · 分支引用 · 分支问题</small></div>
+            </div>
+            <ChevronRight :size="15" class="output-arrow" />
+            <div class="output-step is-final">
+              <Route :size="15" />
+              <div><b>agent-run.json</b><small>真实 turns · phases · compaction · usage · duration</small></div>
+            </div>
           </div>
         </section>
       </div>
 
-      <section class="new-eval" aria-label="评测与回归">
-        <div class="new-block-head">
-          <span class="block-no">04</span>
+      <div class="eval-strip">
+        <div class="eval-head">
+          <span class="layer-no">06</span>
           <div><b>评测与回归</b><small>改引擎前先过这些检查</small></div>
         </div>
-        <div class="eval-grid">
-          <div><b>契约单测</b><span>标题长度、篇幅上限、禁止小节、工具白名单</span></div>
-          <div><b>模拟 LLM 循环测试</b><span>429 重试、工具限次、自动修复、上下文压缩</span></div>
-          <div><b>真实问题实跑</b><span>本轮“找地址”6 回合 / 4.7 万 prompt tokens；其余用例待接自动化基线</span></div>
+        <div class="eval-cards">
+          <div class="eval-card">
+            <b>契约单测</b>
+            <span>标题长度、篇幅上限、禁止小节、工具白名单、代码围栏、年份归一</span>
+          </div>
+          <div class="eval-card">
+            <b>模拟 LLM 循环测试</b>
+            <span>429 重试、白名单拦截 bash、事实契约打回修复、上下文压缩、真实 phases/compacted</span>
+          </div>
+          <div class="eval-card is-accent">
+            <b>真实问题实跑</b>
+            <span>“找地址”6 回合 / 4.7 万 prompt tokens；解释选段与机制深挖的自动化基线待接</span>
+          </div>
         </div>
-      </section>
+      </div>
+
+      <footer class="arch-legend">
+        <span><i class="dot is-blue" />契约 / 运行时</span>
+        <span><i class="dot is-gold" />研究 / 检索</span>
+        <span><i class="dot is-green" />短问答</span>
+        <span><i class="dot is-red" />旧版问题</span>
+        <span class="legend-note">图示：ProductionArchitecture.vue · 运行时：agent_runtime.rs · 契约：note_engine.rs</span>
+      </footer>
     </div>
   </div>
 </template>
 
 <style scoped>
 .architecture-shell {
-  --arch-blue: var(--blue);
-  --arch-blue-soft: color-mix(in srgb, var(--blue) 10%, transparent);
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 10px;
   height: 100%;
   min-height: 0;
-  padding: 20px 24px 40px;
+  padding: 16px 24px 30px;
   overflow: auto;
   color: var(--ink-2);
   background: var(--paper);
   font-family: var(--sans);
 }
 
-.architecture-page-head {
+.arch-head {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
@@ -318,16 +529,16 @@ const oldFlow = [
   flex: none;
 }
 
-.architecture-page-copy h1 {
-  margin: 6px 0 6px;
+.arch-head-copy h1 {
+  margin: 4px 0 4px;
   color: var(--ink);
   font-family: var(--serif);
-  font-size: 30px;
+  font-size: 27px;
   font-weight: 500;
   line-height: 1.25;
 }
 
-.architecture-page-copy p {
+.arch-head-copy p {
   max-width: 720px;
   margin: 0;
   color: var(--ink-3);
@@ -335,7 +546,7 @@ const oldFlow = [
   line-height: 1.7;
 }
 
-.architecture-viewswitch {
+.arch-viewswitch {
   display: inline-flex;
   padding: 3px;
   border: 1px solid var(--line);
@@ -343,7 +554,7 @@ const oldFlow = [
   background: var(--surface);
 }
 
-.architecture-viewswitch button {
+.arch-viewswitch button {
   padding: 6px 12px;
   border: 0;
   border-radius: 5px;
@@ -353,122 +564,169 @@ const oldFlow = [
   cursor: pointer;
 }
 
-.architecture-viewswitch button.is-on {
-  background: var(--arch-blue-soft);
-  color: var(--arch-blue);
+.arch-viewswitch button.is-on {
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  color: var(--blue);
 }
 
-.engine-new,
-.engine-old {
+/* ---------- 新版架构画布 ---------- */
+.new-wrap {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 9px;
   min-width: 0;
 }
 
-.new-pipeline {
+.arch-canvas {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 14px;
+  flex-direction: column;
+  gap: 0;
+  padding: 13px;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface);
-  overflow-x: auto;
+  border-radius: 14px;
+  background-color: var(--surface);
+  background-image: radial-gradient(color-mix(in srgb, var(--ink) 9%, transparent) 1px, transparent 1px);
+  background-size: 18px 18px;
 }
 
-.pipeline-node {
+.arch-layer {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  flex: 1 1 0;
-  min-width: 150px;
-  column-gap: 8px;
+  grid-template-columns: 108px minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
 }
 
-.pipeline-icon {
-  display: grid;
-  grid-row: 1 / 3;
+.layer-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 9px 10px;
+  border-left: 2px solid var(--line-2);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
+}
+
+.layer-rail.is-accent {
+  border-left-color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 7%, transparent);
+}
+
+.layer-no {
+  display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  background: var(--arch-blue-soft);
-  color: var(--arch-blue);
+  width: 24px;
+  height: 20px;
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--blue);
+  font: 600 9.5px/1 var(--mono);
 }
 
-.pipeline-node b {
+.layer-rail b {
   color: var(--ink);
   font-size: 12px;
   font-weight: 600;
+  line-height: 1.35;
 }
 
-.pipeline-node small {
+.layer-rail small {
   color: var(--ink-3);
-  font-size: 10px;
+  font-size: 9.5px;
+  line-height: 1.45;
 }
 
-.pipeline-arrow {
-  flex: none;
-  color: var(--ink-3);
-  opacity: 0.55;
-}
-
-.engine-new-grid {
-  display: grid;
-  grid-template-columns: minmax(280px, 1.05fr) minmax(360px, 1.45fr) minmax(260px, 0.9fr);
-  gap: 14px;
-  align-items: start;
-}
-
-.new-block {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+.layer-body {
   min-width: 0;
-  padding: 14px;
+  padding: 9px 10px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 92%, var(--paper));
 }
 
-.new-block-head {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-
-.block-no {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 24px;
-  border-radius: 6px;
-  background: var(--arch-blue-soft);
-  color: var(--arch-blue);
-  font: 600 10px/1 var(--mono);
-}
-
-.new-block-head div {
+.layer-connector {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  align-items: center;
+  gap: 0;
+  height: 20px;
+  margin-left: 114px;
+  color: var(--ink-3);
 }
 
-.new-block-head b {
-  color: var(--ink);
-  font-size: 13px;
+.connector-line {
+  width: 1px;
+  height: 9px;
+  background: var(--line-2);
+}
+
+.layer-connector.is-bidirectional {
+  flex-direction: row;
+  justify-content: center;
+  gap: 10px;
+  height: 24px;
+}
+
+.layer-connector.is-bidirectional .connector-line {
+  width: 1px;
+  height: 14px;
+}
+
+.bidir-label {
+  color: var(--ink-3);
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+
+/* 01 入口 */
+.entry-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.entry-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.entry-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.entry-chip svg {
+  color: var(--blue);
+}
+
+.layer-note {
+  flex: 1 1 260px;
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+.layer-note b {
+  color: var(--ink-2);
   font-weight: 600;
 }
 
-.new-block-head small {
-  color: var(--ink-3);
-  font-size: 10.5px;
-}
-
-.contract-list {
+/* 02 契约 */
+.contract-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 7px;
 }
 
@@ -478,234 +736,629 @@ const oldFlow = [
   align-items: flex-start;
   gap: 4px;
   min-width: 0;
-  padding: 9px 10px;
+  padding: 6px 9px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: transparent;
+  background: var(--surface);
   color: var(--ink-2);
   text-align: left;
   cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
 }
 
 .contract-card:hover {
-  border-color: color-mix(in srgb, var(--arch-blue) 35%, var(--line));
+  border-color: color-mix(in srgb, var(--blue) 35%, var(--line));
 }
 
 .contract-card.is-selected {
-  border-color: color-mix(in srgb, var(--arch-blue) 55%, var(--line));
-  background: var(--arch-blue-soft);
+  border-color: color-mix(in srgb, var(--blue) 55%, var(--line));
+  background: color-mix(in srgb, var(--blue) 7%, var(--surface));
 }
 
-.contract-card-top {
+.contract-top {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
   gap: 2px;
   min-width: 0;
 }
 
-.contract-card-top b {
+.contract-top b {
   color: var(--ink);
   font-size: 12px;
   font-weight: 600;
+  line-height: 1.35;
 }
 
 .contract-card code {
   overflow: hidden;
   max-width: 100%;
-  color: var(--arch-blue);
-  font: 500 9.5px/1.3 var(--mono);
+  color: var(--blue);
+  font: 500 9px/1.3 var(--mono);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .contract-card small {
   color: var(--ink-3);
-  font-size: 10px;
+  font-size: 9.5px;
   line-height: 1.45;
 }
 
-.contract-detail {
-  padding: 10px 11px;
-  border-left: 2px solid color-mix(in srgb, var(--arch-blue) 55%, transparent);
-  border-radius: 0 7px 7px 0;
-  background: color-mix(in srgb, var(--ink) 3%, transparent);
+.contract-inspector {
+  margin-top: 7px;
+  padding: 8px 11px;
+  border-left: 2px solid color-mix(in srgb, var(--blue) 60%, transparent);
+  border-radius: 0 8px 8px 0;
+  background: color-mix(in srgb, var(--blue) 5%, transparent);
 }
 
-.contract-detail dl {
+.inspector-head {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 7px;
+  margin-bottom: 6px;
+}
+
+.inspector-dot {
+  align-self: center;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--blue);
+}
+
+.inspector-head b {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.inspector-head code {
+  color: var(--blue);
+  font: 500 10px/1.3 var(--mono);
+}
+
+.inspector-head em {
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: 9.5px;
+  font-style: normal;
+}
+
+.contract-inspector dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 18px;
   margin: 0;
 }
 
-.contract-detail dl div {
+.contract-inspector dl div {
   display: grid;
-  grid-template-columns: 54px minmax(0, 1fr);
+  grid-template-columns: 52px minmax(0, 1fr);
   gap: 8px;
+  align-items: baseline;
 }
 
-.contract-detail dt {
+.contract-inspector dt {
   color: var(--ink-3);
   font-size: 10px;
 }
 
-.contract-detail dd {
+.contract-inspector dd {
   margin: 0;
   color: var(--ink-2);
   font-size: 10.5px;
   line-height: 1.55;
 }
 
-.runtime-loop {
+/* 03 运行时 */
+.runtime-layer .layer-body {
+  padding: 0;
+  border-color: color-mix(in srgb, var(--blue) 32%, var(--line));
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.runtime-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(220px, 0.9fr);
+}
+
+.runtime-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 11px 12px 10px;
+  min-width: 0;
+}
+
+.loop-flow {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.loop-step {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 7px 9px 7px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--ink) 2%, var(--surface));
+}
+
+.loop-step-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-bottom: 1px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  color: var(--blue);
+}
+
+.loop-step-no {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  color: var(--ink-3);
+  font: 500 9px/1 var(--mono);
+}
+
+.loop-step b {
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.loop-step small {
+  color: var(--ink-3);
+  font-size: 9.5px;
+  line-height: 1.4;
+}
+
+.loop-arrow {
+  flex: none;
+  align-self: center;
+  color: var(--ink-3);
+  opacity: 0.6;
+}
+
+.loop-return {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  padding: 0 0 2px;
+}
+
+.loop-return-line {
+  position: absolute;
+  top: 0;
+  right: 12%;
+  left: 12%;
+  height: 11px;
+  border: 1px solid var(--line-2);
+  border-top: 0;
+  border-radius: 0 0 10px 10px;
+}
+
+.loop-return-tag {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-3);
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+
+.loop-exit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  padding: 6px 9px;
+  border: 1px dashed color-mix(in srgb, var(--green) 45%, var(--line));
+  border-radius: 8px;
+  color: var(--ink-2);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.loop-exit svg {
+  flex: none;
+  color: var(--green);
+}
+
+.runtime-modules {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 5px;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--ink) 2%, transparent);
+  margin-top: 7px;
 }
 
-.runtime-loop > svg {
+.modules-label {
+  margin-right: 2px;
   color: var(--ink-3);
-  opacity: 0.55;
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
 }
 
-.loop-chip {
+.module-chip {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: 5px;
-  padding: 4px 7px;
+  padding: 3px 7px;
+  border: 1px solid var(--line);
   border-radius: 6px;
-  background: var(--surface);
-  color: var(--ink-2);
-  font-size: 10px;
-  line-height: 1.3;
-  white-space: nowrap;
-}
-
-.loop-chip span {
   color: var(--ink-3);
-  font-family: var(--mono);
-  font-size: 9px;
+  font: 500 10px/1.35 var(--mono);
 }
 
-.loop-chip.is-accent {
-  background: var(--arch-blue-soft);
-  color: var(--arch-blue);
+.module-chip small {
+  font: 400 9px/1.3 var(--sans);
 }
 
-.loop-chip.is-good {
-  background: color-mix(in srgb, var(--green) 10%, transparent);
-  color: var(--green);
+.module-chip.is-on {
+  border-color: color-mix(in srgb, var(--blue) 30%, var(--line));
+  background: color-mix(in srgb, var(--blue) 5%, transparent);
+  color: var(--blue);
 }
 
-.runtime-cards {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 7px;
-}
-
-.runtime-cards article {
-  padding: 9px 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-
-.runtime-cards article > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--ink);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.runtime-cards p {
-  margin: 5px 0 0;
-  color: var(--ink-3);
-  font-size: 10px;
-  line-height: 1.55;
-}
-
-code {
-  padding: 0 3px;
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--ink) 5%, transparent);
-  font-family: var(--mono);
-  font-size: 0.94em;
-}
-
-.output-block {
+.guardrails {
+  display: flex;
+  flex-direction: column;
   gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-left: 1px solid var(--line);
+  background: color-mix(in srgb, var(--ink) 2%, var(--surface));
 }
 
-.output-card {
-  padding: 9px 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-
-.output-card b {
+.guardrails-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   color: var(--ink);
   font-size: 11.5px;
   font-weight: 600;
 }
 
-.output-card p {
-  margin: 4px 0 0;
-  color: var(--ink-3);
-  font-size: 10.5px;
-  line-height: 1.6;
+.guardrails-head svg {
+  color: var(--blue);
 }
 
-.new-eval {
+.guardrail-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px;
+  gap: 4px;
+}
+
+.guardrail-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-3);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.guardrail-row svg {
+  flex: none;
+}
+
+.guardrail-row span {
+  flex: none;
+}
+
+.guardrail-row b {
+  margin-left: auto;
+  color: var(--ink-2);
+  font: 500 9.5px/1.3 var(--mono);
+  text-align: right;
+}
+
+.guardrail-foot {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin-top: auto;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-3);
+  font-size: 9.5px;
+  line-height: 1.5;
+}
+
+.guardrail-foot svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--green);
+}
+
+/* 04 能力层 */
+.capability-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.cap-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 11px;
   border: 1px solid var(--line);
   border-radius: 10px;
+  background: color-mix(in srgb, var(--surface) 92%, var(--paper));
+}
+
+.cap-card header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.cap-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  color: var(--blue);
+}
+
+.cap-card header div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.cap-card header b {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cap-card header code {
+  overflow: hidden;
+  color: var(--ink-3);
+  font: 500 9px/1.3 var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cap-card ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cap-card li {
+  position: relative;
+  padding-left: 11px;
+  color: var(--ink-2);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.cap-card li::before {
+  position: absolute;
+  top: 6px;
+  left: 2px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--blue);
+  content: "";
+}
+
+/* 05 验收与产物 */
+.output-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 6px;
+  padding: 7px 8px;
+}
+
+.output-step {
+  display: flex;
+  flex: 1 1 180px;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
   background: var(--surface);
 }
 
-.eval-grid {
+.output-step > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--ink-3);
+}
+
+.output-step b {
+  display: block;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.output-step small {
+  display: block;
+  margin-top: 1px;
+  color: var(--ink-3);
+  font-size: 9.5px;
+  line-height: 1.45;
+}
+
+.output-step.is-repair {
+  border-color: color-mix(in srgb, var(--gold) 35%, var(--line));
+}
+
+.output-step.is-repair > svg {
+  color: var(--gold);
+}
+
+.output-step.is-final {
+  border-color: color-mix(in srgb, var(--green) 32%, var(--line));
+  background: color-mix(in srgb, var(--green) 4%, var(--surface));
+}
+
+.output-step.is-final > svg {
+  color: var(--green);
+}
+
+.output-arrow {
+  flex: none;
+  align-self: center;
+  color: var(--ink-3);
+  opacity: 0.55;
+}
+
+/* 06 评测 */
+.eval-strip {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.eval-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+
+.eval-head div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.eval-head b {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.eval-head small {
+  color: var(--ink-3);
+  font-size: 9.5px;
+  line-height: 1.4;
+}
+
+.eval-cards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
-.eval-grid div {
+.eval-card {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 9px 10px;
+  padding: 6px 9px;
   border: 1px solid var(--line);
   border-radius: 8px;
 }
 
-.eval-grid b {
+.eval-card.is-accent {
+  border-color: color-mix(in srgb, var(--blue) 30%, var(--line));
+  background: color-mix(in srgb, var(--blue) 4%, transparent);
+}
+
+.eval-card b {
   color: var(--ink);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
 }
 
-.eval-grid span {
+.eval-card span {
   color: var(--ink-3);
-  font-size: 10.5px;
+  font-size: 10px;
   line-height: 1.5;
 }
 
-/* Old schematic */
+.arch-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  color: var(--ink-3);
+  font-size: 10px;
+}
+
+.arch-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.dot.is-blue { background: var(--blue); }
+.dot.is-gold { background: var(--gold); }
+.dot.is-green { background: var(--green); }
+.dot.is-red { background: var(--red); }
+
+.arch-legend .legend-note {
+  margin-left: auto;
+  color: var(--ink-3);
+  font-family: var(--mono);
+  font-size: 9.5px;
+}
+
+/* ---------- 旧版对照 ---------- */
+.old-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
 .old-banner {
   display: flex;
   align-items: flex-start;
   gap: 10px;
   padding: 12px 14px;
   border: 1px solid color-mix(in srgb, var(--red) 30%, var(--line));
-  border-radius: 10px;
+  border-radius: 12px;
   background: color-mix(in srgb, var(--red) 6%, var(--surface));
   color: var(--red);
 }
@@ -722,154 +1375,300 @@ code {
   line-height: 1.6;
 }
 
-.old-flow {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 7px;
-  padding: 14px;
-  border: 1px dashed var(--line-2);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--ink) 2%, transparent);
-}
-
-.old-step {
+.old-diagram {
   display: flex;
-  align-items: center;
-  gap: 7px;
+  flex-direction: column;
+  gap: 0;
+  padding: 16px;
+  border: 1px dashed var(--line-2);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ink) 2%, var(--surface));
 }
 
-.old-step-box {
+.old-layer {
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.old-layer-rail {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 9px 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
+  padding: 9px 8px;
+  border-left: 2px solid color-mix(in srgb, var(--red) 45%, var(--line-2));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--red) 4%, transparent);
 }
 
-.old-step-box.is-bad {
-  border-color: color-mix(in srgb, var(--red) 28%, var(--line));
+.old-layer-rail span {
+  color: var(--red);
+  font: 600 9.5px/1 var(--mono);
 }
 
-.old-step-index {
-  color: var(--ink-3);
-  font: 500 9px/1 var(--mono);
-}
-
-.old-step-box b {
-  color: var(--ink);
-  font-size: 11px;
+.old-layer-rail b {
+  color: var(--ink-2);
+  font-size: 11.5px;
   font-weight: 600;
 }
 
-.old-step-box small {
-  color: var(--ink-3);
-  font-size: 9.5px;
-  line-height: 1.4;
-}
-
-.old-arrow {
-  display: none;
-}
-
-.old-pain-grid {
+.old-layer-body {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 9px;
-}
-
-.old-pain-card {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 11px 12px;
+  gap: 8px;
+  padding: 9px;
   border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--surface);
 }
 
-.old-pain-head {
+.old-loop-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.old-node {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface) 94%, var(--paper));
+}
+
+.old-node.is-bad {
+  border-color: color-mix(in srgb, var(--red) 26%, var(--line));
+}
+
+.old-node > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--ink-3);
+}
+
+.old-node.is-bad > svg {
+  color: var(--red);
+}
+
+.old-node b {
+  display: block;
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.old-node small {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: 9.5px;
+  line-height: 1.45;
+}
+
+.old-down {
+  align-self: center;
+  margin: 4px 0 4px 98px;
+  color: var(--ink-3);
+  opacity: 0.6;
+}
+
+.old-symptoms {
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.old-symptoms-head {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  margin-bottom: 5px;
   color: var(--red);
   font-size: 11.5px;
   font-weight: 600;
 }
 
-.old-pain-before {
+.old-symptoms ul {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
   margin: 0;
+  padding-left: 16px;
   color: var(--ink-3);
   font-size: 10.5px;
-  line-height: 1.55;
-  text-decoration: line-through;
-  text-decoration-color: color-mix(in srgb, var(--red) 40%, transparent);
+  line-height: 1.6;
 }
 
-.old-pain-after {
+.old-compare {
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.old-compare-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.old-compare-head b {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.old-compare-head small {
+  color: var(--ink-3);
+  font-size: 10px;
+}
+
+.old-compare-table {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.old-compare-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.old-compare-row > b {
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.old-compare-row p {
   display: flex;
   align-items: flex-start;
   gap: 5px;
   margin: 0;
-  color: var(--ink-2);
-  font-size: 10.5px;
+  font-size: 10px;
   line-height: 1.55;
 }
 
-.old-pain-after svg {
+.old-compare-row p svg {
   flex: none;
   margin-top: 2px;
+}
+
+.old-compare-row .is-old {
+  color: var(--ink-3);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--red) 40%, transparent);
+}
+
+.old-compare-row .is-old svg {
+  color: var(--red);
+}
+
+.old-compare-row .is-new {
+  color: var(--ink-2);
+}
+
+.old-compare-row .is-new svg {
   color: var(--green);
 }
 
-.old-footnote {
-  padding: 11px 13px;
-  border-left: 2px solid var(--ink-3);
-  color: var(--ink-3);
-  font-size: 11px;
-  line-height: 1.65;
-  background: color-mix(in srgb, var(--ink) 2%, transparent);
-}
-
+/* ---------- 响应式 ---------- */
 @media (max-width: 1280px) {
-  .engine-new-grid {
-    grid-template-columns: minmax(260px, 1fr) minmax(340px, 1.3fr);
+  .capability-grid {
+    grid-template-columns: 1fr;
   }
-  .output-block {
-    grid-column: 1 / -1;
+  .old-compare-table {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 1120px) {
+  .contract-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .runtime-body {
+    grid-template-columns: 1fr;
+  }
+  .guardrails {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+  .guardrail-list {
     display: grid;
-    grid-template-columns: auto repeat(3, minmax(0, 1fr));
-    align-items: start;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 14px;
   }
-}
-
-@media (max-width: 980px) {
-  .engine-new-grid,
-  .old-pain-grid,
-  .eval-grid {
-    grid-template-columns: 1fr;
+  .guardrail-foot {
+    margin-top: 4px;
   }
-  .output-block {
-    display: flex;
-  }
-  .runtime-cards,
-  .contract-list {
+  .eval-strip {
     grid-template-columns: 1fr;
   }
 }
 
-@media (max-width: 680px) {
+@media (max-width: 900px) {
   .architecture-shell {
     padding: 14px 12px 30px;
   }
-  .architecture-page-copy h1 {
+  .arch-head-copy h1 {
     font-size: 24px;
   }
-  .pipeline-node {
-    min-width: 140px;
+  .arch-layer,
+  .old-layer {
+    grid-template-columns: 1fr;
+  }
+  .layer-rail,
+  .old-layer-rail {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 9px;
+  }
+  .layer-rail small,
+  .old-layer-rail small {
+    margin-left: auto;
+  }
+  .layer-connector {
+    margin-left: 0;
+  }
+  .loop-flow {
+    flex-wrap: wrap;
+  }
+  .loop-step {
+    flex: 1 1 44%;
+  }
+  .loop-arrow {
+    display: none;
+  }
+  .contract-grid,
+  .contract-inspector dl,
+  .eval-cards,
+  .old-loop-grid {
+    grid-template-columns: 1fr;
+  }
+  .old-down {
+    margin-left: 0;
+  }
+  .output-arrow {
+    display: none;
+  }
+  .arch-legend .legend-note {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 520px) {
+  .loop-step {
+    flex-basis: 100%;
+  }
+  .old-pain-grid {
+    grid-template-columns: 1fr;
   }
 }
 </style>
