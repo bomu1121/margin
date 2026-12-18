@@ -165,6 +165,7 @@ export interface QuickNoteDefaults {
   noteTask: string
   searchProvider: string
   templateId?: EngineTemplateId
+  visualSkill?: string
 }
 
 /**
@@ -208,6 +209,7 @@ export function buildQuickBiliRequest(
       destination: 'folder',
       folder: '待整理',
       noteTask: technical ? '' : defaults.noteTask,
+      visualSkill: defaults.visualSkill?.trim() ?? '',
     },
   }
 }

@@ -59,6 +59,14 @@ assert.equal(technical.templateId, 'tech-note')
 assert.equal(technical.options.prompt, '技术笔记')
 assert.equal(technical.options.noteTask, '')
 assert.deepEqual(technical.options.styles, ['技术笔记'])
+assert.equal(technical.options.visualSkill, '')
+
+const skilled = buildQuickBiliRequest(
+  preview,
+  'https://www.bilibili.com/video/BV1Yc411E7Ab',
+  { prompt: '成稿 Agent', noteTask: '', searchProvider: 'deepseek', visualSkill: 'diagram-design' },
+)
+assert.equal(skilled.options.visualSkill, 'diagram-design')
 
 console.log(JSON.stringify({
   linkCases: links.length,

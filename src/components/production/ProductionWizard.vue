@@ -32,6 +32,7 @@ import type {
   ProductionConflict,
   ProductionSource,
   ProductionStartRequest,
+  VisualSkillInfo,
 } from '../../types'
 
 const props = defineProps<{
@@ -119,6 +120,8 @@ const noteMode = ref<'analysis' | 'operation'>('analysis')
 const screenVision = ref(false)
 const extraTermsText = ref('')
 const sourceNotesText = ref('')
+const visualSkill = ref('')
+const visualSkills = ref<VisualSkillInfo[]>([])
 const starting = ref(false)
 const error = ref('')
 const conflictOpen = ref(false)
@@ -139,6 +142,12 @@ const selectedTemplate = computed(() => templateById(production.templates, templ
 const supportsOperation = computed(() => ['video-note', 'text-note'].includes(templateId.value))
 const supportsScreen = computed(() => templateId.value === 'video-note' && sourceKind.value !== 'text')
 const isTechNote = computed(() => templateId.value === 'tech-note')
+const visualSkillsReady = computed(() => visualSkills.value.filter((item) => item.ready))
+const defaultVisualSkillLabel = computed(() => {
+  const id = production.settings?.visualSkill || ''
+  if (!id) return '原文溯自动导演'
+  return visualSkills.value.find((item) => item.id === id)?.name || id
+})
 const isOperation = computed(() => supportsOperation.value && noteMode.value === 'operation')
 const operationHint = computed(() => {
   if (!supportsOperation.value || isOperation.value) return false
@@ -243,6 +252,8 @@ function reset(): void {
   screenVision.value = false
   extraTermsText.value = ''
   sourceNotesText.value = ''
+  const preferredSkill = production.settings?.visualSkill || ''
+  visualSkill.value = visualSkills.value.some((item) => item.id === preferredSkill && item.ready) ? preferredSkill : ''
   styleA.value = '成文版'
   styleB.value = '速览版'
   destination.value = 'folder'
@@ -669,6 +680,7 @@ async function start(): Promise<void> {
       .filter(Boolean),
     sourceNotes: sourceNotesText.value.trim(),
     screenReader: isTechNote.value ? (sourceKind.value === 'text' ? 'off' : 'vision') : (supportsScreen.value && screenVision.value ? 'vision' : 'off'),
+    visualSkill: templateId.value === 'ai-note' || templateId.value === 'tech-note' ? visualSkill.value : '',
   }
   try {
     const requests: ProductionStartRequest[] = splitByVideo.value
@@ -745,6 +757,13 @@ watch(
     if (open) {
       lastFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
       reset()
+      void api.productionVisualSkills()
+        .then((items) => {
+          visualSkills.value = items
+          const preferredSkill = production.settings?.visualSkill || ''
+          if (!visualSkill.value && items.some((item) => item.id === preferredSkill && item.ready)) visualSkill.value = preferredSkill
+        })
+        .catch(() => { visualSkills.value = [] })
       if (!production.loaded) void loadProduction()
       if (sourceKind.value === 'favorites' && production.account) void loadFolders()
       await nextTick()
@@ -793,6 +812,7 @@ watch(availableTemplates, (list) => {
 
 onMounted(() => {
   if (!production.loaded) void loadProduction()
+  void api.productionVisualSkills().then((items) => { visualSkills.value = items }).catch(() => { visualSkills.value = [] })
   window.addEventListener('keydown', onWindowKeydown)
 })
 
@@ -1136,6 +1156,20 @@ onBeforeUnmount(() => {
             <p class="prod-wizard-hint">主配方来自「设置 → 默认写作配方」，只进入 user 消息；额外要求追加在后面。system 始终是 ZCode Agent 基座 + 输出契约。</p>
           </div>
 
+          <div v-if="selectedTemplate?.id === 'ai-note' || isTechNote" class="prod-option-section">
+            <h4>视觉 Skill（配图）</h4>
+            <label class="prod-field is-wide">
+              <span>本次配图方案</span>
+              <select v-model="visualSkill" class="prod-select">
+                <option value="">沿用默认（{{ defaultVisualSkillLabel }}）</option>
+                <option v-for="skill in visualSkillsReady" :key="skill.id" :value="skill.id">
+                  {{ skill.name }} · {{ skill.runtime }}
+                </option>
+              </select>
+            </label>
+            <p class="prod-wizard-hint">只作用于本次任务。选中的 Skill 在独立工作区运行，可输出自己的 HTML / SVG / 图片；失败会明确记为 Skill 失败并保留正文，不会静默换成旧版式。</p>
+          </div>
+
           <div v-if="selectedTemplate?.id === 'long-note'" class="prod-option-section">
             <h4>分章参数</h4>
             <div class="prod-options-grid">
@@ -1243,6 +1277,7 @@ onBeforeUnmount(() => {
             <div class="prod-summary-row"><dt>形态</dt><dd>{{ isOperation ? '操作稿 · 前提/步骤/验证/风险' : '分析稿 · 结论/论证/限定' }}</dd></div>
             <div class="prod-summary-row"><dt>标题</dt><dd>{{ splitByVideo ? '每个视频使用自己的标题' : displayTitle() }}</dd></div>
             <div class="prod-summary-row"><dt>配方</dt><dd>{{ selectedTemplate?.id === 'ai-note' ? (enginePrompt || '内置写作要求') + (noteTask.trim() ? ' + 额外要求' : '') : isTechNote ? '技术写作要求（内置）' : isOperation ? '操作稿（内置结构）' : prompt }}</dd></div>
+            <div v-if="selectedTemplate?.id === 'ai-note' || isTechNote" class="prod-summary-row"><dt>配图</dt><dd>{{ visualSkill ? (visualSkills.find((item) => item.id === visualSkill)?.name || visualSkill) : `默认 · ${defaultVisualSkillLabel}` }}</dd></div>
             <div class="prod-summary-row"><dt>打标</dt><dd>自动：按内容类型打 2–4 个领域/主题标签</dd></div>
             <div class="prod-summary-row"><dt>入库</dt><dd>{{ destination === 'auto' ? '自动归类（模型从已有文件夹选择）' : destinationFolder }}</dd></div>
             <div class="prod-summary-row"><dt>输出</dt><dd>{{ splitByVideo ? `创建 ${selectedVideos.length} 个任务，每个视频一篇笔记` : '保存到笔记库' }}</dd></div>

@@ -1,0 +1,11 @@
+{
+  "id": "diagram-design",
+  "name": "Diagram Design",
+  "description": "先选语义模式再选图型，用版式论证机制与关系；适合架构、流程、回路、层级和边界图。",
+  "version": "1.0.0",
+  "runtime": "prompt",
+  "output": "html",
+  "source": "https://github.com/cathrynlavery/diagram-design",
+  "maxVisuals": 2,
+  "builtin": true
+}

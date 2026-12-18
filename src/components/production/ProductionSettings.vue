@@ -3,8 +3,9 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import QRCode from 'qrcode'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
+import { open } from '@tauri-apps/plugin-dialog'
 import { disable as disableAutostart, enable as enableAutostart } from '@tauri-apps/plugin-autostart'
-import { CheckCircle2, Copy, KeyRound, LoaderCircle, LogOut, QrCode, RefreshCw, Smartphone, Trash2 } from 'lucide-vue-next'
+import { CheckCircle2, Copy, FolderOpen, KeyRound, LoaderCircle, LogOut, QrCode, RefreshCw, Smartphone, Trash2, Upload } from 'lucide-vue-next'
 
 import * as api from '../../lib/api'
 import { engineTemplates, isEngineTemplate, legacyTemplates, promptNames } from '../../lib/productionEngine'
@@ -16,7 +17,7 @@ import {
   visiblePrompts,
   visibleTemplates,
 } from '../../stores/production'
-import type { AsrUsageSummary, AutoSettings, BalanceResult, GlossaryTerm, ModelOption, PriceQuote, ProductionSaveSettings, ProviderPreset, SaveAutoSettings, TestModelResult, UsageSummary } from '../../types'
+import type { AsrUsageSummary, AutoSettings, BalanceResult, GlossaryTerm, ModelOption, PriceQuote, ProductionSaveSettings, ProviderPreset, SaveAutoSettings, TestModelResult, UsageSummary, VisualSkillInfo } from '../../types'
 
 const props = defineProps<{ embedded?: boolean; section?: string }>()
 
@@ -127,6 +128,7 @@ const form = reactive({
   visualBaseUrl: '',
   visualModel: '',
   visualKey: '',
+  visualSkill: '',
   defaultTemplate: 'ai-note',
   retries: 2,
   notify: true,
@@ -135,6 +137,58 @@ const form = reactive({
   defaultPrompt: '速览版',
   glossary: [] as GlossaryTerm[],
 })
+
+const visualSkills = ref<VisualSkillInfo[]>([])
+const visualSkillsBusy = ref(false)
+const visualSkillNotice = ref('')
+const visualSkillError = ref('')
+const selectedVisualSkill = computed(() => visualSkills.value.find((item) => item.id === form.visualSkill))
+const visualSkillSummary = computed(() => {
+  const ready = visualSkills.value.filter((item) => item.ready).length
+  return `${ready} / ${visualSkills.value.length} 个就绪`
+})
+
+async function loadVisualSkills(): Promise<void> {
+  visualSkillsBusy.value = true
+  visualSkillError.value = ''
+  try {
+    visualSkills.value = await api.productionVisualSkills()
+  } catch (cause) {
+    visualSkillError.value = api.errorText(cause)
+  } finally {
+    visualSkillsBusy.value = false
+  }
+}
+
+async function importVisualSkill(): Promise<void> {
+  visualSkillError.value = ''
+  visualSkillNotice.value = ''
+  try {
+    const picked = await open({ directory: true, multiple: false, title: '选择视觉 Skill 目录' })
+    if (typeof picked !== 'string' || !picked.trim()) return
+    visualSkillsBusy.value = true
+    const imported = await api.productionImportVisualSkill(picked)
+    await loadVisualSkills()
+    visualSkillNotice.value = imported.ready
+      ? `已导入「${imported.name}」`
+      : `已导入「${imported.name}」，但尚未就绪：${imported.issue}`
+  } catch (cause) {
+    visualSkillError.value = api.errorText(cause)
+  } finally {
+    visualSkillsBusy.value = false
+  }
+}
+
+async function openVisualSkillsDir(): Promise<void> {
+  visualSkillError.value = ''
+  visualSkillNotice.value = ''
+  try {
+    const path = await api.productionOpenVisualSkillsDir()
+    visualSkillNotice.value = `Skill 目录：${path}`
+  } catch (cause) {
+    visualSkillError.value = api.errorText(cause)
+  }
+}
 
 function splitGlossaryList(value: string): string[] {
   return value
@@ -260,6 +314,7 @@ function fill(): void {
   form.visualEnabled = settings.visualEnabled ?? true
   form.visualBaseUrl = settings.visualBaseUrl || ''
   form.visualModel = settings.visualModel || ''
+  form.visualSkill = settings.visualSkill || ''
   form.defaultTemplate = settings.defaultTemplate
   form.retries = settings.retries
   form.notify = settings.notify
@@ -302,6 +357,7 @@ async function save(): Promise<void> {
     visualEnabled: form.visualEnabled,
     visualBaseUrl: form.visualBaseUrl,
     visualModel: form.visualModel,
+    visualSkill: form.visualSkill,
     defaultTemplate: form.defaultTemplate,
     retries: form.retries,
     notify: form.notify,
@@ -790,6 +846,7 @@ onMounted(async () => {
   }
   void loadUsageSummary()
   void loadAutoSettings()
+  void loadVisualSkills()
   void loadSync()
   void loadSyncHealth()
   void loadPairedDevices()
@@ -1118,6 +1175,57 @@ onUnmounted(() => {
 
       <section v-if="active === 'visual'" class="prod-settings-panel is-active">
         <div class="prod-panel-head"><h2>视觉评审</h2><p>把真实渲染截图交给视觉模型做六维审美检查。几何验收只保证不溢出、不裁切；评审不合格的图会回到结构化视觉编辑重排，仍不合格就剔除，不阻断正文。</p></div>
+        <div class="prod-option-section visual-skill-section">
+          <h4>默认视觉 Skill · {{ visualSkillSummary }}</h4>
+          <div class="prod-form-grid">
+            <label class="prod-field is-wide">
+              <span>配图生产方案</span>
+              <select v-model="form.visualSkill" class="prod-select">
+                <option value="">原文溯自动导演（8 种结构图型）</option>
+                <option v-for="skill in visualSkills" :key="skill.id" :value="skill.id" :disabled="!skill.ready">
+                  {{ skill.name }} · {{ skill.runtime }}{{ skill.ready ? '' : '（未就绪）' }}
+                </option>
+              </select>
+            </label>
+          </div>
+          <p class="prod-wizard-hint">每个 Skill 在独立工作区运行，按自己的指令、脚本和设计系统输出自由 HTML / SVG / 位图，不强制套用旧 8 种图型。Skill 失败只跳过本次视觉阶段并保留正文，不会静默回退到旧导演；单次任务可在新建向导里覆盖。</p>
+          <div class="prod-inline-actions">
+            <button type="button" class="prod-btn" :disabled="visualSkillsBusy" @click="importVisualSkill">
+              <Upload :size="13" /> 导入 Skill 目录
+            </button>
+            <button type="button" class="prod-btn" :disabled="visualSkillsBusy" @click="loadVisualSkills">
+              <RefreshCw :size="13" /> 刷新 Skill 列表
+            </button>
+            <button type="button" class="prod-btn" @click="openVisualSkillsDir">
+              <FolderOpen :size="13" /> 打开 Skill 目录
+            </button>
+          </div>
+          <div v-if="visualSkillNotice" class="prod-banner" style="margin: 8px 0"><span class="prod-banner-tag">Skill</span>{{ visualSkillNotice }}</div>
+          <div v-if="visualSkillError" class="prod-error-box" style="margin: 8px 0"><p>{{ visualSkillError }}</p></div>
+          <div class="visual-skill-list">
+            <button
+              v-for="skill in visualSkills"
+              :key="skill.id"
+              type="button"
+              class="visual-skill-row"
+              :class="{ 'is-selected': form.visualSkill === skill.id, 'is-blocked': !skill.ready }"
+              @click="skill.ready && (form.visualSkill = skill.id)"
+            >
+              <span class="visual-skill-row-head">
+                <b>{{ skill.name }}</b>
+                <code>{{ skill.id }}</code>
+                <em>{{ skill.runtime }}</em>
+                <i>{{ skill.builtin ? '内置' : '外部' }}</i>
+              </span>
+              <span class="visual-skill-desc">{{ skill.description }}</span>
+              <small v-if="!skill.ready">未就绪：{{ skill.issue }}</small>
+              <small v-else-if="skill.source">来源：{{ skill.source }}</small>
+            </button>
+          </div>
+          <p v-if="selectedVisualSkill" class="prod-wizard-hint">
+            当前默认：{{ selectedVisualSkill.name }}（{{ selectedVisualSkill.runtime }}，最多 {{ selectedVisualSkill.maxVisuals }} 张/篇）。留空保存会恢复原来的自动导演。
+          </p>
+        </div>
         <div class="settings-toggle-row">
           <div class="settings-toggle-copy">
             <b>启用截图审美评审</b>
@@ -1460,4 +1568,16 @@ onUnmounted(() => {
 <style scoped>
 .prod-spin { animation: prod-spin 1s linear infinite; }
 @keyframes prod-spin { to { transform: rotate(360deg); } }
+.visual-skill-section { margin-bottom: 18px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.visual-skill-list { display: grid; gap: 8px; margin-top: 10px; }
+.visual-skill-row { display: grid; gap: 5px; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; }
+.visual-skill-row:hover { border-color: var(--line-2); }
+.visual-skill-row.is-selected { border-color: var(--blue); box-shadow: inset 3px 0 0 var(--blue); }
+.visual-skill-row.is-blocked { opacity: .62; cursor: not-allowed; }
+.visual-skill-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.visual-skill-row-head b { font-size: 13px; }
+.visual-skill-row-head code, .visual-skill-row-head em, .visual-skill-row-head i { padding: 1px 6px; border-radius: 4px; font-style: normal; font-size: 11px; background: var(--rail); color: var(--ink-3); }
+.visual-skill-row-head em { color: var(--blue); }
+.visual-skill-desc { font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
+.visual-skill-row small { font-size: 11.5px; color: var(--ink-3); overflow-wrap: anywhere; }
 </style>

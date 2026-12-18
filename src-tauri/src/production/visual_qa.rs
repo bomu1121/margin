@@ -80,6 +80,70 @@ pub async fn measure(
     Ok(checks)
 }
 
+/// Measure every block in its own document. Skill HTML owns its own CSS and
+/// may use selectors that collide across blocks; the app renders each visual
+/// in its own iframe, so QA must do the same to avoid cross-block leakage.
+pub async fn measure_isolated(
+    blocks: &[String],
+    token: &CancellationToken,
+) -> Result<Vec<VisualCheck>, String> {
+    if blocks.is_empty() {
+        return Ok(Vec::new());
+    }
+    if token.is_cancelled() {
+        return Err("已取消".into());
+    }
+    let blocks = blocks.to_vec();
+    let checks = tokio::task::spawn_blocking(move || measure_isolated_blocking(&blocks))
+        .await
+        .map_err(|error| format!("视觉 QA 线程失败：{error}"))??;
+    if token.is_cancelled() {
+        return Err("已取消".into());
+    }
+    Ok(checks)
+}
+
+fn measure_isolated_blocking(blocks: &[String]) -> Result<Vec<VisualCheck>, String> {
+    let edge =
+        edge_path().ok_or_else(|| "没有找到 Microsoft Edge，跳过真实渲染验收".to_string())?;
+    let mut checks = Vec::new();
+    let mut errors = Vec::new();
+    for (index, block) in blocks.iter().enumerate() {
+        for width in [1120u32, 575u32, 350u32] {
+            let page = build_page(std::slice::from_ref(block), width);
+            match run_edge(&edge, &page, width) {
+                Ok(dom) => match extract_metrics(&dom) {
+                    Ok(json) => match serde_json::from_str::<Vec<VisualCheck>>(&json) {
+                        Ok(mut parsed) => {
+                            for check in &mut parsed {
+                                check.index = index;
+                            }
+                            checks.append(&mut parsed);
+                        }
+                        Err(error) => errors.push(format!(
+                            "第 {} 张图 {width}px QA 结果无法解析：{error}",
+                            index + 1
+                        )),
+                    },
+                    Err(error) => errors.push(format!(
+                        "第 {} 张图 {width}px：{error}（DOM {} B）",
+                        index + 1,
+                        dom.len()
+                    )),
+                },
+                Err(error) => errors.push(format!("第 {} 张图 {width}px：{error}", index + 1)),
+            }
+        }
+    }
+    if !errors.is_empty() {
+        return Err(errors.join("；"));
+    }
+    if checks.is_empty() {
+        return Err("视觉 QA 没有返回结果".into());
+    }
+    Ok(checks)
+}
+
 /// Capture the three review views used by the aesthetic judge: desktop light,
 /// reading-column light, and reading-column dark. Geometry QA still measures
 /// 1120/575/350 in both themes; the judge does not need nine near-duplicate
@@ -216,7 +280,7 @@ body{{font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif}}
 <script>
 async function measureAll() {{
 try {{
-  const bodySelectors='.ybv-tl-text,.ybv-step-text,.ybv-layer-text,.ybv-cmp-text,.ybv-cmp-val,.ybv-mx-text,.ybv-bar-label,.ybv-metric-text,.ybv-quote-text';
+  const bodySelectors='.ybv-tl-text,.ybv-step-text,.ybv-layer-text,.ybv-cmp-text,.ybv-cmp-val,.ybv-mx-text,.ybv-bar-label,.ybv-metric-text,.ybv-quote-text,[data-ybv-skill] p,[data-ybv-skill] li,[data-ybv-skill] td';
   function collect(){{
     return [...document.querySelectorAll('[data-ybq]')].map(stage=>{{
       const index=Number(stage.dataset.index);

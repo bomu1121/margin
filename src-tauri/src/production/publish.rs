@@ -273,7 +273,7 @@ fn claim_existing(root: &Path, job: &Job, body_sha: &str) -> Result<Option<Strin
     Ok(None)
 }
 
-fn next_revision(root: &Path, note_id: &str) -> i64 {
+pub(crate) fn next_revision(root: &Path, note_id: &str) -> i64 {
     let mut max = 0i64;
     if let Ok(entries) = fs::read_dir(root.join(OUTBOX_DIR).join(note_id)) {
         for entry in entries.flatten() {

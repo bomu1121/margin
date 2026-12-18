@@ -764,8 +764,17 @@ function buildVisualActivity(logs: ProductionLog[]): ActivityEntryView[] {
     if (/视觉导演：分析正文/.test(message)) {
       return activityEntry(log, { kind: 'start', title: '开始规划配图', detail: '分析正文结构与配图需求' })
     }
+    if (/^视觉 Skill：/.test(message)) {
+      return activityEntry(log, { kind: 'start', title: '启动视觉 Skill', detail: message.replace(/^视觉 Skill：/, '') })
+    }
+    if (/^使用视觉 Skill：/.test(message)) {
+      return activityEntry(log, { kind: 'system', title: '本次视觉 Skill', detail: message.replace(/^使用视觉 Skill：/, '') })
+    }
     if (/^审美评审：/.test(message)) {
       return activityEntry(log, { kind: 'system', title: '启动审美评审', detail: message.replace(/^审美评审：/, '') })
+    }
+    if (/^审美评审（Skill/.test(message)) {
+      return activityEntry(log, { kind: 'system', title: '启动审美评审', detail: message })
     }
     if (/审美评审要求重排/.test(message)) {
       return activityEntry(log, { kind: 'warning', title: '正在重新排版', detail: message })

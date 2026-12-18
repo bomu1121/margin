@@ -239,6 +239,7 @@ export interface ProductionOptions {
   extraTerms?: string[]
   sourceNotes?: string
   screenReader?: 'off' | 'vision' | string
+  visualSkill?: string
   expandParentId?: string
   expandParentTitle?: string
   expandRootId?: string
@@ -966,6 +967,7 @@ export interface ProductionSettings {
   visualBaseUrl: string
   visualModel: string
   hasVisualKey: boolean
+  visualSkill: string
   biliLoggedIn: boolean
   biliName: string
   biliMid: number
@@ -984,6 +986,40 @@ export interface GlossaryTerm {
   aliases: string[]
   context: string[]
   ambiguous: boolean
+}
+
+export interface VisualSkillInfo {
+  id: string
+  name: string
+  description: string
+  version: string
+  runtime: 'prompt' | 'agent' | 'command' | string
+  output: string
+  source: string
+  builtin: boolean
+  installed: boolean
+  ready: boolean
+  issue: string
+  path: string
+  maxVisuals: number
+}
+
+export interface VisualRerunInput {
+  noteId?: string
+  notePath: string
+  visualSkill?: string
+}
+
+export interface VisualRerunResult {
+  noteRelPath: string
+  noteId: string
+  revision: number
+  visualCount: number
+  visualSkill: string
+  visualSkillName: string
+  changed: boolean
+  detail: string
+  warning: string
 }
 
 export interface ProductionSaveSettings {
@@ -1015,6 +1051,7 @@ export interface ProductionSaveSettings {
   visualBaseUrl?: string
   visualModel?: string
   visualKey?: string
+  visualSkill?: string
   defaultTemplate?: string
   retries?: number
   notify?: boolean

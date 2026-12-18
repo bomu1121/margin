@@ -1,0 +1,11 @@
+{
+  "id": "canvas-design",
+  "name": "Canvas Design",
+  "description": "先立一套视觉哲学，再做 90% 视觉、10% 文字的封面/海报式主视觉，适合开篇立题。",
+  "version": "1.0.0",
+  "runtime": "prompt",
+  "output": "html",
+  "source": "https://github.com/anthropics/skills/tree/main/skills/canvas-design",
+  "maxVisuals": 1,
+  "builtin": true
+}

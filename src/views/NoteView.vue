@@ -27,7 +27,7 @@ import { onThemeChange } from '../lib/theme'
 import { canOpenHistoricalMap, extractMapPoints, type MapPoint } from '../lib/mapText'
 import { mapLinks, openMapPoint, setMapLinks } from '../stores/mapLinks'
 import { planAnchorRelocations } from '../lib/annotationAnchor'
-import type { Annotation, AnnotationSegment, ChatCitation, ExpandSeed, Fact, NoteCitation, NoteDetail, ProductionConflict, ProductionDuplicateNote, ProductionJob, ProductionStartRequest, ProductionVersion } from '../types'
+import type { Annotation, AnnotationSegment, ChatCitation, ExpandSeed, Fact, NoteCitation, NoteDetail, ProductionConflict, ProductionDuplicateNote, ProductionJob, ProductionStartRequest, ProductionVersion, VisualSkillInfo } from '../types'
 import { factHasEvidence, factRailState, factSourceSummary, factStatusClass, factStatusKey } from '../lib/facts'
 import { confirmAction } from '../stores/confirm'
 import { library, refreshNotes } from '../stores/library'
@@ -70,6 +70,12 @@ const consolidatingVersions = ref(false)
 const quickResetBusy = ref(false)
 const quickResetError = ref('')
 const quickResetEngine = ref<EngineTemplateId>('ai-note')
+const quickResetVisualSkill = ref('')
+const quickResetVisualSkills = ref<VisualSkillInfo[]>([])
+const quickResetVisualSkillsBusy = ref(false)
+const visualRerunBusy = ref(false)
+const visualRerunError = ref('')
+const visualRerunNotice = ref('')
 const expandSeed = ref<ExpandSeed | null>(null)
 const noteJobOutcome = ref<'' | 'success' | 'error'>('')
 const quickResetConflict = ref<ProductionConflict | null>(null)
@@ -77,6 +83,8 @@ const quickResetPending = ref<{ request: ProductionStartRequest; seq: number } |
 const noteJobBusy = ref(false)
 let quickResetSeq = 0
 let quickResetEngineTouched = false
+let quickResetVisualSkillTouched = false
+let quickResetVisualSkillsLoaded = false
 let observedNoteJobId = ''
 let noteJobOutcomeTimer = 0
 const consolidateMessage = ref('')
@@ -402,6 +410,18 @@ const quickResetUrl = computed(() => {
 })
 const quickResetPromptName = computed(() => production.settings?.defaultPrompt?.trim() || '成稿 Agent')
 const quickResetEngines = ENGINE_PRESETS
+const quickResetVisualSkillOptions = computed(() => quickResetVisualSkills.value.filter((item) => item.ready))
+const quickResetDefaultVisualSkill = computed(() => production.settings?.visualSkill?.trim() || '')
+const quickResetDefaultVisualSkillLabel = computed(() => {
+  const id = quickResetDefaultVisualSkill.value
+  if (!id) return '原自动导演'
+  return quickResetVisualSkills.value.find((item) => item.id === id)?.name || id
+})
+const quickResetVisualSkillLabel = computed(() => {
+  const id = quickResetVisualSkill.value
+  if (!id) return `默认（${quickResetDefaultVisualSkillLabel.value}）`
+  return quickResetVisualSkills.value.find((item) => item.id === id)?.name || id
+})
 function engineTemplateId(value: string | undefined): EngineTemplateId | null {
   const id = value?.trim() ?? ''
   return isEngineTemplate(id) ? id : null
@@ -412,9 +432,9 @@ const quickResetDefaultEngine = computed<EngineTemplateId>(() => (
   ?? 'ai-note'
 ))
 const quickResetRunHint = computed(() => (
-  quickResetEngine.value === 'tech-note'
+  `${quickResetEngine.value === 'tech-note'
     ? '技术笔记 · 转写 + 画面识别 + 术语校正 · 全部分P'
-    : `AI 成稿 · ${quickResetPromptName.value} · 全部分P`
+    : `AI 成稿 · ${quickResetPromptName.value} · 全部分P`} · 视觉：${quickResetVisualSkillLabel.value}`
 ))
 const quickResetErrorMessage = computed(() => {
   const raw = quickResetError.value
@@ -716,7 +736,11 @@ async function openArtifact(): Promise<void> {
 function resetQuickReset(): void {
   quickResetSeq += 1
   quickResetEngineTouched = false
+  quickResetVisualSkillTouched = false
   quickResetBusy.value = false
+  visualRerunBusy.value = false
+  visualRerunError.value = ''
+  visualRerunNotice.value = ''
   noteJobBusy.value = false
   observedNoteJobId = ''
   noteJobOutcome.value = ''
@@ -731,9 +755,62 @@ function dismissQuickResetError(): void {
   noteJobOutcome.value = ''
 }
 
+function dismissVisualRerunError(): void {
+  visualRerunError.value = ''
+}
+
 function chooseQuickResetEngine(engine: EngineTemplateId): void {
   quickResetEngineTouched = true
   quickResetEngine.value = engine
+}
+
+async function loadQuickResetVisualSkills(force = false): Promise<void> {
+  if (quickResetVisualSkillsBusy.value || (quickResetVisualSkillsLoaded && !force)) return
+  quickResetVisualSkillsBusy.value = true
+  try {
+    quickResetVisualSkills.value = await api.productionVisualSkills()
+    quickResetVisualSkillsLoaded = true
+    if (!quickResetVisualSkillTouched) {
+      const preferred = quickResetDefaultVisualSkill.value
+      quickResetVisualSkill.value = quickResetVisualSkills.value.some((item) => item.id === preferred && item.ready) ? preferred : ''
+    }
+  } catch {
+    quickResetVisualSkills.value = []
+  } finally {
+    quickResetVisualSkillsBusy.value = false
+  }
+}
+
+function chooseQuickResetVisualSkill(skillId: string): void {
+  quickResetVisualSkillTouched = true
+  quickResetVisualSkill.value = skillId
+}
+
+async function startVisualRerun(): Promise<void> {
+  if (visualRerunBusy.value || !note.value) return
+  const target = note.value
+  visualRerunBusy.value = true
+  visualRerunError.value = ''
+  visualRerunNotice.value = ''
+  try {
+    const result = await api.productionRerunVisual({
+      noteId: productionNoteId.value || target.id,
+      notePath: target.relPath,
+      visualSkill: quickResetVisualSkill.value,
+    })
+    if (note.value?.id !== target.id) return
+    await load(target.id)
+    if (note.value?.id !== target.id) return
+    const detail = result.changed
+      ? `${result.detail} · 版本 v${result.revision}`
+      : result.detail
+    visualRerunNotice.value = result.warning.trim() ? `${detail} · ${result.warning.trim()}` : detail
+    void refreshNotes()
+  } catch (cause) {
+    if (note.value?.id === target.id) visualRerunError.value = api.errorText(cause)
+  } finally {
+    visualRerunBusy.value = false
+  }
 }
 
 async function runQuickReset(request: ProductionStartRequest, seq: number): Promise<void> {
@@ -820,6 +897,7 @@ async function startQuickReset(): Promise<void> {
       noteTask,
       searchProvider: production.settings?.searchProvider ?? 'deepseek',
       templateId: quickResetEngine.value,
+      visualSkill: quickResetEngine.value === 'ai-note' || quickResetEngine.value === 'tech-note' ? quickResetVisualSkill.value : '',
     })
     const target = note.value
     if (target) {
@@ -2124,6 +2202,23 @@ watch(
     const noteChanged = previous?.[0] !== noteId
     if (noteChanged) quickResetEngineTouched = false
     if (noteChanged || !quickResetEngineTouched) quickResetEngine.value = engine
+  },
+  { immediate: true },
+)
+
+watch(
+  () => [note.value?.id ?? '', quickResetDefaultVisualSkill.value] as const,
+  ([noteId, preferred], previous) => {
+    const noteChanged = previous?.[0] !== noteId
+    if (noteChanged) quickResetVisualSkillTouched = false
+    if (!noteId) return
+    if (!quickResetVisualSkillsLoaded) {
+      void loadQuickResetVisualSkills()
+      return
+    }
+    if ((noteChanged || previous?.[1] !== preferred) && !quickResetVisualSkillTouched) {
+      quickResetVisualSkill.value = quickResetVisualSkills.value.some((item) => item.id === preferred && item.ready) ? preferred : ''
+    }
   },
   { immediate: true },
 )
@@ -3905,26 +4000,43 @@ onBeforeUnmount(() => {
               <span v-if="artifact.source?.publishedAt">{{ artifact.source.publishedAt }}</span>
             </p>
             <p v-if="sourceTitle" class="rail-source-title" :title="sourceTitle">{{ sourceTitle }}</p>
-            <div
-              v-if="quickResetUrl && !noteActiveJob && noteJobOutcome !== 'success'"
-              class="rail-regenerate"
-            >
-              <span class="rail-regenerate-label">引擎</span>
-              <div class="rail-engine-switch" role="group" aria-label="重新生成引擎">
-                <button
-                  v-for="engine in quickResetEngines"
-                  :key="engine.id"
-                  type="button"
-                  class="rail-engine-option"
-                  :class="{ 'is-active': quickResetEngine === engine.id }"
-                  :aria-pressed="quickResetEngine === engine.id"
-                  :title="engine.description"
-                  :disabled="quickResetBusy"
-                  @click="chooseQuickResetEngine(engine.id)"
+            <div v-if="!noteActiveJob" class="rail-regenerate">
+              <template v-if="quickResetUrl && noteJobOutcome !== 'success'">
+                <div class="rail-regenerate-row">
+                  <span class="rail-regenerate-label">引擎</span>
+                  <div class="rail-engine-switch" role="group" aria-label="重新生成引擎">
+                    <button
+                      v-for="engine in quickResetEngines"
+                      :key="engine.id"
+                      type="button"
+                      class="rail-engine-option"
+                      :class="{ 'is-active': quickResetEngine === engine.id }"
+                      :aria-pressed="quickResetEngine === engine.id"
+                      :title="engine.description"
+                      :disabled="quickResetBusy || visualRerunBusy"
+                      @click="chooseQuickResetEngine(engine.id)"
+                    >
+                      {{ engine.name }}
+                    </button>
+                  </div>
+                </div>
+              </template>
+              <label class="rail-regenerate-field">
+                <span class="rail-regenerate-label">视觉</span>
+                <select
+                  class="rail-visual-skill-select"
+                  :value="quickResetVisualSkill"
+                  :disabled="quickResetBusy || visualRerunBusy || quickResetVisualSkillsBusy"
+                  aria-label="本次重跑的视觉 Skill"
+                  title="只作用于本次重跑"
+                  @change="chooseQuickResetVisualSkill(($event.target as HTMLSelectElement).value)"
                 >
-                  {{ engine.name }}
-                </button>
-              </div>
+                  <option value="">沿用默认（{{ quickResetDefaultVisualSkillLabel }}）</option>
+                  <option v-for="skill in quickResetVisualSkillOptions" :key="skill.id" :value="skill.id">
+                    {{ skill.name }} · {{ skill.runtime }}
+                  </option>
+                </select>
+              </label>
             </div>
             <div class="rail-actions">
               <button v-if="artifact.source?.url" type="button" class="rail-action is-primary" @click="openSourceVideo">
@@ -3934,6 +4046,18 @@ onBeforeUnmount(() => {
               </button>
               <button v-if="artifact.run && !noteActiveJob" type="button" class="rail-action" @click="openArtifact">
                 <ArrowUpRight :size="12" /> 制作记录
+              </button>
+              <button
+                v-if="!noteActiveJob"
+                type="button"
+                class="rail-action"
+                :disabled="visualRerunBusy || quickResetBusy"
+                :title="`只重跑配图（正文不变）：${quickResetVisualSkillLabel}`"
+                @click="startVisualRerun"
+              >
+                <LoaderCircle v-if="visualRerunBusy" :size="12" class="prod-spin" />
+                <Sparkles v-else :size="12" />
+                {{ visualRerunBusy ? '重跑配图中…' : '只重跑配图' }}
               </button>
               <template v-if="noteActiveJob">
                 <button
@@ -3971,6 +4095,13 @@ onBeforeUnmount(() => {
                 {{ quickResetBusy ? '准备中…' : '重新生成' }}
               </button>
             </div>
+            <p v-if="visualRerunNotice" class="rail-panel-hint">{{ visualRerunNotice }}</p>
+            <p v-if="visualRerunError" class="rail-note-error" :title="visualRerunError">
+              <span class="rail-note-error-text">{{ visualRerunError }}</span>
+              <button type="button" class="rail-note-error-dismiss" aria-label="关闭配图重跑失败提示" @click="dismissVisualRerunError">
+                <X :size="11" />
+              </button>
+            </p>
             <p v-if="quickResetError" class="rail-note-error" :title="quickResetError">
               <span class="rail-note-error-text">{{ quickResetErrorMessage }}</span>
               <button type="button" class="rail-note-error-dismiss" aria-label="关闭失败提示" @click="dismissQuickResetError">

@@ -1,0 +1,11 @@
+{
+  "id": "baoyu-infographic",
+  "name": "Infographic Studio",
+  "description": "借鉴宝玉信息图的 21 种布局 × 22 种风格，生成高密度、可发布的整块信息图。",
+  "version": "1.0.0",
+  "runtime": "prompt",
+  "output": "html",
+  "source": "https://github.com/jimliu/baoyu-skills/tree/main/skills/baoyu-infographic",
+  "maxVisuals": 2,
+  "builtin": true
+}

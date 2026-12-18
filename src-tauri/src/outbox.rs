@@ -159,14 +159,60 @@ fn publish_package(root: &Path, package: &Path) -> Result<Option<String>, String
 }
 
 pub(crate) fn snapshot_note(root: &Path, target: &Path, note_id: &str) -> Result<(), String> {
+    snapshot_note_labeled(root, target, note_id, "manual")
+}
+
+pub(crate) fn snapshot_note_labeled(
+    root: &Path,
+    target: &Path,
+    note_id: &str,
+    prefix: &str,
+) -> Result<(), String> {
     let dir = root
         .join(".yebian")
         .join("versions")
         .join(safe_component(note_id));
     fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
     let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S-%3f").to_string();
-    fs::copy(target, dir.join(format!("manual-{stamp}.md"))).map_err(|error| error.to_string())?;
+    let prefix = if prefix.trim().is_empty() {
+        "manual"
+    } else {
+        prefix.trim()
+    };
+    fs::copy(target, dir.join(format!("{prefix}-{stamp}.md"))).map_err(|error| error.to_string())?;
     Ok(())
+}
+
+/// Write an already-authored revision package and ACK it immediately so the
+/// watcher never re-renders/publishes it from scratch. Used for visual-only
+/// reruns: the live note keeps its current front matter while version history
+/// gains a normal generated revision with the same body.
+pub(crate) fn write_acked_revision(
+    root: &Path,
+    note_id: &str,
+    revision: i64,
+    file: &ArtifactFile,
+    body: &str,
+    note_rel_path: &str,
+) -> Result<PathBuf, String> {
+    let package = root
+        .join(OUTBOX_DIR)
+        .join(note_id)
+        .join(revision.to_string());
+    let temp = package.with_extension("tmp");
+    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir_all(&temp).map_err(|error| error.to_string())?;
+    fs::write(temp.join("note.md"), body.as_bytes()).map_err(|error| error.to_string())?;
+    fs::write(
+        temp.join("artifact.json"),
+        serde_json::to_string_pretty(file).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
+    fs::write(temp.join("READY"), "").map_err(|error| error.to_string())?;
+    write_ack(&temp, note_rel_path, revision)?;
+    let _ = fs::remove_dir_all(&package);
+    fs::rename(&temp, &package).map_err(|error| error.to_string())?;
+    Ok(package)
 }
 
 fn existing_note_for_id(root: &Path, note_id: &str) -> Option<PathBuf> {

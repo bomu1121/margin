@@ -37,6 +37,8 @@ mod visual;
 mod visual_judge;
 mod visual_qa;
 mod visual_render;
+mod visual_rerun;
+mod visual_skills;
 mod visual_style;
 pub(crate) mod web_fetch;
 
@@ -79,6 +81,8 @@ pub use providers::{
     AsrUsageSummary, BalanceResult, ModelList, ModelOption, PriceQuote, ProviderPreset,
 };
 pub use templates::{TemplateInfo, builtin_templates};
+pub use visual_rerun::{VisualRerunInput, VisualRerunResult};
+pub use visual_skills::VisualSkillInfo;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -223,6 +227,10 @@ pub struct JobOptions {
     /// / `expand_deep`). Empty falls back to the mode default.
     #[serde(default)]
     pub expand_contract: String,
+    /// Optional isolated visual Skill for this job. Empty uses the workspace
+    /// default; if that is also empty the legacy editorial director runs.
+    #[serde(default)]
+    pub visual_skill: String,
 }
 
 fn default_true() -> bool {
@@ -282,6 +290,7 @@ impl Default for JobOptions {
             expand_why: String::new(),
             expand_depth: 0,
             expand_contract: String::new(),
+            visual_skill: String::new(),
         }
     }
 }
@@ -816,6 +825,8 @@ pub struct ProductionSettings {
     pub visual_model: String,
     #[serde(default)]
     pub has_visual_key: bool,
+    #[serde(default)]
+    pub visual_skill: String,
     pub bili_logged_in: bool,
     pub bili_name: String,
     pub bili_mid: i64,
@@ -861,6 +872,8 @@ pub struct SaveSettings {
     pub visual_base_url: Option<String>,
     pub visual_model: Option<String>,
     pub visual_key: Option<String>,
+    #[serde(default)]
+    pub visual_skill: Option<String>,
     pub default_template: Option<String>,
     pub retries: Option<u32>,
     pub notify: Option<bool>,
@@ -1248,6 +1261,65 @@ impl ProductionService {
 
     pub fn templates(&self) -> Vec<TemplateInfo> {
         builtin_templates()
+    }
+
+    fn visual_skills_root(&self) -> PathBuf {
+        visual_skills::skills_root_for_cache(&self.cache_dir)
+    }
+
+    pub fn visual_skills(&self) -> Vec<VisualSkillInfo> {
+        visual_skills::list(&self.visual_skills_root())
+    }
+
+    pub fn import_visual_skill(&self, source: &Path) -> Result<VisualSkillInfo, String> {
+        visual_skills::import_dir(&self.visual_skills_root(), source)
+    }
+
+    pub fn open_visual_skills_dir(&self) -> Result<String, String> {
+        let root = visual_skills::ensure_root(&self.visual_skills_root())?;
+        #[cfg(target_os = "windows")]
+        {
+            std::process::Command::new("explorer.exe")
+                .arg(&root)
+                .spawn()
+                .map_err(|error| error.to_string())?;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            std::process::Command::new("open")
+                .arg(&root)
+                .spawn()
+                .map_err(|error| error.to_string())?;
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            std::process::Command::new("xdg-open")
+                .arg(&root)
+                .spawn()
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(root.to_string_lossy().to_string())
+    }
+
+    /// Visual-only rerun for an existing note: prose is preserved, old visual
+    /// blocks are replaced, and the previous file is backed up as a version.
+    pub async fn rerun_visual(
+        &self,
+        root: &Path,
+        input: VisualRerunInput,
+    ) -> Result<VisualRerunResult, String> {
+        let ai = self.ai_config()?;
+        let price = resolve_price(&self.store, &self.cache_dir, &ai.provider, &ai.model).await;
+        let cost = checkpoint::CostModel {
+            price,
+            asr_price_per_minute: 0.0,
+        };
+        let result = visual_rerun::run(&self.store, &self.cache_dir, root, &input, &ai, &cost).await?;
+        let target = root.join(&result.note_rel_path);
+        if let Err(error) = self.index.delta_wait(root, vec![target]) {
+            log::warn!("index after visual rerun failed: {error}");
+        }
+        Ok(result)
     }
 
     pub fn prompts(&self) -> Result<Vec<PromptEntry>, String> {
@@ -2332,6 +2404,12 @@ impl ProductionService {
         if request.options.source_notes.chars().count() > 20_000 {
             return Err("补充链接/文案最多 20,000 字".into());
         }
+        request.options.visual_skill = request.options.visual_skill.trim().to_string();
+        if !request.options.visual_skill.is_empty()
+            && !visual_skills::valid_skill_id(&request.options.visual_skill)
+        {
+            return Err("视觉 Skill id 无效".into());
+        }
         let template = templates::template(&request.template_id)
             .ok_or_else(|| format!("未知模板：{}", request.template_id))?;
         if !template
@@ -2758,7 +2836,10 @@ impl ProductionService {
                     let Some(name) = entry.file_name().to_str().map(str::to_string) else {
                         continue;
                     };
-                    if !name.starts_with("manual-") || !name.ends_with(".md") {
+                    let is_visual_backup = name.starts_with("visual-");
+                    if !(name.starts_with("manual-") || is_visual_backup)
+                        || !name.ends_with(".md")
+                    {
                         continue;
                     }
                     let path = entry.path();
@@ -2772,17 +2853,24 @@ impl ProductionService {
                         .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
                         .map(|duration| duration.as_millis() as i64)
                         .unwrap_or(0);
+                    let prefix = if is_visual_backup { "visual" } else { "manual" };
                     let id = if is_current {
-                        format!("manual:{name}")
+                        format!("{prefix}:{name}")
                     } else {
-                        format!("manual:{source_note_id}:{name}")
+                        format!("{prefix}:{source_note_id}:{name}")
                     };
                     let consolidated = name.starts_with("manual-consolidated-");
                     entries.push(VersionEntry {
                         note: notes.get(&id).cloned().unwrap_or_default(),
                         id,
                         kind: "manual".into(),
-                        label: if consolidated {
+                        label: if is_visual_backup {
+                            if is_current {
+                                "配图重跑前备份".into()
+                            } else {
+                                "同源配图备份".into()
+                            }
+                        } else if consolidated {
                             if is_current {
                                 "旧稿备份".into()
                             } else {
@@ -2795,7 +2883,13 @@ impl ProductionService {
                         },
                         is_current,
                         is_active: false,
-                        reason: if consolidated {
+                        reason: if is_visual_backup {
+                            if is_current {
+                                "只重跑配图前自动备份".into()
+                            } else {
+                                "同源旧笔记 · 只重跑配图前自动备份".into()
+                            }
+                        } else if consolidated {
                             if is_current {
                                 "同源旧稿收敛".into()
                             } else {
@@ -2909,29 +3003,33 @@ impl ProductionService {
                 return crate::outbox::generated_note(root, note_id, revision);
             }
         }
-        if let Some(rest) = version_id.strip_prefix("manual:") {
-            let (source_note, name) = rest
-                .rsplit_once(':')
-                .filter(|(source_note, _)| {
-                    source_note.starts_with("yn-")
-                        && !source_note.contains('/')
-                        && !source_note.contains('\\')
-                })
-                .unwrap_or((note_id, rest));
-            if name.starts_with("manual-")
-                && name.ends_with(".md")
-                && std::path::Path::new(name)
-                    .file_name()
-                    .map(|value| value.to_string_lossy() == name)
-                    .unwrap_or(false)
-            {
-                return std::fs::read_to_string(
-                    root.join(".yebian")
-                        .join("versions")
-                        .join(source_note)
-                        .join(name),
-                )
-                .map_err(|error| error.to_string());
+        for (version_prefix, file_prefix) in
+            [("manual:", "manual-"), ("visual:", "visual-")]
+        {
+            if let Some(rest) = version_id.strip_prefix(version_prefix) {
+                let (source_note, name) = rest
+                    .rsplit_once(':')
+                    .filter(|(source_note, _)| {
+                        source_note.starts_with("yn-")
+                            && !source_note.contains('/')
+                            && !source_note.contains('\\')
+                    })
+                    .unwrap_or((note_id, rest));
+                if name.starts_with(file_prefix)
+                    && name.ends_with(".md")
+                    && std::path::Path::new(name)
+                        .file_name()
+                        .map(|value| value.to_string_lossy() == name)
+                        .unwrap_or(false)
+                {
+                    return std::fs::read_to_string(
+                        root.join(".yebian")
+                            .join("versions")
+                            .join(source_note)
+                            .join(name),
+                    )
+                    .map_err(|error| error.to_string());
+                }
             }
         }
         Err("版本不存在".into())

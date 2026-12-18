@@ -1,0 +1,11 @@
+{
+  "id": "excalidraw-diagram",
+  "name": "Excalidraw Diagram",
+  "description": "以“图要论证而不是陈列”为核心，用手绘感结构、扇出/汇聚/回路和真实证据片段解释概念。",
+  "version": "1.0.0",
+  "runtime": "prompt",
+  "output": "html",
+  "source": "https://github.com/coleam00/excalidraw-diagram-skill",
+  "maxVisuals": 2,
+  "builtin": true
+}

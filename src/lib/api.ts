@@ -98,6 +98,9 @@ import type {
   PluginCatalog,
   McpConfigView,
   McpTestResult,
+  VisualSkillInfo,
+  VisualRerunInput,
+  VisualRerunResult,
 } from '../types'
 
 export function getVault(): Promise<string | null> {
@@ -367,6 +370,22 @@ export function productionDelete(id: string): Promise<void> {
 
 export function productionSettings(): Promise<ProductionSettings> {
   return invoke<ProductionSettings>('production_settings')
+}
+
+export function productionVisualSkills(): Promise<VisualSkillInfo[]> {
+  return invoke<VisualSkillInfo[]>('production_visual_skills')
+}
+
+export function productionImportVisualSkill(path: string): Promise<VisualSkillInfo> {
+  return invoke<VisualSkillInfo>('production_import_visual_skill', { path })
+}
+
+export function productionOpenVisualSkillsDir(): Promise<string> {
+  return invoke<string>('production_open_visual_skills_dir')
+}
+
+export function productionRerunVisual(input: VisualRerunInput): Promise<VisualRerunResult> {
+  return invoke<VisualRerunResult>('production_rerun_visual', { input })
 }
 
 export function productionSaveSettings(input: ProductionSaveSettings): Promise<ProductionSettings> {

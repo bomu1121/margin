@@ -579,6 +579,7 @@ impl ProductionStore {
                     .unwrap_or_default()
                     .is_empty()
             }),
+            visual_skill: self.setting_or("production.visual.skill", ""),
             bili_logged_in: !cookies.is_empty(),
             bili_name: account
                 .as_ref()
@@ -723,6 +724,13 @@ impl ProductionStore {
                 "production.visual.judge.enabled",
                 if value { "1" } else { "0" },
             )?;
+        }
+        if let Some(value) = &input.visual_skill {
+            let value = value.trim();
+            if !value.is_empty() && !super::visual_skills::valid_skill_id(value) {
+                return Err("视觉 Skill id 无效".into());
+            }
+            self.set_setting("production.visual.skill", value)?;
         }
         if let Some(key) = input
             .visual_key

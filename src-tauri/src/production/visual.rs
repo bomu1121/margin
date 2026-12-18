@@ -132,10 +132,18 @@ pub struct VisualOutcome {
     pub judge: Option<JudgeReport>,
     pub skipped_reason: String,
     pub warning: String,
+    /// Non-empty when a visual Skill (rather than the legacy editorial
+    /// director) produced this outcome. Kept separate from `plan` so a Skill
+    /// can return free HTML/SVG/bitmap assets without being forced into the
+    /// eight structured VisualSpec kinds.
+    pub skill_id: String,
+    /// Serializable diagnostics/plan for a Skill run. Pipeline writes this as
+    /// `plan.json`; `render.html`, `qa.json` and `judge.json` stay identical.
+    pub skill_report: Option<Value>,
 }
 
 impl VisualOutcome {
-    fn skipped(note: &str, reason: &str) -> Self {
+    pub(crate) fn skipped(note: &str, reason: &str) -> Self {
         Self {
             body: note.to_string(),
             plan: VisualPlan::default(),
@@ -144,6 +152,8 @@ impl VisualOutcome {
             judge: None,
             skipped_reason: reason.to_string(),
             warning: String::new(),
+            skill_id: String::new(),
+            skill_report: None,
         }
     }
 }
@@ -553,6 +563,8 @@ pub async fn apply(
         judge: judge_report,
         skipped_reason: String::new(),
         warning,
+        skill_id: String::new(),
+        skill_report: None,
     })
 }
 
@@ -963,7 +975,7 @@ fn render_plan(plan: &VisualPlan) -> Vec<String> {
         .collect()
 }
 
-fn strip_legacy_visuals(note: &str) -> String {
+pub(crate) fn strip_legacy_visuals(note: &str) -> String {
     let lines: Vec<&str> = note.lines().collect();
     let mut out: Vec<&str> = Vec::new();
     let mut index = 0usize;
@@ -1050,7 +1062,7 @@ fn insert_visuals(note: &str, placements: &[VisualPlacement], rendered: &[String
     out
 }
 
-fn find_anchor(note: &str, anchor: &str) -> Option<usize> {
+pub(crate) fn find_anchor(note: &str, anchor: &str) -> Option<usize> {
     let anchor = anchor.trim();
     if anchor.is_empty() {
         return None;

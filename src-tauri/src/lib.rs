@@ -1816,6 +1816,33 @@ fn production_settings(state: State<'_, AppState>) -> production::ProductionSett
     state.production.settings()
 }
 
+#[tauri::command]
+fn production_visual_skills(state: State<'_, AppState>) -> Vec<production::VisualSkillInfo> {
+    state.production.visual_skills()
+}
+
+#[tauri::command]
+fn production_import_visual_skill(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<production::VisualSkillInfo, String> {
+    state.production.import_visual_skill(Path::new(&path))
+}
+
+#[tauri::command]
+fn production_open_visual_skills_dir(state: State<'_, AppState>) -> Result<String, String> {
+    state.production.open_visual_skills_dir()
+}
+
+#[tauri::command]
+async fn production_rerun_visual(
+    state: State<'_, AppState>,
+    input: production::VisualRerunInput,
+) -> Result<production::VisualRerunResult, String> {
+    let root = vault_root(&state)?;
+    state.production.rerun_visual(&root, input).await
+}
+
 #[tauri::command(async)]
 fn production_save_settings(
     state: State<'_, AppState>,
@@ -3400,6 +3427,10 @@ pub fn run() {
             production_asr_usage,
             production_templates,
             production_settings,
+            production_visual_skills,
+            production_import_visual_skill,
+            production_open_visual_skills_dir,
+            production_rerun_visual,
             production_save_settings,
             production_screen_ocr,
             production_list,

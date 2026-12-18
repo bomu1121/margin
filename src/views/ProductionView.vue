@@ -66,6 +66,7 @@ import type {
   ProductionPrompt,
   ProductionTemplate,
   PromptVersion,
+  VisualSkillInfo,
 } from '../types'
 
 const taskFilter = ref<'all' | 'running' | 'success' | 'failed' | 'auto'>('all')
@@ -93,6 +94,14 @@ const quickPreviewUrl = ref('')
 const quickResolving = ref(false)
 const quickStarting = ref(false)
 const quickError = ref('')
+const quickVisualSkills = ref<VisualSkillInfo[]>([])
+const quickVisualSkill = ref('')
+const quickVisualSkillsReady = computed(() => quickVisualSkills.value.filter((item) => item.ready))
+const quickDefaultSkillLabel = computed(() => {
+  const id = production.settings?.visualSkill || ''
+  if (!id) return '原文溯自动导演'
+  return quickVisualSkills.value.find((item) => item.id === id)?.name || id
+})
 const quickConflict = ref<ProductionConflict | null>(null)
 let quickTimer: number | undefined
 let quickSeq = 0
@@ -397,6 +406,7 @@ async function startQuick(): Promise<void> {
       noteTask: quickPromptSystem.value,
       searchProvider: production.settings?.searchProvider ?? 'deepseek',
       templateId: quickModeId.value,
+      visualSkill: quickVisualSkill.value,
     })
     const conflict = await api.productionConflictCheck(request)
     if (conflict) {
@@ -683,7 +693,16 @@ onMounted(async () => {
   for (const job of production.jobs.filter((item) => item.status === 'success')) knownSuccess.add(job.id)
   if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission()
   if (!production.loaded) await loadProduction()
+  void api.productionVisualSkills().then((items) => { quickVisualSkills.value = items }).catch(() => { quickVisualSkills.value = [] })
   await detectClipboardLink()
+})
+
+watch(() => productionUi.view, (view) => {
+  if (view === 'home') {
+    void api.productionVisualSkills()
+      .then((items) => { quickVisualSkills.value = items })
+      .catch(() => { quickVisualSkills.value = [] })
+  }
 })
 
 </script>
@@ -795,6 +814,14 @@ onMounted(async () => {
           <p class="home-modes-note">
             两种写法共用同一个引擎，只换读什么、怎么写。<button type="button" class="prod-link" @click="openEngine">看引擎怎么跑 →</button>
           </p>
+          <label v-if="quickModeId === 'ai-note' && quickVisualSkillsReady.length" class="home-visual-field">
+            <span>视觉 Skill</span>
+            <select v-model="quickVisualSkill" class="home-visual-select">
+              <option value="">沿用默认（{{ quickDefaultSkillLabel }}）</option>
+              <option v-for="skill in quickVisualSkillsReady" :key="skill.id" :value="skill.id">{{ skill.name }} · {{ skill.runtime }}</option>
+            </select>
+            <small>仅本次任务 · 隔离工作区</small>
+          </label>
         </section>
 
         <section class="home-other">

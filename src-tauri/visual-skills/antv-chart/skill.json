@@ -1,0 +1,11 @@
+{
+  "id": "antv-chart",
+  "name": "AntV Data Story",
+  "description": "按数据意图选图：变化、差值、分布、构成、相关、流向与贡献拆解，生成带注释的编辑级统计图。",
+  "version": "1.0.0",
+  "runtime": "prompt",
+  "output": "html",
+  "source": "https://github.com/antvis/chart-visualization-skills",
+  "maxVisuals": 2,
+  "builtin": true
+}

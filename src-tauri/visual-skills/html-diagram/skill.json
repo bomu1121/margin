@@ -1,0 +1,11 @@
+{
+  "id": "html-diagram",
+  "name": "HTML Diagram",
+  "description": "先选最小的视觉模型（拓扑/序列/流程/状态/层级/时间线/矩阵/量化），用克制的 HTML/CSS/SVG 讲清关系。",
+  "version": "1.0.0",
+  "runtime": "prompt",
+  "output": "html",
+  "source": "https://github.com/plannotator/effective-html/tree/main/skills/html-diagram",
+  "maxVisuals": 2,
+  "builtin": true
+}

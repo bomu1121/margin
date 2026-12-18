@@ -1239,6 +1239,8 @@ pub async fn run(
         let mode = engine_mode::resolve(&job.template_id);
         let capabilities = mode.map(|mode| mode.capabilities).unwrap_or_default();
         let mut engine_options = note_engine::NoteEngineOptions::default();
+        engine_options.dense_source =
+            uses_technical_contract(&job.template_id, &job.options.prompt, &config.default_prompt);
         if let Some(active) = mode {
             engine_options.max_rounds = active.budget.max_rounds;
             engine_options.max_prompt_tokens = active.budget.max_prompt_tokens;
@@ -1616,20 +1618,54 @@ pub async fn run(
             let log = |message: &str| {
                 let _ = store.log(id, Some(index), "info", message);
             };
-            match visual::apply(
-                store,
-                id,
-                cache_dir,
-                &body,
-                &job.options.note_task,
-                &ai,
-                &mut usage,
-                &cost,
-                token,
-                &log,
-            )
-            .await
-            {
+            let default_skill = store
+                .get_setting("production.visual.skill")
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            let skill_id =
+                super::visual_skills::effective_skill_id(&job.options.visual_skill, &default_skill);
+            if !skill_id.is_empty() {
+                let _ = store.log(
+                    id,
+                    Some(index),
+                    "info",
+                    &format!("使用视觉 Skill：{skill_id}"),
+                );
+            }
+            let visual_result = if skill_id.is_empty() {
+                visual::apply(
+                    store,
+                    id,
+                    cache_dir,
+                    &body,
+                    &job.options.note_task,
+                    &ai,
+                    &mut usage,
+                    &cost,
+                    token,
+                    &log,
+                )
+                .await
+            } else {
+                let skills_root = super::visual_skills::skills_root_for_cache(cache_dir);
+                super::visual_skills::apply(
+                    store,
+                    id,
+                    cache_dir,
+                    &skills_root,
+                    &body,
+                    &job.options.note_task,
+                    &skill_id,
+                    &ai,
+                    &mut usage,
+                    &cost,
+                    token,
+                    &log,
+                )
+                .await
+            };
+            match visual_result {
                 Ok(outcome) => {
                     body = outcome.body;
                     store.set_usage(id, &usage)?;
@@ -1642,7 +1678,16 @@ pub async fn run(
                         };
                         let _ = mark(store, app, id, index, "skipped", reason, token);
                     } else {
-                        let plan = serde_json::to_string_pretty(&outcome.plan).unwrap_or_default();
+                        let plan = if let Some(report) = &outcome.skill_report {
+                            serde_json::to_string_pretty(report).unwrap_or_default()
+                        } else {
+                            serde_json::to_string_pretty(&outcome.plan).unwrap_or_default()
+                        };
+                        let visual_meta = if outcome.skill_id.is_empty() {
+                            json!({ "visuals": count }).to_string()
+                        } else {
+                            json!({ "visuals": count, "skillId": outcome.skill_id }).to_string()
+                        };
                         write_artifact(
                             root,
                             store,
@@ -1651,7 +1696,7 @@ pub async fn run(
                             "plan.json",
                             "json",
                             plan.as_bytes(),
-                            &json!({ "visuals": count }).to_string(),
+                            &visual_meta,
                         );
                         write_artifact(
                             root,
@@ -1661,7 +1706,7 @@ pub async fn run(
                             "render.html",
                             "html",
                             outcome.render_html.as_bytes(),
-                            &json!({ "visuals": count }).to_string(),
+                            &visual_meta,
                         );
                         let qa = serde_json::to_string_pretty(&outcome.checks).unwrap_or_default();
                         write_artifact(
@@ -1719,14 +1764,26 @@ pub async fn run(
                     if token.is_cancelled() {
                         return Err("已取消".into());
                     }
-                    let _ = store.log(id, Some(index), "info", &format!("视觉排版已降级：{error}"));
+                    let (log_message, reason) = if skill_id.is_empty() {
+                        (
+                            format!("视觉排版已降级：{error}"),
+                            "视觉不可用，保留正文".to_string(),
+                        )
+                    } else {
+                        let short: String = error.chars().take(120).collect();
+                        (
+                            format!("视觉 Skill「{skill_id}」失败，保留正文：{error}"),
+                            format!("Skill 运行失败，保留正文：{short}"),
+                        )
+                    };
+                    let _ = store.log(id, Some(index), "info", &log_message);
                     let _ = mark(
                         store,
                         app,
                         id,
                         index,
                         "skipped",
-                        "视觉不可用，保留正文",
+                        &reason,
                         token,
                     );
                 }
