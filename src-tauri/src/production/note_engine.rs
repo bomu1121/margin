@@ -129,9 +129,9 @@ pub fn default_allowed_tools(contract: NoteContract) -> Vec<String> {
 
 const ENGINE_BASE: &str = "你是文溯的中文笔记编辑，工作在本地笔记工作区。你的职责是根据给定素材和任务要求，把内容整理成可读、可核查的 Markdown 正文并写入 note.md。你不修改工作区以外的文件，不编造出处、数字、人名或链接；无法确认的内容明确写“待核实”。";
 
-const ENVIRONMENT_NOTE: &str = "## 本机环境\n工具运行在本机 Windows，当前目录就是工作区。\n- 查看或搜索文件内容用 read_file 的 offset/limit；列目录用 list_dir；写和改用 write_file / edit_file。\n- `bash` 实际调用 cmd.exe，当前目录是工作区，单条命令超时 20 秒；只有文件工具确实不够时才用。\n- 不要在笔记正文里写 ```html、SVG、CSS 或视觉卡片；需要对照时用 Markdown 表格或列表。所有代码围栏必须闭合。\n- 完成后读回 note.md 确认没有截断，不要在对话里粘贴整篇笔记代替文件。";
+const ENVIRONMENT_NOTE: &str = "## 本机环境\n工具运行在本机 Windows，当前目录就是工作区。\n- 查看或搜索文件内容用 read_file 的 offset/limit；列目录用 list_dir；写和改用 write_file / edit_file。\n- `bash` 实际调用 cmd.exe，当前目录是工作区，单条命令超时 20 秒；只有文件工具确实不够时才用。不要用 bash 统计字数或检查篇幅，写文件工具会返回当前正文字数。\n- 不要在笔记正文里写 ```html、SVG、CSS 或视觉卡片；需要对照时用 Markdown 表格或列表。所有代码围栏必须闭合。\n- 完成后读回 note.md 确认没有截断，不要在对话里粘贴整篇笔记代替文件。";
 
-const FULL_NOTE_CONTRACT: &str = "## 本次输出契约：完整笔记\n- 第一行用 `# ` 写能独立成立的标题（不超过 80 字），不要堆冒号和标题党措辞。\n- 按主题分节，结论先行，保留论证链、限定条件和关键例子；只使用素材和已核实来源。\n- 不要自造 HTML 视觉卡片；后续视觉阶段会统一处理配图。";
+const FULL_NOTE_CONTRACT: &str = "## 本次输出契约：完整笔记\n- 第一行用 `# ` 写能独立成立的标题（不超过 80 字），不要堆冒号和标题党措辞。\n- 按主题分节，结论先行，保留论证链、限定条件和关键例子；只使用素材和已核实来源。\n- 篇幅：完整笔记要明显短于素材，以用户消息给出的系统字数和目标区间为准；不要用 bash 或其他脚本统计字数，写文件工具会返回当前正文字数和是否超限。信息密度高时宁可更短，不要为凑下限扩写；请瞄准目标区间，不要贴着上限写；超限时一次删掉完整次要段落或例子，不要连续做十几处零碎小修；工具反馈未超硬上限就直接结束，不再做字数微调。\n- 操作、教程、步骤类素材要保留能照着做的关键步骤、用量、时长或火候；这些是正文主体，不算可以删掉的次要例子，可用列表承载。\n- 多主题盘点、逛展、清单、多人访谈类素材：每个并列主题或人物至少保留 1–2 句概述；压缩时先删次要细节，不要为省字数整块删掉某个并列主题。\n- 收束：保留原作结尾最有记忆点的一句引语或主要人物结局，用 1–2 句自然收住；正文是给读者读的成品，不要写“素材末尾还交代了…”这类审校口吻。\n- 同一口径的 3 项及以上数字对比（例如不同地区、不同档位的指标）用 Markdown 表格呈现，不要写成整段文字；两列表格只放短条目。\n- 不要自造 HTML 视觉卡片；后续视觉阶段会统一处理配图。";
 
 const WHITEBOARD_CONTRACT: &str = "## 本次输出契约：研究笔记\n- 第一行用 `# ` 写简短标题（不超过 48 字）。\n- 结论先行；事实、推断、待查分开；关键事实在句末附来源 URL。\n- 不要编造数字、人名、引语或链接；拿不到就写“待核实”。";
 
@@ -151,6 +151,65 @@ fn contract_prompt(contract: NoteContract) -> &'static str {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ProseBudget {
+    low_pct: usize,
+    high_pct: usize,
+    ceiling_pct: usize,
+    low: usize,
+    high: usize,
+    ceiling: usize,
+}
+
+fn full_note_prose_budget(material_chars: usize, dense_source: bool) -> Option<ProseBudget> {
+    if material_chars < 3_000 {
+        return None;
+    }
+    // Technical sources carry denser commands, constraints and examples, so a
+    // medium technical note may keep up to 75%. Beyond 10k chars both profiles
+    // taper smoothly to 35–42% (ceiling 45%) at 16k chars, avoiding a cliff.
+    // The target band stays 3 points below the hard ceiling so the agent aims
+    // for the middle instead of shaving single characters at the boundary.
+    let (start_low, start_high) = if dense_source { (65, 72) } else { (55, 62) };
+    let (end_low, end_high) = (35, 42);
+    let (low_pct, high_pct) = if material_chars <= 10_000 {
+        (start_low, start_high)
+    } else if material_chars >= 16_000 {
+        (end_low, end_high)
+    } else {
+        let steps = material_chars - 10_000;
+        let low_drop = (steps * (start_low - end_low) + 3_000) / 6_000;
+        let high_drop = (steps * (start_high - end_high) + 3_000) / 6_000;
+        (start_low - low_drop, start_high - high_drop)
+    };
+    let ceiling_pct = high_pct + 3;
+    Some(ProseBudget {
+        low_pct,
+        high_pct,
+        ceiling_pct,
+        low: material_chars * low_pct / 100,
+        high: material_chars * high_pct / 100,
+        ceiling: material_chars * ceiling_pct / 100,
+    })
+}
+
+fn full_note_length_guidance(material_chars: usize, dense_source: bool) -> String {
+    let Some(budget) = full_note_prose_budget(material_chars, dense_source) else {
+        return format!(
+            "篇幅基准：系统统计素材约 {material_chars} 字，属于短素材，不按比例强求；围绕核心论点写紧凑即可，不要为凑比例扩写。"
+        );
+    };
+    format!(
+        "篇幅基准：系统统计素材约 {material_chars} 字。正文目标约 {}–{} 字（素材的 {}%–{}%），系统硬上限 {} 字（{}%）。信息密度高时写得更短也可以，不要为凑下限扩写；请瞄准目标区间，不要贴着上限写；超过硬上限时一次删掉一个完整次要段落或例子（删够超出量再加一点余量），不要连续做十几处零碎小修；写文件工具会返回当前字数与是否超限，反馈未超硬上限就直接结束，不再做字数微调。不要用 bash 或其他脚本统计字数。",
+        budget.low,
+        budget.high,
+        budget.low_pct,
+        budget.high_pct,
+        budget.ceiling,
+        budget.ceiling_pct
+    )
+}
+
 #[derive(Clone)]
 pub struct NoteEngineOptions {
     pub max_rounds: usize,
@@ -168,6 +227,9 @@ pub struct NoteEngineOptions {
     pub max_tool_calls_per_name: usize,
     pub max_context_chars: usize,
     pub max_tool_output_chars: usize,
+    /// Technical notes keep denser material, so their medium-length prose
+    /// budget is slightly wider than commentary/essay notes.
+    pub dense_source: bool,
 }
 
 impl Default for NoteEngineOptions {
@@ -186,6 +248,7 @@ impl Default for NoteEngineOptions {
             max_tool_calls_per_name: 20,
             max_context_chars: 180_000,
             max_tool_output_chars: 12_000,
+            dense_source: false,
         }
     }
 }
@@ -423,7 +486,14 @@ fn tool_write_file(root: &Path, args: &Value) -> String {
         }
     }
     match std::fs::write(&resolved, content.as_bytes()) {
-        Ok(()) => format!("已写 {}（{} B）", path, content.len()),
+        Ok(()) => {
+            let count = if path.trim() == "note.md" {
+                format!("，正文约 {} 字", prose_char_count(&content))
+            } else {
+                String::new()
+            };
+            format!("已写 {}（{} B{count}）", path, content.len())
+        }
         Err(error) => format!("写入失败：{error}"),
     }
 }
@@ -449,7 +519,14 @@ fn tool_edit_file(root: &Path, args: &Value) -> String {
     }
     let next = text.replacen(&old, &new, 1);
     match std::fs::write(&resolved, next.as_bytes()) {
-        Ok(()) => format!("已改 {}（{} B）", path, next.len()),
+        Ok(()) => {
+            let count = if path.trim() == "note.md" {
+                format!("，正文约 {} 字", prose_char_count(&next))
+            } else {
+                String::new()
+            };
+            format!("已改 {}（{} B{count}）", path, next.len())
+        }
         Err(error) => format!("写入失败：{error}"),
     }
 }
@@ -693,6 +770,35 @@ async fn execute_tool_async(
     }
 }
 
+fn note_budget_feedback(
+    workspace: &Path,
+    call: &ToolCall,
+    budget: Option<ProseBudget>,
+) -> Option<String> {
+    let budget = budget?;
+    if !matches!(call.function.name.as_str(), "write_file" | "edit_file") {
+        return None;
+    }
+    let args = serde_json::from_str::<Value>(&call.function.arguments).ok()?;
+    if text_arg(&args, "path").trim() != "note.md" {
+        return None;
+    }
+    let text = std::fs::read_to_string(workspace.join("note.md")).ok()?;
+    let prose = prose_char_count(&text);
+    if prose > budget.ceiling {
+        Some(format!(
+            "，超出硬上限 {} 字 {} 字；请一次删掉一个完整次要段落或例子，不要只删几个字",
+            budget.ceiling,
+            prose - budget.ceiling
+        ))
+    } else {
+        Some(format!(
+            "，未超硬上限 {} 字（目标约 {}–{} 字），不要继续为字数修改，可以直接结束",
+            budget.ceiling, budget.low, budget.high
+        ))
+    }
+}
+
 fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -707,7 +813,67 @@ fn validate_fences(note: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_contract(note: &str, contract: NoteContract) -> Result<(), String> {
+/// Count prose characters after removing HTML visual blocks, comments, fenced
+/// code, Markdown markers and whitespace. Used to compare note prose against
+/// the source material without visual-card HTML or claims blocks skewing it.
+fn prose_char_count(text: &str) -> usize {
+    let mut out = String::with_capacity(text.len());
+    let mut in_fence = false;
+    let mut in_comment = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if in_fence {
+            if trimmed == "```" {
+                in_fence = false;
+            }
+            continue;
+        }
+        if trimmed.starts_with("```") {
+            in_fence = true;
+            continue;
+        }
+        let mut rest = line;
+        loop {
+            if in_comment {
+                if let Some(end) = rest.find("-->") {
+                    rest = &rest[end + 3..];
+                    in_comment = false;
+                } else {
+                    break;
+                }
+            } else if let Some(start) = rest.find("<!--") {
+                out.push_str(&rest[..start]);
+                let after = &rest[start + 4..];
+                if let Some(end) = after.find("-->") {
+                    rest = &after[end + 3..];
+                } else {
+                    in_comment = true;
+                    break;
+                }
+            } else {
+                out.push_str(rest);
+                break;
+            }
+        }
+        out.push('\n');
+    }
+    out.chars()
+        .filter(|ch| {
+            !ch.is_whitespace()
+                && !matches!(
+                    ch,
+                    '#' | '*' | '`' | '>' | '[' | ']' | '(' | ')' | '|' | '-' | '!'
+                )
+        })
+        .count()
+}
+
+fn validate_contract(
+    note: &str,
+    contract: NoteContract,
+    material_chars: usize,
+    dense_source: bool,
+) -> Result<(), String> {
     let trimmed = note.trim();
     if trimmed.is_empty() {
         return Err("note.md 为空".into());
@@ -739,6 +905,22 @@ fn validate_contract(note: &str, contract: NoteContract) -> Result<(), String> {
         return Err(format!(
             "正文 {chars} 字，超过此任务的 {body_limit} 字上限；请压缩到只回答用户的问题"
         ));
+    }
+    if contract == NoteContract::FullNote {
+        if let Some(budget) = full_note_prose_budget(material_chars, dense_source) {
+            let prose = prose_char_count(trimmed);
+            if prose > budget.ceiling {
+                return Err(format!(
+                    "正文约 {prose} 字，是素材 {material_chars} 字的 {}%，超过完整笔记 {}% 的篇幅上限；这篇素材的目标约 {low}%–{high}%（{low_chars}–{high_chars} 字）。请压缩重复证据：每个论点只保留 1–2 个最有力的例子或数字，删掉逐段转述和次要细节，保留论证链和关键限定。",
+                    prose * 100 / material_chars.max(1),
+                    budget.ceiling_pct,
+                    low = budget.low_pct,
+                    high = budget.high_pct,
+                    low_chars = budget.low,
+                    high_chars = budget.high,
+                ));
+            }
+        }
     }
     if contract == NoteContract::ExpandFact {
         for heading in [
@@ -870,10 +1052,25 @@ pub async fn run(
             draft: String::new(),
         });
     }
+    let material_chars = prose_char_count(material);
+    let dense_source = options.dense_source;
+    let tool_budget = if options.contract == NoteContract::FullNote {
+        full_note_prose_budget(material_chars, dense_source)
+    } else {
+        None
+    };
+    let length_guidance = if options.contract == NoteContract::FullNote {
+        format!(
+            "\n\n{}",
+            full_note_length_guidance(material_chars, dense_source)
+        )
+    } else {
+        String::new()
+    };
     let system = system_prompt(options.contract);
     let user = format!(
-        "{task}\n\n工作区：{}\n素材文件：material.md\n输出文件：note.md",
-        workspace.display()
+        "{task}\n\n工作区：{}\n素材文件：material.md\n输出文件：note.md{length_guidance}",
+        workspace.display(),
     );
     let mcp_tools = options
         .mcp
@@ -927,7 +1124,7 @@ pub async fn run(
         };
         let candidate = normalize_year_numerals(&candidate);
         let candidate = strip_empty_claims(candidate);
-        match validate_contract(&candidate, contract) {
+        match validate_contract(&candidate, contract, material_chars, dense_source) {
             Ok(()) => FinishAction::Accept {
                 output: Some(candidate),
             },
@@ -966,7 +1163,11 @@ pub async fn run(
                 &token,
             )
             .await;
-            ToolOutcome::new(observation, args)
+            let mut outcome = ToolOutcome::new(observation, args);
+            if let Some(feedback) = note_budget_feedback(&workspace, &call, tool_budget) {
+                outcome.observation.push_str(&feedback);
+            }
+            outcome
         })
     };
 
@@ -1327,6 +1528,12 @@ mod tests {
         assert!(!full.contains("ZCode"));
         assert!(!full.contains("NEVER create files"));
         assert!(full.contains("# "));
+        assert!(full.contains("不要用 bash 或其他脚本统计字数"));
+        assert!(full.contains("不要连续做十几处零碎小修"));
+        assert!(full.contains("教程、步骤类素材"));
+        assert!(full.contains("每个并列主题或人物至少保留 1–2 句概述"));
+        assert!(full.contains("最有记忆点的一句引语"));
+        assert!(full.contains("素材末尾还交代了"));
         let fact = system_prompt(NoteContract::ExpandFact);
         assert!(fact.contains("短问答"));
         assert!(fact.contains("24 字"));
@@ -1355,15 +1562,110 @@ mod tests {
     #[test]
     fn contract_validation_enforces_title_length_and_short_fact_answers() {
         let fact_ok = "# Distilly 地址\n\n项目地址是 https://github.com/titanwings/distilly 。\n";
-        assert!(validate_contract(fact_ok, NoteContract::ExpandFact).is_ok());
+        assert!(validate_contract(fact_ok, NoteContract::ExpandFact, 0, false).is_ok());
         let long_title = "# 这是一个明显超过二十四个字限制的非常非常长的标题用来给文件名用\n\n正文";
-        assert!(validate_contract(long_title, NoteContract::ExpandFact).is_err());
+        assert!(validate_contract(long_title, NoteContract::ExpandFact, 0, false).is_err());
         let padded = "# 地址\n\n## 可以怎么用\n\n1. 打开链接\n";
-        assert!(validate_contract(padded, NoteContract::ExpandFact).is_err());
+        assert!(validate_contract(padded, NoteContract::ExpandFact, 0, false).is_err());
         let long_fact = format!("# 地址\n\n{}", "字".repeat(1_800));
-        assert!(validate_contract(&long_fact, NoteContract::ExpandFact).is_err());
+        assert!(validate_contract(&long_fact, NoteContract::ExpandFact, 0, false).is_err());
         let unclosed = "# 地址\n\n```html\n<div>ok</div>\n";
-        assert!(validate_contract(unclosed, NoteContract::FullNote).is_err());
+        assert!(validate_contract(unclosed, NoteContract::FullNote, 0, false).is_err());
+    }
+
+    #[test]
+    fn full_note_prose_ratio_is_capped_against_material() {
+        let material_chars = 8_000usize;
+        let ok = format!("# 标题\n\n{}", "论证".repeat(2_000)); // ~4000 prose chars = 50%
+        assert!(validate_contract(&ok, NoteContract::FullNote, material_chars, false).is_ok());
+        let too_long = format!("# 标题\n\n{}", "论证".repeat(3_200)); // ~6400 prose chars = 80%
+        assert!(validate_contract(&too_long, NoteContract::FullNote, material_chars, false).is_err());
+        // Short materials do not enforce the ratio.
+        assert!(validate_contract(&too_long, NoteContract::FullNote, 1_000, false).is_ok());
+        // Long essay sources taper smoothly; 14k chars have a 42–49% target and 52% hard ceiling (7280 chars).
+        let long_ok = format!("# 标题\n\n{}", "论证".repeat(3_639)); // 7280 prose incl. title = 52%
+        assert!(validate_contract(&long_ok, NoteContract::FullNote, 14_000, false).is_ok());
+        let long_too_long = format!("# 标题\n\n{}", "论证".repeat(3_640)); // 7282 prose = 52.01%
+        assert!(validate_contract(&long_too_long, NoteContract::FullNote, 14_000, false).is_err());
+        // Dense technical sources get a wider medium-length budget: 65–72% target, 75% ceiling.
+        let dense_ok = format!("# 标题\n\n{}", "论证".repeat(1_277)); // 2556 prose <= 3410 * 75%
+        assert!(validate_contract(&dense_ok, NoteContract::FullNote, 3_410, true).is_ok());
+        let dense_too_long = format!("# 标题\n\n{}", "论证".repeat(1_278)); // 2558 prose > 2557
+        assert!(validate_contract(&dense_too_long, NoteContract::FullNote, 3_410, true).is_err());
+        // HTML visual blocks and claims comments do not count toward prose length.
+        let with_visual = format!(
+            "# 标题\n\n{}\n\n```html\n{}\n```\n\n<!-- yebian-claims\n[]\n-->\n",
+            "论证".repeat(2_000),
+            "x".repeat(20_000)
+        );
+        assert!(validate_contract(&with_visual, NoteContract::FullNote, material_chars, false).is_ok());
+    }
+
+    #[test]
+    fn full_note_length_guidance_gives_exact_budget_without_padding() {
+        let long = full_note_length_guidance(8_000, false);
+        assert!(long.contains("素材约 8000 字"));
+        assert!(long.contains("4400–4960"));
+        assert!(long.contains("硬上限 5200"));
+        assert!(long.contains("55%–62%"));
+        assert!(long.contains("不要为凑下限扩写"));
+        assert!(long.contains("不要用 bash"));
+        let very_long = full_note_length_guidance(14_000, false);
+        assert!(very_long.contains("5880–6860"));
+        assert!(very_long.contains("硬上限 7280"));
+        assert!(very_long.contains("42%–49%"));
+        assert!(very_long.contains("52%"));
+        let midpoint = full_note_length_guidance(12_000, false);
+        assert!(midpoint.contains("5760–6600"));
+        assert!(midpoint.contains("硬上限 6960"));
+        assert!(midpoint.contains("48%–55%"));
+        assert!(midpoint.contains("58%"));
+        let dense = full_note_length_guidance(3_410, true);
+        assert!(dense.contains("2216–2455"));
+        assert!(dense.contains("硬上限 2557"));
+        assert!(dense.contains("65%–72%"));
+        assert!(dense.contains("75%"));
+        let short = full_note_length_guidance(1_800, false);
+        assert!(short.contains("属于短素材"));
+        assert!(short.contains("不按比例强求"));
+
+        // The budget curve is monotone and has no cliff at any character boundary.
+        for dense_source in [false, true] {
+            assert!(full_note_prose_budget(2_999, dense_source).is_none());
+            let mut previous_high = full_note_prose_budget(3_000, dense_source).unwrap().high_pct;
+            let mut previous_ceiling = full_note_prose_budget(3_000, dense_source).unwrap().ceiling_pct;
+            for chars in 3_001..=16_000 {
+                let budget = full_note_prose_budget(chars, dense_source).unwrap();
+                assert!(budget.high_pct <= previous_high, "ratio jumped up at {chars}");
+                assert!(previous_high - budget.high_pct <= 1, "ratio cliff at {chars}");
+                assert!(budget.ceiling_pct <= previous_ceiling, "ceiling jumped up at {chars}");
+                assert!(previous_ceiling - budget.ceiling_pct <= 1, "ceiling cliff at {chars}");
+                assert_eq!(budget.ceiling_pct, budget.high_pct + 3);
+                previous_high = budget.high_pct;
+                previous_ceiling = budget.ceiling_pct;
+            }
+            let capped = full_note_prose_budget(20_000, dense_source).unwrap();
+            assert_eq!((capped.low_pct, capped.high_pct, capped.ceiling_pct), (35, 42, 45));
+        }
+    }
+
+    #[test]
+    fn write_tools_report_budget_status_to_stop_micro_edits() {
+        let root = temp_workspace("budget-feedback");
+        let budget = full_note_prose_budget(8_000, false);
+        let call = call("write_file", json!({"path": "note.md"}));
+        std::fs::write(root.join("note.md"), "字".repeat(5_300)).unwrap();
+        let over = note_budget_feedback(&root, &call, budget).unwrap();
+        assert!(over.contains("超出硬上限 5200 字 100 字"), "{over}");
+        assert!(over.contains("一次删掉一个完整次要段落"), "{over}");
+        std::fs::write(root.join("note.md"), "字".repeat(5_000)).unwrap();
+        let buffer = note_budget_feedback(&root, &call, budget).unwrap();
+        assert!(buffer.contains("未超硬上限 5200 字"), "{buffer}");
+        assert!(buffer.contains("不要继续为字数修改"), "{buffer}");
+        std::fs::write(root.join("note.md"), "字".repeat(4_500)).unwrap();
+        let in_target = note_budget_feedback(&root, &call, budget).unwrap();
+        assert!(in_target.contains("目标约 4400–4960 字"), "{in_target}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
