@@ -679,13 +679,13 @@ P405 参考 VS Code Marketplace、Obsidian Community、Raycast、Chrome Web Stor
 
 SSH 发布（0.2.0，P439）继续沿用同一套窄边界：
 
-- `deploy.read` 只允许 `targets` / `history`；`deploy.run` 只允许 `saveTarget` / `deleteTarget` / `probe` / `deploy` / `cancel` / `rollback`。
+- `deploy.read` 只允许 `targets` / `history`；`deploy.run` 只允许 `saveTarget` / `duplicateTarget` / `deleteTarget` / `probe` / `deploy` / `cancel`；`rollback` 已停用并返回明确错误。
 - 发布产物同样固定为两个项目根目录的 `dist.zip`，面板只传 `projectId` / `targetId`；不接受任意本地路径、任意 ZIP 或任意 shell。
 - 远端目录必须是绝对路径，发布后脚本只能是目录内的相对 `.sh`；主机指纹必须先 `probe` 并由用户保存，部署时指纹不匹配直接拒绝。
-- 上传后远端 `sha256sum` 与本地比对；解压检查 `index.html` 后才备份旧目录并原子换入新目录。备份成功后任何失败或取消都恢复旧版本；保留最近 5 个备份。
+- 本地解析固定 ZIP，经 SFTP 逐文件写入已经存在的目标目录并回读校验 SHA256；先写静态资源，最后写 `index.html` / SDK `version.json`。不在服务器创建备份、临时目录或额外站点目录，因此不支持回滚。
 - ZIP 可以有多个环境目录；自动模式发现多个最浅 `index.html` 时会拒绝并列出候选，用户在「ZIP 内目录」填 `dist/production` 之类的前缀后只发布该子树。
-- 密码和私钥口令只在一次 RPC 中进入宿主，用 Windows DPAPI 加密保存，面板不回读明文。部署/回滚由宿主串行执行。
-- **未对真实部署目标执行 live 发布**；当前只验证了编译、8 个部署单测和对 `github.com:22` 的真实 SSH 握手冒烟。
+- 密码和私钥口令只在一次 RPC 中进入宿主，用 Windows DPAPI 加密保存，面板不回读明文。部署由宿主串行执行。
+- **未对真实部署目标执行 live 发布**；当前只验证了本地模拟远端的部署测试、编译和对 `github.com:22` 的真实 SSH 握手冒烟。
 
 
 ## 37. 插件工作台入口按安装状态显示（2026-12-09，P456）

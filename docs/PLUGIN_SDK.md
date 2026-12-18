@@ -502,9 +502,9 @@ groupferry-runner（Windows 微信 4.2.1 视觉执行端）
    │ deploy.read / deploy.run
    ▼
 宿主 deploy_rpc（固定产物 + 主机指纹 + SFTP）
-   │ 两份 SHA256 → 解压 → 备份 → 同步原子换目录 → 可选 .sh
+   │ 直接读取本地 ZIP → SFTP 覆盖目标文件 → 逐文件 SHA256 → 可选 .sh
    ▼
-远端主站目录 + 同级 portal-auth-sdk（失败/取消一起恢复，支持联合回滚）
+远端主站目录 + 同级 portal-auth-sdk（不创建备份或临时目录）
 ```
 
 固定项目与常用的打包预设：
@@ -539,7 +539,7 @@ groupferry-runner（Windows 微信 4.2.1 视觉执行端）
 部署能力是打包台的延伸，不单独做完整终端。宿主新增两个窄能力：
 
 - `deploy.read`：读取部署目标与部署历史，对应 Rust 方法 `targets` / `history`。
-- `deploy.run`：保存/复制/删除目标、探测主机指纹、部署、取消和回滚，对应 `saveTarget` / `duplicateTarget` / `deleteTarget` / `probe` / `deploy` / `cancel` / `rollback`。
+- `deploy.run`：保存/复制/删除目标、探测主机指纹、部署和取消，对应 `saveTarget` / `duplicateTarget` / `deleteTarget` / `probe` / `deploy` / `cancel`；`rollback` 已停用并返回明确错误。
 
 面板仍然只通过 `pane.call` 调用能力，不接触 Tauri、私钥文件、已保存密码或任意 shell。密码和私钥口令只作为一次 RPC 参数进入宿主，保存时用 Windows DPAPI 加密到 `%APPDATA%\com.yebian.notes\deploy\secrets\<target>.dpapi`；读取目标列表不会返回明文。目标与历史分别在 `targets.json` / `history.json`，日志在 `logs\`。
 
@@ -550,21 +550,19 @@ groupferry-runner（Windows 微信 4.2.1 视觉执行端）
 - 算力端 SDK 配对优先使用打包台写入的产物清单；如果两份 ZIP 在打包台之外被同时重建、清单已过期，则回退比较 `dist/index.html` 的 ZIP 时间与 SDK `version.json` 的 `builtAt`，相差不超过 10 分钟才视为同一次构建；只有一份 ZIP 与旧清单不符时仍判定过期。
 - 远端目录必须是绝对路径，拒绝 `/`、`..`、空片段和非 ASCII 路径；发布后脚本只能是远端目录内的相对 `.sh` 文件。
 - 必须先通过 `probe` 读取并保存 SSH 主机指纹（只握手、不认证），部署时指纹不匹配直接拒绝。
-- 认证成功后、上传前先做远端预检：确认 `sha256sum` / `unzip` / `cp` / `rm` 存在，并确认发布父目录存在且可写；预检失败不会上传或改动线上目录。
-- 上传后分别对主包和 SDK 包计算远端 `sha256sum`，任一不一致都不切换线上目录。随后分别解压、检查主包 `index.html` 与 SDK 三个入口文件；全部通过后，先把主站目录和同级 `portal-auth-sdk/` 都改名为备份，再依次原子换入。
-- 算力端 SDK 固定部署到主站远端目录的父目录下，例如主站 `/docker/site/model` → SDK `/docker/site/portal-auth-sdk`；不会并进主站 `dist/`，也不会占用主站备份前缀。
-- 备份成功之后，任一包切换失败、发布后脚本失败或用户取消，都会把两份新版本一起移开并恢复两份备份；临时目录用独立取消令牌清理，不因用户取消而遗留。
-- 保留最近 5 个 `.wensu-<name>-backup-*`；回滚也把当前版本存成同前缀备份，因此参与同一套保留策略，不再产生永远不清理的 `replaced` 目录。
-- 回滚会校验记录必须属于当前目标、远端目录未变更、状态为 `success` / `rollback` 且项目绑定一致；移开当前主站或 SDK 版本中途失败时会恢复已移开的目录，避免回滚把线上主站留在缺失状态。
+- 部署目标目录必须已经在服务器上存在；宿主不创建备份目录、临时解压目录或任何额外站点目录。宿主只解析本地 ZIP，并把文件直接写入目标目录及其子目录，结束后不在服务器留下 ZIP、备份或临时文件。
+- 每个文件写入后都会通过 SFTP 回读并计算 SHA256 与本地内容比对；先写静态资源，最后才写主包 `index.html` 与 SDK `version.json`，避免入口指向尚未上传完成的资源。资源上传或校验失败时不会覆盖入口文件。
+- 算力端 SDK 固定直接写入主站远端目录的父目录下，例如主站 `/docker/site/model` → SDK `/docker/site/portal-auth-sdk`；不会并进主站 `dist/`。
+- 部署不保留服务器备份，因此不支持回滚；发布后脚本失败只如实报错，不再恢复旧版本。重复发布会覆盖同名文件，旧哈希资源不会被主动删除。
 - ZIP 内目录：自动模式会找最浅的 `index.html` 作为部署根。若管理端 ZIP 里有多个环境（如 `dist/development`、`dist/production`、`dist/test` 各有 `index.html`），宿主会报错并列出候选，不会擅自选一个；面板在「ZIP 内目录」里填 `dist/production` 即可只发布该目录，其余环境忽略。算力端始终按自动模式处理扁平 ZIP。
-- ZIP 中如果包含符号链接条目直接拒绝；回滚记录里的备份路径必须是备份目录下的单一合法名称，不能借 `../` 指向其他目录。
+- ZIP 中如果包含符号链接条目直接拒绝；文件只会写入已经确认存在的目标目录，不允许借 `../` 或绝对路径逃逸。
 
 真实限制：
 
-- 本轮只做了本地 Rust 单元测试/编译、前端构建校验和本机插件更新，**尚未对真实 SSH 服务器完成一次 live 部署**；指纹校验、密码/私钥认证、SFTP 上传、远端 `sha256sum` / `unzip` / `mv` 的真实服务器兼容性仍需首次联调确认。
+- 本轮只做了本地 Rust 单元测试/编译、前端构建校验和本机插件更新，**尚未对真实 SSH 服务器完成一次 live 部署**；SFTP 回读校验、真实远端文件权限和已有站点文件的兼容性仍需首次联调确认。
 - 已用默认 `#[ignore]` 的网络冒烟测试对 `github.com:22` 完成一次真实 SSH 握手并读回 `SHA256:` 指纹（不认证、不上传），证明 `russh` / aws-lc 在 Windows 能运行；这不等于发布链路已验证。
-- 依赖远端存在 POSIX shell、`sha256sum`、`unzip`、`cp` 和可写的父目录；不支持 Windows OpenSSH 服务器或没有 SFTP 子系统的环境。
+- 依赖远端存在可写的站点目录与 SFTP 子系统；发布后脚本仍依赖 POSIX `/bin/sh`。不支持没有 SFTP 子系统的环境。
 - `russh` 0.66 默认使用 aws-lc-rs。此前仓库级 `.cargo/config.toml` 全局设置 `AWS_LC_SYS_NO_ASM=1`，但 `aws-lc-sys` 只允许该开关用于 debug，导致 Windows release 安装包无法构建。该全局配置已移除；发布构建需要 NASM，本机已通过 `winget` 安装的 WinLibs 提供。只有临时 debug 环境缺 NASM 时，才应在单个进程设置该变量。
-- 部署运行被宿主串行化，同一时间只允许一个部署或回滚；面板不提供并发发布。
+- 部署运行被宿主串行化，同一时间只允许一个部署；面板不提供并发发布。
 
-验证记录：插件 `npm run verify` 通过（0.2.0，JS **94.61 kB / gzip 30.14 kB**，CSS **49.29 kB / gzip 8.56 kB**，SDK **1.2.0 / `4e20c9984765`**）；宿主 `cargo check --lib --no-default-features` 通过。`packrunner` 相关过滤测试 **10/10** 通过，覆盖改名/只保留目标环境、保留其他环境、ZIP 外层、目录名穿越、Node 版本固定、预清理范围、扁平布局仅 193 预设清理 `dist-portal-auth-sdk`，以及 SDK ZIP 与配对清单、清单过期后的 ZIP 构建时间回退；`deploy` 相关过滤测试 **22 passed / 1 ignored** 通过，覆盖 ZIP 路径安全、符号链接拒绝、ZIP 层级、远端目录、脚本路径、DPAPI 往返、SDK 同级目录、目标复制、目标项目绑定、算力端忽略旧 `zipPrefix`、远端预检命令、回滚记录校验，以及基于本地模拟远端的双包部署/联合回滚、SDK 切换失败恢复、发布后脚本失败恢复和回滚中途失败恢复；被 ignored 的是真实 SSH 网络冒烟，本次未运行。`npx vue-tsc -b` 因工作区移动端依赖未安装而失败（`dexie`、`@capacitor/core`、`yaml`、`minisearch`、`@capacitor/cli`、`vite-plugin-pwa`），与本次改动无关。**本轮没有执行真实 SSH 连接或任何发布/回滚操作。**
+验证记录：插件 `npm run verify` 通过（0.2.0，JS **100.76 kB / gzip 31.25 kB**，CSS **59.58 kB / gzip 10.07 kB**，SDK **1.2.0 / `4e20c9984765`**）；宿主 `cargo check --lib --no-default-features` 通过。`packrunner` 相关过滤测试 **10/10** 通过，覆盖改名/只保留目标环境、保留其他环境、ZIP 外层、目录名穿越、Node 版本固定、预清理范围、扁平布局仅 193 预设清理 `dist-portal-auth-sdk`，以及 SDK ZIP 与配对清单、清单过期后的 ZIP 构建时间回退；`deploy` 相关过滤测试 **21 passed / 1 ignored** 通过，覆盖 ZIP 路径安全、符号链接拒绝、ZIP 层级、远端目录、脚本路径、DPAPI 往返、SDK 同级目录、目标复制、目标项目绑定、算力端忽略旧 `zipPrefix`、目标目录预检、直接覆盖双包与入口最后写入、上传失败/校验失败不覆盖入口、不创建 `.wensu-*` 或 `/docker/backups` 目录，以及发布后脚本失败报告；被 ignored 的是真实 SSH 网络冒烟，本次未运行。`npx vue-tsc -b` 因工作区移动端依赖未安装而失败（`dexie`、`@capacitor/core`、`yaml`、`minisearch`、`@capacitor/cli`、`vite-plugin-pwa`），与本次改动无关。**本轮没有执行真实 SSH 连接或任何发布/回滚操作。**
