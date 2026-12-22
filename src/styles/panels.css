@@ -227,14 +227,19 @@ body.is-resizing-panel .note-layout { transition: none; }
 /* The opening paragraph is the conclusion, not an abstract: it should read
  * at the same weight as the body instead of the old muted ink-2. */
 .doc .lead-zone .prose { color: var(--ink); font-size: 18px; line-height: 1.95; }
-/* Prefixes are gone from the labels, so the domain keeps a tinted pill and
- * topics stay plain text; the distinction the slash used to carry survives. */
+/* Prefixes are hidden in the note header, so every tag reads as quiet text
+ * separated by dots; the domain keeps a leading blue dot when it comes first. */
 .doc .tags { margin-top: 10px; gap: 0; align-items: center; }
-.doc .tag--domain {
+.doc .tags .tag {
   border-color: transparent;
   background: transparent;
   color: var(--ink-2);
   padding: 3px 0;
+}
+.doc .tags .tag:hover {
+  border-color: transparent;
+  background: transparent;
+  color: var(--blue);
 }
 .doc .tags .tag--domain:first-child::before {
   content: "";
@@ -246,23 +251,12 @@ body.is-resizing-panel .note-layout { transition: none; }
   background: var(--blue);
   vertical-align: 2px;
 }
-.doc .tag--domain:hover {
-  border-color: transparent;
-  background: transparent;
-  color: var(--blue);
-}
-.doc .tag--topic {
-  border-color: transparent;
-  background: transparent;
-  color: var(--ink-2);
-  padding: 3px 0;
-}
-.doc .tag--topic:hover { background: transparent; color: var(--blue); }
 .doc .tag + .tag::before {
   content: "·";
   margin: 0 8px;
   color: var(--ink-2);
   font-size: 14px;
+  line-height: 1;
 }
 /* Sections need a firmer entry than a 24px/400 heading after a 17px body. */
 .doc .sec { margin-top: 38px; }

@@ -220,10 +220,19 @@ fn hint_for(configured: bool, current: &ServerProbe, recommended: &str) -> Strin
         return format!("当前地址不可达，但 {recommended} 可达。");
     }
     if current.legacy {
-        return "当前使用的是已停用的旧同步地址，请切换到新的公网 HTTPS 同步服务。".to_string();
+        return if current.loopback {
+            "当前是本机 loopback 地址，且属于已停用的旧同步地址，请切换到新的公网 HTTPS 同步服务。"
+                .to_string()
+        } else {
+            "当前使用的是已停用的旧同步地址，请切换到新的公网 HTTPS 同步服务。".to_string()
+        };
     }
     if current.loopback {
         return "当前是本机 loopback 地址，服务器不可达。请启动同步服务，或把地址改为可访问的同步服务地址。".to_string();
+    }
+    if matches!(current.status, 502 | 503 | 504) {
+        return "同步入口可达，但反向代理后面的同步服务暂时不可用。请重启服务器上的同步服务，或稍后重试。"
+            .to_string();
     }
     "服务器不可达。检查同步服务是否运行、地址和端口是否正确。".to_string()
 }
@@ -469,5 +478,17 @@ mod tests {
         let dead = describe("http://127.0.0.1:18787");
         let hint = hint_for(true, &dead, "");
         assert!(hint.contains("loopback"));
+    }
+
+    #[test]
+    fn gateway_failure_points_at_the_upstream_service() {
+        let probe = ServerProbe {
+            status: 502,
+            error: "HTTP 502 Bad Gateway".to_string(),
+            ..ServerProbe::default()
+        };
+        let hint = hint_for(true, &probe, "");
+        assert!(hint.contains("反向代理"), "{hint}");
+        assert!(hint.contains("同步服务"), "{hint}");
     }
 }

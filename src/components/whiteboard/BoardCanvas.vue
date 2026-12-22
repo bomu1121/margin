@@ -50,10 +50,6 @@ const stageStyle = computed(() => ({
   top: `${snapToDevicePixel(view.y, dpr.value)}px`,
 }))
 
-const worldStyle = computed(() => ({
-  zoom: `${view.scale}`,
-}))
-
 const gridStyle = computed(() => ({
   backgroundSize: `${28 * view.scale}px ${28 * view.scale}px`,
   backgroundPosition: `${snapToDevicePixel(view.x, dpr.value)}px ${snapToDevicePixel(view.y, dpr.value)}px`,
@@ -180,7 +176,7 @@ onUnmounted(() => {
     @dblclick="onDoubleClick"
   >
     <div class="wb-stage" :style="stageStyle">
-      <div class="wb-stage-world" :style="worldStyle">
+      <div class="wb-stage-world">
         <BoardCard
           v-for="item in props.items"
           :key="item.id"

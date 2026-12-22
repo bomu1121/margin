@@ -1,0 +1,20 @@
+.vibefather-boot {
+  background: var(--shell-canvas);
+}
+
+.vf-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.vf-state-actions button {
+  margin-top: 0;
+}
+
+.vf-grant-error {
+  color: var(--red);
+  font-size: 12px;
+}

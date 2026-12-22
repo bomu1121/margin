@@ -575,7 +575,7 @@ onUnmounted(() => {
             class="wb-board-trigger"
             :class="{ 'is-open': boardMenuOpen }"
             :disabled="boardBusy"
-            title="切换工作区"
+            aria-label="切换工作区"
             @click.stop="toggleBoardMenu"
           >
             <span>{{ boardName }}</span>
@@ -628,7 +628,7 @@ onUnmounted(() => {
           type="button"
           class="wb-new-board"
           :disabled="boardBusy"
-          title="新建画布（自动命名）"
+          aria-label="新建画布（自动命名）"
           @click.stop="newBoard"
         >
           <Plus :size="12" />
@@ -640,16 +640,16 @@ onUnmounted(() => {
           type="button"
           class="wb-win-btn"
           :class="{ 'is-active': pinned }"
-          :title="pinned ? '取消置顶' : '置顶'"
+          :aria-label="pinned ? '取消置顶' : '置顶'"
           @click="togglePin"
         >
           <PinOff v-if="pinned" :size="13" />
           <Pin v-else :size="13" />
         </button>
-        <button type="button" class="wb-win-btn" title="最小化" @click="minimize">
+        <button type="button" class="wb-win-btn" aria-label="最小化" @click="minimize">
           <Minus :size="14" />
         </button>
-        <button type="button" class="wb-win-btn is-close" title="关闭" @click="closeWindow">
+        <button type="button" class="wb-win-btn is-close" aria-label="关闭" @click="closeWindow">
           <X :size="14" />
         </button>
       </div>
@@ -667,13 +667,13 @@ onUnmounted(() => {
         spellcheck="false"
         @keydown.enter="onQuickEnter"
       />
-      <button type="button" class="wb-quick-btn" title="添加图片" @click="pickImage">
+      <button type="button" class="wb-quick-btn" aria-label="添加图片" @click="pickImage">
         <ImagePlus :size="15" />
       </button>
       <button
         type="button"
         class="wb-quick-btn"
-        title="添加待办"
+        aria-label="添加待办"
         @click="createTodo(quickText.trim()); quickText = ''"
       >
         <ListTodo :size="15" />
@@ -706,10 +706,10 @@ onUnmounted(() => {
       </div>
 
       <div class="wb-zoom">
-        <button type="button" title="缩小" @click="zoomBy(-0.1)"><Minus :size="13" /></button>
+        <button type="button" aria-label="缩小" @click="zoomBy(-0.1)"><Minus :size="13" /></button>
         <span>{{ zoomLabel }}</span>
-        <button type="button" title="放大" @click="zoomBy(0.1)"><Plus :size="13" /></button>
-        <button type="button" title="回到默认视图" @click="wb.resetView(); wb.saveView()">
+        <button type="button" aria-label="放大" @click="zoomBy(0.1)"><Plus :size="13" /></button>
+        <button type="button" aria-label="回到默认视图" @click="wb.resetView(); wb.saveView()">
           <RotateCcw :size="12" />
         </button>
       </div>
@@ -728,10 +728,10 @@ onUnmounted(() => {
           <button type="button" class="wb-btn is-primary" @click="openResearchCompose">
             <Sparkles :size="13" /> 研究这几张
           </button>
-          <button type="button" class="wb-btn is-quiet" title="删除" @click="removeSelected">
+          <button type="button" class="wb-btn is-quiet" aria-label="删除" @click="removeSelected">
             <Trash2 :size="13" /> 删除
           </button>
-          <button type="button" class="wb-btn is-quiet" title="取消选择" @click="wb.clearSelection()">
+          <button type="button" class="wb-btn is-quiet" aria-label="取消选择" @click="wb.clearSelection()">
             <X :size="13" />
           </button>
         </div>

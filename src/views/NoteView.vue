@@ -27,6 +27,7 @@ import { onThemeChange } from '../lib/theme'
 import { canOpenHistoricalMap, extractMapPoints, type MapPoint } from '../lib/mapText'
 import { mapLinks, openMapPoint, setMapLinks } from '../stores/mapLinks'
 import { planAnchorRelocations } from '../lib/annotationAnchor'
+import { isVibeFatherModuleNote, isVibeFatherUrl } from '../lib/vibefather'
 import type { Annotation, AnnotationSegment, ChatCitation, ExpandSeed, Fact, NoteCitation, NoteDetail, ProductionConflict, ProductionDuplicateNote, ProductionJob, ProductionStartRequest, ProductionVersion, VisualSkillInfo } from '../types'
 import { factHasEvidence, factRailState, factSourceSummary, factStatusClass, factStatusKey } from '../lib/facts'
 import { confirmAction } from '../stores/confirm'
@@ -236,6 +237,15 @@ const historyNote = computed(() => {
   return meta ? canOpenHistoricalMap(meta) : false
 })
 const artifact = computed(() => detail.value?.artifact ?? null)
+const isVibeFatherNote = computed(() => isVibeFatherModuleNote(note.value))
+// VibeFather notes keep `原始链接` only as a provenance label. Never expose or
+// launch vibefather.ai from their reader surface.
+const noteSourceUrl = computed(() => {
+  const url = artifact.value?.source?.url?.trim() ?? ''
+  if (!url) return ''
+  if (isVibeFatherNote.value && isVibeFatherUrl(url)) return ''
+  return url
+})
 // Reading-list ids can be path-derived when two files share the same front
 // matter id; generated revisions and manual snapshots are stored under the
 // stable front-matter id. Always use the artifact id for production records.
@@ -401,11 +411,12 @@ watch(
 const sourceIsBili = computed(() => {
   const source = artifact.value?.source
   if (!source) return false
-  return /bilibili\.com|b23\.tv/i.test(source.url) || /bili|B站/i.test(source.kind)
+  if (isVibeFatherNote.value && isVibeFatherUrl(source.url)) return false
+  return /bilibili\.com|b23\.tv/i.test(noteSourceUrl.value) || /bili|B站/i.test(source.kind)
 })
 const sourceLinkLabel = computed(() => sourceIsBili.value ? '原视频' : '原文')
 const quickResetUrl = computed(() => {
-  const url = artifact.value?.source?.url?.trim() ?? ''
+  const url = noteSourceUrl.value
   return looksLikeBiliLink(url) ? url : ''
 })
 const quickResetPromptName = computed(() => production.settings?.defaultPrompt?.trim() || '成稿 Agent')
@@ -446,9 +457,9 @@ const quickResetErrorMessage = computed(() => {
 const biliVideo = computed<{ bvid: string; page: number } | null>(() => {
   const source = artifact.value?.source
   if (!source || !sourceIsBili.value) return null
-  const bvid = source.url.match(/BV[0-9A-Za-z]{10}/)?.[0]
+  const bvid = noteSourceUrl.value.match(/BV[0-9A-Za-z]{10}/)?.[0]
   if (!bvid) return null
-  const page = Number(source.url.match(/[?&]p=(\d+)/)?.[1] ?? 1)
+  const page = Number(noteSourceUrl.value.match(/[?&]p=(\d+)/)?.[1] ?? 1)
   return { bvid, page: Number.isInteger(page) && page > 0 ? page : 1 }
 })
 const videoEmbedUrl = computed(() => {
@@ -1116,6 +1127,7 @@ function openChatTab(): void {
 function openInBrowser(url: string): void {
   const target = url.trim()
   if (!target) return
+  if (isVibeFatherNote.value && isVibeFatherUrl(target)) return
   if (!/^https?:\/\//i.test(target)) {
     void api.openExternalUrl(target)
     return
@@ -1169,7 +1181,7 @@ function scrollToQuote(value: string): void {
 }
 
 function openSourceVideo(): void {
-  const url = artifact.value?.source?.url
+  const url = noteSourceUrl.value
   if (!url) return
   if (biliVideo.value) {
     if (videoOpen.value) {
@@ -1187,7 +1199,7 @@ function openSourceVideo(): void {
 }
 
 function openSourceVideoExternal(): void {
-  const url = artifact.value?.source?.url
+  const url = noteSourceUrl.value
   if (url) void api.openExternalUrl(url)
 }
 
@@ -2786,6 +2798,10 @@ async function onDocClick(event: MouseEvent): Promise<void> {
   const externalLink = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href]')
   if (externalLink) {
     const href = (externalLink.getAttribute('href') ?? '').trim()
+    if (isVibeFatherNote.value && isVibeFatherUrl(href)) {
+      event.preventDefault()
+      return
+    }
     if (/^https?:\/\//i.test(href)) {
       event.preventDefault()
       if (event.ctrlKey || event.metaKey || event.shiftKey) void api.openExternalUrl(href)
@@ -3317,12 +3333,12 @@ onBeforeUnmount(() => {
             >视频 {{ note.published }}</span>
             <span v-if="annotations.length">{{ annotations.length }} 条标注</span>
             <span v-if="bylineAuthor" class="byline-author" :title="authorTag">{{ bylineAuthor }}</span>
-            <span v-if="artifact?.source?.url" class="byline-prov">
+            <span v-if="noteSourceUrl" class="byline-prov">
               <button
                 type="button"
                 class="byline-link"
                 :class="{ 'is-inapp': biliVideo, 'is-open': videoOpen }"
-                :title="videoOpen ? '收起视频' : biliVideo ? '在应用内看原视频' : [artifact.source.author, artifact.title].filter(Boolean).join(' · ')"
+                :title="videoOpen ? '收起视频' : biliVideo ? '在应用内看原视频' : [artifact?.source?.author, artifact?.title].filter(Boolean).join(' · ')"
                 @click="openSourceVideo"
               >
                 <Play v-if="biliVideo" :size="10" aria-hidden="true" />
@@ -4039,7 +4055,7 @@ onBeforeUnmount(() => {
               </label>
             </div>
             <div class="rail-actions">
-              <button v-if="artifact.source?.url" type="button" class="rail-action is-primary" @click="openSourceVideo">
+              <button v-if="noteSourceUrl" type="button" class="rail-action is-primary" @click="openSourceVideo">
                 <Play v-if="biliVideo" :size="12" />
                 <ExternalLink v-else :size="12" />
                 {{ biliVideo ? '在应用内看原视频' : `打开${sourceLinkLabel}` }}

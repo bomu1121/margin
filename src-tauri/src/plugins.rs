@@ -67,6 +67,9 @@ pub const ALLOWED_PERMISSIONS: &[&str] = &[
     "groupferry:runner",
     "pack:read",
     "pack:run",
+    "vibefather:read",
+    "vibefather:manage",
+    "vibefather:run",
     "deploy:read",
     "deploy:run",
 ];
@@ -96,6 +99,9 @@ pub const CAPABILITIES: &[(&str, &[&str])] = &[
     ("groupferry.runner", &["groupferry:runner"]),
     ("pack.read", &["pack:read"]),
     ("pack.run", &["pack:run"]),
+    ("vibefather.read", &["vibefather:read"]),
+    ("vibefather.manage", &["vibefather:manage"]),
+    ("vibefather.run", &["vibefather:run"]),
     ("deploy.read", &["deploy:read"]),
     ("deploy.run", &["deploy:run"]),
 ];
@@ -158,11 +164,33 @@ pub fn valid_network_host(host: &str) -> bool {
     !matches!(tld, "local" | "internal" | "localhost")
 }
 
-const EXAMPLE_PLUGINS: &[(&str, &str, &str)] = &[(
-    "jiangshan.atlas",
-    include_str!("../plugins/examples/jiangshan-atlas/plugin.json"),
-    include_str!("../plugins/examples/jiangshan-atlas/main.js"),
-)];
+const EXAMPLE_PLUGINS: &[(&str, &str, &str)] = &[
+    (
+        "jiangshan.atlas",
+        include_str!("../plugins/examples/jiangshan-atlas/plugin.json"),
+        include_str!("../plugins/examples/jiangshan-atlas/main.js"),
+    ),
+    (
+        "vibefather.workbench",
+        include_str!("../plugins/examples/vibefather.workbench/plugin.json"),
+        include_str!("../plugins/examples/vibefather.workbench/main.js"),
+    ),
+];
+
+const VIBEFATHER_SITE_FILES: &[(&str, &str)] = &[
+    (
+        "index.html",
+        include_str!("../plugins/examples/vibefather.workbench/site/index.html"),
+    ),
+    (
+        "app.css",
+        include_str!("../plugins/examples/vibefather.workbench/site/app.css"),
+    ),
+    (
+        "app.js",
+        include_str!("../plugins/examples/vibefather.workbench/site/app.js"),
+    ),
+];
 
 /// Old built-in demos removed from the bundled set. They stay behind in
 /// existing installs, so drop only these exact IDs instead of every
@@ -902,8 +930,15 @@ impl PluginManager {
     pub fn install_examples(&self) -> Result<Vec<PluginInfo>, String> {
         for (id, manifest, main) in EXAMPLE_PLUGINS {
             let dir = self.root.join(id);
-            let site_missing =
-                *id == "jiangshan.atlas" && !dir.join("site").join("index.html").is_file();
+            let site_missing = if *id == "jiangshan.atlas" {
+                !dir.join("site").join("index.html").is_file()
+            } else if *id == "vibefather.workbench" {
+                VIBEFATHER_SITE_FILES
+                    .iter()
+                    .any(|(name, _)| !dir.join("site").join(name).is_file())
+            } else {
+                false
+            };
             if dir.exists() {
                 let existing = fs::read_to_string(dir.join("plugin.json"))
                     .ok()
@@ -925,6 +960,12 @@ impl PluginManager {
                     if source.is_dir() {
                         copy_dir(source, &dir.join("site"))?;
                     }
+                }
+            } else if *id == "vibefather.workbench" {
+                let site_dir = dir.join("site");
+                fs::create_dir_all(&site_dir).map_err(|error| error.to_string())?;
+                for (name, content) in VIBEFATHER_SITE_FILES {
+                    fs::write(site_dir.join(name), content).map_err(|error| error.to_string())?;
                 }
             }
             self.set_install_provenance(id, "builtin", "", false)?;
@@ -3305,6 +3346,35 @@ mod tests {
                 .unwrap()
                 .contains("margin.commands")
         );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn builtin_vibefather_plugin_installs_its_site_and_narrow_capabilities() {
+        let root = temp_root();
+        let manager = PluginManager::open(root.clone());
+        let list = manager.install_examples().unwrap();
+        let plugin = list
+            .iter()
+            .find(|item| item.id == "vibefather.workbench")
+            .unwrap();
+        assert!(plugin.error.is_empty());
+        assert_eq!(
+            plugin.permissions.iter().map(String::as_str).collect::<Vec<_>>(),
+            vec!["vibefather:read", "vibefather:manage", "vibefather:run"]
+        );
+        assert_eq!(
+            plugin.panels[0]
+                .capabilities
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            vec!["vibefather.read", "vibefather.manage", "vibefather.run"]
+        );
+        for name in ["index.html", "app.css", "app.js"] {
+            assert!(root.join("vibefather.workbench/site").join(name).is_file());
+        }
+        assert!(manager.site_entry("vibefather.workbench", "app.js").is_some());
         let _ = fs::remove_dir_all(root);
     }
 

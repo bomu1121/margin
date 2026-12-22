@@ -87,6 +87,20 @@
         "git status",
         "human review"
       ]
+    },
+    {
+      "id": "vibefather-manual-only",
+      "class": "judgment",
+      "starts": "VibeFather 学习模块",
+      "allOf": [
+        "VibeFather 学习模块",
+        "严禁访问、抓取、自动请求",
+        "只能整理用户手动复制"
+      ],
+      "enforcedBy": [
+        "human review",
+        "git diff"
+      ]
     }
   ]
 }

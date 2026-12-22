@@ -6,28 +6,24 @@ id: "yn-9f93d332a452e0275efd8b4c"
 作者: "院里新来了个杨主任"
 原始链接: "https://www.bilibili.com/video/BV1DqyNztEeZ"
 发布日期: "2026-12-12"
-创建日期: "2026-12-14"
+创建日期: "2026-12-18"
 tags:
-  - "领域/科技"
-  - "主题/半导体出口管制"
-  - "主题/光刻机"
+  - "领域/半导体产业"
+  - "主题/MATCH Act"
+  - "主题/半导体设备国产替代"
 ---
 
-# 荷兰全国动员也拦不住 MATCH Act，这笔账最后由欧洲自己付
+# 美国把管制抓手从芯片挪到光刻机，作者认为这对中国是好事
 
-作者认为，荷兰为了多卖几台光刻机去拦美国立法，撑破天只能算精神可嘉，实际效果非常有限，在他眼里这事儿没什么可讲的，只剩“好事儿，加速”。最有力的理由是这部法案不只卡新机器，还把浸没式 DUV、先进封装和维修校准这些绕路一并堵死，管制的抓手又上移到全球只有几百台、序列号与位置都被美国掌握的大型设备上；而中国短期内靠囤货和至少 150 天的窗口期仍然撑得住。最大的限定在时间尺度：作者判断至少到 2028 年现有产线够用，国产替代能顶到什么程度，要看浸没式 DUV 的量产爬坡，他的措辞只是“勉强”“托底”。
+作者认为，MATCH Act（硬件技术管制多边协调法案）狠的地方不在某条新禁令，而在把管制的抓手从芯片本身挪到光刻机、键合这类大型设备上，并把浸没式 DUV 和先进封装设备的漏洞一次堵死。他的理由是中国此前靠 DUV 多重曝光和 3D 堆叠绕开了限制，照样对 AI 算力发起冲击，而大型设备的序列号、地理位置、运行状态都还在美国监控之下。限定在时间账上：囤货至少到 2028 年够用，国产浸没式 DUV 的托底时点是 2028 年前后，全国产 EUV 原型机距商业量产机至少还需五年以上打磨。
 
-## 美国把管制的抓手从芯片挪到光刻机，因为大机器藏不住
+## 美国这回抓的是光刻机和键合设备，不是某一类芯片
 
-节目判断里最要紧的一层，是管制对象从“每一颗芯片”换成了“每一台能造芯片的机器”。芯片太小、太多，捂住这边那边漏，管不胜管；光刻机这类上百吨重的设备全球一共也就几百台，序列号、地理位置、运行状态全在美国监控之下，耍不了任何花招。控制的成本因此大幅下降，这也是美国非要从上游下手的原因。
+作者认为 MATCH Act 背后有三层逻辑，前两层决定了它管什么、为什么非要立法。这意味着中国过去靠工艺技巧“绕”出来的余量会被大幅压缩，连已有设备能不能维修、校准都变成美国说了算。
 
-作者要求把英伟达的事情放在一起看，用来建立这个判断：芯片终归还是太小了、太多了，所以管起来麻烦，防不胜防，锁喉的抓手就得往上游走，去抓光刻机这种大型硬件。英伟达在这里不是主角，它是“下游管不住”的例证，光刻机则是作者给出的替代方案。
+第一层逻辑是修正对技术战的误判。特朗普第一任期只把极紫外光刻机（EUV）当要害，觉得深紫外（DUV）和封装设备属于成熟工艺，放给中国无所谓；但中国用 DUV 多重曝光和 3D 堆叠照样冲了上来。所以这回要堵死浸没式 DUV、硅通孔、混合键合、热压键合等设备，也不许给中国已有的设备做维修、校准，借此压低精度和良率——作者的评价是“还是挺狠的”。
 
-## 法案要堵的不只是新机器，还有先前被当成成熟工艺的绕路
-
-作者认为，这部法案的立法动机里有一层是对前一阶段判断的修正：特朗普第一任期对技术战的理解“稍微单薄了一点”，以为卡死极紫外光刻机（EUV），中国就做不出先进芯片，而深紫外（DUV）和封装设备属于成熟工艺，放给中国无所谓。结果中国用 DUV 多重曝光和 3D 堆叠绕开限制，照样对 AI 算力发起冲击。
-
-所以这一回是要堵死所有漏洞：浸没式 DUV、硅通孔、混合键合、热压键合设备都在禁列，连中国已有的设备也不许维修、不许校准，以此压低中国的精度和良率。作者对这部分的评价只有一句：“还是挺狠的”。
+第二层逻辑来自英伟达的教训：芯片终端太小、数量太多，捂住这边那边又漏，防不胜防，所以锁喉的抓手要往上游走，去抓光刻机这类上百吨重的设备。全球也就几百台，序列号、地理位置、运行状态全在美国监控之下，“耍不了任何花招”。
 
 ```html
 <style>
@@ -319,32 +315,24 @@ tags:
 }
 
 @media print{.ybw{break-inside:avoid}}
-</style><div class="ybw"><div class="ybv is-kind-compare"><div class="ybv-mast"><span class="ybv-fig">FIG. 01</span><span class="ybv-kicker">对照 · COMPARE</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">制裁思路从只卡EUV升级为连绕路一起堵</h3><p class="ybv-sub">对照特朗普第一任期的判断与本轮立法动机</p></div><div class="ybv-body ybv-compare" style="--cols:2"><div class="ybv-cmp-head"><div class="ybv-cmp-corner"><span>对照</span></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-ink-2)"><div class="ybv-cmp-label">上一轮</div><div class="ybv-cmp-title">只卡EUV，放过DUV与封装</div><div class="ybv-cmp-text">以为卡死EUV中国就做不出先进芯片</div></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-red)"><div class="ybv-cmp-label">这一轮</div><div class="ybv-cmp-title">禁新增并禁维修校准</div><div class="ybv-cmp-text">连已有设备也不许维修、校准，压低精度与良率</div></div></div><div class="ybv-cmp-rows"><div class="ybv-cmp-row"><div class="ybv-cmp-dim">浸没式DUV</div><div class="ybv-cmp-val">视为成熟工艺放行</div><div class="ybv-cmp-val">列入禁止</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">先进封装</div><div class="ybv-cmp-val">硅通孔、键合未卡</div><div class="ybv-cmp-val">硅通孔、混合键合禁</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">存量设备</div><div class="ybv-cmp-val">未涉及</div><div class="ybv-cmp-val">不许维修、校准</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">绕路空间</div><div class="ybv-cmp-val">多重曝光与3D堆叠</div><div class="ybv-cmp-val">被一并堵死</div></div></div><div class="ybv-cmp-narrow"><div class="ybv-cmp-card" style="--col-accent:var(--ybv-ink-2)"><div class="ybv-cmp-label">上一轮</div><div class="ybv-cmp-title">只卡EUV，放过DUV与封装</div><div class="ybv-cmp-text">以为卡死EUV中国就做不出先进芯片</div><div class="ybv-cmp-pair"><b>浸没式DUV</b><span>视为成熟工艺放行</span></div><div class="ybv-cmp-pair"><b>先进封装</b><span>硅通孔、键合未卡</span></div><div class="ybv-cmp-pair"><b>存量设备</b><span>未涉及</span></div><div class="ybv-cmp-pair"><b>绕路空间</b><span>多重曝光与3D堆叠</span></div></div><div class="ybv-cmp-card" style="--col-accent:var(--ybv-red)"><div class="ybv-cmp-label">这一轮</div><div class="ybv-cmp-title">禁新增并禁维修校准</div><div class="ybv-cmp-text">连已有设备也不许维修、校准，压低精度与良率</div><div class="ybv-cmp-pair"><b>浸没式DUV</b><span>列入禁止</span></div><div class="ybv-cmp-pair"><b>先进封装</b><span>硅通孔、混合键合禁</span></div><div class="ybv-cmp-pair"><b>存量设备</b><span>不许维修、校准</span></div><div class="ybv-cmp-pair"><b>绕路空间</b><span>被一并堵死</span></div></div></div></div><div class="ybv-foot">本轮禁列还包括热压键合设备；对照依据为作者转述的立法动机。</div></div></div>
+</style><div class="ybw"><div class="ybv is-kind-process"><div class="ybv-mast"><span class="ybv-fig">FIG. 01</span><span class="ybv-kicker">流程 · PROCESS</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">管制抓手从芯片挪到大型设备</h3><p class="ybv-sub">从英伟达的教训到锁定光刻机与键合设备</p></div><div class="ybv-body ybv-process"><div class="ybv-step"><div class="ybv-step-num">01</div><div><div class="ybv-step-title">旧抓手盯着芯片</div><div class="ybv-step-text">芯片终端太小、数量太多，捂住这边那边又漏，防不胜防。</div></div></div><div class="ybv-step"><div class="ybv-step-num">02</div><div><div class="ybv-step-title">把抓手往上游移</div><div class="ybv-step-text">作者认为，既然终端芯片难以封死，就该去抓制造芯片的上游设备。</div></div></div><div class="ybv-step is-key"><div class="ybv-step-num">03</div><div><div class="ybv-step-title">锁定光刻机与键合设备</div><div class="ybv-step-text">光刻机这类设备上百吨重，全球也就几百台，数量少而集中。</div></div></div><div class="ybv-step"><div class="ybv-step-num">04</div><div><div class="ybv-step-title">靠设备运行数据管住</div><div class="ybv-step-text">序列号、地理位置、运行状态都在美国监控之下，作者说“耍不了任何花招”。</div></div></div></div><div class="ybv-foot">法案还禁止为中国已有设备做维修、校准，借此压低精度和良率。</div></div></div>
 ```
 
-## 荷兰从首相到议会全动员，也改不了被长臂管辖吃定的位置
+## 法案精确卡住七纳米以下逻辑芯片和 HBM 这两块底座
 
-按作者的转述，荷兰的诉求很具体：多卖几台光刻机，争取拦住美国立法，防止欧洲市值第一的阿斯麦被美国法律长臂俘获、沦为一家准美国企业。为此从首相到外贸大臣、外交大臣，再到议会议员、产业协会全部动员，正话反话说尽，还搬出历史：两百五十年前荷兰是第一个承认美国主权的国家，现在美国也该给个面子、尊重荷兰的主权。作者的回应是“你分得清大小王吗”，走不了一点——荷兰自己没话语权。
+作者认为这部法案打得“蛮精准”，因为它卡的七纳米以下先进逻辑芯片和 HBM 高带宽内存是相互咬合的算力底座：逻辑芯片负责算，存储芯片负责搬运数据。这意味着缺一块，AI 算力的组合就被拆散；对中国厂商的短期后果不是停摆，而是良率和爬坡速度受损。
 
-于是荷兰找到欧盟，而欧盟的两件工具都不好用。阻断法令禁止欧洲企业遵守域外制裁法律，谁遵守就惩罚谁，法理上是责怪阿斯麦在自家地盘上被外国法律侵犯了欧洲的司法主权，等于惩罚受害者。反胁迫工具就是常拿来对中国哈气的那一套，美国真胁迫它时敢不敢用是另一回事：欧洲只要加美国关税，美国立马对等加；欧洲制造业成本本来就高，这是找死。若改为限制美国软件准入、排斥采购，那欧洲自己用什么？本土一家数字巨头都没有。作者因此判断，欧洲下一步很可能是滑跪，拿一起围堵中国来换美国高抬贵手。
+从工艺上看，先进逻辑依赖先进光刻，讲究够细、够精确。浸没式 DUV 不如 EUV 精确，但把单次曝光拆成几次还能勉强拼出图形；换成干式 DUV，介质是空气而不是纯水，光斑粗大，硬拆很多次曝光会让误差失控、时间拖长，商业上不可行。HBM 则是把 DRAM 堆叠起来、用垂直通孔做成“电梯井”再键合，老工艺靠热压焊凸点，新技术是混合键合——美国卡的就是这些先进封装设备。
 
-## 打击点选得很准：7纳米以下先进逻辑芯片和 HBM
+作者点名的重点是华为、长鑫、长江、中芯、华虹：华为靠 3D 堆叠弥补制程代差，封装工具被禁就得找国产键合设备，“不是不能用，只是说良率和爬坡速度会受到影响”；长鑫的 HBM 产线扩产正处关键阶段，追赶节奏会被拖慢。但他判断这几家都不会停摆——这几年中国一直在疯狂囤货，阿斯麦营收中来自中国大陆的部分从两成飙升到三四成，至少到 2028 年还是够用。从法案通过到执行还有至少 150 天窗口期，现在要做的是盯住它、快点出货，把积压订单交付掉。
 
-法案卡的是两样东西：7纳米以下的先进逻辑芯片，和 HBM 高带宽内存。作者说它们属于相互咬合的两块算力底座——逻辑芯片负责算，存储芯片负责搬运数据，缺一块另一块也跑不起来。
+## 作者把这次封锁看成好事，因为国产设备的时间表已经排到 2028 年
 
-逻辑芯片依赖先进光刻，所谓先进就是要够细、够精确。浸没式 DUV 不如 EUV 精确，但把单次曝光拆成几次，也勉强能拼出图形；换成干式 DUV 就不行，介质是空气而不是纯水，光斑比较粗大，硬拆成很多次曝光，误差会失控，时间也拖很久，商业上不可行。HBM 那边，本质是把 DRAM 芯片堆叠起来，用垂直通孔做成一个电梯井，再键合起来：以前是把凸点热压焊起来，新技术是混合键合，美国卡的就是这些先进封装设备。落到公司上，华为、长鑫、长江、中芯、华虹都是打击重点：华为靠 3D 堆叠弥补制程代差，封装工具一禁就得找国产键合设备替代，不是不能用，只是良率和爬坡速度会受影响；长鑫的 HBM 产线扩产正处在关键阶段，追赶节奏会被拖慢。
+作者的态度是“好事儿，加速”：全产业链每个环节都在追赶国产替代，美国把退路全部焊死，中国庞大的市场就会倒逼产能和技术不断进步，最终实现健康的内循环。这意味着封锁留下的时间差，要靠国产设备的出货节奏来填。
 
-## 短期不会停摆：囤货加上至少 150 天窗口期
-
-会不会停摆？作者的答案是不会有，都不会，至少到 2028 年还是够用的。理由是这几年中国一直在疯狂囤货，阿斯麦营收里来自中国大陆的部分从两成飙升到三四成，货已经在手上。
-
-另一个缓冲是时间：从法案通过到执行还有至少 150 天的窗口期，所以现在该做的是盯住它、快点出货，把积压的订单交付掉。作者把这整件事称为好事、应该加速，前提也在这里——缓冲期存在，追赶才有意义。
-
-## 长期的结果是世界劈成两套系统，唯一长期内伤的是欧洲
-
-在作者看来，各环节的国产替代都在跑，最难的光刻机也有时间表：上海微电子 SSA800 系列今年已开始小批量交付，明年预计交出 20 台左右，有效生产率目前只有阿斯麦主力机型的一半，但只要量跑起来、配合多重曝光工艺，到 2028 年前后足以为国内成熟制程甚至部分先进节点托底。EUV 没有干等，今年年中全国产原型机已经成功出光，不过距商业量产机至少还要五年以上打磨，从零到一的物理死结算是解开了。硅通孔和键合追得更快，深硅刻蚀设备已在封测大厂实现量产应用，混合键合样机进入产线验证；光刻胶等材料端的替代跑得更快，已经小批量稳定供货。
-
-结局是两套平行系统：美国不搞去中国化就觉得不安全，中国做不出非西方化的全栈体系更无法立足。作者认为美国在这场斗争里也不亏，它主要做设计和授权，遏制中国时顺手削弱欧洲，逼欧洲进一步倒向自己；而欧洲靠高端制造业吃饭，既要被迫放弃中国市场收入，又把中国活生生逼成直接竞争对手，用作者的话说是“放欧洲的血去祭美国的旗”。这也解释了法案为什么要打“为美国企业创造公平的竞争环境”的旗号：禁令管住本国公司后，应用材料这类公司丢的大量订单马上被荷兰、日本抢走，于是“是朋友就跟我一起割肉”。
+- 光刻机：上海微电子的浸没式 DUV（SSA800 系列）今年已开始小批量交付，明年预计交出 20 台左右。作者承认它目前的有效生产率只有阿斯麦主力机型的一半，但只要量能跑起来、配合多重曝光工艺，到 2028 年前后足以为国内成熟制程甚至部分先进节点托底。
+- EUV：今年年中全国产原型机已经成功出光；作者说它距商业量产机至少还需五年以上打磨，但“从零到一的物理死结”已经解开。
+- 硅通孔与键合设备：国内追得更快，深硅刻蚀设备已在封测大厂实现量产应用，混合键合样机已进入产线验证阶段；光刻胶等材料端的替代跑得更快，已经小批量稳定供货。
 
 ```html
 <style>
@@ -636,9 +624,21 @@ tags:
 }
 
 @media print{.ybw{break-inside:avoid}}
-</style><div class="ybw"><div class="ybv is-kind-compare"><div class="ybv-mast"><span class="ybv-fig">FIG. 02</span><span class="ybv-kicker">对照 · COMPARE</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">两套平行系统里，美国获利、欧洲失血</h3><p class="ybv-sub">按作者判断整理三方处境，非客观定论</p></div><div class="ybv-body ybv-compare" style="--cols:3"><div class="ybv-cmp-head"><div class="ybv-cmp-corner"><span>对照</span></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-blue)"><div class="ybv-cmp-label">美国</div><div class="ybv-cmp-title">设计与授权，顺势削弱欧洲</div><div class="ybv-cmp-text">主要做设计和授权，遏制中国时顺手削弱欧洲</div></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-gold)"><div class="ybv-cmp-label">中国</div><div class="ybv-cmp-title">被迫自建非西方化全栈</div><div class="ybv-cmp-text">各环节国产替代在跑，做不出全栈体系无法立足</div></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-red)"><div class="ybv-cmp-label">欧洲</div><div class="ybv-cmp-title">丢市场又添一个对手</div><div class="ybv-cmp-text">靠高端制造吃饭，被迫放弃中国市场收入</div></div></div><div class="ybv-cmp-rows"><div class="ybv-cmp-row"><div class="ybv-cmp-dim">得</div><div class="ybv-cmp-val">订单回流、盟友倒向</div><div class="ybv-cmp-val">自主链条加速</div><div class="ybv-cmp-val">无</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">失</div><div class="ybv-cmp-val">无</div><div class="ybv-cmp-val">短期良率与爬坡</div><div class="ybv-cmp-val">市场收入与竞争力</div></div></div><div class="ybv-cmp-narrow"><div class="ybv-cmp-card" style="--col-accent:var(--ybv-blue)"><div class="ybv-cmp-label">美国</div><div class="ybv-cmp-title">设计与授权，顺势削弱欧洲</div><div class="ybv-cmp-text">主要做设计和授权，遏制中国时顺手削弱欧洲</div><div class="ybv-cmp-pair"><b>得</b><span>订单回流、盟友倒向</span></div><div class="ybv-cmp-pair"><b>失</b><span>无</span></div></div><div class="ybv-cmp-card" style="--col-accent:var(--ybv-gold)"><div class="ybv-cmp-label">中国</div><div class="ybv-cmp-title">被迫自建非西方化全栈</div><div class="ybv-cmp-text">各环节国产替代在跑，做不出全栈体系无法立足</div><div class="ybv-cmp-pair"><b>得</b><span>自主链条加速</span></div><div class="ybv-cmp-pair"><b>失</b><span>短期良率与爬坡</span></div></div><div class="ybv-cmp-card" style="--col-accent:var(--ybv-red)"><div class="ybv-cmp-label">欧洲</div><div class="ybv-cmp-title">丢市场又添一个对手</div><div class="ybv-cmp-text">靠高端制造吃饭，被迫放弃中国市场收入</div><div class="ybv-cmp-pair"><b>得</b><span>无</span></div><div class="ybv-cmp-pair"><b>失</b><span>市场收入与竞争力</span></div></div></div></div><div class="ybv-foot">“放欧洲的血去祭美国的旗”为作者原话。</div></div></div>
+</style><div class="ybw"><div class="ybv is-kind-timeline"><div class="ybv-mast"><span class="ybv-fig">FIG. 02</span><span class="ybv-kicker">时间线 · TIMELINE</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">国产设备的托底时点在2028年前后</h3><p class="ybv-sub">按作者给出的交付与研发节奏</p></div><div class="ybv-body ybv-timeline"><div class="ybv-tl-item" style="--ybv-item-accent:var(--ybv-blue)"><div class="ybv-tl-date">今年</div><div class="ybv-tl-content"><span class="ybv-tl-dot"></span><div class="ybv-tl-title">浸没式DUV小批量交付</div><div class="ybv-tl-text">上海微电子SSA800系列已开始小批量交付。</div></div></div><div class="ybv-tl-item" style="--ybv-item-accent:var(--ybv-blue)"><div class="ybv-tl-date">明年</div><div class="ybv-tl-content"><span class="ybv-tl-dot"></span><div class="ybv-tl-title">预计交付约20台</div><div class="ybv-tl-text">作者预计交出20台左右，有效生产率仍只有阿斯麦主力机型的一半。</div></div></div><div class="ybv-tl-item is-key" style="--ybv-item-accent:var(--ybv-blue)"><div class="ybv-tl-date">2028年前后</div><div class="ybv-tl-content"><span class="ybv-tl-dot"></span><div class="ybv-tl-title">成熟制程获得托底</div><div class="ybv-tl-text">只要量能跑起来并配合多重曝光，作者认为可托底成熟制程甚至部分先进节点。</div></div></div><div class="ybv-tl-item" style="--ybv-item-accent:var(--ybv-blue)"><div class="ybv-tl-date">五年以上</div><div class="ybv-tl-content"><span class="ybv-tl-dot"></span><div class="ybv-tl-title">全国产EUV仍需打磨</div><div class="ybv-tl-text">今年年中原型机已成功出光，但距商业量产机至少还需五年以上打磨。</div></div></div></div><div class="ybv-foot">中国疯狂囤货，作者判断至少到2028年仍够用；法案通过到执行还有至少150天窗口期。</div></div></div>
 ```
+
+## 作者判断的结局是两套平行系统，美国在其中不亏
+
+作者认为中美博弈的走向是把世界劈成两套平行系统：美国不搞去中国化就觉得不安全，中国如果做不出一个去西方化的全栈体系，更是无法立足——这也是他说“多亏美国逼我们把退路全部焊死”的地方。而美国在这场斗争里不亏：它主要做设计和授权，遏制中国的同时顺手削弱欧洲，逼欧洲进一步倒向自己，巩固它在西方阵营里的绝对主导权。
+
+## 荷兰把老祖宗都搬出来了，欧洲还是只能拿对华筹码换美国高抬贵手
+
+据作者引述的报道，荷兰为了多卖几台光刻机，仍在积极努力拦住美国立法，防止欧洲市值第一的阿斯麦被美国法律长臂俘获、沦为一家准美国企业。作者认为这些努力撑破天算精神可嘉，实际效果非常有限：从首相到外贸大臣、外交大臣，再到议会议员和产业协会全都动员起来，对美国正话反话说尽，连“250年前荷兰是第一个承认美国主权的国家”都搬了出来；但荷兰自己没有话语权，是被吃定了。
+
+转向欧盟也不见得好用。阻断法令禁止欧洲企业遵守域外制裁法律，谁遵守就惩罚谁，作者觉得这“非常的幽默”：等于责怪阿斯麦在自家地盘上被别人的法侵犯了欧洲司法主权，是惩罚受害者。反胁迫工具呢——他形容为“老拿着对中国哈气那个”——美国真胁迫它时敢用吗？他的推演是：欧洲只要加美国关税，美国立马就对它加；限制美国软件准入或排斥采购，欧洲本土一家数字巨头都没有；制造业成本本来就高，“这不找死吗”。所以他判断欧洲下一步很可能是滑跪，拿一起围堵中国来换美国高抬贵手。
+
+美国连朋友也不放过，这是作者说的第三层逻辑：对华出口禁令先管了本国公司，应用材料这类企业丢了大量订单，马上被荷兰、日本抢走，前两年狠狠赚了一笔；所以法案的旗号里还包括“为美国企业创造公平的竞争环境”，用作者的话说，“是朋友就跟我一起割肉”。算总账，唯一长期受内伤的就是欧洲——它靠高端制造业吃饭，既要被迫放弃中国市场收入，又要把中国活生生逼成一个直接竞争对手。作者给这场博弈的收尾是“放欧洲的血去祭美国的旗”，“非常惨，但是没办法”。
 
 <!-- yebian-claims
-[{"quote":"两百五十年前荷兰是第一个承认美国主权的国家","kind":"待查","work":"","section":"","original":"","url":""}]
+[{"quote":"250年前荷兰是第一个承认美国主权的国家","kind":"待查","work":"","section":"","original":"","url":""}]
 -->

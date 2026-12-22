@@ -1,37 +1,33 @@
 ---
 id: "yn-6a2e3e0228389ab119a0a396"
-标题: "Agent Desktop：靠无障碍树编号操作电脑的桌面自动化工具"
-类型: "技术笔记"
+标题: "不截图的 AI 桌面操作工具：Vercel 教 AI 查字典，两周涨一万五千星"
+类型: "视频笔记"
 来源: "B站"
 作者: "AI技术投降派"
 原始链接: "https://www.bilibili.com/video/BV1Ucsi6yEW3"
 发布日期: "2026-12-04"
-创建日期: "2026-12-17"
+创建日期: "2026-12-18"
 tags:
   - "领域/技术"
-  - "主题/桌面自动化"
+  - "主题/Agent Desktop"
   - "主题/无障碍树"
 ---
 
-# Agent Desktop：靠无障碍树编号操作电脑的桌面自动化工具
+# 操作电脑的 AI 更适合读无障碍树，而不是截图猜坐标
 
-主流让 AI 操作电脑的路线是看屏幕——截图、找按钮、算坐标，Anthropic 的 Computer Use 和 OpenAI 的 Operator 都走这条，官方口号是屏幕、鼠标和键盘的通用接口。Vercel Labs 名下的 Agent Desktop 反着来：一眼截图都不拍，只去读每个操作系统藏在界面底下的那份说明书——无障碍树。Hacker News 上一条高赞评论替它问了那个问题：别家工具为什么都在操作截图，而不是用现成的无障碍树？
+桌面自动化有一条被忽视的现成路径：不拍截图，直接读操作系统自带的无障碍树，对着编号操作界面。作者认为它比视觉路线可靠，因为编号对着应用自己声明的说明书，而且默认只读骨架，官方称在 Electron 应用上能把 Token 省下八成到九成半。最大的限定是覆盖率：不发布无障碍树的界面、自绘控件多的应用，它一眼也看不见。
 
-## 出身：九个月，从个人仓库到 Vercel Labs
+## 主流路线让模型猜屏幕，这个项目改读操作系统自带的说明书
 
-- 二月底，开发者 lahfir 在个人仓库发出第一版。
-- 五月初上 Hacker News 拿了 99 分，但当场翻车：宣传跨平台，实际只支持 Mac。
-- 八月中发了第二帖，标题是全篇题眼：“我花三个月，让桌面自动化不再对 AI 撒谎。”
-- 十月二十八号发 1.0；两天后仓库挂到 Vercel Labs 名下，作者本人也是 Vercel 员工。
-- 十一月三号冲上 GitHub 热榜日第一，当天 9800 多颗星。素材给出的总星数为 25300 颗，NPM 周下载 4.6 万。
+作者开场把两条路线摆在一起：Anthropic 的 Computer Use 和 OpenAI 的 Operator 都把屏幕、鼠标和键盘当成通用接口，教模型截图、找按钮、算坐标；这个项目反着来，一眼截图都不拍——它叫 Agent Desktop，挂在 Vercel Labs 名下，一度冲上 GitHub 热榜第一。Hacker News 上一条高赞评论替作者问了那个问题：别家工具为什么都在操作截图，而不是现成的无障碍树？作者的答案是这份说明书一直都在，只是没人拿它喂 AI。
 
-同门两个项目分工不同：管桌面的这个“弟弟”周下载 4.6 万，管浏览器的“哥哥”212 万，差了四十多倍；但后者在 Hacker News 上讨论始终冷淡。
+原理三句话讲完。每个操作系统都维护一棵给屏幕阅读器用的无障碍树，苹果是 AX，微软是 UI Automation，Linux 圈是 ATSPI 总线，节点上写着这个是按钮、那个是输入框、标题叫什么、能不能点。一条快照命令把树读成 JSON，每个可交互元素发一个编号，之后点、读、改全对着编号来，全程不碰像素。大应用默认只读到深度三，被砍掉的分支会标出“这里有三个孩子，要哪块”这样的数量提示，要用时再下钻取命令展开；官方说靠这套骨架加钻取，Electron 应用上 Token 能省八成到九成半。总共 61 个命令，NPM 五秒装完，作者在 Windows 上真装了。
 
-## 原理三句话
+## 作者认为，无障碍接口回报成功，不代表按钮真的干了活
 
-1. **说明书是现成的。** 每个操作系统都维护一棵无障碍树，本来是给屏幕阅读器用的：这是按钮，那是输入框，标题叫什么，能不能点。苹果是 AX 这套接口，Windows 是 UI Automation，Linux 是 ATSPI 总线。这份说明书一直都在，只是没人拿它喂 AI。
-2. **读树、发编号。** 一条快照命令把树读成 JSON，给每个可交互元素发一个编号（素材口述格式为“@”加快照号加一级，精确写法待核实），之后点它、读它、改它都对着编号来，全程不碰像素。
-3. **先看骨架，再钻取。** Electron 应用能暴露几千个节点，全读又慢又贵，所以默认只读到深度 3，被砍掉的分支只报一句“这里有三个孩子”，需要时再用钻取命令展开。官方称在 Electron 应用上 token 能省八成到九成半；共 61 个命令，NPM 五秒装完。
+作者说这个项目最值得拆的不是读数，而是它对成功的态度，题眼是第二帖的标题“我花三个月让桌面自动化不再对 AI 撒谎”。撒的什么谎？无障碍接口说你点成功了，不代表按钮真干了活；业界惯例是拿到成功就往下走，他偏不，把每次动作的交付状态分成五级，最好的那级叫“已交付已验证”，意思是执行之后回读了一遍。文档接着补刀：就算验证了数值，也不证明应用提交了它。这意味着一个成功返回值只能算状态之一，不能当结论。
+
+所以只有一种状态允许重试，就是确认没发送；其他任何状态重试都可能点两次、提交两次，开关还可能自己翻回去。官方教程里的计算器例子：点完 7 要看结果是 7，得用等待命令盯着数值变；超时也不能盲点第二下，“第二下可能给你按出 77”，所以它的循环永远以读结尾——原话更狠，动作成功不证明界面变了，每一步以读结束。这套循环也不由工具自己驱动：工具不是代理，观察、行动、验证跑在调用它的那个 AI 里。
 
 ```html
 <style>
@@ -323,36 +319,38 @@ tags:
 }
 
 @media print{.ybw{break-inside:avoid}}
-</style><div class="ybw"><div class="ybv is-kind-process"><div class="ybv-mast"><span class="ybv-fig">FIG. 01</span><span class="ybv-kicker">流程 · PROCESS</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">读树、发编号、钻取：全程不碰像素</h3><p class="ybv-sub">Agent Desktop 把无障碍树当说明书用的三步机制</p></div><div class="ybv-body ybv-process"><div class="ybv-step"><div class="ybv-step-num">01</div><div><div class="ybv-step-title">说明书本就存在</div><div class="ybv-step-text">系统为屏幕阅读器维护无障碍树，标明角色、名称、可否点击；苹果 AX、Windows UI Automation、Linux ATSPI。</div></div></div><div class="ybv-step"><div class="ybv-step-num">02</div><div><div class="ybv-step-title">读树后发编号</div><div class="ybv-step-text">一条快照把树读成 JSON，每个可交互元素领一个编号；之后点、读、改都对着编号，不碰像素。</div></div></div><div class="ybv-step is-key"><div class="ybv-step-num">03</div><div><div class="ybv-step-title">先看骨架再钻取</div><div class="ybv-step-text">默认只读到深度 3，被砍掉的只报一句孩子数量；需要时再展开，官方称 Electron 上 token 省八成到九成半。</div></div></div></div><div class="ybv-foot">共 61 个命令，NPM 五秒装完。</div></div></div>
+</style><div class="ybw"><div class="ybv is-kind-process"><div class="ybv-mast"><span class="ybv-fig">FIG. 02</span><span class="ybv-kicker">流程 · PROCESS</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">一次桌面动作要以回读收尾</h3><p class="ybv-sub">成功返回值只是状态之一，不能当结论</p></div><div class="ybv-body ybv-process"><div class="ybv-step"><div class="ybv-step-num">01</div><div><div class="ybv-step-title">读快照</div><div class="ybv-step-text">把无障碍树读成 JSON，每个可交互元素发一个编号。</div></div></div><div class="ybv-step"><div class="ybv-step-num">02</div><div><div class="ybv-step-title">按编号动作</div><div class="ybv-step-text">点、读、改都对着编号来，全程不碰像素。</div></div></div><div class="ybv-step is-key"><div class="ybv-step-num">03</div><div><div class="ybv-step-title">核验交付</div><div class="ybv-step-text">执行后回读；只有确认没发送才允许重试，其余状态重试可能点两次、提交两次。</div></div></div><div class="ybv-step"><div class="ybv-step-num">04</div><div><div class="ybv-step-title">以读结束</div><div class="ybv-step-text">动作成功不证明界面变了，超时也不能盲点第二下，每一步都要以读收尾。</div></div></div></div><div class="ybv-foot">观察、行动、验证跑在调用它的 AI 里，工具本身不是代理。</div></div></div>
 ```
 
-## 对“成功”的态度才是重点
+## 本机实测里，它宁可拒绝打字，也不肯产生副作用
 
-直接信任接口返回值，就是它说的“撒谎”：无障碍接口说点成功了，不代表按钮真干了活。业界惯例是拿到成功就往下走，它偏不。
+作者在 Windows 记事本上跑了一遍完整循环，三个瞬间值得放慢看：
 
-- 每次动作的交付状态分五级，最好的一级叫“已交付已验证”，意思是执行后回读了一遍。但文档接着补了一句：就算验证了数值，也不证明应用提交了它。
-- 只有“确认没发送”这一种状态允许重试；其他状态下重试可能点两次、提交两次，开关还可能自己翻回去。
-- 官方教程的计算器例子：点完 7 要看结果是 7，得用等待命令盯着数值变化。超时了怎么办？文档原话是不能盲重点第二下，“第二下可能给你按出 77”。动作成功不证明界面变了，所以每一步以读结束，它的循环永远以读结尾。
-- 工具不是代理：观察、行动、验证这个循环，跑在调用它的那个 AI 里。
+- 启动加快照，两秒拿到一棵真实树，窗口名是记事本，角色描述直接输出“文档”“选项卡”“菜单栏”这样的中文，系统语言原样穿透。
+- 用 type 命令往编辑器打字，返回策略拒绝：“语义动作不可用，焦点兜底被禁止”。默认无头模式不抢焦点、不动鼠标、不碰剪贴板，宁可失败也不产生副作用。
+- 改用 set value 走界面自己声明的赋值动作，返回已交付、已验证，连执行细节都透明给出：走哪条通道、什么机制、结果已核验，还附内部租约耗时 686 毫秒。
 
-## Windows 记事本实测三个瞬间
+一句话总结，它连打字都要走正门：61 个命令里有 4 个全平台直接封死，比如按住键不放这类裸输入，怕的是状态泄露。
 
-1. **启动加快照。** 两秒钟拿到一棵真实树，窗口名叫“记事本”，角色描述直接输出中文，比如“文档选项卡”“菜单栏”，系统语言原样穿透。
-2. **打字被拒。** 用 `type` 命令往编辑器打字，返回“策略拒绝”，语义动作不可用、焦点兜底被禁止。默认无头模式不抢焦点、不动鼠标、不碰剪贴板，宁可失败也不产生副作用。
-3. **换语义路径成功。** 改用 `set value`，走界面自己声明的赋值动作，返回“已交付、已验证”，连执行细节都透明给出：走哪条通道、什么机制、结果已核验，还附上内部租约耗时 686 毫秒。
+## 它挑食：没有说明书的界面会失明，冷启动和孪生元素也都是硬约束
 
-61 个命令里有 4 个干脆全平台封死，“按住键不放”这类裸输入就在其中，怕的是状态泄露。一句话总结实测：它连打字都要走正门。
+文档写得很直白：它读无障碍树、不读像素，所以不发布无障碍树的界面、自绘控件多的应用都在盲区。社区实测有人拿 Zoom 开刀，录制提醒弹窗根本没有无障碍节点，只能盲点“确定”。游戏画面和部分远程桌面大概率也在盲区，但这一点是作者按原理的推论，文档没点名。
 
-## 赛道风向
+性能的账同样要付：冷的 Chromium 应用第一次读树要 10 到 25 秒才稳定，树上几千个节点，读快了超时，读深了预算爆，骨架加钻取是补法，代价是使用者得学会这套两段式。歧义更硬——同一窗口里两个角色名称、描述完全一样的按钮，Windows 和 Linux 上直接拒绝发编号，报“歧义目标”，文档认账，只有带头的物理鼠标坐标能选，而 Linux 的 Wayland 连这个都拒绝。
 
-| 项目 | Star |
+## 赛道风向已偏向结构化路线，但覆盖率仍取决于应用肯不肯写说明书
+
+作者观察到风向变了：视觉派那头，字节跳动的 UI-TARS 桌面版三万九千颗星已经归档，OpenAI 的 Operator 并进了产品；树派这头包揽前三，Anthropic 官方的参考实现也在 8月之后加了浏览器开发协议的工具集。
+
+| 项目 | GitHub 星数 |
 | --- | --- |
 | Browser Use | 12 万 |
 | Agent Browser | 5.2 万 |
 | Agent Desktop | 2.5 万 |
-| UI-TARS 桌面版 | 3.9 万（已归档） |
 
-前几名全是结构化路线，OpenAI 的 Operator 则已并入产品。两条路线的本质区别：视觉派通用，什么屏幕都能看，但每次都在猜；树派可靠，编号对着说明书，但挑食，没说明书的界面一律失明。真要落地干活，猜不起。作者称有两个观察点：孪生元素这类硬骨头啃不啃得动；以及无障碍树的覆盖率，最终取决于应用愿不愿意认真写说明书。
+两条路线的区别是：视觉派通用，什么屏幕都能看，但每次都在猜；树派可靠，编号对着说明书，可没说明书的界面一律失明。落到干活这件事上，作者判断猜不起。市场信号却是分裂的：兄弟两个包的 NPM 周下载是二百一十二万对四万六，差四十多倍，而它在 Hacker News 上从来只有两三分。他留了两个观察点：孪生元素这类硬骨头啃不啃得动，以及无障碍树的覆盖率，那取决于应用愿不愿意认真写说明书。
+
+作者那句概括是“别人教 AI 认屏幕，他教 AI 查字典”，字典一直摆在操作系统里，30 年没人用它干活。
 
 ```html
 <style>
@@ -644,15 +642,5 @@ tags:
 }
 
 @media print{.ybw{break-inside:avoid}}
-</style><div class="ybw"><div class="ybv is-kind-compare"><div class="ybv-mast"><span class="ybv-fig">FIG. 02</span><span class="ybv-kicker">对照 · COMPARE</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">视觉派通用靠猜，树派可靠但挑食</h3><p class="ybv-sub">两条让 AI 操作电脑的路线，按能力而非口碑对比</p></div><div class="ybv-body ybv-compare" style="--cols:2"><div class="ybv-cmp-head"><div class="ybv-cmp-corner"><span>对照</span></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-blue)"><div class="ybv-cmp-label">视觉派</div><div class="ybv-cmp-title">截图找按钮，通用但靠猜</div><div class="ybv-cmp-text">什么屏幕都能看，靠截图和坐标推测下一步。</div></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-green)"><div class="ybv-cmp-label">树派</div><div class="ybv-cmp-title">读无障碍树，可靠但挑食</div><div class="ybv-cmp-text">对编号操作可回读验证，缺说明书的界面失明。</div></div></div><div class="ybv-cmp-rows"><div class="ybv-cmp-row"><div class="ybv-cmp-dim">代表</div><div class="ybv-cmp-val">Computer Use、Operator</div><div class="ybv-cmp-val">Agent Desktop</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">输入</div><div class="ybv-cmp-val">屏幕像素</div><div class="ybv-cmp-val">无障碍树</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">强项</div><div class="ybv-cmp-val">任何界面都能看</div><div class="ybv-cmp-val">动作可回读验证</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">短板</div><div class="ybv-cmp-val">每步都在猜</div><div class="ybv-cmp-val">缺说明书即失明</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">现状</div><div class="ybv-cmp-val">Operator 已并入产品</div><div class="ybv-cmp-val">热榜前几名都是结构化</div></div></div><div class="ybv-cmp-narrow"><div class="ybv-cmp-card" style="--col-accent:var(--ybv-blue)"><div class="ybv-cmp-label">视觉派</div><div class="ybv-cmp-title">截图找按钮，通用但靠猜</div><div class="ybv-cmp-text">什么屏幕都能看，靠截图和坐标推测下一步。</div><div class="ybv-cmp-pair"><b>代表</b><span>Computer Use、Operator</span></div><div class="ybv-cmp-pair"><b>输入</b><span>屏幕像素</span></div><div class="ybv-cmp-pair"><b>强项</b><span>任何界面都能看</span></div><div class="ybv-cmp-pair"><b>短板</b><span>每步都在猜</span></div><div class="ybv-cmp-pair"><b>现状</b><span>Operator 已并入产品</span></div></div><div class="ybv-cmp-card" style="--col-accent:var(--ybv-green)"><div class="ybv-cmp-label">树派</div><div class="ybv-cmp-title">读无障碍树，可靠但挑食</div><div class="ybv-cmp-text">对编号操作可回读验证，缺说明书的界面失明。</div><div class="ybv-cmp-pair"><b>代表</b><span>Agent Desktop</span></div><div class="ybv-cmp-pair"><b>输入</b><span>无障碍树</span></div><div class="ybv-cmp-pair"><b>强项</b><span>动作可回读验证</span></div><div class="ybv-cmp-pair"><b>短板</b><span>缺说明书即失明</span></div><div class="ybv-cmp-pair"><b>现状</b><span>热榜前几名都是结构化</span></div></div></div></div><div class="ybv-foot">Star 数：Browser Use 12 万、Agent Browser 5.2 万、UI-TARS 桌面版 3.9 万（已归档）、Agent Desktop 2.5 万。</div></div></div>
+</style><div class="ybw"><div class="ybv is-kind-compare"><div class="ybv-mast"><span class="ybv-fig">FIG. 01</span><span class="ybv-kicker">对照 · COMPARE</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">视觉派通用但靠猜，树派可靠却会失明</h3><p class="ybv-sub">两条桌面自动化路线的核心取舍</p></div><div class="ybv-body ybv-compare" style="--cols:2"><div class="ybv-cmp-head"><div class="ybv-cmp-corner"><span>对照</span></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-blue)"><div class="ybv-cmp-label">视觉派</div><div class="ybv-cmp-title">截图找按钮、算坐标</div><div class="ybv-cmp-text">把屏幕、鼠标和键盘当通用接口，教模型看图找按钮、算坐标。</div></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-gold)"><div class="ybv-cmp-label">无障碍树派</div><div class="ybv-cmp-title">按编号操作不碰像素</div><div class="ybv-cmp-text">读操作系统无障碍树，节点标明按钮、输入框与标题，按编号操作。</div></div></div><div class="ybv-cmp-rows"><div class="ybv-cmp-row"><div class="ybv-cmp-dim">输入依据</div><div class="ybv-cmp-val">截图、坐标</div><div class="ybv-cmp-val">无障碍树、编号</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">通用性</div><div class="ybv-cmp-val">什么屏幕都能看</div><div class="ybv-cmp-val">取决于应用写不写说明书</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">可靠性</div><div class="ybv-cmp-val">每次都在猜</div><div class="ybv-cmp-val">编号对着应用声明</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">代价</div><div class="ybv-cmp-val">通用性建立在猜测上</div><div class="ybv-cmp-val">冷启动要10到25秒</div></div></div><div class="ybv-cmp-narrow"><div class="ybv-cmp-card" style="--col-accent:var(--ybv-blue)"><div class="ybv-cmp-label">视觉派</div><div class="ybv-cmp-title">截图找按钮、算坐标</div><div class="ybv-cmp-text">把屏幕、鼠标和键盘当通用接口，教模型看图找按钮、算坐标。</div><div class="ybv-cmp-pair"><b>输入依据</b><span>截图、坐标</span></div><div class="ybv-cmp-pair"><b>通用性</b><span>什么屏幕都能看</span></div><div class="ybv-cmp-pair"><b>可靠性</b><span>每次都在猜</span></div><div class="ybv-cmp-pair"><b>代价</b><span>通用性建立在猜测上</span></div></div><div class="ybv-cmp-card" style="--col-accent:var(--ybv-gold)"><div class="ybv-cmp-label">无障碍树派</div><div class="ybv-cmp-title">按编号操作不碰像素</div><div class="ybv-cmp-text">读操作系统无障碍树，节点标明按钮、输入框与标题，按编号操作。</div><div class="ybv-cmp-pair"><b>输入依据</b><span>无障碍树、编号</span></div><div class="ybv-cmp-pair"><b>通用性</b><span>取决于应用写不写说明书</span></div><div class="ybv-cmp-pair"><b>可靠性</b><span>编号对着应用声明</span></div><div class="ybv-cmp-pair"><b>代价</b><span>冷启动要10到25秒</span></div></div></div></div><div class="ybv-foot">读法：横向看同一维度；覆盖率是这条路线无法单方面解决的限定。</div></div></div>
 ```
-
-## 限制
-
-- **看不见没有说明书的界面。** 不发布无障碍树的界面读不到，自绘控件多的应用也在盲区；社区实测拿 Zoom 开刀，录制提醒弹窗根本没有无障碍节点，只能盲点“确定”。
-- **冷启动慢。** 冷的 Chromium 应用第一次读树要 10 到 25 秒才稳定；树上几千节点，读快了超时，读深了预算爆。靠骨架加钻取补，代价是得学会这套两段式操作。
-- **孪生元素无解。** 同一窗口里角色、名称、描述完全一样的两个按钮，Windows 和 Linux 上直接拒绝发编号，报“歧义目标”；文档认账，只有带物理坐标的鼠标操作能选，而 Linux 的 Wayland 连这个都拒绝。
-- **宣传与授权的历史包袱。** 五月的跨平台宣传翻过车；宣传评论被扒出 AI 参与，作者承认是混合写作。macOS 的无障碍权限绑定宿主应用，换个终端都得重新授权。
-- 游戏和远程桌面大概率也在盲区，但这是按原理做的推论，文档没有点名。
-
-别人教 AI 认屏幕，他教 AI 查字典。字典一直摆在操作系统里，三十年没人用它干活。

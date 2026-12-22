@@ -572,6 +572,22 @@ export function packrunnerCancel(requestId: string): Promise<boolean> {
   return invoke<boolean>('packrunner_cancel', { requestId })
 }
 
+export function vibefatherRpc<T = unknown>(
+  method: string,
+  params: Record<string, unknown> = {},
+): Promise<T> {
+  return invoke<T>('vibefather_rpc', { method, params })
+}
+
+export async function vibefatherPickFolder(): Promise<string | null> {
+  const selected = await open({
+    directory: true,
+    multiple: false,
+    title: '选择 VibeFather 项目目录',
+  })
+  return typeof selected === 'string' ? selected : null
+}
+
 export interface PackrunnerProgress {
   requestId: string
   stage: string

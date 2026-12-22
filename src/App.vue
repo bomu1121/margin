@@ -16,6 +16,7 @@ import {
   Database,
   FolderOpen,
   GitBranch,
+  GraduationCap,
   Landmark,
   Minus,
   Minimize2,
@@ -100,6 +101,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'gitpane', label: 'GitPane', to: '/gitpane', icon: GitBranch, pluginId: 'gitpane.workbench' },
   { id: 'weekpane', label: 'WeekPane', to: '/weekpane', icon: CalendarRange, pluginId: 'weekpane.workbench' },
   { id: 'groupferry', label: '群渡', to: '/groupferry', icon: Send, pluginId: 'groupferry.pane' },
+  { id: 'vibefather', label: 'VibeFather 学习', to: '/vibefather', icon: GraduationCap },
 ]
 
 // LibrarySidebar owns `yebian.sidebar.collapsed` for folder collapse state.
@@ -179,6 +181,7 @@ const isWeekPane = computed(() => route.name === 'weekpane')
 const isGroupFerry = computed(() => route.name === 'groupferry')
 const isMetrics = computed(() => route.name === 'metrics')
 const isPack = computed(() => route.name === 'pack')
+const isVibeFather = computed(() => route.name === 'vibefather')
 
 function pluginOf(pluginId: string) {
   return plugins.items.find((plugin) => plugin.id === pluginId) ?? null
@@ -253,12 +256,15 @@ const activeNav = computed(() => {
   if (isGitPane.value) return 'gitpane'
   if (isWeekPane.value) return 'weekpane'
   if (isGroupFerry.value) return 'groupferry'
+  if (isVibeFather.value) return 'vibefather'
   if (isPlugins.value) return 'plugins'
   if (route.name === 'metrics') return 'metrics'
   return ''
 })
 const crumb = computed(() =>
-  isGitPane.value
+  isVibeFather.value
+    ? 'VibeFather 学习'
+    : isGitPane.value
     ? 'GitPane'
     : isWeekPane.value
       ? 'WeekPane'
@@ -1315,7 +1321,7 @@ onBeforeUnmount(() => {
             :active="isPack"
           />
           <div
-            v-if="!library.loading && !library.vault && !isSettings && !isPlugins && !isGitPane && !isWeekPane && !isGroupFerry && !isCommon && !isMetrics && !isPack"
+            v-if="!library.loading && !library.vault && !isSettings && !isPlugins && !isGitPane && !isWeekPane && !isGroupFerry && !isCommon && !isMetrics && !isPack && !isVibeFather"
             class="shell-welcome"
           >
             <div class="shell-welcome-card">

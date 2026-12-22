@@ -42,6 +42,7 @@ export const router = createRouter({
     { path: '/plugins', name: 'plugins', component: PluginsView },
     { path: '/metrics', name: 'metrics', component: ResourceWorkbenchView },
     { path: '/pack', name: 'pack', component: PackPaneView },
+    { path: '/vibefather', name: 'vibefather', component: () => import('./views/VibeFatherView.vue') },
     { path: '/settings/:section?', name: 'settings', component: SettingsView },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],

@@ -24,6 +24,8 @@ const PULL_LIMIT = 500
 const DOWNLOAD_CONCURRENCY = 6
 const FILE_ENTITY = 'file'
 const ANNOTATION_ENTITY = 'table:annotations'
+const MAX_REQUEST_ATTEMPTS = 4
+const RETRY_BASE_DELAY_MS = 500
 
 interface PullResponse {
   ops: Array<{ seq: number; op: RemoteOp }>
@@ -273,6 +275,21 @@ async function nativeHttpRequest(
   }
 }
 
+function isGatewayFailure(status: number): boolean {
+  return status === 502 || status === 503 || status === 504
+}
+
+function isRetryableNetworkError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error)
+  return /Failed to fetch|NetworkError|Load failed|timed out|timeout|failed to connect|network request failed/i.test(message)
+}
+
+function retryDelay(attempt: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    setTimeout(resolve, RETRY_BASE_DELAY_MS * (2 ** attempt))
+  })
+}
+
 async function requestJson<T>(
   serverUrl: string,
   path: string,
@@ -288,56 +305,88 @@ async function requestJson<T>(
     path: safePath,
     authenticated: Boolean(token),
   })
-  if (canUseNativeHttp(url)) {
-    const response = await nativeHttpRequest(url, token, serverUrl, path, init, 'json')
-    if (response.status < 200 || response.status >= 300) {
-      const detail = options.hideResponseBody
-        ? ''
-        : typeof response.data === 'string'
-          ? response.data
-          : JSON.stringify(response.data)
-      const error = new Error(`同步服务器返回 HTTP ${response.status}${detail ? `：${detail.slice(0, 180)}` : ''}`)
-      logDiagnostic(
-        '网络',
-        `${method} ${path.split('?')[0]} 返回 HTTP ${response.status}`,
-        'error',
-        detail ? detail.slice(0, 500) : { status: response.status, responseBody: '[hidden]' },
-      )
+  const native = canUseNativeHttp(url)
+  for (let attempt = 0; attempt < MAX_REQUEST_ATTEMPTS; attempt += 1) {
+    if (native) {
+      let response: { status: number; data: unknown }
+      try {
+        response = await nativeHttpRequest(url, token, serverUrl, path, init, 'json')
+      } catch (error) {
+        if (isRetryableNetworkError(error) && attempt + 1 < MAX_REQUEST_ATTEMPTS) {
+          logDiagnostic('网络', `${method} ${safePath} 原生请求失败，准备重试`, 'warn', {
+            attempt: attempt + 1,
+            error: error instanceof Error ? error.message : String(error),
+          })
+          await retryDelay(attempt)
+          continue
+        }
+        throw error
+      }
+      if (response.status < 200 || response.status >= 300) {
+        const detail = options.hideResponseBody
+          ? ''
+          : typeof response.data === 'string'
+            ? response.data
+            : JSON.stringify(response.data)
+        const error = new Error(`同步服务器返回 HTTP ${response.status}${detail ? `：${detail.slice(0, 180)}` : ''}`)
+        logDiagnostic(
+          '网络',
+          `${method} ${path.split('?')[0]} 返回 HTTP ${response.status}`,
+          isGatewayFailure(response.status) && attempt + 1 < MAX_REQUEST_ATTEMPTS ? 'warn' : 'error',
+          detail ? detail.slice(0, 500) : { status: response.status, responseBody: '[hidden]' },
+        )
+        if (isGatewayFailure(response.status) && attempt + 1 < MAX_REQUEST_ATTEMPTS) {
+          await retryDelay(attempt)
+          continue
+        }
+        throw error
+      }
+      return (
+        typeof response.data === 'string'
+          ? JSON.parse(response.data)
+          : response.data
+      ) as T
+    }
+    let response: Response
+    try {
+      response = await fetch(url, {
+        ...init,
+        headers: requestHeaders(token, init),
+      })
+    } catch (error) {
+      logDiagnosticError('网络', error, `${method} ${safePath} 请求失败`)
+      if (isRetryableNetworkError(error) && attempt + 1 < MAX_REQUEST_ATTEMPTS) {
+        logDiagnostic('网络', `${method} ${safePath} 请求失败，准备重试`, 'warn', {
+          attempt: attempt + 1,
+        })
+        await retryDelay(attempt)
+        continue
+      }
       throw error
     }
-    return (
-      typeof response.data === 'string'
-        ? JSON.parse(response.data)
-        : response.data
-    ) as T
+    if (!response.ok) {
+      const detail = options.hideResponseBody
+        ? ''
+        : await response.text().catch(() => '')
+      const error = new Error(
+        `同步服务器返回 HTTP ${response.status}${detail ? `：${detail.slice(0, 180)}` : ''}`,
+      )
+      logDiagnostic(
+        '网络',
+        `${method} ${safePath} 返回 HTTP ${response.status}`,
+        isGatewayFailure(response.status) && attempt + 1 < MAX_REQUEST_ATTEMPTS ? 'warn' : 'error',
+        detail ? detail.slice(0, 500) : { status: response.status, responseBody: '[hidden]' },
+      )
+      if (isGatewayFailure(response.status) && attempt + 1 < MAX_REQUEST_ATTEMPTS) {
+        await retryDelay(attempt)
+        continue
+      }
+      throw error
+    }
+    logDiagnostic('网络', `${method} ${safePath} 返回 HTTP ${response.status}`, 'info')
+    return response.json() as Promise<T>
   }
-  let response: Response
-  try {
-    response = await fetch(url, {
-      ...init,
-      headers: requestHeaders(token, init),
-    })
-  } catch (error) {
-    logDiagnosticError('网络', error, `${method} ${safePath} 请求失败`)
-    throw error
-  }
-  if (!response.ok) {
-    const detail = options.hideResponseBody
-      ? ''
-      : await response.text().catch(() => '')
-    const error = new Error(
-      `同步服务器返回 HTTP ${response.status}${detail ? `：${detail.slice(0, 180)}` : ''}`,
-    )
-    logDiagnostic(
-      '网络',
-      `${method} ${safePath} 返回 HTTP ${response.status}`,
-      'error',
-      detail ? detail.slice(0, 500) : { status: response.status, responseBody: '[hidden]' },
-    )
-    throw error
-  }
-  logDiagnostic('网络', `${method} ${safePath} 返回 HTTP ${response.status}`, 'info')
-  return response.json() as Promise<T>
+  throw new Error('同步请求失败')
 }
 
 export async function pairLibrary(input: string): Promise<SyncSettings> {

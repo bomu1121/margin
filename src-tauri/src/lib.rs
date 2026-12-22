@@ -23,6 +23,7 @@ mod rag_api;
 mod research_chat;
 mod sync;
 mod vault;
+mod vibefather;
 mod weekpane;
 mod whiteboard;
 mod window;
@@ -55,6 +56,7 @@ struct AppState {
     whiteboard: Arc<whiteboard::WhiteboardStore>,
     plugins: Arc<plugins::PluginManager>,
     packrunner: Arc<packrunner::PackRunner>,
+    vibefather: Arc<vibefather::VibeFatherLauncher>,
     deploy: Arc<deploy::DeployService>,
     favicon: Arc<favicon::FaviconService>,
     gitpane: Arc<gitpane::GitPaneService>,
@@ -219,6 +221,15 @@ async fn packrunner_rpc(
     request_id: Option<String>,
 ) -> Result<serde_json::Value, String> {
     state.packrunner.rpc(&method, params, request_id).await
+}
+
+#[tauri::command(async)]
+async fn vibefather_rpc(
+    state: State<'_, AppState>,
+    method: String,
+    params: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    state.vibefather.rpc(&method, params).await
 }
 
 #[tauri::command(async)]
@@ -3199,6 +3210,9 @@ pub fn run() {
                 data_dir.join("packrunner"),
                 Some(app.handle().clone()),
             ));
+            let vibefather = Arc::new(vibefather::VibeFatherLauncher::new(
+                data_dir.join("vibefather"),
+            ));
             let deploy = Arc::new(deploy::DeployService::new(
                 data_dir.join("deploy"),
                 data_dir.join("packrunner"),
@@ -3229,6 +3243,7 @@ pub fn run() {
                 groupferry,
                 sites,
                 packrunner,
+                vibefather,
                 deploy,
                 favicon: Arc::new(favicon::FaviconService::new()),
                 chat,
@@ -3317,6 +3332,7 @@ pub fn run() {
             plugin_storage_set,
             plugin_favicon,
             packrunner_rpc,
+            vibefather_rpc,
             packrunner_cancel,
             deploy_rpc,
             deploy_cancel,

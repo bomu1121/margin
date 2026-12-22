@@ -124,7 +124,7 @@ try {
   await send('Page.reload', { ignoreCache: true })
   await waitFor(`!!document.querySelector('.wb-card')`)
   await waitFor(`[...document.querySelectorAll('.wb-card')].some((el) => el.style.left === '310px')`)
-  await ev(`document.querySelector('.wb-zoom button[title="回到默认视图"]')?.click()`)
+  await ev(`document.querySelector('.wb-zoom button[aria-label="回到默认视图"]')?.click()`)
   await sleep(400)
 
   const before = await cardMetrics(310)

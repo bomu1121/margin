@@ -62,6 +62,9 @@ pub struct HttpTransport {
     token: String,
 }
 
+const MAX_REQUEST_ATTEMPTS: usize = 4;
+const RETRY_BASE_DELAY_MS: u64 = 500;
+
 impl HttpTransport {
     pub fn new(base: &str, token: &str) -> Result<Self, String> {
         let client = reqwest::blocking::Client::builder()
@@ -87,6 +90,55 @@ impl HttpTransport {
     }
 }
 
+pub(super) fn send_with_retry(
+    operation: &str,
+    request: reqwest::blocking::RequestBuilder,
+) -> Result<reqwest::blocking::Response, String> {
+    for attempt in 0..MAX_REQUEST_ATTEMPTS {
+        let Some(current) = request.try_clone() else {
+            return request.send().map_err(|error| error.to_string());
+        };
+        match current.send() {
+            Ok(response)
+                if is_gateway_failure(response.status()) && attempt + 1 < MAX_REQUEST_ATTEMPTS =>
+            {
+                log::warn!(
+                    "sync {operation} returned HTTP {}; retrying ({}/{})",
+                    response.status(),
+                    attempt + 1,
+                    MAX_REQUEST_ATTEMPTS - 1
+                );
+            }
+            Ok(response) => return Ok(response),
+            Err(error)
+                if retryable_transport_error(&error) && attempt + 1 < MAX_REQUEST_ATTEMPTS =>
+            {
+                log::warn!(
+                    "sync {operation} failed: {error}; retrying ({}/{})",
+                    attempt + 1,
+                    MAX_REQUEST_ATTEMPTS - 1
+                );
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(
+            RETRY_BASE_DELAY_MS * (1u64 << attempt),
+        ));
+    }
+    unreachable!("the final request attempt always returns")
+}
+
+fn is_gateway_failure(status: reqwest::StatusCode) -> bool {
+    matches!(status.as_u16(), 502 | 503 | 504)
+}
+
+fn retryable_transport_error(error: &reqwest::Error) -> bool {
+    // A timeout has already consumed the full 60s request budget; retrying it
+    // would stall manual sync for minutes. Connection and request failures
+    // happen immediately when the relay is restarting and are safe to retry.
+    error.is_connect() || error.is_request()
+}
+
 fn urlencode(value: &str) -> String {
     let mut out = String::new();
     for byte in value.bytes() {
@@ -105,11 +157,10 @@ impl Transport for HttpTransport {
         if ops.is_empty() {
             return Ok(());
         }
-        let response = self
+        let request = self
             .auth(self.client.post(self.url(vault_id, "ops")))
-            .json(&serde_json::json!({ "ops": ops }))
-            .send()
-            .map_err(|error| error.to_string())?;
+            .json(&serde_json::json!({ "ops": ops }));
+        let response = send_with_retry("push", request)?;
         if !response.status().is_success() {
             return Err(format!("push failed: HTTP {}", response.status()));
         }
@@ -117,11 +168,10 @@ impl Transport for HttpTransport {
     }
 
     fn pull_ops(&self, vault_id: &str, cursor: i64, limit: usize) -> Result<PullBatch, String> {
-        let response = self
+        let request = self
             .auth(self.client.get(self.url(vault_id, "ops")))
-            .query(&[("cursor", cursor.to_string()), ("limit", limit.to_string())])
-            .send()
-            .map_err(|error| error.to_string())?;
+            .query(&[("cursor", cursor.to_string()), ("limit", limit.to_string())]);
+        let response = send_with_retry("pull", request)?;
         if !response.status().is_success() {
             return Err(format!("pull failed: HTTP {}", response.status()));
         }
@@ -152,15 +202,14 @@ impl Transport for HttpTransport {
     }
 
     fn put_blob(&self, vault_id: &str, hash: &str, bytes: &[u8]) -> Result<(), String> {
-        let response = self
+        let request = self
             .auth(
                 self.client
                     .put(self.url(vault_id, &format!("blobs/{hash}"))),
             )
             .header("content-type", "application/octet-stream")
-            .body(bytes.to_vec())
-            .send()
-            .map_err(|error| error.to_string())?;
+            .body(bytes.to_vec());
+        let response = send_with_retry("blob upload", request)?;
         if !response.status().is_success() {
             return Err(format!("blob upload failed: HTTP {}", response.status()));
         }
@@ -168,13 +217,11 @@ impl Transport for HttpTransport {
     }
 
     fn get_blob(&self, vault_id: &str, hash: &str) -> Result<Vec<u8>, String> {
-        let response = self
-            .auth(
-                self.client
-                    .get(self.url(vault_id, &format!("blobs/{hash}"))),
-            )
-            .send()
-            .map_err(|error| error.to_string())?;
+        let request = self.auth(
+            self.client
+                .get(self.url(vault_id, &format!("blobs/{hash}"))),
+        );
+        let response = send_with_retry("blob download", request)?;
         if !response.status().is_success() {
             return Err(format!("blob download failed: HTTP {}", response.status()));
         }
@@ -262,5 +309,160 @@ impl Transport for MemoryTransport {
             .get(hash)
             .cloned()
             .ok_or_else(|| format!("blob {hash} not found"))
+    }
+}
+
+#[cfg(test)]
+mod http_tests {
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    type Reply = (u16, &'static str, &'static str);
+
+    fn fake_server(replies: Vec<Reply>) -> (String, std::thread::JoinHandle<usize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        listener.set_nonblocking(true).expect("nonblocking");
+        let address = listener.local_addr().expect("address");
+        let handle = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let mut served = 0;
+            for (status, reason, body) in replies {
+                let (mut stream, _) = loop {
+                    match listener.accept() {
+                        Ok(pair) => break pair,
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            if Instant::now() >= deadline {
+                                return served;
+                            }
+                            std::thread::sleep(Duration::from_millis(10));
+                        }
+                        Err(error) => panic!("accept failed: {error}"),
+                    }
+                };
+                read_request(&mut stream);
+                write!(
+                    stream,
+                    "HTTP/1.1 {status} {reason}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .expect("write response");
+                stream.flush().expect("flush response");
+                served += 1;
+            }
+            served
+        });
+        (format!("http://{address}"), handle)
+    }
+
+    fn read_request(stream: &mut TcpStream) {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .expect("read timeout");
+        let mut data = Vec::new();
+        let mut chunk = [0u8; 4096];
+        let mut expected = None;
+        loop {
+            match stream.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(count) => {
+                    data.extend_from_slice(&chunk[..count]);
+                    if expected.is_none() {
+                        if let Some(header_end) =
+                            data.windows(4).position(|window| window == b"\r\n\r\n")
+                        {
+                            let headers =
+                                String::from_utf8_lossy(&data[..header_end]).to_ascii_lowercase();
+                            let content_length = headers
+                                .lines()
+                                .find_map(|line| {
+                                    line.strip_prefix("content-length:")
+                                        .and_then(|value| value.trim().parse::<usize>().ok())
+                                })
+                                .unwrap_or(0);
+                            expected = Some(header_end + 4 + content_length);
+                        }
+                    }
+                    if expected.is_some_and(|total| data.len() >= total) {
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+    }
+
+    #[test]
+    fn put_blob_retries_gateway_failures() {
+        let (base, server) = fake_server(vec![
+            (502, "Bad Gateway", ""),
+            (503, "Service Unavailable", ""),
+            (200, "OK", "{\"ok\":true}"),
+        ]);
+        let transport = HttpTransport::new(&base, "token").expect("transport");
+        transport
+            .put_blob("vault", &"a".repeat(64), b"hello")
+            .expect("upload after retry");
+        assert_eq!(server.join().expect("server"), 3);
+    }
+
+    #[test]
+    fn pull_ops_retries_gateway_failures() {
+        let (base, server) = fake_server(vec![
+            (504, "Gateway Timeout", ""),
+            (200, "OK", "{\"ops\":[],\"cursor\":7,\"has_more\":false}"),
+        ]);
+        let transport = HttpTransport::new(&base, "token").expect("transport");
+        let batch = transport
+            .pull_ops("vault", 3, 200)
+            .expect("pull after retry");
+        assert_eq!(batch.cursor, 7);
+        assert!(batch.ops.is_empty());
+        assert!(!batch.has_more);
+        assert_eq!(server.join().expect("server"), 2);
+    }
+
+    #[test]
+    fn push_ops_and_blob_download_retry_gateway_failures() {
+        let op = Op {
+            op_id: "op-1".to_string(),
+            entity: "table:annotations".to_string(),
+            pk: "annotation-1".to_string(),
+            kind: OP_UPSERT.to_string(),
+            hlc: "1".to_string(),
+            device_id: "device-1".to_string(),
+            codec: "json".to_string(),
+            payload: serde_json::json!({}),
+        };
+        let (base, server) = fake_server(vec![
+            (503, "Service Unavailable", ""),
+            (200, "OK", "{\"accepted\":[\"op-1\"]}"),
+        ]);
+        let transport = HttpTransport::new(&base, "token").expect("transport");
+        transport
+            .push_ops("vault", &[op])
+            .expect("push after retry");
+        assert_eq!(server.join().expect("server"), 2);
+
+        let (base, server) = fake_server(vec![(502, "Bad Gateway", ""), (200, "OK", "payload")]);
+        let transport = HttpTransport::new(&base, "token").expect("transport");
+        let bytes = transport
+            .get_blob("vault", &"a".repeat(64))
+            .expect("download after retry");
+        assert_eq!(bytes, b"payload");
+        assert_eq!(server.join().expect("server"), 2);
+    }
+
+    #[test]
+    fn non_transient_status_is_not_retried() {
+        let (base, server) = fake_server(vec![(401, "Unauthorized", "")]);
+        let transport = HttpTransport::new(&base, "token").expect("transport");
+        let error = transport
+            .put_blob("vault", &"a".repeat(64), b"hello")
+            .expect_err("rejected upload");
+        assert_eq!(error, "blob upload failed: HTTP 401 Unauthorized");
+        assert_eq!(server.join().expect("server"), 1);
     }
 }

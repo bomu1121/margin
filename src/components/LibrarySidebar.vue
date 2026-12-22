@@ -332,6 +332,11 @@ function measureTreeRowHeight(): void {
   if (measured > 0) treeRowHeight.value = measured
 }
 const TREE_OVERSCAN = 560
+// Advance the virtual window in row buckets instead of on every 32px row
+// boundary. Precision-touchpad scrolling then runs natively inside a bucket
+// without re-rendering the whole slice or rewriting `top` every frame, while
+// the overscan still keeps rows mounted well above and below the viewport.
+const TREE_WINDOW_STRIDE = 8
 type DisplayRow = TreeRow
 
 const displayRows = computed<DisplayRow[]>(() => {
@@ -604,14 +609,18 @@ function offsetAt(y: number): number {
   return found
 }
 
-const windowStart = computed(() => offsetAt(Math.max(0, treeScrollTop.value - TREE_OVERSCAN)))
+const windowStart = computed(() => {
+  const first = offsetAt(Math.max(0, treeScrollTop.value - TREE_OVERSCAN))
+  return Math.floor(first / TREE_WINDOW_STRIDE) * TREE_WINDOW_STRIDE
+})
 const windowEnd = computed(() => {
   const rowsAt = displayRows.value
   const offsets = rowOffsets.value
   const bottom = treeScrollTop.value + Math.max(treeViewport.value, 0) + TREE_OVERSCAN
   let index = windowStart.value
   while (index < rowsAt.length && offsets[index] < bottom) index += 1
-  return Math.min(rowsAt.length, index + 1)
+  const end = Math.min(rowsAt.length, index + 1)
+  return Math.min(rowsAt.length, Math.ceil(end / TREE_WINDOW_STRIDE) * TREE_WINDOW_STRIDE)
 })
 const windowRows = computed(() => displayRows.value.slice(windowStart.value, windowEnd.value))
 const windowOffset = computed(() => rowOffsets.value[windowStart.value] ?? 0)
@@ -673,12 +682,19 @@ const tabStopKey = computed(() => {
 const treeTabStopKey = computed(() => {
   const stop = tabStopKey.value
   if (windowRows.value.some((row) => row.key === stop)) return stop
-  const start = offsetAt(treeScrollTop.value)
-  for (let i = start; i < windowEnd.value; i += 1) {
-    const row = displayRows.value[i]
-    if (row) return row.key
-  }
-  return windowRows.value[0]?.key ?? ''
+  const rowsAt = displayRows.value
+  if (!rowsAt.length) return ''
+  // Keep the roving tab stop bucket-stable too. Otherwise a moving tabindex
+  // still re-renders every row on scroll even when the window itself holds.
+  // Stay on the next bucket boundary only while it is visible; short
+  // viewports fall back to the first visible row so the stop never lands on
+  // an unmounted or off-screen row.
+  const first = offsetAt(treeScrollTop.value)
+  const lastVisible = offsetAt(treeScrollTop.value + Math.max(treeViewport.value, 0) - 1)
+  const bucketed = Math.ceil(first / TREE_WINDOW_STRIDE) * TREE_WINDOW_STRIDE
+  const target = bucketed <= lastVisible ? bucketed : first
+  const index = Math.min(windowEnd.value - 1, Math.max(windowStart.value, target))
+  return rowsAt[index]?.key ?? windowRows.value[0]?.key ?? ''
 })
 
 function indent(depth: number): Record<string, string> {

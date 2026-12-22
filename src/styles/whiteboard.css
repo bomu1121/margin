@@ -423,8 +423,8 @@
   left: 0;
 }
 
-/* No transform or will-change here: either caches one bitmap for the whole
-   board and resamples every card whenever the pan/zoom is fractional. */
+/* Cards position and size themselves in screen pixels. Never zoom or
+   transform this subtree: text must be rasterized at its final on-screen size. */
 .wb-stage-world {
   position: absolute;
   top: 0;
@@ -432,27 +432,26 @@
 }
 
 .wb-card {
+  --wb-scale: var(--wb-card-scale, 1);
+  --wb-corner-radius: clamp(12px, calc(10px * var(--wb-scale)), 16px);
   position: absolute;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 9px;
+  border: calc(1px * var(--wb-scale)) solid var(--line);
+  border-radius: 0 0 var(--wb-corner-radius) 0;
   background: var(--surface);
-  box-shadow: 0 10px 26px color-mix(in srgb, var(--ink) 8%, transparent);
+  cursor: move;
   touch-action: none;
   animation: wb-card-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .wb-card.is-selected {
   border-color: var(--blue);
-  box-shadow:
-    0 0 0 1px var(--blue),
-    0 14px 32px color-mix(in srgb, var(--blue) 12%, transparent);
 }
 
 .wb-card.is-dragging {
-  cursor: grabbing;
+  cursor: move;
   user-select: none;
 }
 
@@ -478,31 +477,34 @@
 
 .wb-card-grip {
   display: flex;
-  height: 23px;
+  height: calc(23px * var(--wb-scale));
   flex: none;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 0 6px 0 9px;
-  border-bottom: 1px solid color-mix(in srgb, var(--ink) 7%, transparent);
+  gap: calc(6px * var(--wb-scale));
+  padding:
+    0 calc(6px * var(--wb-scale))
+    0 calc(9px * var(--wb-scale));
+  border-bottom: calc(1px * var(--wb-scale)) solid
+    color-mix(in srgb, var(--ink) 7%, transparent);
   color: var(--ink-3);
-  cursor: grab;
+  cursor: move;
   touch-action: none;
 }
 
 .wb-card.is-dragging .wb-card-grip {
-  cursor: grabbing;
+  cursor: move;
 }
 
 .wb-card-kind {
-  font-size: 11px;
+  font-size: max(10px, calc(11px * var(--wb-scale)));
   letter-spacing: 0.04em;
 }
 
 .wb-card-tools {
   display: flex;
   align-items: center;
-  gap: 1px;
+  gap: calc(1px * var(--wb-scale));
   opacity: 0;
   pointer-events: none;
   transition: opacity 120ms ease;
@@ -521,13 +523,24 @@
 
 .wb-card-tool {
   display: grid;
-  width: 20px;
-  height: 19px;
+  width: calc(20px * var(--wb-scale));
+  height: calc(19px * var(--wb-scale));
   place-items: center;
   border: 0;
-  border-radius: 3px;
+  border-radius: calc(3px * var(--wb-scale));
   background: transparent;
   color: var(--ink-3);
+}
+
+.wb-card-tool > svg,
+.wb-open-link > svg,
+.wb-note-btn > svg {
+  width: calc(12px * var(--wb-scale));
+  height: calc(12px * var(--wb-scale));
+}
+
+.wb-card .map-launcher-btn.is-compact {
+  gap: calc(3px * var(--wb-scale));
 }
 
 .wb-card-tool:hover {
@@ -545,8 +558,11 @@
 .wb-sticky-text {
   width: 100%;
   height: auto;
-  min-height: 143px;
-  padding: 9px 12px 12px;
+  min-height: calc(143px * var(--wb-scale));
+  padding:
+    calc(9px * var(--wb-scale))
+    calc(12px * var(--wb-scale))
+    calc(12px * var(--wb-scale));
   border: 0;
   outline: none;
   overflow: hidden;
@@ -554,7 +570,9 @@
   background: transparent;
   color: var(--ink);
   font-family: var(--serif);
-  font-size: 14.5px;
+  /* Reflow directly at the final screen size. The small floor keeps text
+     readable at overview zooms without wrapping it out of the card. */
+  font-size: max(9px, calc(14.5px * var(--wb-scale)));
   line-height: 1.65;
   user-select: text;
   -webkit-user-select: text;
@@ -567,24 +585,29 @@
 
 .wb-sticky-view {
   width: 100%;
-  min-height: 143px;
-  padding: 9px 12px 12px;
+  min-height: calc(143px * var(--wb-scale));
+  padding:
+    calc(9px * var(--wb-scale))
+    calc(12px * var(--wb-scale))
+    calc(12px * var(--wb-scale));
   overflow: hidden;
   color: var(--ink);
   font-family: var(--serif);
-  font-size: 14.5px;
+  font-size: max(9px, calc(14.5px * var(--wb-scale)));
   line-height: 1.65;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
-  user-select: text;
-  -webkit-user-select: text;
+  /* Double-click enters the textarea; native selection belongs there, not
+     on the rendered view where it flashes before Vue swaps the nodes. */
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .wb-sticky-url {
   color: var(--blue);
   text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 2px;
+  text-decoration-thickness: calc(1px * var(--wb-scale));
+  text-underline-offset: calc(2px * var(--wb-scale));
   cursor: pointer;
 }
 
@@ -593,19 +616,21 @@
   min-height: 0;
   flex: 1;
   align-items: flex-start;
-  gap: 8px;
-  padding: 10px 11px;
+  gap: calc(8px * var(--wb-scale));
+  padding:
+    calc(10px * var(--wb-scale))
+    calc(11px * var(--wb-scale));
 }
 
 .wb-check {
   position: relative;
   display: grid;
-  width: 18px;
-  height: 18px;
+  width: calc(18px * var(--wb-scale));
+  height: calc(18px * var(--wb-scale));
   flex: none;
   place-items: center;
-  margin-top: 1px;
-  border: 1px solid var(--line-2);
+  margin-top: calc(1px * var(--wb-scale));
+  border: calc(1px * var(--wb-scale)) solid var(--line-2);
   border-radius: 50%;
   background: var(--paper);
   cursor: pointer;
@@ -622,6 +647,11 @@
   color: transparent;
 }
 
+.wb-check-mark > svg {
+  width: calc(11px * var(--wb-scale));
+  height: calc(11px * var(--wb-scale));
+}
+
 .wb-check input:checked + .wb-check-mark {
   color: var(--paper);
 }
@@ -634,7 +664,7 @@
 .wb-todo-text {
   flex: 1;
   min-width: 0;
-  min-height: 42px;
+  min-height: calc(42px * var(--wb-scale));
   height: auto;
   padding: 0;
   border: 0;
@@ -644,7 +674,7 @@
   background: transparent;
   color: var(--ink);
   font-family: var(--sans);
-  font-size: 13px;
+  font-size: max(9px, calc(13px * var(--wb-scale)));
   line-height: 1.55;
   user-select: text;
   -webkit-user-select: text;
@@ -660,8 +690,11 @@
   min-height: 0;
   flex: 1;
   flex-direction: column;
-  gap: 4px;
-  padding: 9px 11px 10px;
+  gap: calc(4px * var(--wb-scale));
+  padding:
+    calc(9px * var(--wb-scale))
+    calc(11px * var(--wb-scale))
+    calc(10px * var(--wb-scale));
 }
 
 .wb-link-domain {
@@ -675,7 +708,7 @@
   color: var(--ink-3);
   cursor: pointer;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: max(10px, calc(11px * var(--wb-scale)));
   letter-spacing: 0.04em;
   text-align: left;
   text-overflow: ellipsis;
@@ -696,7 +729,7 @@
   background: transparent;
   color: var(--ink);
   font-family: var(--sans);
-  font-size: 14px;
+  font-size: max(12px, calc(14px * var(--wb-scale)));
   font-weight: 500;
   line-height: 1.4;
   user-select: text;
@@ -709,7 +742,7 @@
   overflow: hidden;
   margin: 0;
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: max(11px, calc(12px * var(--wb-scale)));
   line-height: 1.55;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
@@ -718,15 +751,15 @@
 .wb-open-link {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: calc(3px * var(--wb-scale));
   width: fit-content;
   margin-top: auto;
-  padding: 2px 0;
+  padding: calc(2px * var(--wb-scale)) 0;
   border: 0;
   background: transparent;
   color: var(--blue);
   font-family: var(--sans);
-  font-size: 12px;
+  font-size: max(11px, calc(12px * var(--wb-scale)));
 }
 
 .wb-image-body {
@@ -757,7 +790,7 @@
   height: 100%;
   place-items: center;
   color: var(--ink-3);
-  font-size: 12px;
+  font-size: max(11px, calc(12px * var(--wb-scale)));
 }
 
 .wb-agent-body {
@@ -765,16 +798,19 @@
   min-height: 0;
   flex: 1;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px 12px;
+  gap: calc(6px * var(--wb-scale));
+  padding:
+    calc(10px * var(--wb-scale))
+    calc(12px * var(--wb-scale))
+    calc(12px * var(--wb-scale));
 }
 
 .wb-agent-status {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: calc(6px * var(--wb-scale));
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: max(11px, calc(12px * var(--wb-scale)));
 }
 
 .wb-agent-status b {
@@ -783,8 +819,8 @@
 }
 
 .wb-agent-dot {
-  width: 6px;
-  height: 6px;
+  width: calc(6px * var(--wb-scale));
+  height: calc(6px * var(--wb-scale));
   flex: none;
   border-radius: 50%;
   background: var(--blue);
@@ -806,7 +842,7 @@
   margin-left: auto;
   color: var(--ink-3);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: max(10px, calc(11px * var(--wb-scale)));
 }
 
 .wb-agent-step {
@@ -814,7 +850,7 @@
   overflow: hidden;
   margin: 0;
   color: var(--ink-3);
-  font-size: 12px;
+  font-size: max(11px, calc(12px * var(--wb-scale)));
   line-height: 1.55;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
@@ -823,15 +859,17 @@
 .wb-note-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: calc(4px * var(--wb-scale));
   width: fit-content;
-  padding: 5px 8px;
-  border: 1px solid var(--blue-line);
-  border-radius: 4px;
+  padding:
+    calc(5px * var(--wb-scale))
+    calc(8px * var(--wb-scale));
+  border: calc(1px * var(--wb-scale)) solid var(--blue-line);
+  border-radius: calc(4px * var(--wb-scale));
   background: var(--blue-soft);
   color: var(--blue);
   font-family: var(--sans);
-  font-size: 12px;
+  font-size: max(11px, calc(12px * var(--wb-scale)));
 }
 
 .wb-note-btn.is-quiet {
@@ -849,7 +887,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
+  gap: calc(5px * var(--wb-scale));
   margin-top: auto;
 }
 
@@ -1068,35 +1106,63 @@
 .wb-agent-error {
   margin: 0;
   color: var(--red);
-  font-size: 12px;
+  font-size: max(11px, calc(12px * var(--wb-scale)));
   line-height: 1.5;
 }
 
 .wb-resize {
+  --wb-resize-tint: transparent;
   position: absolute;
   right: 0;
   bottom: 0;
   z-index: 2;
-  width: 24px;
-  height: 24px;
+  width: min(45%, max(32px, calc(24px * var(--wb-scale))));
+  height: min(60%, max(32px, calc(24px * var(--wb-scale))));
   border: 0;
-  border-radius: 0 0 9px;
+  border-radius: 0 0 var(--wb-corner-radius) 0;
+  background: radial-gradient(
+    circle at 100% 100%,
+    var(--wb-resize-tint) 0,
+    transparent 72%
+  );
   cursor: nwse-resize;
   touch-action: none;
 }
 
+.wb-card:hover .wb-resize,
+.wb-card.is-selected .wb-resize,
+.wb-card.is-resizing .wb-resize {
+  --wb-resize-tint: color-mix(in srgb, var(--blue) 8%, transparent);
+}
+
 .wb-resize::after {
+  --wb-grip-size: max(15px, calc(13px * var(--wb-scale)));
+  --wb-grip-half: max(0.5px, calc(0.5px * var(--wb-scale)));
+  --wb-grip-stroke: linear-gradient(
+    135deg,
+    transparent calc(50% - var(--wb-grip-half)),
+    currentColor calc(50% - var(--wb-grip-half)) calc(50% + var(--wb-grip-half)),
+    transparent calc(50% + var(--wb-grip-half))
+  );
   position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 13px;
-  height: 13px;
-  border-right: 1px solid color-mix(in srgb, var(--ink-3) 55%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--ink-3) 55%, transparent);
-  border-radius: 0 0 8px;
+  right: max(5px, calc(5px * var(--wb-scale)));
+  bottom: max(5px, calc(5px * var(--wb-scale)));
+  width: var(--wb-grip-size);
+  height: var(--wb-grip-size);
+  background:
+    var(--wb-grip-stroke) right bottom / 36% 36% no-repeat,
+    var(--wb-grip-stroke) right bottom / 68% 68% no-repeat,
+    var(--wb-grip-stroke) right bottom / 100% 100% no-repeat;
+  color: color-mix(in srgb, var(--ink-3) 52%, transparent);
   content: '';
-  opacity: 0.55;
   pointer-events: none;
+  transition: color 120ms ease;
+}
+
+.wb-card:hover .wb-resize::after,
+.wb-card.is-selected .wb-resize::after,
+.wb-card.is-resizing .wb-resize::after {
+  color: color-mix(in srgb, var(--blue) 72%, transparent);
 }
 
 .wb-empty {

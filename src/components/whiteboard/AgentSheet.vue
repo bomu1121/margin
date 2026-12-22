@@ -302,7 +302,7 @@ onBeforeUnmount(() => {
           <div class="wb-sheet-eyebrow"><Sparkles :size="12" /> 白板研究 · Agent</div>
           <h2>{{ headerTitle }}</h2>
         </div>
-        <button type="button" class="wb-sheet-close" title="关闭" @click="emit('close')">
+        <button type="button" class="wb-sheet-close" aria-label="关闭" @click="emit('close')">
           <X :size="14" />
         </button>
       </header>

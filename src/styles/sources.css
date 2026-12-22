@@ -10,7 +10,7 @@
   --source-muted: color-mix(in srgb, var(--shell-ink-2) 84%, var(--shell-ink-3));
   height: 100%;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden;
   padding: 0;
   background: var(--shell-surface);
   color: var(--shell-ink);
@@ -18,7 +18,10 @@
 }
 
 .source-page-inner {
+  display: flex;
+  flex-direction: column;
   width: min(100%, 1450px);
+  height: 100%;
   min-height: 100%;
   margin: 0 auto;
   padding: 24px 30px 46px;
@@ -31,6 +34,12 @@
   gap: 22px;
   padding: 0 0 18px;
   border-bottom: 1px solid var(--shell-border);
+}
+
+.source-page-head,
+.source-message,
+.source-summary {
+  flex: none;
 }
 
 .source-page-heading {
@@ -188,9 +197,10 @@
 
 .source-workbench {
   display: grid;
+  flex: 1;
   grid-template-columns: 260px minmax(0, 1fr);
-  align-items: start;
-  min-height: 520px;
+  align-items: stretch;
+  min-height: 0;
   margin-top: 14px;
   border: 1px solid var(--shell-border);
   border-radius: 10px;
@@ -199,13 +209,12 @@
 }
 
 .source-catalog {
-  position: sticky;
-  top: 12px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0, 1fr);
-  height: min(690px, calc(100dvh - 70px));
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
   border-right: 1px solid var(--shell-border);
   background: var(--shell-sidebar-bg);
 }
@@ -317,6 +326,8 @@
 }
 
 .source-catalog-scroll {
+  width: 100%;
+  min-width: 0;
   min-height: 0;
   padding: 7px;
   overflow: auto;
@@ -465,8 +476,9 @@
 .source-content {
   min-width: 0;
   min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
   background: var(--shell-surface);
-  overflow: visible;
 }
 
 .source-content-loading {
@@ -1082,6 +1094,15 @@
 }
 
 @media (max-width: 900px) {
+  .sources-page {
+    overflow: auto;
+  }
+
+  .source-page-inner {
+    display: block;
+    height: auto;
+  }
+
   .source-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1105,6 +1126,11 @@
     height: 330px;
     border-right: 0;
     border-bottom: 1px solid var(--shell-border);
+  }
+
+  .source-content {
+    overflow: visible;
+    scrollbar-gutter: auto;
   }
 
   .source-tabs {

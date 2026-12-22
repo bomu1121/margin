@@ -370,6 +370,42 @@ button.shell-crumb-part:hover {
   font: 400 9px/1 var(--mono);
 }
 
+@media (max-height: 820px) {
+  .shell-rail {
+    gap: 4px;
+    padding-top: 6px;
+    padding-bottom: 4px;
+  }
+
+  .shell-rail-group {
+    gap: 4px;
+  }
+
+  .shell-rail-item {
+    height: 34px;
+  }
+}
+
+@media (max-height: 740px) {
+  .shell-rail {
+    gap: 2px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+
+  .shell-rail-group {
+    gap: 2px;
+  }
+
+  .shell-rail-item {
+    height: 30px;
+  }
+
+  .shell-rail-sep {
+    margin: 1px 0;
+  }
+}
+
 .shell-rail-item:hover .shell-rail-tip,
 .shell-rail-item:focus-visible .shell-rail-tip {
   opacity: 1;

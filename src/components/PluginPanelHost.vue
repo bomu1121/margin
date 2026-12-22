@@ -11,6 +11,7 @@ import {
   type PanelMetricSession,
 } from '../lib/panelMetrics'
 import { appearance, resolvedMode } from '../stores/appearance'
+import { library, loadLibrary } from '../stores/library'
 import {
   getCapability,
   missingCapabilityPermissions,
@@ -401,6 +402,7 @@ async function handleWorkbenchMessage(event: MessageEvent): Promise<void> {
         fixed?: boolean
         key?: string
         value?: string
+        noteId?: string
       }
     | undefined
   if (!data || typeof data.type !== 'string') return
@@ -409,6 +411,30 @@ async function handleWorkbenchMessage(event: MessageEvent): Promise<void> {
       url: typeof data.url === 'string' ? data.url.slice(0, 2048) : '',
       fixed: data.fixed === true,
     })
+    return
+  }
+  if (data.type === 'host:open-note') {
+    const id = typeof data.id === 'string' && data.id.length <= 128 ? data.id : ''
+    const noteId = typeof data.noteId === 'string' ? data.noteId.trim().slice(0, 160) : ''
+    const reply = (ok: boolean, error = '') => {
+      if (id) postToWorkbench({ type: 'host:open-note-result', id, ok, error })
+    }
+    if (!props.plugin.enabled) {
+      reply(false, '插件未启用')
+      return
+    }
+    try {
+      if (!library.notes.length) await loadLibrary()
+      const note = library.notes.find((item) => item.id === noteId)
+      if (!note) {
+        reply(false, '笔记不存在或不在当前笔记库')
+        return
+      }
+      reply(true)
+      window.location.hash = `#/note/${encodeURIComponent(note.id)}`
+    } catch (cause) {
+      reply(false, api.errorText(cause))
+    }
     return
   }
   if (data.type === 'host:storage-get' || data.type === 'host:storage-set') {

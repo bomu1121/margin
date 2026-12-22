@@ -176,7 +176,7 @@ onUnmounted(() => {
           <div class="wb-sheet-eyebrow"><ScanSearch :size="12" /> 图片调查 · 反查 + 读图 + 检索</div>
           <h2>{{ title }}</h2>
         </div>
-        <button type="button" class="wb-sheet-close" title="关闭" @click="emit('close')">
+        <button type="button" class="wb-sheet-close" aria-label="关闭" @click="emit('close')">
           <X :size="14" />
         </button>
       </header>

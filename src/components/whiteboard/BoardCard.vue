@@ -104,11 +104,12 @@ const agentLabel = computed(() => {
 const agentProgress = computed(() => Math.max(0, Math.min(100, props.agentState?.progress || 0)))
 
 const style = computed(() => ({
-  left: `${props.item.x}px`,
-  top: `${props.item.y}px`,
-  width: `${props.item.w}px`,
-  height: `${props.item.h}px`,
+  left: `${props.item.x * props.scale}px`,
+  top: `${props.item.y * props.scale}px`,
+  width: `${props.item.w * props.scale}px`,
+  height: `${props.item.h * props.scale}px`,
   zIndex: props.item.z,
+  '--wb-card-scale': props.scale,
 }))
 
 const tintClass = computed(() =>
@@ -241,31 +242,50 @@ function onText(event: Event): void {
   if (props.item.kind === 'todo') void nextTick(growTodo)
 }
 
+function measureNaturalHeight(element: HTMLElement): number {
+  const container = card.value
+  if (!container) return 0
+  const previousWidth = container.style.width
+  const previousScale = container.style.getPropertyValue('--wb-card-scale')
+  const previousScalePriority = container.style.getPropertyPriority('--wb-card-scale')
+  const previousHeight = element.style.height
+  const previousMin = element.style.minHeight
+  try {
+    // Auto-growth is stored in world pixels. Measure the authored layout in
+    // the same coordinate space so a temporary zoomed-out font floor cannot
+    // make the card grow taller when the board is reloaded at a smaller zoom.
+    container.style.setProperty('--wb-card-scale', '1')
+    container.style.width = `${props.item.w}px`
+    element.style.height = '0px'
+    element.style.minHeight = '0px'
+    return element.scrollHeight
+  } finally {
+    element.style.height = previousHeight
+    element.style.minHeight = previousMin
+    container.style.width = previousWidth
+    if (previousScale) {
+      container.style.setProperty('--wb-card-scale', previousScale, previousScalePriority)
+    } else {
+      container.style.removeProperty('--wb-card-scale')
+    }
+  }
+}
+
 function growSticky(): void {
   const element = editing.value || !props.item.text ? textarea.value : stickyView.value
   if (!element) return
-  const previousHeight = element.style.height
-  const previousMin = element.style.minHeight
-  element.style.height = '0px'
-  element.style.minHeight = '0px'
-  const needed = element.scrollHeight
-  element.style.height = previousHeight
-  element.style.minHeight = previousMin
-  const height = Math.max(190, needed + 30)
+  const needed = measureNaturalHeight(element)
+  // Default sizes are applied when cards are created; auto-grow only adds room
+  // for overflowing content so user-shrunk heights survive reloads.
+  const height = Math.max(props.item.h, needed + 30)
   if (height > props.item.h + 2) emit('patch', { h: height })
 }
 
 function growTodo(): void {
   const element = todoInput.value
   if (!element) return
-  const previousHeight = element.style.height
-  const previousMin = element.style.minHeight
-  element.style.height = '0px'
-  element.style.minHeight = '0px'
-  const needed = element.scrollHeight
-  element.style.height = previousHeight
-  element.style.minHeight = previousMin
-  const height = Math.max(110, needed + 50)
+  const needed = measureNaturalHeight(element)
+  const height = Math.max(props.item.h, needed + 50)
   if (height > props.item.h + 2) emit('patch', { h: height })
 }
 
@@ -274,11 +294,12 @@ function onTitle(event: Event): void {
 }
 
 function beginEdit(): void {
+  window.getSelection()?.removeAllRanges()
   editing.value = true
   void nextTick(() => {
     const element = textarea.value
     if (!element) return
-    element.focus()
+    element.focus({ preventScroll: true })
     const end = element.value.length
     element.setSelectionRange(end, end)
   })
@@ -287,7 +308,6 @@ function beginEdit(): void {
 function finishEdit(): void {
   emit('commit')
   editing.value = false
-  void nextTick(growSticky)
 }
 
 function onStickyClick(event: MouseEvent): void {
@@ -302,6 +322,7 @@ function onStickyClick(event: MouseEvent): void {
 function onStickyDoubleClick(event: MouseEvent): void {
   const target = event.target as HTMLElement | null
   if (target?.closest('a[data-url]')) return
+  event.preventDefault()
   event.stopPropagation()
   beginEdit()
 }
@@ -347,7 +368,7 @@ function stop(event: Event): void {
 onMounted(() => {
   if (props.item.kind === 'sticky' && !props.item.text) {
     editing.value = true
-    void nextTick(() => textarea.value?.focus())
+    void nextTick(() => textarea.value?.focus({ preventScroll: true }))
   }
   if (props.item.kind === 'sticky') void nextTick(growSticky)
   if (props.item.kind === 'todo') void nextTick(growTodo)
@@ -370,7 +391,7 @@ watch(
   () => props.selected,
   (selected) => {
     if (selected && props.item.kind === 'sticky' && !props.item.text) {
-      void nextTick(() => textarea.value?.focus())
+      void nextTick(() => textarea.value?.focus({ preventScroll: true }))
     }
   },
 )
@@ -392,17 +413,14 @@ watch(
     @pointerup.stop="endDrag"
     @pointercancel.stop="endDrag"
   >
-    <header
-      class="wb-card-grip"
-      title="拖动卡片"
-    >
+    <header class="wb-card-grip">
       <span class="wb-card-kind">{{ kindLabel }}</span>
       <div class="wb-card-tools">
         <button
           v-if="item.kind === 'link'"
           type="button"
           class="wb-card-tool"
-          title="打开链接"
+          aria-label="打开链接"
           @pointerdown.stop
           @click.stop="emit('openLink')"
         >
@@ -415,13 +433,14 @@ watch(
           compact
           label="地图"
           title="按卡片文字里的年代/地点打开地图"
+          hide-title
           class="wb-card-tool"
         />
         <button
           v-if="item.kind === 'sticky'"
           type="button"
           class="wb-card-tool"
-          title="换颜色"
+          aria-label="换颜色"
           @pointerdown.stop
           @click.stop="emit('cycleColor')"
         >
@@ -430,7 +449,7 @@ watch(
         <button
           type="button"
           class="wb-card-tool"
-          title="删除"
+          aria-label="删除"
           @pointerdown.stop
           @click.stop="emit('remove')"
         >
@@ -455,7 +474,6 @@ watch(
         v-else
         ref="stickyView"
         class="wb-sticky-view"
-        title="双击编辑"
         @click.stop="onStickyClick"
         @dblclick.stop="onStickyDoubleClick"
         v-html="stickyHtml"
@@ -531,6 +549,7 @@ watch(
           compact
           label="地图"
           title="按这篇研究笔记保存的年代/地点打开地图"
+          hide-title
           class="wb-note-btn is-quiet"
         />
         <button
@@ -547,7 +566,6 @@ watch(
 
     <span
       class="wb-resize"
-      title="调整大小"
       @pointerdown.stop="startResize"
       @pointermove.stop="moveResize"
       @pointerup.stop="endResize"

@@ -343,6 +343,9 @@
   padding: 0 5px 8px;
   overflow-x: hidden;
   overflow-y: auto;
+  /* The list owns its scroll: no rubber-band rebound at the last row and no
+   * chaining the remaining wheel delta to the shell behind the sidebar. */
+  overscroll-behavior-y: none;
   /* The virtual tree owns its scroll anchor; native anchoring can latch onto a
    * recycled row and fight the windowed slice during refreshes. Keep native
    * anchoring for the non-virtual UP/search views, where it is the right fix. */

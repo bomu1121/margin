@@ -1083,6 +1083,133 @@ try {
   check('expand-all: stays at the top', summary.stEnd === 0, String(summary.stEnd))
   check('expand-all: no repeated oscillation', summary.changes.length <= 4, `${summary.changes.length} states`)
   assertNoBanner('expand-all', summary)
+
+  // ---------- continuous scroll to the bottom ----------
+  // Precision-touchpad scrolling used to relocate the virtual window on every
+  // 32px row, leaving the main thread behind the compositor and making the
+  // list appear to shake or rebound near the end. Drive one continuous trusted
+  // gesture past the bottom and assert the rows never move backwards, jump, or
+  // leave the viewport uncovered while the window stays bucketed.
+  const overscrollY = await page(`return getComputedStyle(document.querySelector('.tree-scroll')).overscrollBehaviorY`)
+  check('continuous-scroll: overscroll rebound disabled', overscrollY === 'none', overscrollY)
+  await page(`const s = document.querySelector('.tree-scroll'); s.scrollTop = 0; await new Promise((resolve) => setTimeout(resolve, 450))`)
+  const scrollBox = await page(`
+    const rect = document.querySelector('.tree-scroll').getBoundingClientRect()
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+  `)
+  await page(`
+    const scroll = document.querySelector('.tree-scroll')
+    const win = document.querySelector('.tree-window')
+    const body = document.querySelector('.tree-body')
+    const state = { frames: [], styleChanges: 0, on: true, t0: performance.now(), anchorKey: '' }
+    const mo = new MutationObserver((list) => {
+      for (const rec of list) if (rec.type === 'attributes' && rec.attributeName === 'style') state.styleChanges += 1
+    })
+    mo.observe(win, { attributes: true, attributeFilter: ['style'], childList: true, subtree: true })
+    const tick = () => {
+      if (!state.on) return
+      const sr = scroll.getBoundingClientRect()
+      const br = body.getBoundingClientRect()
+      const rows = [...win.querySelectorAll('[data-key]')]
+      let anchorEl = state.anchorKey ? win.querySelector('[data-key="' + CSS.escape(state.anchorKey) + '"]') : null
+      if (!anchorEl && rows.length) {
+        anchorEl = rows[0]
+        state.anchorKey = rows[0].dataset.key || ''
+      }
+      let maxBottom = -Infinity
+      let maxAlign = 0
+      let maxGap = 0
+      let prevBottom = null
+      for (const el of rows) {
+        const r = el.getBoundingClientRect()
+        maxBottom = Math.max(maxBottom, r.bottom - sr.top)
+        const rowH = r.height || 1
+        const offset = r.top - br.top
+        maxAlign = Math.max(maxAlign, Math.abs(offset / rowH - Math.round(offset / rowH)) * rowH)
+        if (prevBottom !== null) maxGap = Math.max(maxGap, Math.abs(r.top - prevBottom))
+        prevBottom = r.bottom
+      }
+      state.frames.push({
+        st: scroll.scrollTop,
+        sh: scroll.scrollHeight,
+        n: rows.length,
+        coverage: maxBottom - sr.height,
+        align: maxAlign,
+        gap: maxGap,
+        key: anchorEl ? anchorEl.dataset.key || '' : '',
+        top: anchorEl ? anchorEl.getBoundingClientRect().top : null,
+      })
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+    window.__ybSmoothScroll = { state, mo }
+  `)
+  const scrollDistance = Math.ceil(await page(`return document.querySelector('.tree-scroll').scrollHeight`)) + 1800
+  await cdp.send('Input.synthesizeScrollGesture', {
+    x: scrollBox.x,
+    y: scrollBox.y,
+    yDistance: -scrollDistance,
+    speed: 3200,
+    gestureSourceType: 'default',
+  })
+  await sleep(700)
+  const smooth = await page(`
+    const { state, mo } = window.__ybSmoothScroll
+    state.on = false
+    mo.disconnect()
+    delete window.__ybSmoothScroll
+    const frames = state.frames
+    const last = frames[frames.length - 1]
+    const max = Math.max(...frames.map((f) => f.sh)) - document.querySelector('.tree-scroll').clientHeight
+    const rowH = parseFloat(getComputedStyle(document.querySelector('.tree-scroll')).getPropertyValue('--sb-row')) ||
+      document.querySelector('.tree-window [data-key]')?.getBoundingClientRect().height || 32
+    let backward = 0
+    let maxBack = 0
+    let jumps = 0
+    let maxJump = 0
+    for (let i = 1; i < frames.length; i += 1) {
+      const delta = frames[i].st - frames[i - 1].st
+      if (delta < -0.01) {
+        backward += 1
+        maxBack = Math.min(maxBack, delta)
+      }
+      if (frames[i].key && frames[i].key === frames[i - 1].key && frames[i].top !== null && frames[i - 1].top !== null) {
+        const err = Math.abs((frames[i].top - frames[i - 1].top) + delta)
+        if (err > 0.75) {
+          jumps += 1
+          maxJump = Math.max(maxJump, err)
+        }
+      }
+    }
+    if (frames.length < 20) throw new Error('continuous scroll gesture produced too few frames: ' + frames.length)
+    return {
+      frames: frames.length,
+      styleChanges: state.styleChanges,
+      styleBudget: Math.max(4, Math.ceil(max / (rowH * 4)) + 2),
+      stStart: frames[0].st,
+      stEnd: last.st,
+      max: Math.round(max),
+      endAtBottom: Math.abs(last.st - max) <= 1,
+      backward,
+      maxBack: Math.round(maxBack * 10) / 10,
+      jumps,
+      maxJump: Math.round(maxJump * 10) / 10,
+      heightStates: new Set(frames.map((f) => Math.round(f.sh))).size,
+      alignMax: Math.round(Math.max(...frames.map((f) => f.align)) * 100) / 100,
+      gapMax: Math.round(Math.max(...frames.map((f) => f.gap)) * 100) / 100,
+      minCoverage: Math.round(Math.min(...frames.map((f) => f.coverage)) * 10) / 10,
+      bottomGap: Math.round(Math.abs(last.coverage) * 10) / 10,
+      minRows: Math.min(...frames.map((f) => f.n)),
+    }
+  `)
+  check('continuous-scroll: reaches the bottom', smooth.endAtBottom, `${Math.round(smooth.stStart)} -> ${Math.round(smooth.stEnd)} / ${smooth.max}`)
+  check('continuous-scroll: no backward frames', smooth.backward === 0, `${smooth.backward} frames, max ${smooth.maxBack}px`)
+  check('continuous-scroll: rows never jump', smooth.jumps === 0, `${smooth.jumps} frames, max ${smooth.maxJump}px`)
+  check('continuous-scroll: scroll height stays fixed', smooth.heightStates === 1, `${smooth.heightStates} heights`)
+  check('continuous-scroll: rows stay aligned and contiguous', smooth.alignMax <= 0.75 && smooth.gapMax <= 0.75, `align=${smooth.alignMax} gap=${smooth.gapMax}`)
+  check('continuous-scroll: mounted rows cover the viewport', smooth.minCoverage >= -12, `${smooth.minCoverage}px (${smooth.minRows} rows min)`)
+  check('continuous-scroll: last row reaches the bottom', smooth.bottomGap <= 24, `${smooth.bottomGap}px gap`)
+  check('continuous-scroll: virtual window advances in buckets', smooth.styleChanges <= smooth.styleBudget, `${smooth.styleChanges} updates / budget ${smooth.styleBudget} over ${smooth.frames} frames`)
 } finally {
   // Restore the sidebar to its default mode so a later manual run starts clean.
   await page(`

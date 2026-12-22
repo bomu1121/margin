@@ -148,9 +148,28 @@ if (-not (Test-CaddyTaskRunning)) {
     Write-WatchdogLog 'caddy task could not be started'
   }
 }
-if ($caddyHealthy -and -not (Test-CaddyHttpsHealth)) {
+if ($caddyHealthy -and -not $relayHealthy) {
   $caddyHealthy = $false
-  Write-WatchdogLog 'caddy https probe failed while task appears running; check firewall and C:\YebianSync\caddy.log'
+  Write-WatchdogLog 'caddy cannot serve health while relay is down'
+} elseif ($caddyHealthy -and -not (Test-CaddyHttpsHealth)) {
+  Write-WatchdogLog 'caddy https probe failed while task appears running; restarting YebianSyncCaddy'
+  $caddyHealthy = $false
+  Stop-ScheduledTask -TaskName $CaddyTaskName -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 2
+  Start-ScheduledTask -TaskName $CaddyTaskName -ErrorAction SilentlyContinue
+
+  for ($attempt = 1; $attempt -le 12; $attempt++) {
+    Start-Sleep -Seconds 2
+    if ((Test-CaddyTaskRunning) -and (Test-CaddyHttpsHealth)) {
+      $caddyHealthy = $true
+      Write-WatchdogLog "caddy recovered after $attempt health check(s)"
+      break
+    }
+  }
+}
+
+if (-not $caddyHealthy) {
+  Write-WatchdogLog 'caddy did not recover; check firewall and C:\YebianSync\caddy.log'
 }
 
 if (-not $relayHealthy -or -not $caddyHealthy) {

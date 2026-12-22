@@ -8,6 +8,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use super::transport::send_with_retry;
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PairingSession {
@@ -93,13 +95,13 @@ pub fn create_pairing_code(
     owner_token: &str,
     ttl_seconds: Option<i64>,
 ) -> Result<PairingSession, String> {
-    let response = client()?
+    let request = client()?
         .post(vault_url(server_url, vault_id, "pairing-codes"))
         .bearer_auth(owner_token)
         .json(&serde_json::json!({
             "ttl_seconds": ttl_seconds.unwrap_or(300),
-        }))
-        .send()
+        }));
+    let response = send_with_retry("create pairing code", request)
         .map_err(|error| format!("创建连接码失败: {error}"))?;
     if !response.status().is_success() {
         return Err(response_error("创建连接码失败", response));
@@ -123,10 +125,10 @@ pub fn list_devices(
     vault_id: &str,
     owner_token: &str,
 ) -> Result<Vec<PairingDevice>, String> {
-    let response = client()?
+    let request = client()?
         .get(vault_url(server_url, vault_id, "devices"))
-        .bearer_auth(owner_token)
-        .send()
+        .bearer_auth(owner_token);
+    let response = send_with_retry("list devices", request)
         .map_err(|error| format!("读取已连接设备失败: {error}"))?;
     if !response.status().is_success() {
         return Err(response_error("读取已连接设备失败", response));
@@ -152,14 +154,14 @@ pub fn revoke_device(
     owner_token: &str,
     device_id: &str,
 ) -> Result<(), String> {
-    let response = client()?
+    let request = client()?
         .delete(vault_url(
             server_url,
             vault_id,
             &format!("devices/{}", urlencode(device_id)),
         ))
-        .bearer_auth(owner_token)
-        .send()
+        .bearer_auth(owner_token);
+    let response = send_with_retry("revoke device", request)
         .map_err(|error| format!("撤销设备失败: {error}"))?;
     if !response.status().is_success() {
         return Err(response_error("撤销设备失败", response));

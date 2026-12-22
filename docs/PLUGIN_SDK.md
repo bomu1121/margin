@@ -69,6 +69,9 @@
 | `groupferry.runner` | `groupferry:runner` | `runnerInfo` `setAllowLive` `regenerateToken` `loginStatus` `loginStart` `loginCancel` `relayInfo` `configureRelay` `createPairing` |
 | `pack.read` | `pack:read` | `projects` `branches` |
 | `pack.run` | `pack:run` | `switchBranch` `build` `cancel` `openOutput` |
+| `vibefather.read` | `vibefather:read` | `tutorials` `snapshot` `inspectFolder` `logs` |
+| `vibefather.manage` | `vibefather:manage` | `pickFolder` `saveProject` `deleteProject` |
+| `vibefather.run` | `vibefather:run` | `start` `stop` `openPreview` `openFolder` |
 
 新增能力的最小改动：在 `src/lib/pluginCapabilities.ts` 注册一条，并在 `src-tauri/src/plugins.rs` 的 `CAPABILITIES` 加同名条目（权限集合）。两处不一致会被 Rust 清单校验挡住。
 
@@ -126,6 +129,7 @@ iframe → 宿主：
 - `host:storage-get` / `host:storage-set` → `host:storage-result`，需要 `storage:readwrite`
 - `host:browser-open` → `host:browser-result`，需要 `browser:open`
 - `host:favicon-get` → `host:favicon-result`，需要 `favicon:read`。payload 为 `{ id, url }`，成功时 `value` 是图片 `data:` URL；只接受 http/https 页面 URL，宿主先读页面声明的 icon / apple-touch-icon，再回退 `/favicon.ico`、`/favicon.png`，不返回正文。共享 SDK 目前没有封装这个方法（CommonPages 使用手写 transport），面板可以直接 `postMessage`。
+- `host:open-note` → `host:open-note-result`，payload 为 `{ id, noteId }`；宿主只允许跳到当前笔记库中存在的笔记，不返回正文。
 
 ## 5. SDK
 

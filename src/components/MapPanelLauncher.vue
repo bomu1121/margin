@@ -18,6 +18,7 @@ const props = defineProps<{
   noteId?: string
   label?: string
   title?: string
+  hideTitle?: boolean
   compact?: boolean
   historicalOnly?: boolean
   text?: string
@@ -113,7 +114,8 @@ onMounted(async () => {
     v-bind="$attrs"
     class="map-launcher-btn"
     :class="{ 'is-compact': compact }"
-    :title="title || '在江山时序中查看'"
+    :title="hideTitle ? undefined : title || '在江山时序中查看'"
+    :aria-label="title || '在江山时序中查看'"
     :disabled="busy"
     @pointerdown.stop
     @click.stop="launch"
