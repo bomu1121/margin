@@ -48,6 +48,8 @@ const tutorials = [
 ]
 const states = {}
 const logs = {}
+const imports = []
+const importSummaries = () => imports.map(({ html, ...item }) => item)
 window.__calls = []
 window.__painted = false
 window.__openedNote = ''
@@ -85,6 +87,16 @@ window.addEventListener('message', (event) => {
     }
     if (data.capability === 'vibefather.read' && data.method === 'snapshot') {
       reply(data, true, { projects, states })
+      return
+    }
+    if (data.capability === 'vibefather.read' && data.method === 'imports') {
+      reply(data, true, importSummaries())
+      return
+    }
+    if (data.capability === 'vibefather.read' && data.method === 'importDetail') {
+      const found = imports.find((item) => item.id === p.importId)
+      if (!found) throw new Error('导入草稿不存在')
+      reply(data, true, found)
       return
     }
     if (data.capability === 'vibefather.read' && data.method === 'inspectFolder') {
@@ -134,6 +146,34 @@ window.addEventListener('message', (event) => {
       if (existing) Object.assign(existing, record)
       else projects.push(record)
       reply(data, true, { projects, states })
+      return
+    }
+    if (data.capability === 'vibefather.manage' && data.method === 'saveImport') {
+      const record = {
+        id: p.id || 'import-' + (imports.length + 1),
+        conceptId: p.conceptId,
+        conceptTitle: p.conceptTitle || '',
+        category: p.category || '',
+        title: p.title || '',
+        sourceName: p.sourceName || '',
+        sourceKind: p.sourceKind || 'html',
+        excerpt: p.excerpt || '',
+        textChars: Number(p.textChars || 0),
+        createdAt: 100,
+        updatedAt: Date.now(),
+        html: p.html || '',
+      }
+      const existing = imports.findIndex((item) => item.id === record.id)
+      if (existing >= 0) imports.splice(existing, 1, record)
+      else imports.unshift(record)
+      reply(data, true, importSummaries())
+      return
+    }
+    if (data.capability === 'vibefather.manage' && data.method === 'deleteImport') {
+      const index = imports.findIndex((item) => item.id === p.importId)
+      if (index < 0) throw new Error('导入草稿不存在')
+      imports.splice(index, 1)
+      reply(data, true, importSummaries())
       return
     }
     if (data.capability === 'vibefather.run' && data.method === 'start') {
@@ -293,6 +333,120 @@ async function main() {
     await delay(160)
     assert((await evaluate('window.__openedNote')).startsWith('note-t'), 'concept card should ask host to open the linked note')
 
+    const pasteHtml = '<article><h1>什么是提示词</h1><p>给 AI 的指令。</p><section><h2>顺便把这些关联概念也搞明白</h2><p>关联概念保留。</p></section><section><h2>看懂了？拿这些现成模板直接开做</h2><p>模板内容不该保留。</p></section><section><h2>来源与整理说明</h2><p>整理说明不该保留。</p></section><section><h2>关联</h2><p>关联链接不该保留。</p></section><script>window.__evil=1</script><img src="https://example.com/a.png" alt="示意图"></article>'
+    await evaluate(`document.querySelector('#pane').contentDocument.querySelector('[data-tab="imports"]').click()`)
+    await delay(120)
+    const importsInitial = await evaluate(`(() => {
+      const d = document.querySelector('#pane').contentDocument
+      return {
+        tabs: [...d.querySelectorAll('.vf-tab')].map((e) => e.textContent.replace(/\\s+/g, ' ').trim()),
+        heading: d.querySelector('.vf-imports .vf-title-lg')?.textContent.trim() || '',
+        pasteZone: Boolean(d.querySelector('#vf-import-paste')),
+        drafts: d.querySelectorAll('.vf-import-draft-item').length,
+      }
+    })()`)
+    assert(importsInitial.tabs.some((text) => text.includes('手动导入') && text.includes('0')), `import tab missing: ${importsInitial.tabs}`)
+    assert(importsInitial.heading === '手动导入 HTML', `import heading was ${importsInitial.heading}`)
+    assert(importsInitial.pasteZone, 'paste zone should exist')
+    assert(importsInitial.drafts === 0, `expected no drafts initially, got ${importsInitial.drafts}`)
+    await evaluate(`(() => {
+      const d = document.querySelector('#pane').contentDocument
+      const zone = d.querySelector('#vf-import-paste')
+      const event = new Event('paste', { bubbles: true, cancelable: true })
+      Object.defineProperty(event, 'clipboardData', {
+        value: { getData: (type) => type === 'text/html' ? ${JSON.stringify(pasteHtml)} : '什么是提示词 给 AI 的指令。' },
+      })
+      zone.dispatchEvent(event)
+    })()`)
+    await delay(180)
+    const importQueue = await evaluate(`(() => {
+      const d = document.querySelector('#pane').contentDocument
+      const row = d.querySelector('.vf-import-queue-item')
+      const select = row?.querySelector('select[data-queue-field="conceptId"]')
+      return {
+        count: d.querySelectorAll('.vf-import-queue-item').length,
+        conceptId: select?.value || '',
+        title: row?.querySelector('input[data-queue-field="title"]')?.value || '',
+        source: row?.querySelector('small')?.textContent || '',
+        saveDisabled: Boolean(d.querySelector('[data-action="save-imports"]')?.disabled),
+      }
+    })()`)
+    assert(importQueue.count === 1, `expected 1 queued import, got ${importQueue.count}`)
+    assert(importQueue.conceptId === 'note-t3', `paste title should match 什么是提示词, got ${importQueue.conceptId}`)
+    assert(importQueue.title === '什么是提示词', `queued title was ${importQueue.title}`)
+    assert(importQueue.source.includes('剪贴板粘贴'), `queued source was ${importQueue.source}`)
+    assert(!importQueue.saveDisabled, 'save imports button should be enabled')
+    await evaluate(`document.querySelector('#pane').contentDocument.querySelector('[data-action="save-imports"]').click()`)
+    await delay(450)
+    const savedImport = await evaluate(`(() => {
+      const d = document.querySelector('#pane').contentDocument
+      const call = window.__calls.filter((item) => item.method === 'saveImport').at(-1)
+      return {
+        drafts: d.querySelectorAll('.vf-import-draft-item').length,
+        groups: [...d.querySelectorAll('.vf-import-draft-group-head h3')].map((e) => e.textContent.trim()),
+        queue: d.querySelectorAll('.vf-import-queue-item').length,
+        payload: call?.params || null,
+        error: d.querySelector('.vf-import-compose .vf-warning.is-error')?.textContent.trim() || '',
+      }
+    })()`)
+    assert(savedImport.drafts === 1, `draft should appear: ${savedImport.error}`)
+    assert(savedImport.queue === 0, 'queue should clear after saving')
+    assert(savedImport.groups.includes('什么是提示词'), `draft group missing: ${savedImport.groups}`)
+    assert(savedImport.payload?.conceptId === 'note-t3', 'saved draft should target the matched concept')
+    assert(savedImport.payload?.html.includes('给 AI 的指令'), 'saved draft should keep body text')
+    assert(savedImport.payload?.html.includes('〔图片：示意图〕'), 'saved draft should degrade images to alt text')
+    assert(savedImport.payload?.html.includes('顺便把这些关联概念也搞明白') && savedImport.payload?.html.includes('关联概念保留'), 'related concepts section should stay')
+    assert(!savedImport.payload?.html.includes('看懂了') && !savedImport.payload?.html.includes('模板内容不该保留'), 'template section should be stripped on import')
+    assert(!savedImport.payload?.html.includes('来源与整理说明') && !savedImport.payload?.html.includes('整理说明不该保留'), 'source notes section should be stripped on import')
+    assert(!savedImport.payload?.html.includes('关联链接不该保留'), 'link section should be stripped on import')
+    assert(!savedImport.payload?.html.includes('script') && !savedImport.payload?.html.includes('<img'), 'saved draft should strip scripts and images')
+    await evaluate(`document.querySelector('#pane').contentDocument.querySelector('[data-action="preview-import"]').click()`)
+    await delay(260)
+    const importPreview = await evaluate(`(() => {
+      const d = document.querySelector('#pane').contentDocument
+      const box = d.querySelector('#vf-import-preview')
+      return {
+        open: Boolean(d.querySelector('.vf-import-modal')),
+        title: d.querySelector('#vf-import-preview-title')?.textContent.trim() || '',
+        text: box?.textContent || '',
+        unsafe: box ? box.querySelectorAll('script, style, img, iframe, object, embed').length : -1,
+      }
+    })()`)
+    assert(importPreview.open, 'preview modal should open')
+    assert(importPreview.title === '什么是提示词', `preview title was ${importPreview.title}`)
+    assert(importPreview.text.includes('给 AI 的指令') && importPreview.text.includes('〔图片：示意图〕'), `preview content mismatch: ${importPreview.text}`)
+    assert(importPreview.unsafe === 0, 'preview should not contain active or remote elements')
+    await evaluate(`document.querySelector('#pane').contentDocument.querySelector('[data-action="close-import-preview"]').click()`)
+    await delay(100)
+    assert(!(await evaluate(`Boolean(document.querySelector('#pane').contentDocument.querySelector('.vf-import-modal'))`)), 'preview modal should close')
+    const fileHtml = '<!doctype html><html><head><title>AI 内容页教程 | VibeFather</title></head><body><article><h1>AI 内容页教程</h1><p>对话助手、网页建站、AI 编辑器、终端代理。</p></article></body></html>'
+    await evaluate(`(() => {
+      const d = document.querySelector('#pane').contentDocument
+      const input = d.querySelector('#vf-import-file')
+      const transfer = new DataTransfer()
+      transfer.items.add(new File([${JSON.stringify(fileHtml)}], '02 AI 内容页教程.html', { type: 'text/html' }))
+      Object.defineProperty(input, 'files', { value: transfer.files, configurable: true })
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    await delay(350)
+    const fileQueue = await evaluate(`(() => {
+      const d = document.querySelector('#pane').contentDocument
+      const row = d.querySelector('.vf-import-queue-item')
+      return {
+        count: d.querySelectorAll('.vf-import-queue-item').length,
+        conceptId: row?.querySelector('select[data-queue-field="conceptId"]')?.value || '',
+        title: row?.querySelector('input[data-queue-field="title"]')?.value || '',
+        source: row?.querySelector('small')?.textContent || '',
+      }
+    })()`)
+    assert(fileQueue.count === 1, `file input should queue one document, got ${fileQueue.count}`)
+    assert(fileQueue.conceptId === 'note-t2', `file title should match AI 内容页教程, got ${fileQueue.conceptId}`)
+    assert(fileQueue.title === 'AI 内容页教程', `file title was ${fileQueue.title}`)
+    assert(fileQueue.source.includes('02 AI 内容页教程.html'), `file source was ${fileQueue.source}`)
+    await evaluate(`document.querySelector('#pane').contentDocument.querySelector('[data-action="remove-import-queue"]').click()`)
+    await delay(100)
+    assert(await evaluate(`document.querySelector('#pane').contentDocument.querySelectorAll('.vf-import-queue-item').length`) === 0, 'queue item should be removable')
+
     await evaluate(`document.querySelector('#pane').contentDocument.querySelector('[data-tab="projects"]').click()`)
     await delay(100)
     await evaluate(`document.querySelector('#pane').contentDocument.querySelector('[data-action="start-project"]').click()`)
@@ -385,12 +539,31 @@ async function main() {
       assert(!responsive.tutorials[name].docOverflowX, `${name} tutorial entry has horizontal document overflow`)
       assert(responsive.tutorials[name].overflow === 0, `${name} tutorial entry has ${responsive.tutorials[name].overflow} overflowing elements`)
     }
+    await evaluate(`document.querySelector('#pane').contentDocument.querySelector('[data-tab="imports"]').click()`)
+    await delay(120)
+    responsive.imports = {}
+    for (const [name, width, height] of [['w720', 720, 860], ['w420', 420, 860]]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+      await delay(220)
+      responsive.imports[name] = await evaluate(`(() => {
+        const d = document.querySelector('#pane').contentDocument
+        return {
+          drafts: d.querySelectorAll('.vf-import-draft-item').length,
+          docOverflowX: d.documentElement.scrollWidth > d.documentElement.clientWidth,
+          overflow: [...d.querySelectorAll('.vf-app *')].filter((el) => el instanceof HTMLElement && getComputedStyle(el).display !== 'none' && el.scrollWidth > el.clientWidth + 1).length,
+        }
+      })()`)
+      assert(responsive.imports[name].drafts === 1, `${name} import draft missing`)
+      assert(!responsive.imports[name].docOverflowX, `${name} import tab has horizontal document overflow`)
+      assert(responsive.imports[name].overflow === 0, `${name} import tab has ${responsive.imports[name].overflow} overflowing elements`)
+    }
     await send('Emulation.clearDeviceMetricsOverride')
 
     console.log(JSON.stringify({
       ok: true,
       initial,
       tutorials,
+      imports: { initial: importsInitial, queue: importQueue, fileQueue, saved: { drafts: savedImport.drafts, groups: savedImport.groups, payload: { conceptId: savedImport.payload?.conceptId, sourceKind: savedImport.payload?.sourceKind } }, preview: { open: importPreview.open, title: importPreview.title, unsafe: importPreview.unsafe } },
       running,
       modal,
       saved: { modal: saved.modal, projects: saved.projects, recipe: saved.savePayload?.recipe || null },

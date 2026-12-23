@@ -1,1 +1,0 @@
-import {writeFileSync} from 'node:fs';writeFileSync('qa/ok.txt','hello from bash');console.log('done')

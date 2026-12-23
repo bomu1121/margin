@@ -12,9 +12,10 @@ import {
 import * as api from '../lib/api'
 import {
   SORT_HINT, SORT_LABEL, SORT_MODES, ancestorPaths, buildTree, flattenTree, folderPaths,
-  type SortMode, type TreeRow,
+  type FolderNode, type SortMode, type TreeRow,
 } from '../lib/note-tree'
 import { useModalDialog } from '../lib/modalDialog'
+import { compareVibeFatherNotes, isVibeFatherModuleNote } from '../lib/vibefather'
 import { library, refreshNotes } from '../stores/library'
 import type { NoteMeta } from '../types'
 
@@ -162,6 +163,31 @@ function parentOf(relPath: string): string {
   return index === -1 ? '' : relPath.slice(0, index)
 }
 
+function isFolderEmpty(folder: FolderNode | null | undefined): boolean {
+  return Boolean(folder && folder.folders.length === 0 && folder.notes.length === 0)
+}
+
+function findFolder(root: FolderNode, path: string): FolderNode | null {
+  if (!path) return root
+  for (const child of root.folders) {
+    if (child.path === path) return child
+    if (path.startsWith(`${child.path}/`)) return findFolder(child, path)
+  }
+  return null
+}
+
+function expandableFolderPaths(root: FolderNode): string[] {
+  const paths: string[] = []
+  const walk = (folder: FolderNode): void => {
+    for (const child of folder.folders) {
+      if (!isFolderEmpty(child)) paths.push(child.path)
+      walk(child)
+    }
+  }
+  walk(root)
+  return paths
+}
+
 function isNew(note: NoteMeta): boolean {
   return note.isNew && !seenLocal.value.has(note.id)
 }
@@ -277,7 +303,7 @@ const indexDetail = computed(() => {
 })
 
 const allCollapsed = computed(() => {
-  const paths = folderPaths(tree.value)
+  const paths = expandableFolderPaths(tree.value)
   return paths.length > 0 && paths.every((path) => collapsed.value.has(path))
 })
 
@@ -303,7 +329,10 @@ const upGroups = computed(() => {
   return [...groups.entries()]
     .map(([name, notes]) => {
       const sorted = notes.slice().sort((a, b) =>
-        compareVideoDate(videoDate(a), videoDate(b), upOrder.value) || a.title.localeCompare(b.title, 'zh-Hans-CN'),
+        compareVideoDate(videoDate(a), videoDate(b), upOrder.value)
+        || (isVibeFatherModuleNote(a) && isVibeFatherModuleNote(b)
+          ? compareVibeFatherNotes(a, b)
+          : a.title.localeCompare(b.title, 'zh-Hans-CN')),
       )
       const latest = notes.map(videoDate).filter(Boolean).sort((a, b) => b.localeCompare(a))[0] || ''
       return { name, notes: sorted, latest, count: sorted.length }
@@ -808,7 +837,7 @@ function toggleAll(): void {
   // place. Reset to the top once, like switching grouping, and suppress the
   // row anchor for this patch.
   suppressTreeAnchor()
-  const next = allCollapsed.value ? new Set<string>() : new Set(folderPaths(tree.value))
+  const next = allCollapsed.value ? new Set<string>() : new Set(expandableFolderPaths(tree.value))
   collapsed.value = next
   persist(COLLAPSED_KEY, [...next])
   if (treeScrollRef.value) treeScrollRef.value.scrollTop = 0
@@ -982,6 +1011,11 @@ function collapseGhost(before: Map<string, TreeSnapshot>, removed: Set<string>):
 
 function toggleFolder(path: string, key = `d:${path}`): void {
   setContextFolder(path)
+  const folder = findFolder(tree.value, path)
+  if (folder && isFolderEmpty(folder)) {
+    showHint(`「${folder.name}」里还没有笔记，暂时无法展开`)
+    return
+  }
   const wasCollapsed = collapsed.value.has(path)
   const before = captureTreeRows()
   suppressTreeAnchor(TREE_MOVE.duration + 80)
@@ -1155,7 +1189,7 @@ function onRowKeydown(event: KeyboardEvent, row: TreeRow): void {
     case 'ArrowRight':
       if (!row.folder) return
       event.preventDefault()
-      if (collapsed.value.has(row.folder.path)) toggleFolder(row.folder.path, row.key)
+      if (isFolderEmpty(row.folder) || collapsed.value.has(row.folder.path)) toggleFolder(row.folder.path, row.key)
       else {
         const child = rows.value[index + 1]
         if (child && child.depth > row.depth) {
@@ -1166,7 +1200,7 @@ function onRowKeydown(event: KeyboardEvent, row: TreeRow): void {
       return
     case 'ArrowLeft': {
       event.preventDefault()
-      if (row.folder && !collapsed.value.has(row.folder.path)) {
+      if (row.folder && !isFolderEmpty(row.folder) && !collapsed.value.has(row.folder.path)) {
         toggleFolder(row.folder.path, row.key)
         return
       }
@@ -1253,12 +1287,16 @@ function errorText(error: unknown): string {
   return api.errorText(error)
 }
 
-function showToast(text: string, undo?: () => void): void {
+function showToast(text: string, undo?: () => void, duration = 8000): void {
   toast.value = { text, undo }
   window.clearTimeout(toastTimer)
   toastTimer = window.setTimeout(() => {
     toast.value = null
-  }, 8000)
+  }, duration)
+}
+
+function showHint(text: string): void {
+  showToast(text, undefined, 3600)
 }
 
 async function runUndo(): Promise<void> {
@@ -1818,7 +1856,7 @@ function onDragOver(event: DragEvent, folderPath: string): void {
   event.preventDefault()
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
   dropTarget.value = folderPath
-  if (folderPath && collapsed.value.has(folderPath)) {
+  if (folderPath && collapsed.value.has(folderPath) && !isFolderEmpty(findFolder(tree.value, folderPath))) {
     if (dragExpandPath !== folderPath) {
       clearDragExpand()
       dragExpandPath = folderPath
@@ -1863,6 +1901,11 @@ function menuFolder(): Target | undefined {
   return menu.value?.targets.find((target) => target.kind === 'folder')
 }
 
+const menuFolderNode = computed(() => {
+  const target = menuFolder()
+  return target ? findFolder(tree.value, target.relPath) : null
+})
+
 function menuNote(): Target | undefined {
   return menu.value?.targets.find((target) => target.kind === 'note')
 }
@@ -1896,7 +1939,7 @@ function placeMenu(x: number, y: number, target: Target, targets: Target[]): voi
     if (nextX !== menu.value?.x || nextY !== menu.value?.y) {
       menu.value = { ...menu.value!, x: nextX, y: nextY }
     }
-    element.querySelector<HTMLButtonElement>('button')?.focus()
+    element.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
   })
 }
 
@@ -2474,10 +2517,11 @@ watch(
               <div
                 v-else
                 class="tree-row folder-row"
-                :class="{ 'is-collapsed': collapsed.has(row.folder.path), 'is-drop': dropTarget === row.folder.path, 'is-selected': isSelected(row.key) && modifierSelection, 'is-cut': cutKeySet.has(row.key) }"
+                :class="{ 'is-empty': isFolderEmpty(row.folder), 'is-collapsed': !isFolderEmpty(row.folder) && collapsed.has(row.folder.path), 'is-drop': dropTarget === row.folder.path, 'is-selected': isSelected(row.key) && modifierSelection, 'is-cut': cutKeySet.has(row.key) }"
                 :style="indent(row.depth)"
                 role="treeitem"
-                :aria-expanded="!collapsed.has(row.folder.path)"
+                :aria-expanded="isFolderEmpty(row.folder) ? undefined : !collapsed.has(row.folder.path)"
+                :title="isFolderEmpty(row.folder) ? '空文件夹 · 暂无笔记' : undefined"
                 :aria-selected="isSelected(row.key) && modifierSelection"
                 :aria-level="row.depth + 1"
                 :data-key="row.key"
@@ -2496,7 +2540,7 @@ watch(
               >
                 <span class="tree-icon" aria-hidden="true">
                   <FolderOpen
-                    v-if="!collapsed.has(row.folder.path)"
+                    v-if="!isFolderEmpty(row.folder) && !collapsed.has(row.folder.path)"
                     :size="15"
                     :stroke-width="1.7"
                     class="tree-folder-glyph"
@@ -2505,6 +2549,9 @@ watch(
                 </span>
                 <span class="tree-name">{{ row.folder.name }}</span>
                 <span v-if="dropTarget === row.folder.path" class="drop-chip">移入</span>
+                <span v-else-if="isFolderEmpty(row.folder)" class="tree-meta">
+                  <span class="tree-empty-tag" aria-label="空文件夹，暂无笔记">空</span>
+                </span>
                 <span class="tree-actions">
                   <button type="button" class="tree-action" title="在此新建笔记" @click.stop="createNote(row.folder.path)">
                     <FilePlus2 :size="13" :stroke-width="1.8" />
@@ -2783,8 +2830,16 @@ watch(
         </template>
         <template v-else-if="menuFolder()">
           <div class="ctx-head">{{ menuFolder()?.name }}</div>
-          <button type="button" role="menuitem" @click="toggleFolder(menuFolder()!.relPath); closeMenu()">
+          <button
+            v-if="!isFolderEmpty(menuFolderNode)"
+            type="button"
+            role="menuitem"
+            @click="toggleFolder(menuFolder()!.relPath); closeMenu()"
+          >
             <FolderOpen :size="14" :stroke-width="1.7" />{{ collapsed.has(menuFolder()!.relPath) ? '展开' : '收起' }}
+          </button>
+          <button v-else type="button" role="menuitem" disabled title="空文件夹，暂无笔记可展开">
+            <Folder :size="14" :stroke-width="1.7" />空文件夹 · 暂无笔记
           </button>
           <button type="button" role="menuitem" @click="createNote(menuFolder()!.relPath)">
             <FilePlus2 :size="14" :stroke-width="1.7" />在此新建笔记

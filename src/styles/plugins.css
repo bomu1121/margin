@@ -704,10 +704,18 @@ body.is-resizing-commonpages-rail * {
 .shell-groupferry-layer,
 .shell-commonpages-layer,
 .shell-metrics-layer,
-.shell-pack-layer {
+.shell-pack-layer,
+.shell-vibefather-layer {
   position: absolute;
   inset: 0;
   z-index: 2;
+}
+/* Keep the VibeFather iframe compositor surface alive while another route is
+ * showing. Toggling display:none makes WebView2 present one blank host frame
+ * before the cross-process iframe returns, which reads as a white flash. */
+.shell-vibefather-layer.is-inactive {
+  visibility: hidden;
+  pointer-events: none;
 }
 .plugin-panel-overlay.is-embedded {
   position: relative;

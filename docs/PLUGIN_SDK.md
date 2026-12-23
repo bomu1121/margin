@@ -69,8 +69,8 @@
 | `groupferry.runner` | `groupferry:runner` | `runnerInfo` `setAllowLive` `regenerateToken` `loginStatus` `loginStart` `loginCancel` `relayInfo` `configureRelay` `createPairing` |
 | `pack.read` | `pack:read` | `projects` `branches` |
 | `pack.run` | `pack:run` | `switchBranch` `build` `cancel` `openOutput` |
-| `vibefather.read` | `vibefather:read` | `tutorials` `snapshot` `inspectFolder` `logs` |
-| `vibefather.manage` | `vibefather:manage` | `pickFolder` `saveProject` `deleteProject` |
+| `vibefather.read` | `vibefather:read` | `tutorials` `snapshot` `imports` `importDetail` `inspectFolder` `logs` |
+| `vibefather.manage` | `vibefather:manage` | `pickFolder` `saveProject` `deleteProject` `saveImport` `deleteImport` |
 | `vibefather.run` | `vibefather:run` | `start` `stop` `openPreview` `openFolder` |
 
 新增能力的最小改动：在 `src/lib/pluginCapabilities.ts` 注册一条，并在 `src-tauri/src/plugins.rs` 的 `CAPABILITIES` 加同名条目（权限集合）。两处不一致会被 Rust 清单校验挡住。

@@ -2,8 +2,8 @@
 
 VibeFather 学习模块分成两条线：
 
-- **笔记链路**：教程入口、8 个分类下的 72 篇概念笔记、学习地图和整理约定保存在笔记库的 `VibeFather学习/` 目录，正文只来自用户手动复制、粘贴或截图提供的材料。
-- **狭隘插件模块**：内置插件 `vibefather.workbench` 负责教程入口（分类、概念卡片、补全进度）、项目条目、本地源码目录关联、启动方式检测、一键启动/停止和运行日志。
+- **笔记链路**：教程入口、8 个分类下的 72 篇概念笔记、学习地图和整理约定保存在笔记库的 `VibeFather学习/` 目录，正文只来自用户手动复制、粘贴、截图或手动保存的本地 HTML 提供的材料。
+- **狭隘插件模块**：内置插件 `vibefather.workbench` 负责教程入口（分类、概念卡片、补全进度）、手动导入的本机 HTML 草稿（归类、预览、删除）、项目条目、本地源码目录关联、启动方式检测、一键启动/停止和运行日志。
 
 ## 不可越过的边界
 
@@ -21,16 +21,36 @@ VibeFather 学习模块分成两条线：
 - 概念笔记：`sample-vault/VibeFather学习/教程/<分类>/`（72 篇，每篇一个概念）。
 - 学习地图：`sample-vault/VibeFather学习/00-VibeFather学习地图.md`。
 - 整理约定：`sample-vault/VibeFather学习/01-取材与整理约定.md`。
+- 排序隔离：主笔记侧栏仍可展开 `VibeFather学习/` 目录切换概念笔记；该目录内固定按 `教程序号/XX-YY` 标签（无编号的入口/说明按路径）排序，不随主库「名称 / 时间」排序、文件路径或修改时间变化。教程入口与概念卡片也用同一顺序；默认打开的笔记优先主笔记库，避免 VibeFather 笔记因日期排序抢占首篇。笔记仍保存在同一笔记库中，以保留笔记链接、搜索、标注和版本能力。
 - 插件源文件：`src-tauri/plugins/examples/vibefather.workbench/`。
-- 宿主启动器：`src-tauri/src/vibefather.rs`，数据目录为 `%APPDATA%\com.yebian.notes\vibefather\projects.json`。
+- 宿主启动器：`src-tauri/src/vibefather.rs`，项目数据为 `%APPDATA%\com.yebian.notes\vibefather\projects.json`，导入草稿数据为同目录下的 `imports.json`。
 
 ## 教程链路
 
-1. 用户手动复制网站内容或手动截图并发送到对话中，说明主题、页面标题或要重点回答的问题。
-2. 整理者只依据这份材料工作，先标明「用户手动复制」的来源边界。
+1. 用户手动复制网站内容、手动截图，或把手动保存的本地 HTML 文件放到本机并告知路径，说明主题、页面标题或要重点回答的问题。
+2. 整理者只依据这份本地材料工作，先标明来源边界。
 3. 按「一句话结论 → 原文要点 → 概念与术语 → 结构图/对照表 → 实践清单 → 边界与待核对」组织成教程笔记。
 4. 每个概念放入 `VibeFather学习/教程/<分类>/`，使用标签 `来源/VibeFather`、`模块/VibeFather学习`、`类型/教程概念`、`教程分类/<分类>`、`状态/待补全|已补全`；同时回填教程入口。
 5. 插件「教程入口」页签读取概念笔记的标题、分类、路径和状态，按 8 个分类展示概念卡片与补全进度，点击后回跳 `#/note/<id>`；不复制正文、不抓取网页。
+
+## 笔记阅读模板
+
+`VibeFather学习/` 目录下或带 `模块/VibeFather学习` 标签的笔记会自动使用专属阅读模板（`src/styles/vibefather.css` 中的 `.vf-study-layout` / `.vf-study-note`）：标题与正文采用源文章页的 Bricolage Grotesque 标题、Inter 正文（Sora 回退）和 JetBrains Mono 等宽字体，浅灰底、白色面板、青绿强调色与圆角卡片；H2/H3、对比表、提示框、提示词代码卡、FAQ 卡、Pro 指令包卡、关联概念方形卡片和文末标签区分别排版，并支持应用深色模式。其他模块或普通笔记不会命中这些样式。文末「顺便把这些关联概念也搞明白」直接复用教程入口的概念卡片数据和样式（标题、状态、分类 · 字数、打开概念笔记），两者都来自 `src/lib/vibefather.ts` 的同一套概念元信息。
+
+模板笔记的配图放在 `public/vibefather-media/`，正文用 `/vibefather-media/<文件名>` 引用，图片随应用本地打包，不请求外网；文章里的长标题和顶部元信息可通过 HTML 注释 `vf-title`、`vf-kicker` 提供，阅读模板会分别渲染为标题和标题上方的信息行。
+
+提示词/指令用围栏代码块 ```` ```vf-prompt 标题 | 徽标 | 复制按钮文字 ```` 包裹，模板会渲染成带卡片头部、徽标、复制图标和可用复制按钮的指令卡；紧跟在卡片后的说明段落会自动收进卡片底部作为 footer（也可写在第四个 `|` 参数里）。模板命令用 ```` ```vf-command 说明 | 复制按钮文字 ````，渲染为终端命令条。`复制提示词`、`复制完整指令`、`复制命令` 都走应用内剪贴板，不发起网络请求。
+
+## 手动导入 HTML 草稿
+
+1. 用户自己在浏览器中打开来源页面，手动 `Ctrl+S` 保存为 `.html` / `.htm`，或在页面上选中正文后手动 `Ctrl+C` 复制。
+2. 在「VibeFather 学习」插件面板切到「手动导入」页签：选择本地 HTML 文件（支持一次多个），或把剪贴板内容粘贴到粘贴区。
+3. 插件只在本地解析：优先取 `main / article` 正文，移除脚本、样式、导航、表单、图片和所有外部资源；需要保留的图片说明只以 alt 文字占位，不发起任何请求。同时移除源文章里的「看懂了？拿这些现成模板直接开做」「来源与整理说明」「关联」等推荐或说明区块，保留「顺便把这些关联概念也搞明白」并交给笔记模板渲染为概念卡片。
+4. 根据页面标题 / 一级标题 / 文件名尝试匹配 72 个教程概念；未匹配的条目停在待保存队列，由用户在选择框手动归类。
+5. 点击「存入本机草稿」后，草稿按分类与概念归位，保存在本机 `imports.json`；可打开预览或删除。此阶段**不写入笔记库**，也不改变任何概念笔记。
+6. 后续改写为 Markdown 并写入 `VibeFather学习/教程/<分类>/` 属于独立步骤；当前版本只保留本机 HTML 草稿，不自动改写或覆盖概念笔记。
+
+内置插件 `vibefather.workbench` 已升到 `0.3.0`。如果应用里已经装有旧版面板，在「插件」页点击「恢复内置插件」即可替换为带「手动导入」页签的新面板；权限和已有笔记保持不变。
 
 ## 项目启动
 
@@ -49,8 +69,8 @@ VibeFather 学习模块分成两条线：
 
 | 能力 | 权限 | 方法 |
 | --- | --- | --- |
-| `vibefather.read` | `vibefather:read` | `tutorials` `snapshot` `inspectFolder` `logs` |
-| `vibefather.manage` | `vibefather:manage` | `pickFolder` `saveProject` `deleteProject` |
+| `vibefather.read` | `vibefather:read` | `tutorials` `snapshot` `imports` `importDetail` `inspectFolder` `logs` |
+| `vibefather.manage` | `vibefather:manage` | `pickFolder` `saveProject` `deleteProject` `saveImport` `deleteImport` |
 | `vibefather.run` | `vibefather:run` | `start` `stop` `openPreview` `openFolder` |
 
-插件清单只声明这三项权限；面板不联网、不读任意文件、不执行任意命令。笔记打开通过宿主的 `host:open-note` 桥接，只允许跳到当前笔记库中存在的笔记 ID。
+插件清单只声明这三项权限；面板不声明 `network:` 权限，不联网、不读任意文件、不执行任意命令。笔记打开通过宿主的 `host:open-note` 桥接，只允许跳到当前笔记库中存在的笔记 ID。

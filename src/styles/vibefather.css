@@ -18,3 +18,973 @@
   color: var(--red);
   font-size: 12px;
 }
+
+/* ─────────────────────────────────────────────────────────────
+   VibeFather 学习笔记专属阅读模板
+   只作用于 VibeFather学习/ 下的笔记；视觉参数取自用户手动保存的
+   VibeFather 学习文章页：浅色 #f6f8f8 底、白色面板、青绿强调色、
+   Bricolage 标题 + Sora 正文、圆角卡片、提示框与问答列表。
+   ───────────────────────────────────────────────────────────── */
+
+.note-layout.vf-study-layout {
+  --vf-bg: #f6f8f8;
+  --vf-panel: #ffffff;
+  --vf-raised: #edf2f2;
+  --vf-fg: #0b181b;
+  --vf-soft: rgba(11, 24, 27, 0.9);
+  --vf-body: rgba(11, 24, 27, 0.88);
+  --vf-muted: #495d60;
+  --vf-smoke: #5e7275;
+  --vf-line: rgba(15, 35, 38, 0.09);
+  --vf-line-strong: rgba(15, 35, 38, 0.16);
+  --vf-accent: #22d08c;
+  --vf-accent-fg: #07734d;
+  --vf-pro-bg: #16140f;
+  --vf-pro-ink: #f4cd68;
+  --vf-sans: "Inter", "Sora", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --vf-display: "Bricolage Grotesque", "Sora", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --vf-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --vf-card-shadow: 0 1px 2px rgba(11, 24, 27, 0.04), 0 8px 24px -14px rgba(11, 24, 27, 0.1);
+  background: var(--vf-bg);
+}
+
+:root[data-mode="dark"] .note-layout.vf-study-layout {
+  --vf-bg: #050b11;
+  --vf-panel: #0a141d;
+  --vf-raised: #101e2a;
+  --vf-fg: #ecf5f3;
+  --vf-soft: rgba(236, 245, 243, 0.9);
+  --vf-body: rgba(236, 245, 243, 0.88);
+  --vf-muted: #96acab;
+  --vf-smoke: #768d8d;
+  --vf-line: rgba(186, 224, 218, 0.1);
+  --vf-line-strong: rgba(186, 224, 218, 0.19);
+  --vf-accent: #34d399;
+  --vf-accent-fg: #6ff5bb;
+  --vf-pro-ink: #f4cd68;
+  --vf-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.22), 0 12px 28px -16px rgba(0, 0, 0, 0.5);
+}
+
+.note-layout.vf-study-layout .doc-scroll {
+  background: var(--vf-bg);
+}
+
+.note-layout .doc.vf-study-note {
+  width: 100%;
+  max-width: 940px;
+  margin: 0 auto;
+  padding: 42px 40px 110px;
+  background: transparent;
+  color: var(--vf-fg);
+  font-family: var(--vf-sans);
+}
+
+.note-layout.vf-study-layout .vf-study-note .doc-main {
+  display: flex;
+  flex-direction: column;
+}
+
+.vf-study-note .doc-main > .version-preview-bar { order: 0; }
+.vf-study-note .doc-main > .vf-note-kicker { order: 1; }
+.vf-study-note .doc-main > .note-title-row { order: 2; margin: 0 0 10px; }
+.vf-study-note .doc-main > .lead-zone { order: 3; }
+.vf-study-note .doc-main > .sec { order: 4; }
+.vf-study-note .doc-main > .note-meta { order: 6; }
+
+.vf-study-note .vf-note-kicker {
+  display: block;
+  margin: 0 0 12px;
+  color: var(--vf-muted);
+  font-family: var(--vf-sans);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.note-layout.vf-study-layout .vf-study-note .note-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.note-layout.vf-study-layout .vf-study-note .note-title-row h1.note-title {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+  color: var(--vf-fg);
+  font-family: var(--vf-display);
+  font-size: 36px;
+  font-weight: 700;
+  line-height: 1.22;
+  letter-spacing: 0;
+  text-wrap: balance;
+}
+
+/* Lead area: meta line, subtitle, emerald callout (mirrors the source header). */
+.note-layout.vf-study-layout .vf-study-note .lead-zone {
+  margin: 0;
+}
+
+.vf-study-note .lead-zone > .unit {
+  margin: 0;
+}
+
+.note-layout.vf-study-layout .vf-study-note .lead-zone > .unit:not(:has(> .prose.quote)) > .prose {
+  margin: 0 0 12px;
+  color: var(--vf-muted);
+  font-family: var(--vf-sans);
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.68;
+}
+
+.note-layout.vf-study-layout .vf-study-note .lead-zone > .unit:has(> .prose.quote) > .prose.quote {
+  margin: 24px 0 0;
+  padding: 16px 20px;
+  border: 0;
+  border-left: 3.5px solid var(--vf-accent);
+  border-radius: 4px 12px 12px 4px;
+  background: var(--vf-raised);
+  color: var(--vf-soft);
+  font-family: var(--vf-sans);
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.8;
+}
+
+.note-layout.vf-study-layout .vf-study-note .lead-zone > .unit:has(> .prose.quote) > .prose.quote p {
+  margin: 0;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+
+/* Body typography */
+.note-layout.vf-study-layout .doc-main .prose {
+  color: var(--vf-body);
+  font-family: var(--vf-sans);
+  font-size: 16.5px;
+  font-weight: 400;
+  line-height: 1.88;
+  letter-spacing: 0;
+  text-wrap: pretty;
+}
+
+.vf-study-note .doc-main .prose a {
+  color: var(--vf-accent-fg);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.vf-study-note .doc-main .prose :not(pre) > code {
+  margin: 0 2px;
+  padding: 2px 6px;
+  border: 1px solid color-mix(in srgb, var(--vf-line) 70%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--vf-raised) 70%, transparent);
+  color: var(--vf-fg);
+  font-family: var(--vf-mono);
+  font-size: 0.88em;
+}
+
+.vf-study-note .doc-main .prose strong {
+  color: var(--vf-fg);
+  font-weight: 600;
+}
+
+.note-layout.vf-study-layout .vf-study-note .doc-main .prose img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 26px auto 10px;
+  border: 1px solid var(--vf-line);
+  border-radius: 16px;
+  background: var(--vf-panel);
+  box-shadow: var(--vf-card-shadow);
+}
+
+.vf-study-note .unit:has(> .prose > small) {
+  margin-top: -4px;
+  margin-bottom: 28px;
+}
+
+.vf-study-note .prose small {
+  display: block;
+  color: var(--vf-smoke);
+  font-family: var(--vf-sans);
+  font-size: 12px;
+  line-height: 1.65;
+  text-align: center;
+}
+
+/* H2 sections */
+.vf-study-note .sec {
+  margin: 48px 0 0;
+}
+
+.vf-study-note .sec h2 {
+  margin: 0 0 12px;
+  color: var(--vf-fg);
+  font-family: var(--vf-display);
+  font-size: 25px;
+  font-weight: 700;
+  line-height: 1.32;
+  letter-spacing: 0;
+  text-wrap: balance;
+}
+
+.vf-study-note .sec > h2 + .unit > .prose {
+  color: var(--vf-soft);
+  font-size: 16.5px;
+  font-weight: 500;
+  line-height: 1.8;
+}
+
+/* H3 blocks */
+.vf-study-note .unit:has(> .prose > h3.note-h3) {
+  margin: 26px 0 8px;
+}
+
+.vf-study-note .prose h3.note-h3 {
+  margin: 0;
+  color: var(--vf-fg);
+  font-family: var(--vf-sans);
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.45;
+  letter-spacing: 0;
+}
+
+/* Lists */
+.vf-study-note .prose .li-mark {
+  margin-right: 8px;
+  color: var(--vf-accent-fg);
+  font-weight: 600;
+}
+
+.note-layout.vf-study-layout .vf-study-note .doc-main .prose:has(> .li-mark:not(.is-number)) {
+  padding-left: 18px;
+  font-size: 16px;
+  line-height: 1.78;
+  text-indent: -18px;
+}
+
+.note-layout.vf-study-layout .vf-study-note .doc-main .prose > .li-mark:not(.is-number) {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 12px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--vf-accent-fg);
+  color: transparent;
+  font-size: 0;
+  font-weight: 400;
+  line-height: 0;
+  text-indent: 0;
+  vertical-align: 0.16em;
+}
+
+.vf-study-note .unit:has(> .prose > .li-mark:not(.is-number)) {
+  margin-bottom: 12px;
+}
+
+.vf-study-note .unit:has(+ .unit > .prose > .li-mark:not(.is-number)):not(:has(> .prose > .li-mark:not(.is-number))) {
+  margin-bottom: 20px;
+}
+
+.vf-study-note .prose .li-mark.is-number {
+  color: var(--vf-accent-fg);
+  font-family: var(--vf-mono);
+  font-size: 12px;
+}
+
+/* Content cards: prompt/code panels */
+.vf-study-note .doc-main .unit:has(> .prose > pre) {
+  margin: 20px 0 26px;
+}
+
+.vf-study-note .doc-main .unit:has(> .prose > pre) > .prose {
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--vf-line);
+  border-radius: 16px;
+  background: var(--vf-panel);
+  box-shadow: var(--vf-card-shadow);
+}
+
+.vf-study-note .prose pre {
+  margin: 0;
+  padding: 16px 20px;
+  overflow-x: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--vf-fg);
+  font-family: var(--vf-mono);
+  font-size: 14px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.vf-study-note .prose pre code {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+/* Prompt cards: source-page style header, badge and working copy button. */
+.vf-study-note .vf-code-card {
+  overflow: hidden;
+  border: 1px solid var(--vf-line);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--vf-panel) 75%, transparent);
+  box-shadow: var(--vf-card-shadow);
+}
+
+.vf-study-note .vf-code-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--vf-line);
+  background: color-mix(in srgb, var(--vf-raised) 45%, transparent);
+}
+
+.vf-study-note .unit:has(> .prose > .vf-code-card) {
+  margin: 24px 0;
+}
+
+.vf-study-note .vf-code-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.vf-study-note .vf-code-name {
+  color: var(--vf-fg);
+  font-family: var(--vf-sans);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.vf-study-note .vf-code-badge {
+  padding: 2px 10px;
+  border: 1px solid var(--vf-line);
+  border-radius: 6px;
+  background: var(--vf-panel);
+  color: var(--vf-muted);
+  font-family: var(--vf-mono);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.vf-study-note .vf-code-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 6px 12px;
+  border: 1px solid var(--vf-line);
+  border-radius: 8px;
+  background: var(--vf-panel);
+  color: var(--vf-muted);
+  font-family: var(--vf-sans);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.vf-study-note .vf-code-copy-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.vf-study-note .vf-code-copy:hover {
+  border-color: var(--vf-line-strong);
+  color: var(--vf-fg);
+}
+
+.vf-study-note .vf-code-copy.is-copied {
+  border-color: var(--vf-accent);
+  color: var(--vf-accent-fg);
+}
+
+.vf-study-note .vf-code-card pre {
+  margin: 0;
+  padding: 16px 20px;
+  overflow-x: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--vf-fg);
+  font-family: var(--vf-mono);
+  font-size: 14px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.vf-study-note .vf-code-card pre code {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.vf-study-note .vf-code-footer {
+  margin: 0;
+  padding: 12px 20px;
+  border-top: 1px solid color-mix(in srgb, var(--vf-line) 70%, transparent);
+  background: color-mix(in srgb, var(--vf-bg) 35%, transparent);
+  color: var(--vf-muted);
+  font-family: var(--vf-sans);
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 1.68;
+}
+
+/* Command bar: terminal hint with a working copy button. */
+.vf-study-note .unit:has(> .prose > .vf-command-bar) {
+  margin: 20px 0 24px;
+}
+
+.vf-study-note .vf-command-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--vf-line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--vf-panel) 90%, transparent);
+}
+
+:root[data-mode="dark"] .vf-study-note .vf-command-bar {
+  background: color-mix(in srgb, var(--vf-bg) 70%, transparent);
+}
+
+.vf-study-note .vf-command-text {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--vf-muted);
+  font-family: var(--vf-mono);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.vf-study-note .vf-command-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--vf-accent-fg);
+}
+
+.note-layout.vf-study-layout .vf-study-note .vf-command-text code {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vf-study-note .vf-code-copy.vf-command-copy {
+  padding: 4px 10px;
+  border-radius: 6px;
+  color: var(--vf-fg);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.vf-study-note .vf-code-copy.vf-command-copy:hover {
+  border-color: var(--vf-line);
+  background: var(--vf-raised);
+  color: var(--vf-fg);
+}
+
+/* Content cards: comparison table */
+.vf-study-note .doc-main .unit:has(> .prose > table) {
+  margin: 24px 0 28px;
+}
+
+.vf-study-note .doc-main .unit:has(> .prose > table) > .prose {
+  overflow-x: auto;
+  padding: 0;
+  border: 1px solid var(--vf-line);
+  border-radius: 16px;
+  background: var(--vf-panel);
+  box-shadow: var(--vf-card-shadow);
+}
+
+.vf-study-note .prose table {
+  width: 100%;
+  min-width: 540px;
+  margin: 0;
+  border-collapse: collapse;
+  color: var(--vf-muted);
+  font-size: 14.5px;
+  line-height: 1.65;
+}
+
+.vf-study-note .prose th,
+.vf-study-note .prose td {
+  padding: 12px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--vf-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.vf-study-note .prose th {
+  background: var(--vf-raised);
+  color: var(--vf-fg);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.vf-study-note .prose td:first-child {
+  color: var(--vf-fg);
+  font-weight: 500;
+}
+
+.vf-study-note .prose tr:last-child td {
+  border-bottom: 0;
+}
+
+/* Callouts and asides */
+.vf-study-note .doc-main .prose.quote {
+  margin: 24px 0;
+  padding: 16px 20px;
+  border: 1px solid var(--vf-line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--vf-panel) 75%, transparent);
+  color: var(--vf-muted);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.78;
+}
+
+.vf-study-note .doc-main .prose.quote p {
+  margin: 0;
+}
+
+.vf-study-note .doc-main .prose.quote p + p {
+  margin-top: 8px;
+}
+
+.vf-study-note .doc-main .prose.quote p:first-child:not(:only-child) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--vf-fg);
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.vf-study-note .doc-main .prose.quote p:first-child:not(:only-child)::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  flex: none;
+  background-color: var(--vf-accent-fg);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http://www.w3.org/2000/svg'%20width%3D'24'%20height%3D'24'%20viewBox%3D'0%200%2024%2024'%20fill%3D'none'%20stroke%3D'black'%20stroke-width%3D'2'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Cpath%20d%3D'M15%2014c.2-1%20.7-1.7%201.5-2.5%201-.9%201.5-2.2%201.5-3.5A6%206%200%200%200%206%208c0%201%20.2%202.2%201.5%203.5.7.7%201.3%201.5%201.5%202.5'/%3E%3Cpath%20d%3D'M9%2018h6'/%3E%3Cpath%20d%3D'M10%2022h4'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http://www.w3.org/2000/svg'%20width%3D'24'%20height%3D'24'%20viewBox%3D'0%200%2024%2024'%20fill%3D'none'%20stroke%3D'black'%20stroke-width%3D'2'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Cpath%20d%3D'M15%2014c.2-1%20.7-1.7%201.5-2.5%201-.9%201.5-2.2%201.5-3.5A6%206%200%200%200%206%208c0%201%20.2%202.2%201.5%203.5.7.7%201.3%201.5%201.5%202.5'/%3E%3Cpath%20d%3D'M9%2018h6'/%3E%3Cpath%20d%3D'M10%2022h4'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.vf-study-note .doc-main .prose.quote p:first-child:not(:only-child) strong {
+  font-weight: 600;
+}
+
+/* Takeaways card */
+.vf-study-note .vf-takeaways-section {
+  margin-top: 48px;
+  padding: 22px 24px 8px;
+  border: 1px solid var(--vf-line);
+  border-radius: 16px;
+  background: var(--vf-panel);
+}
+
+/* FAQ card */
+.vf-study-note .vf-faq-section {
+  margin-top: 48px;
+  padding: 6px 22px 12px;
+  border: 1px solid var(--vf-line);
+  border-radius: 16px;
+  background: var(--vf-panel);
+}
+
+.vf-study-note .vf-faq-section > .unit {
+  margin: 0;
+}
+
+.vf-study-note .vf-faq-section > .unit:has(> .prose > h3.note-h3) {
+  margin: 0;
+  padding: 16px 0 0;
+  border-top: 1px solid var(--vf-line);
+}
+
+.vf-study-note .vf-faq-section .prose h3.note-h3 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.vf-study-note .vf-faq-section > h2 + .unit:has(> .prose > h3.note-h3) {
+  padding-top: 10px;
+  border-top: 0;
+}
+
+.vf-study-note .vf-faq-section .prose.quote {
+  margin: 0;
+  padding: 0 0 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--vf-muted);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.82;
+}
+
+/* Pro card */
+.vf-study-note .vf-pro-section {
+  margin-top: 48px;
+  padding: 22px 24px 26px;
+  border: 1px solid rgba(240, 188, 66, 0.46);
+  border-radius: 16px;
+  background:
+    linear-gradient(140deg, rgba(240, 188, 66, 0.08), transparent 46%),
+    var(--vf-panel);
+  box-shadow: var(--vf-card-shadow);
+}
+
+.vf-study-note .vf-pro-section > h2 {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  margin: 0 0 10px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--vf-pro-bg);
+  color: var(--vf-pro-ink);
+  font-family: var(--vf-mono);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.vf-study-note .vf-pro-section > h2 + .unit > .prose {
+  margin-bottom: 12px;
+  color: var(--vf-smoke);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.55;
+}
+
+.vf-study-note .vf-pro-section .prose.quote {
+  margin: 12px 0 10px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.vf-study-note .vf-pro-section .prose.quote p {
+  color: var(--vf-accent-fg);
+  font-family: var(--vf-mono);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.6;
+}
+
+.vf-study-note .vf-pro-section .vf-code-card {
+  padding: 16px;
+  border-color: var(--vf-line-strong);
+  border-radius: 12px;
+  background: var(--vf-panel);
+}
+
+:root[data-mode="dark"] .vf-study-note .vf-pro-section .vf-code-card {
+  background: var(--vf-bg);
+}
+
+.vf-study-note .vf-pro-section .unit:has(> .prose > .vf-code-card) {
+  margin: 14px 0 12px;
+}
+
+.vf-study-note .vf-pro-section .unit:has(> .prose > .vf-command-bar) {
+  margin: 0;
+}
+
+.vf-study-note .vf-pro-section .vf-code-head {
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.vf-study-note .vf-pro-section .vf-code-name {
+  color: var(--vf-accent-fg);
+  font-family: var(--vf-mono);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.vf-study-note .vf-pro-section .vf-code-badge {
+  border-color: var(--vf-pro-bg);
+  background: var(--vf-pro-bg);
+  color: var(--vf-pro-ink);
+  font-weight: 600;
+}
+
+.vf-study-note .vf-pro-section .vf-code-card .vf-code-copy {
+  padding: 4px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.vf-study-note .vf-pro-section .vf-code-card pre {
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.625;
+}
+
+/* Related concepts share the tutorial-entry square card system. */
+.vf-study-note .vf-related-section {
+  margin-top: 48px;
+}
+
+.vf-study-note .vf-related-section > h2 {
+  margin-bottom: 12px;
+}
+
+.vf-study-note .vf-concept-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
+  gap: 8px;
+}
+
+.vf-study-note .vf-concept-card {
+  display: grid;
+  gap: 8px;
+  align-content: space-between;
+  min-height: 104px;
+  padding: 11px 12px;
+  border: 1px solid var(--shell-border, var(--vf-line));
+  border-radius: 6px;
+  background: var(--shell-surface, var(--vf-panel));
+  color: var(--shell-ink, var(--vf-fg));
+  font-family: var(--shell-font, var(--vf-sans));
+  text-align: left;
+  text-decoration: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.vf-study-note .vf-concept-card:hover {
+  border-color: var(--shell-border-strong, var(--vf-line-strong));
+  background: var(--shell-hover, color-mix(in srgb, var(--vf-raised) 55%, transparent));
+}
+
+.vf-study-note .vf-concept-card:focus-visible {
+  outline: 2px solid var(--shell-border-strong, var(--vf-line-strong));
+  outline-offset: 2px;
+}
+
+.vf-study-note .vf-concept-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vf-study-note .vf-concept-card-head b {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: inherit;
+  font-family: var(--shell-font, var(--vf-sans));
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.vf-study-note .vf-concept-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 21px;
+  padding: 0 6px;
+  border: 1px solid var(--shell-border, var(--vf-line));
+  border-radius: 4px;
+  background: var(--rail, var(--vf-raised));
+  color: var(--shell-ink-3, var(--vf-smoke));
+  font-family: var(--shell-font, var(--vf-sans));
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.vf-study-note .vf-concept-status.is-complete {
+  border-color: color-mix(in srgb, var(--green) 35%, var(--shell-border, var(--vf-line)));
+  background: color-mix(in srgb, var(--green) 8%, var(--shell-surface, var(--vf-panel)));
+  color: var(--green);
+}
+
+.vf-study-note .vf-concept-status.is-pending {
+  border-color: color-mix(in srgb, var(--gold) 36%, var(--shell-border, var(--vf-line)));
+  background: color-mix(in srgb, var(--gold) 8%, var(--shell-surface, var(--vf-panel)));
+  color: var(--gold);
+}
+
+.vf-study-note .vf-concept-card-meta {
+  color: var(--shell-ink-3, var(--vf-smoke));
+  font-family: var(--shell-font, var(--vf-sans));
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.vf-study-note .vf-concept-card-foot {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--blue);
+  font-family: var(--shell-font, var(--vf-sans));
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.vf-study-note .vf-concept-card:hover .vf-concept-card-foot {
+  text-decoration: underline;
+}
+
+.vf-study-note .vf-concept-card-foot svg {
+  flex: none;
+}
+
+/* The app's tag / chat controls become a quiet footer inside this template. */
+.vf-study-note .note-meta {
+  margin-top: 34px;
+  padding-top: 16px;
+  border-top: 1px solid var(--vf-line);
+  color: var(--vf-smoke);
+  font-family: var(--vf-sans);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.vf-study-note .note-byline {
+  margin: 0;
+  color: var(--vf-smoke);
+}
+
+.vf-study-note .note-meta-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  margin-top: 10px;
+}
+
+.vf-study-note .tags {
+  gap: 6px;
+  margin: 0;
+}
+
+.vf-study-note .tags .tag {
+  padding: 3px 9px;
+  border: 1px solid var(--vf-line);
+  border-radius: 999px;
+  background: var(--vf-panel);
+  color: var(--vf-muted);
+  font-family: var(--vf-sans);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.vf-study-note .tags .tag:hover {
+  border-color: var(--vf-line-strong);
+  background: var(--vf-raised);
+  color: var(--vf-fg);
+}
+
+.vf-study-note .tags .tag + .tag::before,
+.vf-study-note .tags .tag--domain:first-child::before {
+  content: none;
+  display: none;
+}
+
+.vf-study-note .tags .tag[title^="来源/"],
+.vf-study-note .tags .tag[title^="模块/"],
+.vf-study-note .tags .tag[title^="领域/"],
+.vf-study-note .tags .tag[title^="类型/"],
+.vf-study-note .tags .tag[title^="教程序号/"] {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .note-layout .doc.vf-study-note {
+    padding: 30px 24px 88px;
+  }
+}
+
+@media (max-width: 639.98px) {
+  .vf-study-note .vf-code-head,
+  .vf-study-note .vf-code-card pre,
+  .vf-study-note .vf-code-footer {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
+@media (max-width: 620px) {
+  .note-layout .doc.vf-study-note {
+    padding: 24px 16px 72px;
+  }
+
+  .note-layout.vf-study-layout .vf-study-note .note-title-row h1.note-title {
+    font-size: 28px;
+  }
+
+  .vf-study-note .sec {
+    margin-top: 36px;
+  }
+
+  .vf-study-note .sec h2 {
+    font-size: 21px;
+  }
+
+  .vf-study-note .vf-faq-section,
+  .vf-study-note .vf-pro-section {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}

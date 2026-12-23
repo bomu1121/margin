@@ -27,7 +27,7 @@ import { onThemeChange } from '../lib/theme'
 import { canOpenHistoricalMap, extractMapPoints, type MapPoint } from '../lib/mapText'
 import { mapLinks, openMapPoint, setMapLinks } from '../stores/mapLinks'
 import { planAnchorRelocations } from '../lib/annotationAnchor'
-import { isVibeFatherModuleNote, isVibeFatherUrl } from '../lib/vibefather'
+import { isVibeFatherModuleNote, isVibeFatherUrl, toVibeFatherConceptCard, type VibeFatherConceptCard } from '../lib/vibefather'
 import type { Annotation, AnnotationSegment, ChatCitation, ExpandSeed, Fact, NoteCitation, NoteDetail, ProductionConflict, ProductionDuplicateNote, ProductionJob, ProductionStartRequest, ProductionVersion, VisualSkillInfo } from '../types'
 import { factHasEvidence, factRailState, factSourceSummary, factStatusClass, factStatusKey } from '../lib/facts'
 import { confirmAction } from '../stores/confirm'
@@ -220,16 +220,50 @@ function confirmOrphanDelete(id: string): void {
 
 const note = computed(() => detail.value?.meta)
 const htmlNote = computed(() => isHtmlNote(note.value))
-const htmlNoteDoc = computed(() => {
-  if (!htmlNote.value) return ''
-  const body = versionPreview.value?.body ?? detail.value?.body ?? ''
-  return body ? buildHtmlNoteDoc(body) : ''
-})
 const htmlFrame = ref<HTMLIFrameElement | null>(null)
+const htmlFrameDoc = ref('')
+const htmlFrameReady = ref(false)
+let htmlFrameLoadWaiters: Array<() => void> = []
+let loadSeq = 0
 let stopHtmlTheme: (() => void) | undefined
 
 function syncHtmlNoteTheme(): void {
   postHtmlNoteTheme(htmlFrame.value)
+}
+
+function buildHtmlFrameDoc(body: string | null | undefined): string {
+  return body ? buildHtmlNoteDoc(body) : ''
+}
+
+function onHtmlFrameLoad(): void {
+  htmlFrameReady.value = Boolean(htmlFrameDoc.value)
+  syncHtmlNoteTheme()
+  const waiters = htmlFrameLoadWaiters
+  htmlFrameLoadWaiters = []
+  for (const resolve of waiters) resolve()
+}
+
+function waitForHtmlFrameLoad(): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = false
+    let timer = 0
+    const finish = (): void => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timer)
+      htmlFrameLoadWaiters = htmlFrameLoadWaiters.filter((item) => item !== finish)
+      resolve()
+    }
+    timer = window.setTimeout(finish, 1500)
+    htmlFrameLoadWaiters.push(finish)
+  })
+}
+
+async function preloadHtmlFrame(doc: string): Promise<void> {
+  if (htmlFrameReady.value && htmlFrameDoc.value === doc) return
+  htmlFrameDoc.value = doc
+  htmlFrameReady.value = false
+  await waitForHtmlFrameLoad()
 }
 
 const historyNote = computed(() => {
@@ -238,6 +272,16 @@ const historyNote = computed(() => {
 })
 const artifact = computed(() => detail.value?.artifact ?? null)
 const isVibeFatherNote = computed(() => isVibeFatherModuleNote(note.value))
+const vfHeaderMeta = computed(() => {
+  if (!isVibeFatherNote.value) return { title: '', kicker: '' }
+  const body = versionPreview.value?.body ?? detail.value?.body ?? ''
+  return {
+    title: body.match(/<!--\s*vf-title:\s*(.+?)\s*-->/)?.[1]?.trim() || '',
+    kicker: body.match(/<!--\s*vf-kicker:\s*(.+?)\s*-->/)?.[1]?.trim() || '',
+  }
+})
+const displayNoteTitle = computed(() => vfHeaderMeta.value.title || note.value?.title || '')
+const vfNoteKicker = computed(() => vfHeaderMeta.value.kicker)
 // VibeFather notes keep `原始链接` only as a provenance label. Never expose or
 // launch vibefather.ai from their reader surface.
 const noteSourceUrl = computed(() => {
@@ -300,6 +344,29 @@ const previewVersion = computed<ProductionVersion | null>(() => {
   return versionPreview.value?.version ?? null
 })
 const displayParsed = computed(() => versionPreview.value?.parsed ?? parsed.value)
+const VF_RELATED_HEADING = '顺便把这些关联概念也搞明白'
+const vfRelatedCards = computed<VibeFatherConceptCard[]>(() => {
+  if (!isVibeFatherNote.value) return []
+  const section = displayParsed.value?.sections.find((item) => item.heading === VF_RELATED_HEADING)
+  if (!section) return []
+  const ids: string[] = []
+  for (const block of section.blocks) {
+    for (const match of block.html.matchAll(/href="#\/note\/([^"]+)"/g)) {
+      const id = decodeURIComponent(match[1])
+      if (!ids.includes(id)) ids.push(id)
+    }
+  }
+  if (!ids.length) return []
+  const notesById = new Map(library.notes.map((item) => [item.id, item]))
+  const cards: VibeFatherConceptCard[] = []
+  for (const id of ids) {
+    const meta = notesById.get(id)
+    if (!meta) continue
+    const card = toVibeFatherConceptCard(meta)
+    if (card) cards.push(card)
+  }
+  return cards
+})
 
 function clearMapTokens(): void {
   const root = document.querySelector<HTMLElement>('.doc-main')
@@ -1905,8 +1972,10 @@ function nudgeRail(event: KeyboardEvent, direction: number): void {
 
 async function load(id: string): Promise<void> {
   if (!id) return
+  const seq = ++loadSeq
   if (pendingSegments.value.length || editingAnnotationId.value) {
     await finishAnnotationComposer()
+    if (seq !== loadSeq) return
   }
   videoOpen.value = false
   videoPortrait.value = false
@@ -1925,6 +1994,7 @@ async function load(id: string): Promise<void> {
   relocateError.value = ''
   try {
     const data = await api.getNote(id)
+    if (seq !== loadSeq) return
     if (!data) {
       noteVersions.value = []
       duplicateNotes.value = []
@@ -1934,6 +2004,8 @@ async function load(id: string): Promise<void> {
       error.value = '没有找到这篇笔记。'
       detail.value = null
       parsed.value = null
+      htmlFrameDoc.value = ''
+      htmlFrameReady.value = false
       annotations.value = []
       facts.value = []
       noteCitations.value = []
@@ -1947,6 +2019,7 @@ async function load(id: string): Promise<void> {
       id,
       data.meta.relPath,
     )
+    if (seq !== loadSeq) return
     noteVersions.value = versionState.list
     duplicateNotes.value = versionState.duplicates
     versionsError.value = versionState.error
@@ -1958,11 +2031,36 @@ async function load(id: string): Promise<void> {
     versionNoteSaved.value = false
     consolidateMessage.value = ''
     consolidateError.value = ''
+    if (isHtmlNote(data.meta)) {
+      const nextDoc = buildHtmlFrameDoc(data.body)
+      if (nextDoc) {
+        if (htmlNote.value && htmlFrameReady.value) {
+          // Reuse the mounted iframe: the browser keeps the old document
+          // painted until the incoming srcdoc is ready.
+          if (htmlFrameDoc.value !== nextDoc) {
+            htmlFrameDoc.value = nextDoc
+            htmlFrameReady.value = false
+          }
+        } else {
+          // Preload at the real reading size behind the current view; a
+          // display:none iframe would measure 0px and break note scripts.
+          await preloadHtmlFrame(nextDoc)
+          if (seq !== loadSeq) return
+        }
+      } else {
+        htmlFrameDoc.value = ''
+        htmlFrameReady.value = false
+      }
+    } else {
+      htmlFrameDoc.value = ''
+      htmlFrameReady.value = false
+    }
     detail.value = data
     parsed.value = parseNote(data.body, resolveWiki)
     factLocateError.value = ''
     void restoreActiveTrace(id)
     await Promise.all([loadAnnotations(id), loadFacts(id), loadCitations(id)])
+    if (seq !== loadSeq) return
     if (annotations.value.length && railTab.value !== 'chat') {
       railTab.value = 'notes'
     } else if (!annotations.value.length && railTab.value === 'notes') {
@@ -1970,6 +2068,7 @@ async function load(id: string): Promise<void> {
       railTab.value = tocItems.value.length ? 'toc' : 'info'
     }
     await nextTick()
+    if (seq !== loadSeq) return
     docScroll.value?.scrollTo({ top: 0 })
     const cite = typeof route.query.cite === 'string' ? route.query.cite : ''
     if (cite) await nextTick(() => scrollToQuote(cite))
@@ -1980,9 +2079,9 @@ async function load(id: string): Promise<void> {
       void api.appReady().catch(() => {})
     }
   } catch (cause) {
-    error.value = api.errorText(cause)
+    if (seq === loadSeq) error.value = api.errorText(cause)
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -2035,6 +2134,13 @@ async function openVersion(version: ProductionVersion): Promise<void> {
     if (seq !== versionSelectSeq) return
     if (note.value?.id !== id) return
     versionPreview.value = { version, body, parsed: parseNote(body, resolveWiki) }
+    if (htmlNote.value) {
+      const nextDoc = buildHtmlFrameDoc(body)
+      if (htmlFrameDoc.value !== nextDoc) {
+        htmlFrameDoc.value = nextDoc
+        htmlFrameReady.value = false
+      }
+    }
     await nextTick()
     docScroll.value?.scrollTo({ top: 0 })
     paintHighlights()
@@ -2051,6 +2157,13 @@ function closeVersionPreview(): void {
   versionBodyLoading.value = false
   if (!versionPreview.value) return
   versionPreview.value = null
+  if (htmlNote.value && detail.value) {
+    const nextDoc = buildHtmlFrameDoc(detail.value.body)
+    if (htmlFrameDoc.value !== nextDoc) {
+      htmlFrameDoc.value = nextDoc
+      htmlFrameReady.value = false
+    }
+  }
   void nextTick(() => {
     docScroll.value?.scrollTo({ top: 0 })
     paintHighlights()
@@ -2788,6 +2901,34 @@ function onDocMouseDown(event: MouseEvent): void {
 }
 
 async function onDocClick(event: MouseEvent): Promise<void> {
+  const copyButton = (event.target as Element | null)?.closest<HTMLButtonElement>('.vf-code-copy')
+  if (copyButton) {
+    event.preventDefault()
+    event.stopPropagation()
+    const code =
+      copyButton.closest('.vf-code-card')?.querySelector('pre')?.textContent ??
+      copyButton.closest('.vf-command-bar')?.querySelector('code')?.textContent ??
+      ''
+    if (!code) return
+    const labelEl = copyButton.querySelector<HTMLSpanElement>('.vf-code-copy-label')
+    const label = labelEl?.textContent || copyButton.textContent || '复制'
+    const setLabel = (value: string) => {
+      if (labelEl) labelEl.textContent = value
+      else copyButton.textContent = value
+    }
+    try {
+      await writeText(code)
+      setLabel('已复制')
+      copyButton.classList.add('is-copied')
+    } catch {
+      setLabel('复制失败')
+    }
+    window.setTimeout(() => {
+      setLabel(label)
+      copyButton.classList.remove('is-copied')
+    }, 1400)
+    return
+  }
   const wikiLink = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href^="#/note/"]')
   if (wikiLink) {
     event.preventDefault()
@@ -3229,6 +3370,10 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  loadSeq += 1
+  const waiters = htmlFrameLoadWaiters
+  htmlFrameLoadWaiters = []
+  for (const resolve of waiters) resolve()
   stopHtmlTheme?.()
   clearMapTokens()
   railObserver?.disconnect()
@@ -3261,6 +3406,7 @@ onBeforeUnmount(() => {
       'is-rail-overlay': isRailOverlay,
       'is-resizing': railResizing,
       'html-note-mode': htmlNote,
+      'vf-study-layout': isVibeFatherNote,
     }"
     :style="railStyle"
   >
@@ -3274,8 +3420,12 @@ onBeforeUnmount(() => {
       @mouseleave="setHoveredAnnotation('')"
       @scroll.passive="onDocScroll"
     >
-      <div v-if="htmlNote && detail" class="html-note-view">
-        <div v-if="previewVersion" class="version-preview-bar html-version-preview" role="status">
+      <div
+        class="html-note-view"
+        :class="{ 'is-concealed': !htmlNote }"
+        :aria-hidden="!htmlNote"
+      >
+        <div v-if="previewVersion && htmlNote" class="version-preview-bar html-version-preview" role="status">
           <div class="version-preview-copy">
             <b>{{ versionBodyLoading ? '正在读取历史版本' : '正在看历史版本' }} · {{ previewVersion.label }}</b>
             <span v-if="versionBodyLoading">正在读取正文…</span>
@@ -3288,17 +3438,16 @@ onBeforeUnmount(() => {
         </div>
         <iframe
           ref="htmlFrame"
-          :key="versionPreview ? versionPreview.version.id : detail.meta.id"
           class="html-note-frame"
-          :srcdoc="htmlNoteDoc"
+          :srcdoc="htmlFrameDoc"
           :title="note?.title || 'HTML 笔记'"
           sandbox="allow-scripts"
           referrerpolicy="no-referrer"
-          @load="syncHtmlNoteTheme"
+          @load="onHtmlFrameLoad"
         />
       </div>
 
-      <article v-else-if="detail && displayParsed" class="doc" :class="{ 'is-version-preview': previewVersion }">
+      <article v-if="!htmlNote && detail && displayParsed" class="doc" :class="{ 'is-version-preview': previewVersion, 'vf-study-note': isVibeFatherNote }">
         <div class="doc-main">
         <div v-if="previewVersion" class="version-preview-bar" role="status">
           <div class="version-preview-copy">
@@ -3311,8 +3460,9 @@ onBeforeUnmount(() => {
             <button type="button" class="is-primary" @click="closeVersionPreview">回到当前</button>
           </div>
         </div>
+        <div v-if="isVibeFatherNote && vfNoteKicker" class="vf-note-kicker">{{ vfNoteKicker }}</div>
         <header class="note-title-row">
-          <h1 class="note-title">{{ note?.title }}</h1>
+          <h1 class="note-title">{{ displayNoteTitle }}</h1>
         </header>
 
         <div v-if="displayParsed.lead.length" class="lead-zone">
@@ -3398,14 +3548,39 @@ onBeforeUnmount(() => {
           :class="{
             'is-onepage': section.heading === '一页看懂',
             'is-cheat': section.heading === '三句话' || section.heading === '自检问题',
+            'vf-faq-section': isVibeFatherNote && section.heading === '常见问题',
+            'vf-pro-section': isVibeFatherNote && section.heading === 'Pro 实战速用包',
+            'vf-related-section': isVibeFatherNote && section.heading === VF_RELATED_HEADING,
+            'vf-takeaways-section': isVibeFatherNote && section.heading === '记住这几条就够用了',
           }"
         >
-          <h2 v-if="section.heading">{{ section.heading }}</h2>
-          <NoteBlock
-            v-for="block in section.blocks"
-            :key="block.id"
-            :block="block"
-          />
+          <template v-if="isVibeFatherNote && section.heading === VF_RELATED_HEADING && vfRelatedCards.length">
+            <h2>{{ section.heading }}</h2>
+            <div class="vf-concept-grid">
+              <a
+                v-for="card in vfRelatedCards"
+                :key="card.id"
+                class="vf-concept-card"
+                :href="`#/note/${card.id}`"
+                :aria-label="`打开概念笔记：${card.title}`"
+              >
+                <span class="vf-concept-card-head">
+                  <b>{{ card.title }}</b>
+                  <span class="vf-concept-status" :class="`is-${card.status}`">{{ card.statusLabel }}</span>
+                </span>
+                <span class="vf-concept-card-meta">{{ card.category || '未分类' }} · {{ card.chars.toLocaleString('zh-CN') }} 字</span>
+                <span class="vf-concept-card-foot">打开概念笔记 <ChevronRight :size="13" aria-hidden="true" /></span>
+              </a>
+            </div>
+          </template>
+          <template v-else>
+            <h2 v-if="section.heading">{{ section.heading }}</h2>
+            <NoteBlock
+              v-for="block in section.blocks"
+              :key="block.id"
+              :block="block"
+            />
+          </template>
         </section>
 
         <section v-if="displayParsed.glossary.length" class="gloss">
@@ -3429,8 +3604,8 @@ onBeforeUnmount(() => {
         </div>
       </article>
 
-      <div v-else-if="loading" class="loading">正在打开…</div>
-      <div v-else class="loading">{{ error || '没有这篇笔记' }}</div>
+      <div v-else-if="!htmlNote && loading" class="loading">正在打开…</div>
+      <div v-else-if="!htmlNote" class="loading">{{ error || '没有这篇笔记' }}</div>
     </div>
 
     <aside

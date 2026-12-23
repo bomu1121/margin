@@ -62,6 +62,12 @@ function sanitize(html: string): string {
   })
 }
 
+function sanitizeWithSvg(html: string): string {
+  return DOMPurify.sanitize(html, {
+    USE_PROFILES: { html: true, svg: true },
+  })
+}
+
 function inline(text: string): string {
   return sanitize(marked.parseInline(text) as string)
 }
@@ -73,6 +79,9 @@ function escapeHtml(value: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
 }
+
+const COPY_ICON_SVG = '<svg class="vf-code-copy-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg>'
+const TERMINAL_ICON_SVG = '<svg class="vf-command-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19h8"></path><path d="m4 17 6-6-6-6"></path></svg>'
 
 interface MarkedToken {
   type?: string
@@ -139,21 +148,59 @@ function wikiLabel(value: string): string {
 /** Convert `[[note title]]` / `[[note title|alias]]` into router links.
  * Fenced code is left untouched; unresolved targets stay visible but inert. */
 function expandWikiLinks(markdown: string, resolve?: WikiResolver): string {
-  const chunks = markdown.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~)/g)
-  return chunks
-    .map((chunk, index) => {
-      if (index % 2 === 1) return chunk
-      return chunk.replace(/\[\[([^\[\]]+)\]\]/g, (_match, raw: string) => {
-        const separator = raw.indexOf('|')
-        const target = wikiLabel(separator >= 0 ? raw.slice(0, separator) : raw)
-        const alias = separator >= 0 ? wikiLabel(raw.slice(separator + 1)) : ''
-        const hit = resolve?.(target)
-        const label = (alias || hit?.title || target).replace(/[\[\]]/g, '').trim()
-        if (!hit) return `<span class="wiki-missing">${escapeHtml(label)}</span>`
-        return `[${label.replace(/\]/g, '\]')}](#/note/${encodeURIComponent(hit.id)})`
-      })
+  const replace = (chunk: string) =>
+    chunk.replace(/\[\[([^\[\]]+)\]\]/g, (_match, raw: string) => {
+      const separator = raw.indexOf('|')
+      const target = wikiLabel(separator >= 0 ? raw.slice(0, separator) : raw)
+      const alias = separator >= 0 ? wikiLabel(raw.slice(separator + 1)) : ''
+      const hit = resolve?.(target)
+      const label = (alias || hit?.title || target).replace(/[\[\]]/g, '').trim()
+      if (!hit) return `<span class="wiki-missing">${escapeHtml(label)}</span>`
+      return `[${label.replace(/\]/g, '\]')}](#/note/${encodeURIComponent(hit.id)})`
     })
-    .join('')
+
+  // A plain split on ``` breaks prompts that nest shorter code fences.
+  // Track CommonMark-style fences so links inside any length of code fence
+  // stay untouched.
+  const output: string[] = []
+  let textLines: string[] = []
+  let fenceLines: string[] = []
+  let fenceChar = ''
+  let fenceLength = 0
+  const flushText = () => {
+    if (!textLines.length) return
+    output.push(replace(textLines.join('\n')))
+    textLines = []
+  }
+  const flushFence = () => {
+    if (!fenceLines.length) return
+    output.push(fenceLines.join('\n'))
+    fenceLines = []
+  }
+  for (const line of markdown.split('\n')) {
+    if (fenceChar) {
+      fenceLines.push(line)
+      const close = line.match(/^ {0,3}(`{3,}|~{3,})\s*$/)
+      if (close && close[1][0] === fenceChar && close[1].length >= fenceLength) {
+        flushFence()
+        fenceChar = ''
+        fenceLength = 0
+      }
+      continue
+    }
+    const open = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/)
+    if (open) {
+      flushText()
+      fenceChar = open[1][0]
+      fenceLength = open[1].length
+      fenceLines = [line]
+      continue
+    }
+    textLines.push(line)
+  }
+  flushText()
+  flushFence()
+  return output.join('\n')
 }
 
 export function parseNote(markdown: string, resolveWiki?: WikiResolver): ParsedNote {
@@ -197,7 +244,8 @@ export function parseNote(markdown: string, resolveWiki?: WikiResolver): ParsedN
     glossary.push({ cat, term, desc, block })
   }
 
-  for (const token of tokens) {
+  for (let tokenIndex = 0; tokenIndex < tokens.length; tokenIndex += 1) {
+    const token = tokens[tokenIndex]
     const type = token.type as string
     if (type === 'heading') {
       const depth = Number(token.depth ?? 1)
@@ -283,11 +331,43 @@ export function parseNote(markdown: string, resolveWiki?: WikiResolver): ParsedN
     }
 
     if (type === 'code') {
-      const lang = String(token.lang ?? '').trim().toLowerCase()
+      const info = String(token.lang ?? '').trim()
+      const lang = info.toLowerCase()
       if (lang === 'html') {
         const raw = String(token.text ?? '')
         const html = renderVisualBlock(raw)
         if (html) push(factory(visualText(raw) || '视觉块', 'raw', html))
+        continue
+      }
+      if (lang === 'vf-prompt' || lang.startsWith('vf-prompt ')) {
+        const parts = info.slice('vf-prompt'.length).trim().split('|').map((part) => part.trim())
+        const title = parts[0] || '提示词'
+        const badge = parts[1] || ''
+        const buttonLabel = parts[2] || '复制'
+        const code = String(token.text ?? '')
+        let footer = parts.length > 3 ? parts.slice(3).join(' | ') : ''
+        let lookahead = tokenIndex + 1
+        while (tokens[lookahead]?.type === 'space') lookahead += 1
+        const next = tokens[lookahead] as MarkedToken | undefined
+        if (!footer && mode !== 'glossary' && next?.type === 'paragraph') {
+          const nextText = String(next.text ?? '').trim()
+          if (nextText) {
+            footer = nextText
+            tokenIndex = lookahead
+          }
+        }
+        const footerHtml = footer ? `<p class="vf-code-footer">${inline(footer)}</p>` : ''
+        const html = `<div class="vf-code-card"><div class="vf-code-head"><div class="vf-code-title"><span class="vf-code-name">${escapeHtml(title)}</span>${badge ? `<span class="vf-code-badge">${escapeHtml(badge)}</span>` : ''}</div><button type="button" class="vf-code-copy">${COPY_ICON_SVG}<span class="vf-code-copy-label">${escapeHtml(buttonLabel)}</span></button></div><pre><code>${escapeHtml(code)}</code></pre>${footerHtml}</div>`
+        push(factory(code, 'raw', sanitizeWithSvg(html)))
+        continue
+      }
+      if (lang === 'vf-command' || lang.startsWith('vf-command ')) {
+        const parts = info.slice('vf-command'.length).trim().split('|').map((part) => part.trim())
+        const label = parts[0] || ''
+        const buttonLabel = parts[1] || '复制命令'
+        const command = String(token.text ?? '').trim()
+        const html = `<div class="vf-command-bar" role="group" aria-label="${escapeHtml(label || '配套模板命令')}"><span class="vf-command-text">${TERMINAL_ICON_SVG}<code>${escapeHtml(command)}</code></span><button type="button" class="vf-code-copy vf-command-copy"><span class="vf-code-copy-label">${escapeHtml(buttonLabel)}</span></button></div>`
+        push(factory(command, 'raw', sanitizeWithSvg(html)))
         continue
       }
       const raw = String(token.raw ?? '')

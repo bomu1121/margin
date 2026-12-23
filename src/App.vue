@@ -52,9 +52,11 @@ import PackPaneView from './views/PackPaneView.vue'
 import GitPaneView from './views/GitPaneView.vue'
 import GroupFerryPaneView from './views/GroupFerryPaneView.vue'
 import ResourceWorkbenchView from './views/ResourceWorkbenchView.vue'
+import VibeFatherView from './views/VibeFatherView.vue'
 import WeekPaneView from './views/WeekPaneView.vue'
 import * as api from './lib/api'
 import { pluginCanOpenWorkbench } from './lib/pluginWorkbench'
+import { isVibeFatherModuleNote } from './lib/vibefather'
 import {
   chooseVault,
   library,
@@ -135,6 +137,7 @@ const sidebarPreferredWidth = ref(storedNumber(
 const sidebarWidth = computed(() => Math.min(sidebarPreferredWidth.value, sidebarMaxWidth()))
 const sidebarCollapsed = ref(window.localStorage.getItem('yebian.shell.sidebar.collapsed') === '1')
 const sidebarResizing = ref(false)
+const viewportResizing = ref(false)
 // The production workbench ships its own fixed navigation column; it must not
 // inherit the library tree's draggable width, which is tuned for file rows and
 // squeezes the workbench content column at 1440.
@@ -147,6 +150,7 @@ const isNarrow = computed(() => viewportWidth.value <= 760)
 let sidebarStartX = 0
 let sidebarStartWidth = 0
 let resizeTimer: number | undefined
+let viewportResizeTimer: number | undefined
 let unlistenVault: UnlistenFn | undefined
 let unlistenIndex: UnlistenFn | undefined
 let unlistenOpenNote: UnlistenFn | undefined
@@ -182,6 +186,8 @@ const isGroupFerry = computed(() => route.name === 'groupferry')
 const isMetrics = computed(() => route.name === 'metrics')
 const isPack = computed(() => route.name === 'pack')
 const isVibeFather = computed(() => route.name === 'vibefather')
+const mainLibraryNotes = computed(() => library.notes.filter((note) => !isVibeFatherModuleNote(note)))
+const defaultLibraryNote = computed(() => mainLibraryNotes.value[0] ?? library.notes[0])
 
 function pluginOf(pluginId: string) {
   return plugins.items.find((plugin) => plugin.id === pluginId) ?? null
@@ -297,7 +303,7 @@ const noteLink = computed(() => {
   if (preferred && library.notes.some((note) => note.id === preferred)) {
     return `/note/${preferred}`
   }
-  return library.notes[0] ? `/note/${library.notes[0].id}` : '/note'
+  return defaultLibraryNote.value ? `/note/${defaultLibraryNote.value.id}` : '/note'
 })
 const crumbParts = computed<Array<{ label: string; path?: string }>>(() => {
   if (isNote.value) {
@@ -701,7 +707,17 @@ function onKeydown(event: KeyboardEvent): void {
 // (MicrosoftEdge/WebView2Feedback#5675). Blurring the focused field while the
 // window resizes resets the composition window; focus is restored afterwards.
 function onResize(): void {
-  viewportWidth.value = window.innerWidth
+  const width = window.innerWidth
+  const height = window.innerHeight
+  // Windows reports a tiny client area while minimized. Do not let that
+  // transient frame clamp a manually widened sidebar to the narrow ceiling.
+  if (width < 320 && height < 240) return
+  viewportResizing.value = true
+  window.clearTimeout(viewportResizeTimer)
+  viewportResizeTimer = window.setTimeout(() => {
+    viewportResizing.value = false
+  }, 260)
+  viewportWidth.value = width
   const active = document.activeElement as HTMLElement | null
   if (!active) return
   if (active.tagName !== 'INPUT' && active.tagName !== 'TEXTAREA') return
@@ -866,8 +882,8 @@ async function pickVault(): Promise<void> {
   accountMenuOpen.value = false
   syncMenuOpen.value = false
   const changed = await chooseVault()
-  if (changed && library.notes.length) {
-    void router.push(`/note/${library.notes[0].id}`)
+  if (changed && defaultLibraryNote.value) {
+    void router.push(`/note/${defaultLibraryNote.value.id}`)
   }
 }
 
@@ -937,15 +953,15 @@ onMounted(async () => {
   await loadLibrary()
   await drainPending()
   if (isStudio.value) await loadStudio()
-  if (route.name === 'note' && !route.params.id && library.notes.length) {
-    void router.replace(`/note/${library.notes[0].id}`)
+  if (route.name === 'note' && !route.params.id && defaultLibraryNote.value) {
+    void router.replace(`/note/${defaultLibraryNote.value.id}`)
   }
   unlistenVault = await api.onVaultChanged(async () => {
     await refreshNotes()
     await drainPending()
     if (isStudio.value) await loadStudio()
-    if (currentId.value && !noteById(currentId.value) && library.notes.length) {
-      void router.replace(`/note/${library.notes[0].id}`)
+    if (currentId.value && !noteById(currentId.value) && defaultLibraryNote.value) {
+      void router.replace(`/note/${defaultLibraryNote.value.id}`)
     }
   })
   unlistenOpenNote = await api.onOpenNote((noteId) => {
@@ -958,8 +974,8 @@ onMounted(async () => {
     if (status.state !== 'idle') return
     await refreshNotes()
     if (isStudio.value) await loadStudio()
-    if (currentId.value && !noteById(currentId.value) && library.notes.length) {
-      void router.replace(`/note/${library.notes[0].id}`)
+    if (currentId.value && !noteById(currentId.value) && defaultLibraryNote.value) {
+      void router.replace(`/note/${defaultLibraryNote.value.id}`)
     }
   })
   window.addEventListener('keydown', onKeydown)
@@ -984,6 +1000,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('yb-rail-state', onRailState)
   document.removeEventListener('pointerdown', onDocPointerDown)
   window.clearTimeout(resizeTimer)
+  window.clearTimeout(viewportResizeTimer)
   if (syncStatusTimer) window.clearInterval(syncStatusTimer)
 })
 </script>
@@ -995,6 +1012,7 @@ onBeforeUnmount(() => {
       'is-sidebar-collapsed': sidebarCollapsed,
       'no-sidebar': !hasSidebar,
       'is-route-switching': routeMotionOff,
+      'is-viewport-resizing': viewportResizing,
       'is-narrow': isNarrow,
       'is-rail-open': railOpen,
       'is-studio': isStudio,
@@ -1282,7 +1300,7 @@ onBeforeUnmount(() => {
         <div class="shell-main-frame">
           <div v-if="library.error" class="shell-view-error">{{ library.error }}</div>
           <div class="shell-view">
-            <router-view v-if="!isGitPane && !isWeekPane && !isGroupFerry && !isCommon && !isMetrics && !isPack" />
+            <router-view v-if="!isGitPane && !isWeekPane && !isGroupFerry && !isCommon && !isMetrics && !isPack && !isVibeFather" />
           </div>
           <GitPaneView
             v-if="gitpaneMounted"
@@ -1319,6 +1337,15 @@ onBeforeUnmount(() => {
             v-show="isPack"
             class="shell-pack-layer"
             :active="isPack"
+          />
+          <!-- Prewarm from startup: a cold iframe mount presents one blank host
+               frame on first entry, which reads as a flash. -->
+          <VibeFatherView
+            class="shell-vibefather-layer"
+            :class="{ 'is-inactive': !isVibeFather }"
+            :aria-hidden="!isVibeFather"
+            :inert="!isVibeFather"
+            :active="isVibeFather"
           />
           <div
             v-if="!library.loading && !library.vault && !isSettings && !isPlugins && !isGitPane && !isWeekPane && !isGroupFerry && !isCommon && !isMetrics && !isPack && !isVibeFather"

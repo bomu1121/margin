@@ -216,6 +216,12 @@ button.shell-crumb-part:hover {
   transition: none;
 }
 
+/* Host resize and minimize/restore change the available track width; that is
+ * not a sidebar collapse gesture, so apply the new geometry in one paint. */
+.shell-app.is-viewport-resizing .shell-body {
+  transition: none;
+}
+
 /* A route change that adds or removes the side track must not replay the
  * Ctrl+B fade/slide on the already-mounted tree. Snap both the track and the
  * inner panel for the same two frames so returning to a note is one paint. */

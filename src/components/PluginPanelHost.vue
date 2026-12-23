@@ -167,6 +167,7 @@ const WEEKPANE_READ_METHODS = new Set([
   'listReports',
   'loadReport',
   'saveReportDraft',
+  'updateReportMeta',
   'deleteReport',
 ])
 const WEEKPANE_AI_METHODS = new Set(['generate'])

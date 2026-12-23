@@ -1,4 +1,5 @@
 import type { NoteMeta } from '../types'
+import { compareVibeFatherNotes, isVibeFatherModuleNote, VIBEFATHER_MODULE_FOLDER } from './vibefather'
 
 /** A directory in the vault. The root node has an empty name and path. */
 export interface FolderNode {
@@ -79,8 +80,19 @@ export function buildTree(
   // Notes arrive sorted by date (db.rs ORDER BY date DESC, title ASC); "time"
   // keeps that. Folders are always alphabetical — they have no date of their
   // own, and a tree whose folder order jumps around is hard to re-find.
+  // The VibeFather module keeps its own tutorial order so switching the main
+  // vault sort never reshuffles its notes.
   const sortNotes = (folder: FolderNode): void => {
-    if (sort !== 'time') {
+    const inVibeFatherModule =
+      folder.path === VIBEFATHER_MODULE_FOLDER || folder.path.startsWith(`${VIBEFATHER_MODULE_FOLDER}/`)
+    if (inVibeFatherModule) {
+      folder.notes.sort((left, right) => {
+        if (isVibeFatherModuleNote(left) && isVibeFatherModuleNote(right)) {
+          return compareVibeFatherNotes(left, right)
+        }
+        return collator.compare(left.relPath, right.relPath)
+      })
+    } else if (sort !== 'time') {
       const direction = sort === 'name-asc' ? 1 : -1
       folder.notes.sort((a, b) => direction * collator.compare(a.title, b.title))
     }

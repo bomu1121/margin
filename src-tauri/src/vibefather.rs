@@ -22,6 +22,8 @@ use uuid::Uuid;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const MAX_PROJECTS: usize = 100;
+const MAX_IMPORTS: usize = 360;
+const MAX_IMPORT_HTML_CHARS: usize = 400_000;
 const MAX_LOG_LINES: usize = 250;
 const MAX_LINE_CHARS: usize = 1200;
 const ALLOWED_RUNNERS: &[&str] = &["npm", "pnpm", "yarn", "bun"];
@@ -101,6 +103,68 @@ pub struct VibeProject {
     pub created_at: u64,
     #[serde(default)]
     pub updated_at: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VibeImport {
+    pub id: String,
+    #[serde(default)]
+    pub concept_id: String,
+    #[serde(default)]
+    pub concept_title: String,
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub source_name: String,
+    #[serde(default)]
+    pub source_kind: String,
+    #[serde(default)]
+    pub html: String,
+    #[serde(default)]
+    pub excerpt: String,
+    #[serde(default)]
+    pub text_chars: u64,
+    #[serde(default)]
+    pub created_at: u64,
+    #[serde(default)]
+    pub updated_at: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VibeImportSummary {
+    id: String,
+    concept_id: String,
+    concept_title: String,
+    category: String,
+    title: String,
+    source_name: String,
+    source_kind: String,
+    excerpt: String,
+    text_chars: u64,
+    created_at: u64,
+    updated_at: u64,
+}
+
+impl VibeImport {
+    fn summary(&self) -> VibeImportSummary {
+        VibeImportSummary {
+            id: self.id.clone(),
+            concept_id: self.concept_id.clone(),
+            concept_title: self.concept_title.clone(),
+            category: self.category.clone(),
+            title: self.title.clone(),
+            source_name: self.source_name.clone(),
+            source_kind: self.source_kind.clone(),
+            excerpt: self.excerpt.clone(),
+            text_chars: self.text_chars,
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -207,6 +271,14 @@ struct RegistryFile {
     projects: Vec<VibeProject>,
 }
 
+#[derive(Serialize, Deserialize)]
+struct ImportsFile {
+    #[serde(default = "default_registry_version")]
+    version: u32,
+    #[serde(default)]
+    imports: Vec<VibeImport>,
+}
+
 fn default_registry_version() -> u32 {
     1
 }
@@ -214,6 +286,7 @@ fn default_registry_version() -> u32 {
 pub struct VibeFatherLauncher {
     root: PathBuf,
     projects: Mutex<Vec<VibeProject>>,
+    imports: Mutex<Vec<VibeImport>>,
     runs: Arc<Mutex<HashMap<String, RuntimeState>>>,
     next_run_id: AtomicU64,
     allow_system_open: bool,
@@ -223,9 +296,11 @@ impl VibeFatherLauncher {
     pub fn new(root: PathBuf) -> Self {
         let _ = fs::create_dir_all(&root);
         let projects = load_registry(&root);
+        let imports = load_imports(&root);
         Self {
             root,
             projects: Mutex::new(projects),
+            imports: Mutex::new(imports),
             runs: Arc::new(Mutex::new(HashMap::new())),
             next_run_id: AtomicU64::new(1),
             allow_system_open: true,
@@ -236,8 +311,10 @@ impl VibeFatherLauncher {
     fn for_test(root: PathBuf, allow_system_open: bool) -> Self {
         let _ = fs::create_dir_all(&root);
         let projects = load_registry(&root);
+        let imports = load_imports(&root);
         Self {
             projects: Mutex::new(projects),
+            imports: Mutex::new(imports),
             root,
             runs: Arc::new(Mutex::new(HashMap::new())),
             next_run_id: AtomicU64::new(1),
@@ -248,6 +325,8 @@ impl VibeFatherLauncher {
     pub async fn rpc(&self, method: &str, params: Value) -> Result<Value, String> {
         match method {
             "snapshot" => Ok(json!(self.snapshot())),
+            "imports" => Ok(json!(self.import_summaries())),
+            "importDetail" => Ok(json!(self.import_detail(&params)?)),
             "inspectFolder" => {
                 let folder = require_str(&params, "folder")?;
                 Ok(json!(self.inspect_folder(folder)?))
@@ -261,6 +340,8 @@ impl VibeFatherLauncher {
                 self.delete_project(&params)?;
                 Ok(json!(self.snapshot()))
             }
+            "saveImport" => Ok(json!(self.save_import(&params)?)),
+            "deleteImport" => Ok(json!(self.delete_import(&params)?)),
             "start" => Ok(json!({ "state": self.start(&params)? })),
             "stop" => Ok(json!({ "state": self.stop(&params)? })),
             "openPreview" => Ok(json!(self.open_preview(&params)?)),
@@ -313,6 +394,140 @@ impl VibeFatherLauncher {
             })
             .collect::<Vec<_>>();
         json!({ "projects": views, "states": runs })
+    }
+
+    fn import_summaries(&self) -> Vec<VibeImportSummary> {
+        let imports = self
+            .imports
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default();
+        let mut summaries = imports.iter().map(VibeImport::summary).collect::<Vec<_>>();
+        summaries.sort_by(|left, right| {
+            right
+                .updated_at
+                .cmp(&left.updated_at)
+                .then_with(|| right.created_at.cmp(&left.created_at))
+        });
+        summaries
+    }
+
+    fn import_detail(&self, params: &Value) -> Result<VibeImport, String> {
+        let id = require_str(params, "importId")?;
+        let imports = self
+            .imports
+            .lock()
+            .map_err(|_| "导入草稿锁损坏".to_string())?;
+        imports
+            .iter()
+            .find(|item| item.id == id)
+            .cloned()
+            .ok_or_else(|| "导入草稿不存在".to_string())
+    }
+
+    fn save_import(&self, params: &Value) -> Result<Vec<VibeImportSummary>, String> {
+        let existing_id = optional_str(params, "id");
+        let concept_id = clean_single_line(require_str(params, "conceptId")?, "关联概念", 160)?;
+        let concept_title =
+            clean_single_line(&optional_str(params, "conceptTitle"), "概念标题", 160)?;
+        let category = clean_single_line(&optional_str(params, "category"), "教程分类", 80)?;
+        let title = clean_single_line(&optional_str(params, "title"), "草稿标题", 200)?;
+        let title = if title.is_empty() {
+            "未命名 HTML 草稿".to_string()
+        } else {
+            title
+        };
+        let source_name = clean_single_line(&optional_str(params, "sourceName"), "来源名称", 180)?;
+        let source_kind = optional_str(params, "sourceKind");
+        if !matches!(source_kind.as_str(), "html" | "paste") {
+            return Err("导入草稿来源类型无效".into());
+        }
+        let html = clean_multi_line(
+            require_str(params, "html")?.to_string(),
+            "HTML 内容",
+            MAX_IMPORT_HTML_CHARS,
+        )?;
+        if html.is_empty() {
+            return Err("HTML 内容不能为空".into());
+        }
+        if contains_blocked_markup(&html) {
+            return Err("HTML 草稿包含未清理的脚本、样式或外部资源标签".into());
+        }
+        let excerpt = clean_single_line(&optional_str(params, "excerpt"), "内容摘要", 240)?;
+        let html_chars = html.chars().count() as u64;
+        let text_chars = params
+            .get("textChars")
+            .and_then(Value::as_u64)
+            .unwrap_or(html_chars)
+            .min(html_chars.max(1));
+        let now = now_ms();
+
+        let mut imports = self
+            .imports
+            .lock()
+            .map_err(|_| "导入草稿锁损坏".to_string())?;
+        let (id, created_at) = if existing_id.is_empty() {
+            if imports.len() >= MAX_IMPORTS {
+                return Err(format!("导入草稿数量不能超过 {MAX_IMPORTS} 条"));
+            }
+            (Uuid::new_v4().to_string(), now)
+        } else {
+            let current = imports
+                .iter()
+                .find(|item| item.id == existing_id)
+                .ok_or_else(|| "导入草稿不存在，无法更新".to_string())?;
+            (current.id.clone(), current.created_at)
+        };
+        let import = VibeImport {
+            id: id.clone(),
+            concept_id,
+            concept_title,
+            category,
+            title,
+            source_name,
+            source_kind,
+            html,
+            excerpt,
+            text_chars,
+            created_at,
+            updated_at: now,
+        };
+        if let Some(existing) = imports.iter_mut().find(|item| item.id == id) {
+            *existing = import;
+        } else {
+            imports.push(import);
+        }
+        save_imports(&self.root, &imports)?;
+        let mut summaries = imports.iter().map(VibeImport::summary).collect::<Vec<_>>();
+        summaries.sort_by(|left, right| {
+            right
+                .updated_at
+                .cmp(&left.updated_at)
+                .then_with(|| right.created_at.cmp(&left.created_at))
+        });
+        Ok(summaries)
+    }
+
+    fn delete_import(&self, params: &Value) -> Result<Vec<VibeImportSummary>, String> {
+        let id = require_str(params, "importId")?;
+        let mut imports = self
+            .imports
+            .lock()
+            .map_err(|_| "导入草稿锁损坏".to_string())?;
+        let before = imports.len();
+        imports.retain(|item| item.id != id);
+        if imports.len() == before {
+            return Err("导入草稿不存在".into());
+        }
+        save_imports(&self.root, &imports)?;
+        let mut summaries = imports.iter().map(VibeImport::summary).collect::<Vec<_>>();
+        summaries.sort_by(|left, right| {
+            right
+                .updated_at
+                .cmp(&left.updated_at)
+                .then_with(|| right.created_at.cmp(&left.created_at))
+        });
+        Ok(summaries)
     }
 
     fn inspect_folder(&self, folder: &str) -> Result<FolderInspection, String> {
@@ -1316,6 +1531,51 @@ fn save_registry(root: &Path, projects: &[VibeProject]) -> Result<(), String> {
         .map_err(|error| format!("保存项目配置失败：{error}"))
 }
 
+fn load_imports(root: &Path) -> Vec<VibeImport> {
+    let Ok(text) = fs::read_to_string(root.join("imports.json")) else {
+        return Vec::new();
+    };
+    serde_json::from_str::<ImportsFile>(&text)
+        .map(|registry| registry.imports)
+        .unwrap_or_default()
+}
+
+fn save_imports(root: &Path, imports: &[VibeImport]) -> Result<(), String> {
+    fs::create_dir_all(root).map_err(|error| format!("创建导入草稿目录失败：{error}"))?;
+    let registry = ImportsFile {
+        version: 1,
+        imports: imports.to_vec(),
+    };
+    let text = serde_json::to_string_pretty(&registry)
+        .map_err(|error| format!("序列化导入草稿失败：{error}"))?;
+    let temp = root.join("imports.json.tmp");
+    fs::write(&temp, format!("{text}\n")).map_err(|error| format!("写入导入草稿失败：{error}"))?;
+    fs::rename(&temp, root.join("imports.json"))
+        .map_err(|error| format!("保存导入草稿失败：{error}"))
+}
+
+fn contains_blocked_markup(html: &str) -> bool {
+    let lower = html.to_ascii_lowercase();
+    [
+        "<script",
+        "<iframe",
+        "<object",
+        "<embed",
+        "<link",
+        "<meta",
+        "<base",
+        "<form",
+        "<style",
+        "<svg",
+        "<math",
+        "<template",
+        "<frame",
+        "<applet",
+    ]
+    .iter()
+    .any(|tag| lower.contains(tag))
+}
+
 fn require_str<'a>(params: &'a Value, key: &str) -> Result<&'a str, String> {
     params
         .get(key)
@@ -1657,5 +1917,90 @@ mod tests {
         );
         assert_eq!(extract_local_url("Network: http://192.168.1.2:5173/"), None);
         assert_eq!(strip_ansi("\u{1b}[31merror\u{1b}[0m"), "error");
+    }
+
+    #[tokio::test]
+    async fn import_drafts_persist_summaries_and_detail_without_touching_notes() {
+        let root = temp_dir("import");
+        let state_root = root.join("state");
+        let launcher = VibeFatherLauncher::for_test(state_root.clone(), false);
+        let saved = launcher
+            .rpc(
+                "saveImport",
+                json!({
+                    "conceptId": "vibefather-concept-03-01",
+                    "conceptTitle": "什么是提示词",
+                    "category": "提示词、上下文与智能体",
+                    "title": "什么是提示词",
+                    "sourceName": "什么是提示词.html",
+                    "sourceKind": "html",
+                    "html": "<h1>什么是提示词</h1><p>给 AI 的指令。</p>",
+                    "excerpt": "给 AI 的指令。",
+                    "textChars": 18
+                }),
+            )
+            .await
+            .unwrap();
+        let summaries = saved.as_array().unwrap();
+        assert_eq!(summaries.len(), 1);
+        assert!(summaries[0].get("html").is_none());
+        assert_eq!(summaries[0]["conceptId"], "vibefather-concept-03-01");
+        let id = summaries[0]["id"].as_str().unwrap().to_string();
+
+        let detail = launcher
+            .rpc("importDetail", json!({ "importId": id }))
+            .await
+            .unwrap();
+        assert!(detail["html"].as_str().unwrap().contains("什么是提示词"));
+        assert!(!state_root.join("notes.md").exists());
+
+        let reopened = VibeFatherLauncher::for_test(state_root, false);
+        let persisted = reopened.rpc("imports", json!({})).await.unwrap();
+        assert_eq!(persisted.as_array().unwrap().len(), 1);
+        assert_eq!(persisted[0]["title"], "什么是提示词");
+
+        let after_delete = reopened
+            .rpc("deleteImport", json!({ "importId": id }))
+            .await
+            .unwrap();
+        assert!(after_delete.as_array().unwrap().is_empty());
+        assert!(
+            reopened
+                .rpc("importDetail", json!({ "importId": id }))
+                .await
+                .is_err()
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn import_drafts_reject_unclean_or_unassigned_content() {
+        let root = temp_dir("import-reject");
+        let launcher = VibeFatherLauncher::for_test(root.join("state"), false);
+        let blocked = launcher
+            .save_import(&json!({
+                "conceptId": "concept-1",
+                "sourceKind": "html",
+                "html": "<p>ok</p><script>alert(1)</script>"
+            }))
+            .unwrap_err();
+        assert!(blocked.contains("未清理"));
+        let missing_concept = launcher
+            .save_import(&json!({
+                "conceptId": " ",
+                "sourceKind": "paste",
+                "html": "<p>ok</p>"
+            }))
+            .unwrap_err();
+        assert!(missing_concept.contains("缺少参数：conceptId"));
+        let bad_kind = launcher
+            .save_import(&json!({
+                "conceptId": "concept-1",
+                "sourceKind": "url",
+                "html": "<p>ok</p>"
+            }))
+            .unwrap_err();
+        assert!(bad_kind.contains("来源类型无效"));
+        let _ = fs::remove_dir_all(root);
     }
 }

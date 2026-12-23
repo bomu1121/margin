@@ -493,7 +493,8 @@ async fn weekpane_rpc(
     if method == "saveArchive" {
         let input: weekpane::SaveArchiveParams =
             serde_json::from_value(params).map_err(|error| format!("参数无效：{error}"))?;
-        let (body, tags) = weekpane::archive_content(&input.content, &input.format)?;
+        let (body, tags) =
+            weekpane::archive_content_for(&input.content, &input.format, &input.kind)?;
         let root = vault_root(&state)?;
         let created = ops::create_note_with_content(
             &root,

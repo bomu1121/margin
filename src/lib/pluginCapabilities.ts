@@ -1,5 +1,11 @@
 import * as api from './api'
-import { isVibeFatherModuleNote } from './vibefather'
+import {
+  compareVibeFatherNotes,
+  isVibeFatherModuleNote,
+  vibeFatherConceptCategory,
+  vibeFatherConceptStatus,
+  vibeFatherNoteKind,
+} from './vibefather'
 import { measureWorkerBaseline } from './pluginRuntime'
 import { library, loadLibrary } from '../stores/library'
 import {
@@ -73,6 +79,7 @@ const WEEK_READ_METHODS = [
   'listReports',
   'loadReport',
   'saveReportDraft',
+  'updateReportMeta',
   'deleteReport',
 ]
 
@@ -91,8 +98,21 @@ const RESOURCE_WRITE_METHODS = ['clear', 'baseline', 'benchmark']
 
 const PACK_READ_METHODS = ['projects', 'branches']
 const PACK_RUN_METHODS = ['switchBranch', 'build', 'cancel', 'openOutput']
-const VIBEFATHER_READ_METHODS = ['tutorials', 'snapshot', 'inspectFolder', 'logs']
-const VIBEFATHER_MANAGE_METHODS = ['pickFolder', 'saveProject', 'deleteProject']
+const VIBEFATHER_READ_METHODS = [
+  'tutorials',
+  'snapshot',
+  'imports',
+  'importDetail',
+  'inspectFolder',
+  'logs',
+]
+const VIBEFATHER_MANAGE_METHODS = [
+  'pickFolder',
+  'saveProject',
+  'deleteProject',
+  'saveImport',
+  'deleteImport',
+]
 const VIBEFATHER_RUN_METHODS = ['start', 'stop', 'openPreview', 'openFolder']
 const DEPLOY_READ_METHODS = ['targets', 'history']
 const DEPLOY_RUN_METHODS = ['saveTarget', 'deleteTarget', 'probe', 'deploy', 'rollback', 'cancel']
@@ -258,24 +278,11 @@ async function resourceWrite(method: string, params: Record<string, unknown>): P
 
 async function vibefatherTutorials(): Promise<unknown> {
   if (!library.notes.length) await loadLibrary()
-  const kindOf = (tags: string[]): 'map' | 'guide' | 'entry' | 'concept' | 'tutorial' => {
-    if (tags.includes('类型/学习地图')) return 'map'
-    if (tags.includes('类型/模块说明')) return 'guide'
-    if (tags.includes('类型/教程入口')) return 'entry'
-    if (tags.includes('类型/教程概念')) return 'concept'
-    return 'tutorial'
-  }
-  const categoryOf = (tags: string[]) =>
-    tags.find((tag) => tag.startsWith('教程分类/'))?.slice('教程分类/'.length) || ''
-  const statusOf = (tags: string[]) => {
-    if (tags.includes('状态/已补全')) return 'complete'
-    if (tags.includes('状态/待补全')) return 'pending'
-    return 'summary'
-  }
+  const orderCollator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
   return library.notes
     .filter((note) => isVibeFatherModuleNote(note))
     .map((note) => {
-      const kind = kindOf(note.tags)
+      const kind = vibeFatherNoteKind(note.tags)
       return {
         id: note.id,
         title: note.title,
@@ -285,8 +292,8 @@ async function vibefatherTutorials(): Promise<unknown> {
         mtime: note.mtime,
         date: note.date,
         kind,
-        category: kind === 'concept' ? categoryOf(note.tags) : '',
-        status: kind === 'concept' ? statusOf(note.tags) : 'ready',
+        category: kind === 'concept' ? vibeFatherConceptCategory(note.tags) : '',
+        status: kind === 'concept' ? vibeFatherConceptStatus(note.tags) : 'ready',
       }
     })
     .sort((left, right) => {
@@ -294,9 +301,9 @@ async function vibefatherTutorials(): Promise<unknown> {
         kind === 'map' ? 0 : kind === 'entry' ? 1 : kind === 'guide' ? 2 : 3
       if (rank(left.kind) !== rank(right.kind)) return rank(left.kind) - rank(right.kind)
       if (left.kind === 'concept' && right.kind === 'concept') {
-        return left.relPath.localeCompare(right.relPath, 'zh-CN')
+        return compareVibeFatherNotes(left, right)
       }
-      return right.mtime - left.mtime
+      return orderCollator.compare(left.title, right.title) || orderCollator.compare(left.relPath, right.relPath)
     })
 }
 

@@ -22,6 +22,9 @@ const ICONS = {
   chevronRight: '<path d="m9 18 6-6-6-6"/>',
   circle: '<circle cx="12" cy="12" r="9"/>',
   graduation: '<path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>',
+  clipboard: '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6"/><path d="M9 16h6"/>',
+  eye: '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
 }
 
 function icon(name, size = 15, extra = '') {
@@ -46,6 +49,12 @@ const state = {
   projects: [],
   states: {},
   tutorials: [],
+  imports: [],
+  importQueue: [],
+  importBusy: false,
+  importError: '',
+  confirmImportDeleteId: '',
+  importPreview: null,
   selectedId: '',
   query: '',
   tutorialQuery: '',
@@ -61,6 +70,7 @@ const state = {
 }
 
 let requestSeq = 0
+let importKeySeq = 0
 let polling = false
 let noticeTimer = 0
 const rpcPending = new Map()
@@ -210,12 +220,16 @@ function rpc(method, params = {}) {
   switch (method) {
     case 'tutorials':
     case 'snapshot':
+    case 'imports':
+    case 'importDetail':
     case 'inspectFolder':
     case 'logs':
       return paneCall('vibefather.read', method, params)
     case 'pickFolder':
     case 'saveProject':
     case 'deleteProject':
+    case 'saveImport':
+    case 'deleteImport':
       return paneCall('vibefather.manage', method, params)
     case 'start':
     case 'stop':
@@ -426,6 +440,243 @@ function conceptGroups() {
     .filter((group) => group.items.length)
 }
 
+const IMPORT_ALLOWED_TAGS = new Set([
+  'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'P', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'PRE', 'CODE',
+  'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TH', 'TD', 'STRONG', 'B', 'EM', 'I', 'U', 'S',
+  'DEL', 'INS', 'MARK', 'SMALL', 'SUB', 'SUP', 'HR', 'BR', 'SECTION', 'ARTICLE', 'DIV', 'SPAN',
+  'DL', 'DT', 'DD', 'FIGURE', 'FIGCAPTION', 'CAPTION', 'COLGROUP', 'COL',
+])
+const IMPORT_DROP_TAGS = new Set([
+  'SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'SVG', 'CANVAS', 'IFRAME', 'OBJECT', 'EMBED',
+  'FORM', 'INPUT', 'BUTTON', 'SELECT', 'TEXTAREA', 'NAV', 'HEADER', 'FOOTER', 'ASIDE',
+  'DIALOG', 'LINK', 'META', 'BASE', 'AUDIO', 'VIDEO', 'SOURCE', 'PICTURE', 'TRACK', 'MAP', 'AREA',
+])
+const IMPORT_MAX_TEXT_CHARS = 160_000
+const IMPORT_MAX_QUEUE = 60
+const IMPORT_MAX_FILE_BYTES = 4 * 1024 * 1024
+
+const IMPORT_EXCLUDED_HEADINGS = new Set([
+  '看懂了？拿这些现成模板直接开做',
+  '来源与整理说明',
+  '关联',
+].map((title) => normalizeImportKey(title)))
+
+function normalizeImportKey(value) {
+  return String(value || '')
+    .toLowerCase()
+    .normalize('NFKC')
+    .replace(/[\s\-_—–·•:：,，.。!?！？()（）\[\]【】《》"'“”‘’/\\|]+/g, '')
+}
+
+function isExcludedImportHeading(element) {
+  if (!element || !/^H[1-6]$/.test(element.tagName || '')) return false
+  return IMPORT_EXCLUDED_HEADINGS.has(normalizeImportKey(element.textContent || ''))
+}
+
+function stripImportExcludedSections(root) {
+  if (!root) return
+  for (const section of Array.from(root.querySelectorAll('section'))) {
+    const heading = section.querySelector('h1, h2, h3, h4, h5, h6')
+    if (heading && isExcludedImportHeading(heading)) section.remove()
+  }
+  for (const heading of Array.from(root.querySelectorAll('h1, h2, h3, h4, h5, h6'))) {
+    if (!heading.isConnected || !isExcludedImportHeading(heading)) continue
+    const level = Number(heading.tagName.slice(1))
+    let next = heading.nextElementSibling
+    while (next) {
+      const nextLevel = /^H[1-6]$/.test(next.tagName) ? Number(next.tagName.slice(1)) : null
+      if (nextLevel !== null && nextLevel <= level) break
+      const remove = next
+      next = next.nextElementSibling
+      remove.remove()
+    }
+    heading.remove()
+  }
+}
+
+function importTitleCandidates(...titles) {
+  const parts = []
+  for (const title of titles) {
+    const clean = String(title || '').replace(/\s+/g, ' ').trim()
+    if (!clean) continue
+    parts.push(clean)
+    const segments = clean
+      .split(/\s+[|｜·•\-–—]\s+|\s*[|｜]\s*/)
+      .map((item) => item.trim())
+      .filter(Boolean)
+    if (segments.length > 1) parts.push(...segments)
+  }
+  return [...new Set(parts.map(normalizeImportKey).filter((item) => item.length >= 2))]
+}
+
+function guessConceptId(titles) {
+  const notes = conceptNotes()
+  const candidates = importTitleCandidates(...titles)
+  if (!candidates.length) return ''
+  let bestId = ''
+  let bestScore = 0
+  for (const note of notes) {
+    const target = normalizeImportKey(note.title)
+    if (!target) continue
+    for (const candidate of candidates) {
+      let score = 0
+      if (candidate === target) score = 1000 + target.length
+      else if (target.length >= 3 && candidate.includes(target)) score = 600 + target.length
+      else if (candidate.length >= 3 && target.includes(candidate)) score = 400 + candidate.length
+      if (score > bestScore) {
+        bestScore = score
+        bestId = note.id
+      }
+    }
+  }
+  return bestId
+}
+
+function pickImportRoot(doc) {
+  const best = [...doc.querySelectorAll('main, article, [role="main"]')]
+    .map((element) => ({ element, length: (element.textContent || '').trim().length }))
+    .sort((left, right) => right.length - left.length)[0]
+  if (best && best.length >= 80) return best.element
+  return doc.body || doc.documentElement
+}
+
+function sanitizeImportNode(node, doc, budget) {
+  if (node.nodeType === 3) {
+    const raw = String(node.nodeValue || '').replace(/\u00a0/g, ' ')
+    if (!raw.trim()) return doc.createTextNode(raw.replace(/\s+/g, ' '))
+    if (budget.remaining <= 0) {
+      budget.truncated = true
+      return null
+    }
+    const slice = raw.length > budget.remaining ? raw.slice(0, budget.remaining) : raw
+    budget.remaining -= slice.length
+    if (slice.length < raw.length) budget.truncated = true
+    return doc.createTextNode(slice)
+  }
+  if (node.nodeType !== 1) return null
+  const tag = node.tagName.toUpperCase()
+  if (IMPORT_DROP_TAGS.has(tag)) return null
+  if (tag === 'IMG') {
+    const alt = String(node.getAttribute('alt') || '').replace(/\s+/g, ' ').trim()
+    return alt ? doc.createTextNode(`〔图片：${alt}〕`) : null
+  }
+  if (tag === 'BR' || tag === 'HR') return doc.createElement(tag.toLowerCase())
+  if (!IMPORT_ALLOWED_TAGS.has(tag)) {
+    const fragment = doc.createDocumentFragment()
+    for (const child of Array.from(node.childNodes)) {
+      const clean = sanitizeImportNode(child, doc, budget)
+      if (clean) fragment.appendChild(clean)
+    }
+    return fragment.childNodes.length ? fragment : null
+  }
+  const element = doc.createElement(tag.toLowerCase())
+  for (const child of Array.from(node.childNodes)) {
+    const clean = sanitizeImportNode(child, doc, budget)
+    if (clean) element.appendChild(clean)
+  }
+  if (!element.childNodes.length && tag !== 'TD' && tag !== 'TH') return null
+  return element
+}
+
+function buildSanitizedImport(sourceRoot) {
+  const targetDoc = document.implementation.createHTMLDocument('')
+  const container = targetDoc.createElement('div')
+  const budget = { remaining: IMPORT_MAX_TEXT_CHARS, truncated: false }
+  for (const child of Array.from(sourceRoot?.childNodes || [])) {
+    const clean = sanitizeImportNode(child, targetDoc, budget)
+    if (clean) container.appendChild(clean)
+  }
+  const plain = (container.textContent || '').replace(/\s+/g, ' ').trim()
+  return {
+    container,
+    html: container.innerHTML.trim(),
+    text: plain,
+    textChars: plain.length,
+    truncated: budget.truncated,
+  }
+}
+
+function cleanImportTitle(value) {
+  return String(value || '')
+    .replace(/\s+/g, ' ')
+    .replace(/\s*[|｜\-–—·]\s*Vibe\s*Father.*$/i, '')
+    .trim()
+    .slice(0, 200)
+}
+
+function prepareImportFromSource({ html = '', text = '', sourceName = '', sourceKind = 'html' }) {
+  const rawHtml = String(html || '')
+  const rawText = String(text || '')
+  if (!rawHtml.trim() && !rawText.trim()) return null
+  let parsed
+  if (rawHtml.trim()) {
+    parsed = new DOMParser().parseFromString(rawHtml, 'text/html')
+  } else {
+    const paragraphs = esc(rawText)
+      .replace(/\r\n/g, '\n')
+      .split(/\n{2,}/)
+      .map((part) => `<p>${part.replace(/\n/g, '<br>')}</p>`)
+      .join('')
+    parsed = new DOMParser().parseFromString(`<!doctype html><html><body>${paragraphs}</body></html>`, 'text/html')
+  }
+  stripImportExcludedSections(parsed)
+  const built = buildSanitizedImport(pickImportRoot(parsed))
+  if (!built.html || !built.textChars) return null
+  const heading = parsed.querySelector('h1')?.textContent || ''
+  const firstLine = rawText.split(/\r?\n/).map((line) => line.trim()).find(Boolean) || ''
+  const baseName = String(sourceName || '').replace(/\.[^.]+$/, '')
+  const title = cleanImportTitle(parsed.title || heading || firstLine || baseName) || baseName || '未命名 HTML 草稿'
+  return {
+    key: `q-${++importKeySeq}`,
+    conceptId: guessConceptId([parsed.title, heading, baseName, firstLine]),
+    title,
+    sourceName: sourceName || (sourceKind === 'paste' ? '剪贴板' : '本地 HTML'),
+    sourceKind,
+    html: built.html,
+    excerpt: built.text.slice(0, 180),
+    textChars: built.textChars,
+  }
+}
+
+function groupedImports() {
+  const imports = Array.isArray(state.imports) ? state.imports : []
+  if (!imports.length) return []
+  const notes = conceptNotes()
+  const rank = new Map(notes.map((note, index) => [note.id, index]))
+  const groups = new Map()
+  for (const item of imports) {
+    const note = notes.find((entry) => entry.id === item.conceptId)
+    const category = note?.category || item.category || '未分类'
+    const conceptTitle = note?.title || item.conceptTitle || '未归类'
+    const key = item.conceptId || `unassigned:${conceptTitle}`
+    if (!groups.has(key)) {
+      groups.set(key, {
+        key,
+        noteId: note?.id || '',
+        category,
+        conceptTitle,
+        rank: rank.has(item.conceptId) ? rank.get(item.conceptId) : 9999,
+        items: [],
+      })
+    }
+    groups.get(key).items.push(item)
+  }
+  return [...groups.values()].sort((left, right) =>
+    categoryRank(left.category) - categoryRank(right.category)
+    || left.rank - right.rank
+    || left.conceptTitle.localeCompare(right.conceptTitle, 'zh-CN'))
+}
+
+function conceptOptionsHtml(selectedId) {
+  return conceptCategories().map((category) => {
+    const items = conceptNotes()
+      .filter((note) => (note.category || '未分类') === category.name)
+      .map((note) => `<option value="${esc(note.id)}" ${note.id === selectedId ? 'selected' : ''}>${esc(note.title)}${note.status === 'complete' ? '' : '（待补全）'}</option>`)
+      .join('')
+    return `<optgroup label="${esc(category.name)}">${items}</optgroup>`
+  }).join('')
+}
+
 function projectListLine(project) {
   const note = findNote(project.noteId)
   if (note) return note.title
@@ -456,6 +707,8 @@ function renderHeader() {
 
 function renderTabs() {
   const isProjects = state.tab === 'projects'
+  const isTutorials = state.tab === 'tutorials'
+  const isImports = state.tab === 'imports'
   const query = isProjects ? state.query : state.tutorialQuery
   return `
     <nav class="vf-tabs" aria-label="VibeFather 工作台视图">
@@ -463,15 +716,20 @@ function renderTabs() {
         <button type="button" class="vf-tab ${isProjects ? 'is-active' : ''}" data-action="tab" data-tab="projects" role="tab" aria-selected="${isProjects}">
           ${icon('folder', 14)}项目<span class="count">${state.projects.length}</span>
         </button>
-        <button type="button" class="vf-tab ${!isProjects ? 'is-active' : ''}" data-action="tab" data-tab="tutorials" role="tab" aria-selected="${!isProjects}">
+        <button type="button" class="vf-tab ${isTutorials ? 'is-active' : ''}" data-action="tab" data-tab="tutorials" role="tab" aria-selected="${isTutorials}">
           ${icon('bookOpen', 14)}教程入口<span class="count">${conceptNotes().length}</span>
+        </button>
+        <button type="button" class="vf-tab ${isImports ? 'is-active' : ''}" data-action="tab" data-tab="imports" role="tab" aria-selected="${isImports}">
+          ${icon('clipboard', 14)}手动导入<span class="count">${state.imports.length}</span>
         </button>
       </div>
       <div class="vf-tab-tools">
+        ${isImports ? '' : `
         <label class="vf-search">
           ${icon('search', 14)}
           <input id="${isProjects ? 'vf-project-search' : 'vf-tutorial-search'}" type="search" value="${esc(query)}" placeholder="${isProjects ? '筛选项目…' : '筛选概念、分类或术语…'}" aria-label="${isProjects ? '筛选项目' : '筛选教程概念'}" />
         </label>
+        `}
       </div>
     </nav>
   `
@@ -743,6 +1001,168 @@ function renderTutorialsView() {
   `
 }
 
+function renderImportsView() {
+  const concepts = conceptNotes()
+  const drafts = Array.isArray(state.imports) ? state.imports : []
+  const covered = new Set(drafts.map((item) => item.conceptId).filter(Boolean)).size
+  const groups = groupedImports()
+  const queue = state.importQueue
+  const queueHtml = queue.map((item) => {
+    const unassigned = !item.conceptId
+    const sourceLabel = item.sourceKind === 'paste' ? '剪贴板粘贴' : (item.sourceName || '本地 HTML')
+    const truncated = item.textChars >= IMPORT_MAX_TEXT_CHARS ? ' · 已截断' : ''
+    return `
+      <div class="vf-import-queue-item ${unassigned ? 'is-unassigned' : ''}">
+        <div class="vf-import-queue-copy">
+          <input data-queue-field="title" data-key="${esc(item.key)}" value="${esc(item.title)}" maxlength="200" aria-label="草稿标题" placeholder="草稿标题" />
+          <small>${esc(sourceLabel)} · ${Number(item.textChars || 0).toLocaleString('zh-CN')} 字${truncated}</small>
+        </div>
+        <select data-queue-field="conceptId" data-key="${esc(item.key)}" aria-label="对应教程概念" title="选择对应概念">
+          <option value="">选择对应概念…</option>
+          ${conceptOptionsHtml(item.conceptId)}
+        </select>
+        <button type="button" class="vf-icon-btn" data-action="remove-import-queue" data-key="${esc(item.key)}" aria-label="移除" title="移除">${icon('x', 14)}</button>
+      </div>
+    `
+  }).join('')
+  const groupHtml = groups.map((group) => {
+    const rows = group.items.map((item) => {
+      const confirming = state.confirmImportDeleteId === item.id
+      const kindLabel = item.sourceKind === 'paste' ? '剪贴板' : '本地 HTML'
+      return `
+        <div class="vf-import-draft-item">
+          <div class="vf-import-draft-copy">
+            <b>${esc(item.title || '未命名 HTML 草稿')}</b>
+            <small>${esc(item.sourceName || kindLabel)} · ${Number(item.textChars || 0).toLocaleString('zh-CN')} 字 · ${esc(formatTime(item.updatedAt))}</small>
+            ${item.excerpt ? `<p>${esc(item.excerpt)}</p>` : ''}
+          </div>
+          <div class="vf-import-draft-actions">
+            <button type="button" class="vf-btn is-small" data-action="preview-import" data-id="${esc(item.id)}" ${state.importBusy ? 'disabled' : ''}>${icon('eye', 13)}预览</button>
+            ${confirming
+              ? `<button type="button" class="vf-btn is-danger is-small" data-action="confirm-delete-import" data-id="${esc(item.id)}" ${state.importBusy ? 'disabled' : ''}>${icon('trash', 13)}确认删除</button><button type="button" class="vf-btn is-small" data-action="cancel-delete-import">取消</button>`
+              : `<button type="button" class="vf-btn is-small" data-action="request-delete-import" data-id="${esc(item.id)}" ${state.importBusy ? 'disabled' : ''}>${icon('trash', 13)}删除</button>`}
+          </div>
+        </div>
+      `
+    }).join('')
+    return `
+      <section class="vf-import-draft-group">
+        <div class="vf-import-draft-group-head">
+          <div>
+            <h3>${esc(group.conceptTitle)}</h3>
+            <small>${esc(group.category)}</small>
+          </div>
+          <div class="vf-import-draft-group-actions">
+            <span>${group.items.length} 条草稿</span>
+            ${group.noteId ? `<button type="button" class="vf-meta-link" data-action="open-note" data-note-id="${esc(group.noteId)}">${icon('bookOpen', 12)}打开笔记</button>` : ''}
+          </div>
+        </div>
+        <div class="vf-import-draft-list">${rows}</div>
+      </section>
+    `
+  }).join('')
+  const draftBody = drafts.length
+    ? `<div class="vf-import-draft-groups">${groupHtml}</div>`
+    : `<div class="vf-import-empty">还没有本机草稿。把手动保存的 HTML 文件选进来，或直接粘贴网页正文，再为每一条选择所属概念。</div>`
+  return `
+    <div class="vf-imports">
+      <div class="vf-imports-inner">
+        <div class="vf-section-head">
+          <div>
+            <span class="vf-kicker">MANUAL IMPORT</span>
+            <h2 class="vf-title-lg">手动导入 HTML</h2>
+          </div>
+          <div class="vf-import-overview"><b>${drafts.length}</b><span>本地草稿 · ${covered} / ${concepts.length} 个概念</span></div>
+        </div>
+        <div class="vf-warning">${icon('clipboard', 15)}<span>只读取你手动保存的本地 HTML 或手动粘贴到剪贴板的内容；不会打开、访问或请求任何来源地址。脚本、样式、图片和外部资源会被清理，草稿先保存在本机应用数据，不写入笔记库。</span></div>
+        <div class="vf-import-layout">
+          <section class="vf-import-panel vf-import-compose" aria-label="新建导入草稿">
+            <div class="vf-import-panel-head">
+              <h3>新建草稿</h3>
+              <span>${queue.length ? `${queue.length} 条待保存` : '先粘贴或选择文件'}</span>
+            </div>
+            ${state.importError ? `<div class="vf-warning is-error">${icon('alert', 15)}<span>${esc(state.importError)}</span></div>` : ''}
+            <div id="vf-import-paste" class="vf-import-paste-zone" contenteditable="true" data-import-paste="true" role="textbox" aria-multiline="true" aria-label="粘贴 HTML 内容" data-placeholder="在这里手动 Ctrl+V 粘贴网页内容…"></div>
+            <div class="vf-import-actions-row">
+              <label class="vf-btn vf-import-file-btn">
+                ${icon('upload', 14)}选择本地 HTML 文件
+                <input id="vf-import-file" type="file" accept=".html,.htm,text/html" multiple />
+              </label>
+              <span class="vf-import-hint">支持一次选择多个 .html / .htm 文件；标题会自动尝试匹配概念。</span>
+            </div>
+            ${queue.length ? `<div class="vf-import-queue">${queueHtml}</div>` : ''}
+            <div class="vf-import-actions-row vf-import-save-row">
+              <button type="button" class="vf-btn is-primary" data-action="save-imports" ${!queue.length || state.importBusy ? 'disabled' : ''}>
+                ${state.importBusy ? `${icon('loader', 13, 'vf-spin')}保存中…` : `${icon('clipboard', 13)}存入本机草稿${queue.length ? ` (${queue.length})` : ''}`}
+              </button>
+              ${queue.length ? `<button type="button" class="vf-btn is-small" data-action="clear-import-queue" ${state.importBusy ? 'disabled' : ''}>清空队列</button>` : ''}
+            </div>
+            <small class="vf-import-hint">草稿只保存在本机应用数据，不写入笔记库；后续可再改写成 Markdown 笔记。</small>
+          </section>
+          <section class="vf-import-panel vf-import-drafts" aria-label="本机导入草稿">
+            <div class="vf-import-panel-head">
+              <h3>草稿箱</h3>
+              <span>按概念归位 · ${drafts.length} 条</span>
+            </div>
+            ${draftBody}
+          </section>
+        </div>
+      </div>
+    </div>
+  `
+}
+
+function renderImportPreviewModal() {
+  const preview = state.importPreview
+  if (!preview) return ''
+  const item = preview.item || {}
+  const meta = item.id
+    ? `${item.category || '未分类'} · ${item.conceptTitle || item.conceptId || '未归类'} · ${Number(item.textChars || 0).toLocaleString('zh-CN')} 字 · ${item.sourceName || ''}`
+    : ''
+  return `
+    <div class="vf-modal-backdrop">
+      <div class="vf-modal vf-import-modal" role="dialog" aria-modal="true" aria-labelledby="vf-import-preview-title">
+        <div class="vf-modal-head">
+          <div>
+            <span class="vf-kicker">LOCAL HTML DRAFT</span>
+            <h2 id="vf-import-preview-title">${esc(item.title || '草稿预览')}</h2>
+          </div>
+          <button type="button" class="vf-icon-btn" data-action="close-import-preview" aria-label="关闭">${icon('x', 15)}</button>
+        </div>
+        <div class="vf-modal-body vf-import-preview-body">
+          <div class="vf-warning">${icon('eye', 15)}<span>这是本机 HTML 草稿，尚未转换并写入笔记库；脚本、样式、图片与外部资源已清理。</span></div>
+          ${meta ? `<div class="vf-import-preview-meta">${esc(meta)}</div>` : ''}
+          ${preview.loading
+            ? `<div class="vf-inspect">${icon('loader', 14, 'vf-spin')} 正在读取本机草稿…</div>`
+            : preview.error
+              ? `<div class="vf-warning is-error">${icon('alert', 15)}<span>${esc(preview.error)}</span></div>`
+              : `<div id="vf-import-preview" class="vf-import-preview"></div>`}
+        </div>
+        <div class="vf-modal-foot">
+          <button type="button" class="vf-btn" data-action="close-import-preview">关闭</button>
+        </div>
+      </div>
+    </div>
+  `
+}
+
+function hydrateImportPreview() {
+  const preview = state.importPreview
+  if (!preview || preview.loading || preview.error) return
+  const box = document.getElementById('vf-import-preview')
+  if (!box) return
+  const html = String(preview.item?.html || '')
+  if (!html.trim()) {
+    box.innerHTML = '<div class="vf-import-empty">这条草稿没有可预览的正文。</div>'
+    return
+  }
+  const parsed = new DOMParser().parseFromString(html, 'text/html')
+  const built = buildSanitizedImport(parsed.body)
+  for (const child of Array.from(built.container.childNodes)) {
+    box.appendChild(document.importNode(child, true))
+  }
+}
+
 function renderInspection() {
   const modal = state.modal
   if (!modal) return ''
@@ -873,7 +1293,11 @@ function render() {
     root.innerHTML = `<div class="vf-loading">${icon('loader', 16, 'vf-spin')} 正在载入 VibeFather 工作台…</div>`
     return
   }
-  const content = state.tab === 'projects' ? renderProjectsView() : renderTutorialsView()
+  const content = state.tab === 'projects'
+    ? renderProjectsView()
+    : state.tab === 'tutorials'
+      ? renderTutorialsView()
+      : renderImportsView()
   root.innerHTML = `
     <div class="vf-app">
       ${renderHeader()}
@@ -881,8 +1305,10 @@ function render() {
       ${state.error ? `<div class="vf-warning is-error vf-global-error">${icon('alert', 15)}<span>${esc(state.error)}</span></div>` : ''}
       ${content}
       ${state.modal ? renderModal() : ''}
+      ${state.importPreview ? renderImportPreviewModal() : ''}
     </div>
   `
+  hydrateImportPreview()
   if (state.focusModal) {
     state.focusModal = false
     const input = document.getElementById('vf-project-name')
@@ -919,7 +1345,7 @@ async function loadLogs(projectId, reset = false) {
     const changed = state.logs.projectId !== projectId || state.logs.lines.length > 0
     if (changed) {
       state.logs = { projectId, runId: 0, nextSeq: 0, lines: [] }
-      if (!state.modal) updateLogDom(true)
+      if (!state.modal && !state.importPreview) updateLogDom(true)
     }
     return
   }
@@ -944,7 +1370,7 @@ async function loadLogs(projectId, reset = false) {
       nextSeq: Number(response?.nextSeq || nextRunId || 0),
       lines: merged.slice(-250),
     }
-    if (changed && !state.modal) updateLogDom(responseReset)
+    if (changed && !state.modal && !state.importPreview) updateLogDom(responseReset)
   } catch {
     // Log polling is diagnostic; keep the main project view usable on transient failures.
   }
@@ -952,9 +1378,14 @@ async function loadLogs(projectId, reset = false) {
 
 async function loadData() {
   try {
-    const [snapshot, tutorials] = await Promise.all([rpc('snapshot', {}), rpc('tutorials', {})])
+    const [snapshot, tutorials, imports] = await Promise.all([
+      rpc('snapshot', {}),
+      rpc('tutorials', {}),
+      rpc('imports', {}),
+    ])
     applySnapshot(snapshot)
     state.tutorials = Array.isArray(tutorials) ? tutorials : []
+    state.imports = Array.isArray(imports) ? imports : []
     ensureTutorialCategory()
     state.error = ''
     if (state.selectedId) await loadLogs(state.selectedId, true)
@@ -987,8 +1418,8 @@ async function pollTick() {
     if (previousSelected !== state.selectedId) {
       state.logs = { projectId: '', runId: 0, nextSeq: 0, lines: [] }
     }
-    if (changed && !state.modal) renderWithFocus()
-    if (state.selectedId && !state.modal) await loadLogs(state.selectedId, previousSelected !== state.selectedId)
+    if (changed && !state.modal && !state.importPreview) renderWithFocus()
+    if (state.selectedId && !state.modal && !state.importPreview) await loadLogs(state.selectedId, previousSelected !== state.selectedId)
   } catch (cause) {
     if (!state.error && !state.modal) {
       state.error = errorMessage(cause)
@@ -1042,6 +1473,11 @@ function openModal(mode, project = null) {
 }
 
 function closeModal() {
+  if (state.importPreview) {
+    state.importPreview = null
+    renderWithFocus()
+    return
+  }
   if (state.modal?.saving) return
   state.modal = null
   state.confirmDeleteId = ''
@@ -1206,8 +1642,154 @@ async function refreshData() {
   await withBusy('refresh', async () => {
     state.loading = true
     await loadData()
-    toast('已刷新项目与教程索引')
+    toast('已刷新项目、教程与草稿索引')
   })
+}
+
+async function addImportFiles(fileList) {
+  const files = Array.from(fileList || []).filter((file) =>
+    file && (/\.(html?|xhtml)$/i.test(file.name || '') || file.type === 'text/html'))
+  if (!files.length) {
+    state.importError = '请选择 .html 或 .htm 文件'
+    renderWithFocus()
+    return
+  }
+  if (state.importBusy) return
+  state.importBusy = true
+  state.importError = ''
+  renderWithFocus()
+  const skipped = []
+  const added = []
+  try {
+    for (const file of files) {
+      if (state.importQueue.length + added.length >= IMPORT_MAX_QUEUE) {
+        skipped.push(`队列已达 ${IMPORT_MAX_QUEUE} 条上限`)
+        break
+      }
+      if (file.size > IMPORT_MAX_FILE_BYTES) {
+        skipped.push(`${file.name} 超过 4 MiB`)
+        continue
+      }
+      const raw = await file.text()
+      const prepared = prepareImportFromSource({ html: raw, sourceName: file.name, sourceKind: 'html' })
+      if (!prepared) {
+        skipped.push(`${file.name} 没有可整理的正文`)
+        continue
+      }
+      added.push(prepared)
+    }
+    state.importQueue.push(...added)
+    if (skipped.length) {
+      state.importError = `已读取 ${added.length} 个文件；跳过 ${skipped.length} 个：${skipped.join('；')}`
+    }
+    if (added.length) toast(`已整理 ${added.length} 个文件到待保存队列`)
+  } catch (cause) {
+    state.importError = errorMessage(cause)
+  } finally {
+    state.importBusy = false
+    renderWithFocus()
+  }
+}
+
+function handleImportPaste(event) {
+  const target = event.target instanceof Element ? event.target.closest('[data-import-paste]') : null
+  if (!target) return
+  const html = event.clipboardData?.getData?.('text/html') || ''
+  const text = event.clipboardData?.getData?.('text/plain') || ''
+  if (!html.trim() && !text.trim()) return
+  event.preventDefault()
+  if (state.importQueue.length >= IMPORT_MAX_QUEUE) {
+    state.importError = `待保存队列不能超过 ${IMPORT_MAX_QUEUE} 条，请先保存或移除一部分`
+    renderWithFocus()
+    return
+  }
+  const prepared = prepareImportFromSource({ html, text, sourceName: '剪贴板', sourceKind: 'paste' })
+  if (!prepared) {
+    state.importError = '剪贴板里没有可整理的正文'
+    renderWithFocus()
+    return
+  }
+  state.importQueue.push(prepared)
+  state.importError = ''
+  renderWithFocus()
+  const matched = findNote(prepared.conceptId)
+  toast(matched ? `已读取剪贴板并匹配到「${matched.title}」` : '已读取剪贴板，请选择对应概念')
+}
+
+async function saveImportQueue() {
+  if (state.importBusy || !state.importQueue.length) return
+  const missing = state.importQueue.filter((item) => !item.conceptId)
+  if (missing.length) {
+    state.importError = `还有 ${missing.length} 条草稿没有选择对应概念`
+    renderWithFocus()
+    return
+  }
+  state.importBusy = true
+  state.importError = ''
+  renderWithFocus()
+  let savedCount = 0
+  try {
+    while (state.importQueue.length) {
+      const item = state.importQueue[0]
+      const note = findNote(item.conceptId)
+      if (!note) throw new Error(`找不到对应的教程概念：${item.conceptId}`)
+      const latest = await rpc('saveImport', {
+        conceptId: note.id,
+        conceptTitle: note.title,
+        category: note.category || '',
+        title: String(item.title || '').trim() || note.title || '未命名 HTML 草稿',
+        sourceName: item.sourceName || '',
+        sourceKind: item.sourceKind || 'html',
+        html: item.html,
+        excerpt: item.excerpt || '',
+        textChars: Number(item.textChars || 0),
+      })
+      if (Array.isArray(latest)) state.imports = latest
+      state.importQueue.shift()
+      savedCount += 1
+      render()
+    }
+    toast(`已存入 ${savedCount} 条本机草稿`)
+  } catch (cause) {
+    state.importError = errorMessage(cause)
+    toast(state.importError, true)
+  } finally {
+    state.importBusy = false
+    renderWithFocus()
+  }
+}
+
+async function deleteImportDraft(importId) {
+  if (!importId || state.importBusy) return
+  state.importBusy = true
+  state.importError = ''
+  renderWithFocus()
+  try {
+    const latest = await rpc('deleteImport', { importId })
+    if (Array.isArray(latest)) state.imports = latest
+    state.confirmImportDeleteId = ''
+    toast('草稿已删除')
+  } catch (cause) {
+    toast(errorMessage(cause), true)
+  } finally {
+    state.importBusy = false
+    renderWithFocus()
+  }
+}
+
+async function openImportPreview(importId) {
+  if (!importId) return
+  state.importPreview = { loading: true, error: '', item: null }
+  render()
+  try {
+    const item = await rpc('importDetail', { importId })
+    if (!state.importPreview) return
+    state.importPreview = { loading: false, error: '', item }
+  } catch (cause) {
+    if (!state.importPreview) return
+    state.importPreview = { loading: false, error: errorMessage(cause), item: null }
+  }
+  renderWithFocus()
 }
 
 async function deleteProject(projectId) {
@@ -1250,8 +1832,50 @@ async function copyText(value) {
 async function handleAction(action, element) {
   const id = element.dataset.id || ''
   if (action === 'tab') {
-    state.tab = element.dataset.tab === 'tutorials' ? 'tutorials' : 'projects'
+    const nextTab = element.dataset.tab
+    state.tab = nextTab === 'tutorials' || nextTab === 'imports' ? nextTab : 'projects'
+    state.confirmImportDeleteId = ''
     renderWithFocus()
+    return
+  }
+  if (action === 'clear-import-queue') {
+    if (state.importBusy) return
+    state.importQueue = []
+    state.importError = ''
+    renderWithFocus()
+    return
+  }
+  if (action === 'remove-import-queue') {
+    if (state.importBusy) return
+    const key = element.dataset.key || ''
+    state.importQueue = state.importQueue.filter((item) => item.key !== key)
+    renderWithFocus()
+    return
+  }
+  if (action === 'save-imports') {
+    await saveImportQueue()
+    return
+  }
+  if (action === 'preview-import') {
+    await openImportPreview(id)
+    return
+  }
+  if (action === 'request-delete-import') {
+    state.confirmImportDeleteId = id
+    renderWithFocus()
+    return
+  }
+  if (action === 'cancel-delete-import') {
+    state.confirmImportDeleteId = ''
+    renderWithFocus()
+    return
+  }
+  if (action === 'confirm-delete-import') {
+    await deleteImportDraft(id)
+    return
+  }
+  if (action === 'close-import-preview') {
+    closeModal()
     return
   }
   if (action === 'tutorial-category') {
@@ -1366,6 +1990,12 @@ root.addEventListener('click', async (event) => {
   await handleAction(element.dataset.action || '', element)
 })
 
+root.addEventListener('paste', (event) => {
+  const target = event.target instanceof Element ? event.target.closest('[data-import-paste]') : null
+  if (!target) return
+  handleImportPaste(event)
+})
+
 let composing = false
 
 function handleSearchInput(target) {
@@ -1393,6 +2023,18 @@ root.addEventListener('compositionend', (event) => {
 root.addEventListener('input', (event) => {
   const target = event.target
   if (!(target instanceof HTMLElement)) return
+  if (target.matches('[data-queue-field]')) {
+    const key = target.dataset.key || ''
+    const item = state.importQueue.find((entry) => entry.key === key)
+    const field = target.dataset.queueField
+    if (!item || !field) return
+    item[field] = target.value
+    if (field === 'conceptId') {
+      const row = target.closest('.vf-import-queue-item')
+      row?.classList.toggle('is-unassigned', !target.value.trim())
+    }
+    return
+  }
   if (target.matches('[data-form-field]') && state.modal) {
     const field = target.dataset.formField
     if (!field) return
@@ -1419,6 +2061,24 @@ root.addEventListener('change', async (event) => {
   if (target.id === 'vf-auto-scroll' && target instanceof HTMLInputElement) {
     state.autoScroll = target.checked
     if (state.autoScroll) updateLogDom(true)
+    return
+  }
+  if (target.id === 'vf-import-file' && target instanceof HTMLInputElement) {
+    const files = Array.from(target.files || [])
+    target.value = ''
+    await addImportFiles(files)
+    return
+  }
+  if (target.matches('[data-queue-field]')) {
+    const key = target.dataset.key || ''
+    const item = state.importQueue.find((entry) => entry.key === key)
+    const field = target.dataset.queueField
+    if (!item || !field) return
+    item[field] = target.value
+    if (field === 'conceptId') {
+      const row = target.closest('.vf-import-queue-item')
+      row?.classList.toggle('is-unassigned', !target.value.trim())
+    }
     return
   }
   if (!(state.modal && target.matches('[data-form-field]'))) return
@@ -1459,9 +2119,8 @@ async function bootstrap() {
   }
   window.setTimeout(() => settleTheme(null), 700)
   await themeReady
-  state.booted = true
-  render()
   await loadData()
+  state.booted = true
   render()
   window.parent.postMessage({ type: 'pane:painted' }, '*')
   window.setInterval(() => void pollTick(), 1100)
