@@ -270,6 +270,7 @@ struct ParsedStatus {
     branch: String,
     head: String,
     upstream: String,
+    has_ab: bool,
     ahead: u32,
     behind: u32,
     detached: bool,
@@ -508,6 +509,7 @@ fn parse_status_output(bytes: &[u8]) -> ParsedStatus {
         branch: String::new(),
         head: String::new(),
         upstream: String::new(),
+        has_ab: false,
         ahead: 0,
         behind: 0,
         detached: false,
@@ -532,6 +534,7 @@ fn parse_status_output(bytes: &[u8]) -> ParsedStatus {
             } else if let Some(value) = header.strip_prefix("branch.upstream ") {
                 parsed.upstream = value.to_string();
             } else if let Some(value) = header.strip_prefix("branch.ab ") {
+                parsed.has_ab = true;
                 for part in value.split_whitespace() {
                     if let Some(count) = part.strip_prefix('+') {
                         parsed.ahead = count.parse().unwrap_or(0);
@@ -619,6 +622,17 @@ fn split_xy(value: &str) -> (&str, &str) {
     } else {
         (".", ".")
     }
+}
+
+fn parse_ahead_behind(bytes: &[u8]) -> Option<(u32, u32)> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut parts = text.split_whitespace();
+    let ahead = parts.next()?.parse().ok()?;
+    let behind = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((ahead, behind))
 }
 
 fn change_kind(index: &str, worktree: &str, untracked: bool, conflicted: bool) -> &'static str {
@@ -965,6 +979,7 @@ mod tests {
         let parsed = parse_status_output(raw);
         assert_eq!(parsed.branch, "main");
         assert_eq!(parsed.upstream, "origin/main");
+        assert!(parsed.has_ab);
         assert_eq!(parsed.ahead, 2);
         assert_eq!(parsed.behind, 1);
         assert_eq!(parsed.files.len(), 3);
@@ -976,6 +991,23 @@ mod tests {
         assert_eq!(parsed.files[1].orig_path, "old name.txt");
         assert!(parsed.files[2].untracked);
         assert_eq!(parsed.files[2].index, ".");
+    }
+
+    #[test]
+    fn parses_rev_list_ahead_behind_counts() {
+        assert_eq!(parse_ahead_behind(b"3\t1\n"), Some((3, 1)));
+        assert_eq!(parse_ahead_behind(b"0 4"), Some((0, 4)));
+        assert_eq!(parse_ahead_behind(b""), None);
+        assert_eq!(parse_ahead_behind(b"1"), None);
+        assert_eq!(parse_ahead_behind(b"1\t2\t3"), None);
+    }
+
+    #[test]
+    fn status_marks_branch_ab_only_when_present() {
+        let without = parse_status_output(b"# branch.oid abcdef\0# branch.head feature\0");
+        assert!(!without.has_ab);
+        assert_eq!(without.ahead, 0);
+        assert_eq!(without.behind, 0);
     }
 
     #[test]
@@ -1103,6 +1135,118 @@ mod tests {
                 .expect("work file")
                 .contains("remote update")
         );
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn status_reports_unpushed_commits_without_upstream() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|value| value.as_nanos())
+            .unwrap_or(0);
+        let base = std::env::temp_dir().join(format!(
+            "yebian-gitpane-ahead-{}-{stamp}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&base).expect("create test root");
+        let seed = base.join("seed");
+        let work = base.join("work");
+        let run = |dir: &Path, args: &[&str]| {
+            let output = std::process::Command::new("git")
+                .args(args)
+                .current_dir(dir)
+                .output()
+                .expect("run git");
+            assert!(
+                output.status.success(),
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&output.stderr)
+            );
+            output
+        };
+        let configure = |dir: &Path| {
+            run(dir, &["config", "user.email", "gitpane@example.test"]);
+            run(dir, &["config", "user.name", "GitPane Test"]);
+        };
+
+        run(&base, &["init", "--bare", "-b", "main", "remote.git"]);
+        run(&base, &["clone", "remote.git", "seed"]);
+        configure(&seed);
+        fs::write(seed.join("README.md"), "initial\n").expect("seed file");
+        run(&seed, &["add", "README.md"]);
+        run(&seed, &["commit", "-m", "initial"]);
+        run(&seed, &["push", "-u", "origin", "main"]);
+
+        run(&base, &["clone", "remote.git", "work"]);
+        configure(&work);
+        fs::write(work.join("local.txt"), "local commit\n").expect("local file");
+        run(&work, &["add", "local.txt"]);
+        run(&work, &["commit", "-m", "local commit"]);
+
+        let standalone = base.join("standalone");
+        run(&base, &["init", "-b", "main", "standalone"]);
+        configure(&standalone);
+        fs::write(standalone.join("notes.txt"), "local repo\n").expect("standalone file");
+        run(&standalone, &["add", "notes.txt"]);
+        run(&standalone, &["commit", "-m", "standalone commit"]);
+
+        let registry = serde_json::json!({
+            "repos": [
+                {
+                    "id": "repo",
+                    "name": "repo",
+                    "path": work.to_string_lossy(),
+                    "addedAt": 0
+                },
+                {
+                    "id": "standalone",
+                    "name": "standalone",
+                    "path": standalone.to_string_lossy(),
+                    "addedAt": 0
+                }
+            ]
+        });
+        fs::write(base.join("repos.json"), registry.to_string()).expect("registry");
+        let service = GitPaneService::open(base.clone());
+
+        let tracked = service.status("repo").await.expect("status with upstream");
+        assert_eq!(tracked.upstream, "origin/main");
+        assert_eq!(tracked.ahead, 1);
+        assert_eq!(tracked.behind, 0);
+
+        run(&work, &["branch", "--unset-upstream"]);
+        let untracked = service
+            .status("repo")
+            .await
+            .expect("status without upstream");
+        assert_eq!(untracked.upstream, "");
+        assert_eq!(
+            untracked.ahead, 1,
+            "local commits must still count as unpushed"
+        );
+        assert_eq!(untracked.behind, 0);
+
+        run(&work, &["checkout", "-b", "local-only", "origin/main"]);
+        fs::write(work.join("branch.txt"), "branch commit\n").expect("branch file");
+        run(&work, &["add", "branch.txt"]);
+        run(&work, &["commit", "-m", "branch commit"]);
+        let local_only = service
+            .status("repo")
+            .await
+            .expect("status on local-only branch");
+        assert_eq!(local_only.branch, "local-only");
+        assert_eq!(local_only.ahead, 1);
+        assert_eq!(local_only.behind, 0);
+
+        let no_remote = service
+            .status("standalone")
+            .await
+            .expect("status without any remote");
+        assert_eq!(no_remote.upstream, "");
+        assert_eq!(no_remote.ahead, 1, "commits without a remote are unpushed");
+        assert_eq!(no_remote.behind, 0);
+
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -1404,6 +1548,18 @@ impl GitPaneService {
             return Err(format!("读取仓库状态失败：{}", output.error_text()));
         }
         let parsed = parse_status_output(&output.stdout);
+        let (ahead, behind) = if parsed.has_ab {
+            (parsed.ahead, parsed.behind)
+        } else {
+            self.tracking_counts_without_upstream(
+                path,
+                &parsed.upstream,
+                &parsed.branch,
+                &parsed.head,
+                parsed.detached,
+            )
+            .await
+        };
         let staged = parsed
             .files
             .iter()
@@ -1422,8 +1578,8 @@ impl GitPaneService {
             branch: parsed.branch,
             head: parsed.head,
             upstream: parsed.upstream,
-            ahead: parsed.ahead,
-            behind: parsed.behind,
+            ahead,
+            behind,
             staged,
             unstaged,
             untracked,
@@ -1433,6 +1589,86 @@ impl GitPaneService {
             files: parsed.files,
             operation: detect_operation(&root),
         })
+    }
+
+    // git status only emits branch.ab when the branch has a live upstream.
+    // Local branches that were never published still need ahead/behind counts,
+    // otherwise the UI reports zero unpushed commits.
+    async fn tracking_counts_without_upstream(
+        &self,
+        root: &Path,
+        upstream: &str,
+        branch: &str,
+        head: &str,
+        detached: bool,
+    ) -> (u32, u32) {
+        if detached || branch.is_empty() || head.is_empty() {
+            return (0, 0);
+        }
+        if !upstream.is_empty() {
+            let reference = format!("HEAD...{upstream}");
+            if let Ok(output) = self
+                .run_git(
+                    root,
+                    &["rev-list", "--left-right", "--count", &reference],
+                    30,
+                )
+                .await
+            {
+                if output.success {
+                    if let Some(counts) = parse_ahead_behind(&output.stdout) {
+                        return counts;
+                    }
+                }
+            }
+        } else {
+            let output = match self.run_git(root, &["remote"], 15).await {
+                Ok(output) if output.success => output,
+                _ => return (0, 0),
+            };
+            let mut remotes: Vec<String> = String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .map(ToOwned::to_owned)
+                .collect();
+            if let Some(index) = remotes.iter().position(|name| name == "origin") {
+                let origin = remotes.remove(index);
+                remotes.insert(0, origin);
+            }
+            for remote in &remotes {
+                let reference = format!("HEAD...refs/remotes/{remote}/{branch}");
+                if let Ok(output) = self
+                    .run_git(
+                        root,
+                        &["rev-list", "--left-right", "--count", &reference],
+                        30,
+                    )
+                    .await
+                {
+                    if output.success {
+                        if let Some(counts) = parse_ahead_behind(&output.stdout) {
+                            return counts;
+                        }
+                    }
+                }
+            }
+        }
+        if let Ok(output) = self
+            .run_git(
+                root,
+                &["rev-list", "--count", "HEAD", "--not", "--remotes"],
+                30,
+            )
+            .await
+        {
+            if output.success {
+                if let Ok(ahead) = String::from_utf8_lossy(&output.stdout).trim().parse() {
+                    return (ahead, 0);
+                }
+            }
+        }
+        (0, 0)
     }
 
     async fn log(&self, id: &str, limit: Option<usize>) -> Result<Vec<GitCommit>, String> {
