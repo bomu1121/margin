@@ -948,8 +948,8 @@ function animateTreeChange(before: Map<string, TreeSnapshot>, entering: boolean)
       treeRowAnimations.push(
         el.animate(
           [
-            { opacity: 0, transform: 'translateY(-4px) scale(.98)' },
-            { opacity: 1, transform: 'translateY(0) scale(1)' },
+            { opacity: 0, transform: 'translateY(-4px)' },
+            { opacity: 1, transform: 'translateY(0)' },
           ],
           TREE_ENTER,
         ),
