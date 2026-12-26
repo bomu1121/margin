@@ -189,9 +189,13 @@ const floatingStage = ref<'toolbar' | 'composer' | 'view' | ''>('')
 const floatingAnchor = ref<{ left: number; right: number; top: number; bottom: number; width: number } | null>(null)
 let floatingFrame = 0
 const railResizing = ref(false)
+const railAnimating = ref(false)
 const railStyle = computed(() => ({ '--rail-width': `${railWidth.value}px` }))
 let railStartX = 0
 let railStartWidth = 0
+let railAnimTarget: boolean | null = null
+let railAnimTimer: number | undefined
+let railAnimToken = 0
 const docScroll = ref<HTMLElement | null>(null)
 const relocating = ref(false)
 const relocateNotice = ref('')
@@ -1902,16 +1906,69 @@ function applyRailWidth(value: number): void {
 }
 
 function toggleRail(): void {
-  railCollapsed.value = !railCollapsed.value
+  void setRailCollapsed(!(railAnimTarget ?? railCollapsed.value), true)
   persistRail()
 }
 
+function stopRailMotion(commitTarget = false): void {
+  railAnimToken += 1
+  if (commitTarget && railAnimTarget !== null && railCollapsed.value !== railAnimTarget) {
+    railCollapsed.value = railAnimTarget
+  }
+  railAnimTarget = null
+  window.clearTimeout(railAnimTimer)
+  railAnimTimer = undefined
+  railAnimating.value = false
+}
+
+function setRailCollapsed(collapsed: boolean, animate: boolean): Promise<void> {
+  if (!animate) {
+    if (railCollapsed.value !== collapsed) {
+      stopRailMotion()
+      railCollapsed.value = collapsed
+    }
+    return nextTick()
+  }
+  if (railAnimTarget === null && railCollapsed.value === collapsed) return nextTick()
+  railAnimTarget = collapsed
+  if (!railAnimating.value) {
+    railAnimating.value = true
+    const token = ++railAnimToken
+    const applied = new Promise<void>((resolve) => {
+      void nextTick(() => {
+        if (token === railAnimToken && railAnimTarget !== null && railCollapsed.value !== railAnimTarget) {
+          // Commit the transition property before the track changes so the
+          // first toggled frame animates instead of snapping.
+          void document.documentElement.offsetWidth
+          railCollapsed.value = railAnimTarget
+        }
+        void nextTick(resolve)
+      })
+    })
+    window.clearTimeout(railAnimTimer)
+    railAnimTimer = window.setTimeout(() => {
+      railAnimating.value = false
+      railAnimTarget = null
+      railAnimTimer = undefined
+    }, 320)
+    return applied
+  }
+  if (railCollapsed.value !== collapsed) railCollapsed.value = collapsed
+  window.clearTimeout(railAnimTimer)
+  railAnimTimer = window.setTimeout(() => {
+    railAnimating.value = false
+    railAnimTarget = null
+    railAnimTimer = undefined
+  }, 320)
+  return nextTick()
+}
+
 function selectRailTab(tab: RailTab): void {
-  railCollapsed.value = false
+  const ready = setRailCollapsed(false, railCollapsed.value)
   persistRail()
   railTab.value = tab
   if (tab !== 'notes') annotationIndexOpen.value = false
-  void nextTick(() => {
+  void ready.then(() => {
     if (tab === 'notes') scheduleRailLayout()
     if (tab === 'toc') updateTocActive()
   })
@@ -1933,6 +1990,7 @@ function onRailTabsKeydown(event: KeyboardEvent): void {
 }
 
 function resetRailWidth(): void {
+  stopRailMotion(true)
   applyRailWidth(400)
   persistRail()
 }
@@ -1940,6 +1998,7 @@ function resetRailWidth(): void {
 function startRailResize(event: PointerEvent): void {
   event.preventDefault()
   if (railCollapsed.value) return
+  stopRailMotion(true)
   railResizing.value = true
   railStartX = event.clientX
   railStartWidth = railWidth.value
@@ -1965,6 +2024,7 @@ function onRailUp(): void {
 
 function nudgeRail(event: KeyboardEvent, direction: number): void {
   if (railCollapsed.value) return
+  stopRailMotion(true)
   const step = event.shiftKey ? 32 : 8
   applyRailWidth(railWidth.value + direction * step)
   persistRail()
@@ -2312,7 +2372,10 @@ watch(
       expandSeed.value = null
       if (nextId !== railNoteId) {
         if (keepRailOnNextNote) keepRailOnNextNote = false
-        else railCollapsed.value = true
+        else {
+          stopRailMotion()
+          railCollapsed.value = true
+        }
       }
       railNoteId = nextId
       void load(nextId)
@@ -2596,6 +2659,7 @@ function beginEditAnnotation(annotation: Annotation, floating = false): void {
   editingBody.value = annotation.body
   editingColor.value = annotation.color || 'gold'
   annotationIndexOpen.value = false
+  let railReady: Promise<void> | undefined
   if (floating) {
     floatingAnno.value = true
     floatingAnnoId.value = annotation.id
@@ -2604,13 +2668,13 @@ function beginEditAnnotation(annotation: Annotation, floating = false): void {
     paintFloatingAnchor(mark)
   } else {
     railTab.value = 'notes'
-    revealRailForAnnotation()
+    railReady = revealRailForAnnotation()
   }
   const first = annotation.segments[0]
   if (!floating) locateBlock(first?.blockId ?? annotation.blockId)
   if (needsRepaint) paintHighlights()
   else syncAnnotationMarkStates()
-  void nextTick(() => {
+  void (railReady ?? nextTick()).then(() => {
     if (!floating) layoutRailNotes()
     document.querySelector<HTMLTextAreaElement>(floating ? '.anno-floating .anno-input' : '.anno-input')?.focus({ preventScroll: true })
   })
@@ -2737,8 +2801,8 @@ function openFloatingComposer(): void {
     floatingAnchor.value = null
     annotationIndexOpen.value = false
     railTab.value = 'notes'
-    revealRailForAnnotation()
-    void nextTick(() => {
+    const railReady = revealRailForAnnotation()
+    void railReady.then(() => {
       layoutRailNotes()
       railBody.value?.scrollTo({ top: 0 })
       document.querySelector<HTMLTextAreaElement>('.rail .anno-composer .anno-input')?.focus({ preventScroll: true })
@@ -3046,10 +3110,10 @@ function locateBlock(blockId: string): void {
   else window.setTimeout(() => flash(el), 180)
 }
 
-function revealRailForAnnotation(): void {
-  if (!railCollapsed.value) return
-  railCollapsed.value = false
+function revealRailForAnnotation(): Promise<void> {
+  if (!railCollapsed.value && railAnimTarget === null) return Promise.resolve()
   persistRail()
+  return setRailCollapsed(false, true)
 }
 
 function paintFloatingAnchor(el: Element | null): void {
@@ -3387,6 +3451,8 @@ onBeforeUnmount(() => {
   window.clearTimeout(pathCopyTimer)
   window.clearTimeout(orphanDeleteTimer)
   window.clearTimeout(videoVolumeTimer)
+  window.clearTimeout(railAnimTimer)
+  railAnimToken += 1
   stopTracePoll()
   window.removeEventListener('resize', onViewportResize)
   window.removeEventListener('pointermove', onRailMove)
@@ -3403,6 +3469,7 @@ onBeforeUnmount(() => {
     class="note-layout"
     :class="{
       'rail-collapsed': railCollapsed,
+      'is-rail-animating': railAnimating,
       'is-rail-overlay': isRailOverlay,
       'is-resizing': railResizing,
       'html-note-mode': htmlNote,

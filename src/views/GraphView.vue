@@ -53,6 +53,7 @@ const tipRef = ref<HTMLElement | null>(null)
 const zoomValueRef = ref<HTMLElement | null>(null)
 const resultsRef = ref<HTMLElement | null>(null)
 const statsRef = ref<HTMLElement | null>(null)
+const stageReady = ref(false)
 
 const filters = [
   { key: 'note', label: '笔记' },
@@ -205,6 +206,7 @@ function build(): void {
     nodesRef.value && (nodesRef.value.innerHTML = '')
     edgesRef.value && (edgesRef.value.innerHTML = '')
     if (statsRef.value) statsRef.value.textContent = '0 节点 · 0 条边'
+    stageReady.value = true
     console.info(`[force] build ${Math.round(performance.now() - buildStarted)}ms · 0 nodes`)
     return
   }
@@ -217,13 +219,8 @@ function build(): void {
   positionNodes()
   applyFocus()
   fit(false)
+  stageReady.value = true
 
-  const target = { x: view.x, y: view.y, z: view.z }
-  view.x = 0
-  view.y = 0
-  view.z = 0.55
-  applyView()
-  requestAnimationFrame(() => animateView(target, 720))
   console.info(
     `[force] build ${Math.round(performance.now() - buildStarted)}ms · ${graph.nodes.length} nodes · ${graph.edges.length} edges · ${graph.notes.length} notes`,
   )
@@ -1361,13 +1358,18 @@ function bind(target: EventTarget | null, event: string, handler: EventListener,
 }
 
 onMounted(async () => {
-  if (!library.notes.length) await loadLibrary()
   try {
-    allFacts = await api.productionFacts('', '', 300)
-  } catch {
-    allFacts = []
+    if (!library.notes.length) await loadLibrary()
+    try {
+      allFacts = await api.productionFacts('', '', 300)
+    } catch {
+      allFacts = []
+    }
+    build()
+  } finally {
+    // Never leave the stage hidden if loading fails before build() runs.
+    stageReady.value = true
   }
-  build()
   const canvas = canvasRef.value
   bind(canvas, 'pointerdown', onPointerDown as EventListener)
   bind(canvas, 'pointermove', onPointerMove as EventListener)
@@ -1428,7 +1430,7 @@ onBeforeUnmount(() => {
       <button type="button" class="force-tool" @click="fit(true)">适配</button>
     </header>
 
-    <div ref="canvasRef" class="force-canvas">
+    <div ref="canvasRef" class="force-canvas" :class="{ 'is-pending': !stageReady }">
       <div ref="stageRef" class="force-stage">
         <div ref="worldRef" class="force-stage-world">
           <svg ref="edgesRef" class="force-edges" viewBox="-2000 -1500 4000 3000" aria-hidden="true"></svg>

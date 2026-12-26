@@ -96,6 +96,8 @@ const quickStarting = ref(false)
 const quickError = ref('')
 const quickVisualSkills = ref<VisualSkillInfo[]>([])
 const quickVisualSkill = ref('')
+const quickVisualSkillsLoading = ref(false)
+let quickVisualSkillsRequest = 0
 const quickVisualSkillsReady = computed(() => quickVisualSkills.value.filter((item) => item.ready))
 const quickDefaultSkillLabel = computed(() => {
   const id = production.settings?.visualSkill || ''
@@ -106,6 +108,23 @@ const quickConflict = ref<ProductionConflict | null>(null)
 let quickTimer: number | undefined
 let quickSeq = 0
 let clipboardChecked = false
+
+async function refreshQuickVisualSkills(): Promise<void> {
+  const request = ++quickVisualSkillsRequest
+  quickVisualSkillsLoading.value = true
+  try {
+    const items = await api.productionVisualSkills()
+    if (request !== quickVisualSkillsRequest) return
+    quickVisualSkills.value = items
+    if (quickVisualSkill.value && !items.some((item) => item.ready && item.id === quickVisualSkill.value)) {
+      quickVisualSkill.value = ''
+    }
+  } catch {
+    // Keep the last known list so the row keeps its geometry and selection.
+  } finally {
+    if (request === quickVisualSkillsRequest) quickVisualSkillsLoading.value = false
+  }
+}
 
 const sourceCards = [
   { kind: 'bili', icon: Link2, title: 'B站链接', desc: '粘贴 BV / av / b23 链接，自动解析标题、UP 主和音频。', meta: '公开视频 · 无需登录' },
@@ -149,9 +168,16 @@ const dayLabel = (timestamp: number): string => {
   if (key(date) === key(yesterday)) return '昨天'
   return `${date.getMonth() + 1} 月 ${date.getDate()} 日`
 }
+// Static mirror of the backend bili pipelines. The two mode cards render on
+// the first frame with their final geometry, before templates arrive, so the
+// quick-start section below never gets pushed down by data loading.
+const ENGINE_FALLBACK_STEPS: Record<string, string[]> = {
+  'ai-note': ['来源', '转写', 'AI 成稿', '视觉排版', '入库', '出处'],
+  'tech-note': ['来源', '转写', '画面', '术语', 'AI 成稿', '视觉排版', '入库'],
+}
 function modeSteps(id: string): string[] {
   const template = production.templates.find((item) => item.id === id)
-  return template ? pipelineFor(template, 'bili') : []
+  return template ? pipelineFor(template, 'bili') : (ENGINE_FALLBACK_STEPS[id] ?? [])
 }
 
 const templateIcons: Record<string, unknown> = {
@@ -170,7 +196,7 @@ const templateIcons: Record<string, unknown> = {
 const engineModeCards = computed(() => ENGINE_PRESETS.map((preset) => ({
   preset,
   template: production.templates.find((item) => item.id === preset.id),
-})).filter((item): item is { preset: (typeof ENGINE_PRESETS)[number]; template: ProductionTemplate } => Boolean(item.template)))
+})))
 
 const engineModeTemplates = computed(() => engineTemplates(visibleTemplates.value))
 const legacyModeTemplates = computed(() => legacyTemplates(visibleTemplates.value))
@@ -693,15 +719,13 @@ onMounted(async () => {
   for (const job of production.jobs.filter((item) => item.status === 'success')) knownSuccess.add(job.id)
   if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission()
   if (!production.loaded) await loadProduction()
-  void api.productionVisualSkills().then((items) => { quickVisualSkills.value = items }).catch(() => { quickVisualSkills.value = [] })
+  void refreshQuickVisualSkills()
   await detectClipboardLink()
 })
 
 watch(() => productionUi.view, (view) => {
   if (view === 'home') {
-    void api.productionVisualSkills()
-      .then((items) => { quickVisualSkills.value = items })
-      .catch(() => { quickVisualSkills.value = [] })
+    void refreshQuickVisualSkills()
   }
 })
 
@@ -799,7 +823,7 @@ watch(() => productionUi.view, (view) => {
             >
               <span class="home-mode-top">
                 <component :is="item.preset.id === 'ai-note' ? Sparkles : ScanText" :size="16" />
-                <b>{{ item.template.name }}</b>
+                <b>{{ item.template?.name ?? item.preset.name }}</b>
                 <span v-if="item.preset.id === production.settings?.defaultTemplate" class="home-mode-tag">默认</span>
               </span>
               <span class="home-mode-role">{{ item.preset.role }}</span>
@@ -814,11 +838,14 @@ watch(() => productionUi.view, (view) => {
           <p class="home-modes-note">
             两种写法共用同一个引擎，只换读什么、怎么写。<button type="button" class="prod-link" @click="openEngine">看引擎怎么跑 →</button>
           </p>
-          <label v-if="quickModeId === 'ai-note' && quickVisualSkillsReady.length" class="home-visual-field">
+          <label v-if="quickModeId === 'ai-note'" class="home-visual-field">
             <span>视觉 Skill</span>
-            <select v-model="quickVisualSkill" class="home-visual-select">
+            <select v-if="quickVisualSkillsReady.length" v-model="quickVisualSkill" class="home-visual-select">
               <option value="">沿用默认（{{ quickDefaultSkillLabel }}）</option>
               <option v-for="skill in quickVisualSkillsReady" :key="skill.id" :value="skill.id">{{ skill.name }} · {{ skill.runtime }}</option>
+            </select>
+            <select v-else class="home-visual-select" disabled aria-label="视觉 Skill">
+              <option value="">{{ quickVisualSkillsLoading ? '正在读取视觉 Skill…' : '暂无可用视觉 Skill · 沿用默认' }}</option>
             </select>
             <small>仅本次任务 · 隔离工作区</small>
           </label>

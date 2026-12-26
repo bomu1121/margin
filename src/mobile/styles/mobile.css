@@ -1794,6 +1794,11 @@ textarea:focus-visible {
   line-height: 1.9;
 }
 
+.mobile-prose img {
+  max-width: 100%;
+  height: auto;
+}
+
 .mobile-prose h3.note-h3 {
   margin: 25px 0 10px;
   color: var(--ink);

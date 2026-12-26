@@ -403,6 +403,9 @@
   min-height: 0;
   padding: 0;
   overflow: auto;
+  /* Results replace the empty state with a taller list; reserving the gutter
+   * keeps the centered column from sliding left when the scrollbar appears. */
+  scrollbar-gutter: stable;
   background: var(--shell-surface);
 }
 

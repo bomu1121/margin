@@ -76,6 +76,19 @@
       ]
     },
     {
+      "id": "ui-first-paint-stability",
+      "class": "observable",
+      "starts": "改动首屏或动效时",
+      "allOf": [
+        "首屏稳定性规范",
+        "verify:ui-stability"
+      ],
+      "enforcedBy": [
+        "npm run verify:ui-stability",
+        "docs/UI_STABILITY.md"
+      ]
+    },
+    {
       "id": "no-unrequested-mutations",
       "class": "judgment",
       "starts": "不要提交",

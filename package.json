@@ -39,6 +39,7 @@
     "verify:resume": "node tools/verify-resume.mjs",
     "verify:cleanup": "node tools/verify-cleanup.mjs",
     "verify:anchor": "node tools/verify-anchor.mjs",
+    "verify:ui-stability": "node tools/verify-ui-stability.mjs",
     "audit:wizard": "node tools/audit-wizard.mjs",
     "probe:codex-shell": "node tools/probe-codex-shell.mjs",
     "measure:resources": "node tools/measure-resources.mjs",

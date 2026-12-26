@@ -32,6 +32,27 @@ export interface ParsedNote {
 
 marked.setOptions({ gfm: true, breaks: false })
 
+// Packaged VibeFather media is rendered from Markdown without intrinsic HTML
+// dimensions. Declaring the ratio up front keeps the reading column from
+// reflowing when the bitmap decodes (or when a local file is missing).
+const VIBEFATHER_MEDIA_SIZE: Record<string, { width: number; height: number }> = {
+  '/vibefather-media/bolt-ui-zh.webp': { width: 1360, height: 800 },
+  '/vibefather-media/claude-code-zh.webp': { width: 1360, height: 800 },
+  '/vibefather-media/compare-zh-v3.webp': { width: 1280, height: 720 },
+  '/vibefather-media/flow-zh-v3.webp': { width: 1280, height: 720 },
+}
+const VIBEFATHER_MEDIA_FALLBACK = { width: 1280, height: 720 }
+
+DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+  if (node.tagName !== 'IMG') return
+  const src = node.getAttribute('src') || ''
+  if (!src.startsWith('/vibefather-media/')) return
+  const size = VIBEFATHER_MEDIA_SIZE[src] ?? VIBEFATHER_MEDIA_FALLBACK
+  if (!node.hasAttribute('width')) node.setAttribute('width', String(size.width))
+  if (!node.hasAttribute('height')) node.setAttribute('height', String(size.height))
+  if (!node.hasAttribute('decoding')) node.setAttribute('decoding', 'async')
+})
+
 function normalize(text: string): string {
   return text.replace(/\s+/g, ' ').trim()
 }

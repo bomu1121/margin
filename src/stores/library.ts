@@ -9,6 +9,7 @@ export const library = reactive({
   stats: null as AppStats | null,
   index: null as IndexStatus | null,
   loading: true,
+  loaded: false,
   error: '',
 })
 
@@ -30,6 +31,7 @@ export async function loadLibrary(): Promise<void> {
     library.error = api.errorText(error)
   } finally {
     library.loading = false
+    library.loaded = true
   }
 }
 

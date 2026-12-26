@@ -720,6 +720,40 @@
   50% { opacity: 1; }
 }
 
+/* First-frame placeholder while notes and folders settle. Static blocks only:
+ * no pulse animation, and the head/row heights match the real tree header and
+ * rows so the swap does not nudge neighbouring panes. */
+.side-tree-skeleton {
+  display: flex;
+  flex-direction: column;
+}
+.side-tree-skeleton-head {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  margin: 2px 0;
+  padding: 0 6px 0 4px;
+}
+.side-tree-skeleton-row {
+  display: flex;
+  align-items: center;
+  height: var(--sb-row);
+  padding: 0 7px 0 4px;
+}
+.side-tree-skeleton-head i,
+.side-tree-skeleton-row i {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.side-tree-skeleton-head i { width: 60px; }
+.side-tree-skeleton-row i { width: 46%; }
+.side-tree-skeleton-row:nth-child(4n + 2) { padding-left: calc(4px + var(--sb-indent)); }
+.side-tree-skeleton-row:nth-child(4n + 2) i { width: 38%; }
+.side-tree-skeleton-row:nth-child(4n + 4) i { width: 58%; }
+.side-tree-skeleton-row:nth-child(4n + 5) i { width: 32%; }
+
 .search-group + .search-group { margin-top: 7px; }
 .search-group-head {
   display: flex;

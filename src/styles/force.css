@@ -61,7 +61,14 @@
 }
 .force-brand b { font-size: 12.5px; font-weight: 500; }
 .force-brand span:last-child { font-size: 10px; color: var(--fv-text-3); }
-.force-stats { font-size: 9.5px; color: var(--fv-text-3); white-space: nowrap; }
+.force-stats {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 9.5px;
+  color: var(--fv-text-3);
+}
 .force-spacer { flex: 1; }
 .force-tool,
 .force-back {
@@ -171,6 +178,7 @@
   background-size: auto, auto, 28px 28px;
 }
 .force-canvas.is-dragging { cursor: grabbing; }
+.force-canvas.is-pending .force-stage { visibility: hidden; }
 .force-stage {
   position: absolute;
   left: 0;

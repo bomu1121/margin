@@ -7,8 +7,10 @@ import './styles/mobile.css'
 import MobileApp from './MobileApp.vue'
 import { mobileRouter } from './router'
 import { initAppearance } from '../stores/appearance'
+import { warmCoreFonts } from '../lib/fontWarmup'
 
 initAppearance()
+warmCoreFonts()
 
 if (Capacitor.isNativePlatform() && 'serviceWorker' in navigator) {
   void navigator.serviceWorker.getRegistrations()

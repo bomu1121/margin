@@ -201,7 +201,7 @@ button.shell-crumb-part:hover {
   grid-template-columns: var(--shell-rail) var(--shell-sidebar-width) minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
-  transition: grid-template-columns 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: none;
 }
 
 .shell-app.is-sidebar-collapsed .shell-body,
@@ -209,25 +209,11 @@ button.shell-crumb-part:hover {
   grid-template-columns: var(--shell-rail) 0 minmax(0, 1fr);
 }
 
-/* Route changes can add or remove the whole sidebar track. That is a layout
- * change, not a collapse gesture, so it must land in one frame. Keep the
- * animated track for the explicit Ctrl+B / toggle path only. */
-.shell-app.is-route-switching .shell-body {
-  transition: none;
-}
-
-/* Host resize and minimize/restore change the available track width; that is
- * not a sidebar collapse gesture, so apply the new geometry in one paint. */
-.shell-app.is-viewport-resizing .shell-body {
-  transition: none;
-}
-
-/* A route change that adds or removes the side track must not replay the
- * Ctrl+B fade/slide on the already-mounted tree. Snap both the track and the
- * inner panel for the same two frames so returning to a note is one paint. */
-.shell-app.is-route-switching .shell-sidebar,
-.shell-app.is-route-switching .shell-sidebar-inner {
-  transition: none;
+/* Layout geometry is static by default. Route changes, host resizes and
+ * programmatic changes must land in one paint; only the explicit toggle
+ * gesture opts into the animated grid track. */
+.shell-app.is-sidebar-animating .shell-body {
+  transition: grid-template-columns 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .shell-main {
@@ -731,6 +717,10 @@ body.is-resizing-panel .shell-body {
     width: min(300px, calc(100vw - var(--shell-rail) - 24px));
     border-right: 1px solid var(--shell-border);
     box-shadow: 18px 0 50px rgb(0 0 0 / 0.16);
+    transition: none;
+  }
+
+  .shell-app.is-sidebar-animating .shell-sidebar {
     transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease;
   }
 
@@ -1030,7 +1020,7 @@ body.is-resizing-panel .shell-body {
   min-height: 0;
   overflow: hidden;
   background: transparent;
-  transition: grid-template-columns 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: none;
 }
 
 .note-layout.rail-collapsed {
@@ -1062,10 +1052,7 @@ body.is-resizing-panel .shell-body {
   visibility: visible;
   pointer-events: auto;
   transform: none;
-  transition:
-    opacity 180ms ease,
-    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 0s;
+  transition: none;
 }
 
 .note-layout .rail-inner {
@@ -1083,10 +1070,6 @@ body.is-resizing-panel .shell-body {
   visibility: hidden;
   pointer-events: none;
   transform: translateX(12px);
-  transition:
-    opacity 140ms ease,
-    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 0s linear 280ms;
 }
 
 .note-layout .rail-top {
@@ -1249,10 +1232,6 @@ body.is-resizing-panel .shell-body {
   visibility: hidden;
   pointer-events: none;
   transform: translateX(100%);
-  transition:
-    opacity 160ms ease,
-    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 0s linear 280ms;
 }
 
 .note-layout.is-rail-overlay .rail-resizer {
@@ -1335,6 +1314,7 @@ body.is-resizing-panel .shell-body {
 .force-page-title {
   display: flex;
   align-items: baseline;
+  flex: 0 1 360px;
   gap: 9px;
   min-width: 0;
 }
@@ -1347,8 +1327,18 @@ body.is-resizing-panel .shell-body {
 }
 
 .force-stats {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--shell-ink-3);
   font: 400 10px/1.4 var(--sans);
+}
+
+@media (max-width: 1000px) {
+  .force-page-title {
+    flex: 0 0 auto;
+  }
 }
 
 .force-tool,
@@ -3619,18 +3609,10 @@ body.is-resizing-panel .shell-body {
 
 .note-layout .rail {
   background: var(--shell-surface);
-  transition:
-    opacity 130ms ease,
-    transform 220ms var(--shell-ease),
-    visibility 0s;
 }
 
 .note-layout.rail-collapsed .rail {
   transform: translateX(8px);
-  transition:
-    opacity 110ms ease,
-    transform 200ms var(--shell-ease),
-    visibility 0s linear 200ms;
 }
 
 .note-layout .rail-top {
@@ -3792,10 +3774,18 @@ body.is-resizing-panel .shell-body {
   /* The grid track animates; the panel content fades and slides inside it so
    * the first frame of a collapse is not a blank rectangle. */
   .shell-sidebar {
-    transition: border-color var(--shell-dur-2) ease;
+    transition: none;
   }
 
   .shell-sidebar-inner {
+    transition: none;
+  }
+
+  .shell-app.is-sidebar-animating .shell-sidebar {
+    transition: border-color var(--shell-dur-2) ease;
+  }
+
+  .shell-app.is-sidebar-animating .shell-sidebar-inner {
     transition:
       opacity 140ms ease,
       transform var(--shell-dur-3) var(--shell-ease-out),
@@ -3815,6 +3805,10 @@ body.is-resizing-panel .shell-body {
     opacity: 0;
     visibility: hidden;
     transform: translateX(-12px);
+  }
+
+  .shell-app.is-sidebar-animating.is-sidebar-collapsed .shell-sidebar-inner,
+  .shell-app.is-sidebar-animating.no-sidebar .shell-sidebar-inner {
     transition:
       opacity 140ms ease,
       transform var(--shell-dur-3) var(--shell-ease-out),
@@ -3998,20 +3992,32 @@ body.is-resizing-panel .shell-body {
   max-width: min(1160px, 100%);
 }
 
-/* The content fade should still be visible while the track is closing; 110ms
- * left a blank shrinking strip for the last third of the 220ms motion. */
-.note-layout .rail {
+/* The trailing rail follows the same rule as the shell sidebar: no transition
+ * at rest, so route loads, note switches and breakpoint changes arrive in one
+ * frame. Only an explicit open/collapse gesture opts in. */
+.note-layout.is-rail-animating {
+  transition: grid-template-columns 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.note-layout.is-rail-animating .rail {
   transition:
     opacity 160ms ease,
     transform 220ms var(--shell-ease),
     visibility 0s;
 }
 
-.note-layout.rail-collapsed .rail {
+.note-layout.is-rail-animating.rail-collapsed .rail {
   transition:
     opacity 180ms ease,
     transform 220ms var(--shell-ease),
     visibility 0s linear 220ms;
+}
+
+.note-layout.is-rail-overlay.is-rail-animating.rail-collapsed .rail {
+  transition:
+    opacity 160ms ease,
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 280ms;
 }
 
 /* ---------- P348: quiet library chrome + UP grouping ---------- */

@@ -137,7 +137,7 @@ const sidebarPreferredWidth = ref(storedNumber(
 const sidebarWidth = computed(() => Math.min(sidebarPreferredWidth.value, sidebarMaxWidth()))
 const sidebarCollapsed = ref(window.localStorage.getItem('yebian.shell.sidebar.collapsed') === '1')
 const sidebarResizing = ref(false)
-const viewportResizing = ref(false)
+const sidebarAnimating = ref(false)
 // The production workbench ships its own fixed navigation column; it must not
 // inherit the library tree's draggable width, which is tuned for file rows and
 // squeezes the workbench content column at 1440.
@@ -149,8 +149,10 @@ const isNarrow = computed(() => viewportWidth.value <= 760)
 
 let sidebarStartX = 0
 let sidebarStartWidth = 0
+let sidebarAnimTarget: boolean | null = null
+let sidebarAnimTimer: number | undefined
+let sidebarAnimToken = 0
 let resizeTimer: number | undefined
-let viewportResizeTimer: number | undefined
 let unlistenVault: UnlistenFn | undefined
 let unlistenIndex: UnlistenFn | undefined
 let unlistenOpenNote: UnlistenFn | undefined
@@ -198,7 +200,16 @@ function navItemAvailable(item: NavItem): boolean {
   return pluginCanOpenWorkbench(pluginOf(item.pluginId))
 }
 
-const visibleNavItems = computed(() => NAV_ITEMS.filter(navItemAvailable))
+// Plugin availability resolves asynchronously. Keep every static entry ahead
+// of plugin-dependent entries so late plugin buttons only append below them
+// and never push a settled button down on first paint.
+const visibleNavItems = computed(() => {
+  const items = NAV_ITEMS.filter(navItemAvailable)
+  return [
+    ...items.filter((item) => !item.pluginId),
+    ...items.filter((item) => item.pluginId),
+  ]
+})
 // Re-creating the GitPane iframe is the only thing that still produced a
 // visible flash on re-entry. Mount it on first visit, then only hide it: the
 // plugin does no background polling and stops its clock while hidden.
@@ -236,21 +247,6 @@ watch(isNote, (on) => {
   if (on) librarySidebarMounted.value = true
 })
 const sidebarMounted = computed(() => librarySidebarMounted.value || isStudio.value)
-const routeMotionOff = ref(false)
-let routeMotionFrame = 0
-watch(
-  () => route.fullPath,
-  () => {
-    routeMotionOff.value = true
-    window.cancelAnimationFrame(routeMotionFrame)
-    routeMotionFrame = window.requestAnimationFrame(() => {
-      routeMotionFrame = window.requestAnimationFrame(() => {
-        routeMotionOff.value = false
-      })
-    })
-  },
-  { flush: 'sync' },
-)
 const activeNav = computed(() => {
   if (isNote.value) return 'note'
   if (isCommon.value) return 'common'
@@ -712,11 +708,6 @@ function onResize(): void {
   // Windows reports a tiny client area while minimized. Do not let that
   // transient frame clamp a manually widened sidebar to the narrow ceiling.
   if (width < 320 && height < 240) return
-  viewportResizing.value = true
-  window.clearTimeout(viewportResizeTimer)
-  viewportResizeTimer = window.setTimeout(() => {
-    viewportResizing.value = false
-  }, 260)
   viewportWidth.value = width
   const active = document.activeElement as HTMLElement | null
   if (!active) return
@@ -741,13 +732,53 @@ function applySidebarWidth(value: number): void {
   sidebarPreferredWidth.value = Math.max(SIDEBAR_MIN, Math.min(sidebarMaxWidth(), Math.round(value)))
 }
 
+function stopSidebarMotion(): void {
+  sidebarAnimToken += 1
+  sidebarAnimTarget = null
+  window.clearTimeout(sidebarAnimTimer)
+  sidebarAnimTimer = undefined
+  sidebarAnimating.value = false
+}
+
+function setSidebarCollapsed(collapsed: boolean, animate: boolean): void {
+  if (!animate) {
+    stopSidebarMotion()
+    if (sidebarCollapsed.value !== collapsed) sidebarCollapsed.value = collapsed
+    persistSidebar()
+    return
+  }
+  if (sidebarCollapsed.value === collapsed && sidebarAnimTarget === null) return
+  sidebarAnimTarget = collapsed
+  if (!sidebarAnimating.value) {
+    sidebarAnimating.value = true
+    const token = ++sidebarAnimToken
+    void nextTick(() => {
+      if (token !== sidebarAnimToken || sidebarAnimTarget === null) return
+      // Commit the transition property before the track changes so the first
+      // toggled frame animates instead of snapping.
+      void document.documentElement.offsetWidth
+      sidebarCollapsed.value = sidebarAnimTarget
+      persistSidebar()
+    })
+  } else {
+    sidebarCollapsed.value = collapsed
+    persistSidebar()
+  }
+  window.clearTimeout(sidebarAnimTimer)
+  sidebarAnimTimer = window.setTimeout(() => {
+    sidebarAnimating.value = false
+    sidebarAnimTarget = null
+    sidebarAnimTimer = undefined
+  }, 280)
+}
+
 function toggleSidebar(): void {
   if (!hasSidebar.value) return
-  sidebarCollapsed.value = !sidebarCollapsed.value
-  persistSidebar()
+  setSidebarCollapsed(!(sidebarAnimTarget ?? sidebarCollapsed.value), true)
 }
 
 function resetSidebarWidth(): void {
+  stopSidebarMotion()
   applySidebarWidth(274)
   persistSidebar()
 }
@@ -755,6 +786,7 @@ function resetSidebarWidth(): void {
 function startSidebarResize(event: PointerEvent): void {
   event.preventDefault()
   if (sidebarCollapsed.value || !hasSidebar.value) return
+  stopSidebarMotion()
   sidebarResizing.value = true
   sidebarStartX = event.clientX
   sidebarStartWidth = sidebarWidth.value
@@ -780,6 +812,7 @@ function onSidebarUp(): void {
 
 function nudgeSidebar(event: KeyboardEvent, direction: number): void {
   if (sidebarCollapsed.value) return
+  stopSidebarMotion()
   const step = event.shiftKey ? 32 : 8
   applySidebarWidth(sidebarWidth.value + direction * step)
   persistSidebar()
@@ -803,8 +836,7 @@ async function newNote(): Promise<void> {
     await nextTick()
   }
   if (sidebarCollapsed.value) {
-    sidebarCollapsed.value = false
-    persistSidebar()
+    setSidebarCollapsed(false, false)
   }
   window.setTimeout(() => window.dispatchEvent(new Event('yb-new-note')), 30)
 }
@@ -819,16 +851,14 @@ async function newFolder(): Promise<void> {
     await nextTick()
   }
   if (sidebarCollapsed.value) {
-    sidebarCollapsed.value = false
-    persistSidebar()
+    setSidebarCollapsed(false, false)
   }
   window.setTimeout(() => window.dispatchEvent(new Event('yb-new-folder')), 30)
 }
 
 function revealFolder(path: string): void {
   if (sidebarCollapsed.value) {
-    sidebarCollapsed.value = false
-    persistSidebar()
+    setSidebarCollapsed(false, false)
   }
   window.setTimeout(() => {
     window.dispatchEvent(new CustomEvent('yb-reveal-folder', { detail: path }))
@@ -987,7 +1017,8 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   denyPendingNoteConsent()
-  window.cancelAnimationFrame(routeMotionFrame)
+  window.clearTimeout(sidebarAnimTimer)
+  sidebarAnimToken += 1
   window.removeEventListener('pointermove', onSidebarMove)
   window.removeEventListener('pointercancel', onSidebarUp)
   document.body.classList.remove('is-resizing-panel')
@@ -1000,7 +1031,6 @@ onBeforeUnmount(() => {
   window.removeEventListener('yb-rail-state', onRailState)
   document.removeEventListener('pointerdown', onDocPointerDown)
   window.clearTimeout(resizeTimer)
-  window.clearTimeout(viewportResizeTimer)
   if (syncStatusTimer) window.clearInterval(syncStatusTimer)
 })
 </script>
@@ -1011,8 +1041,7 @@ onBeforeUnmount(() => {
     :class="{
       'is-sidebar-collapsed': sidebarCollapsed,
       'no-sidebar': !hasSidebar,
-      'is-route-switching': routeMotionOff,
-      'is-viewport-resizing': viewportResizing,
+      'is-sidebar-animating': sidebarAnimating,
       'is-narrow': isNarrow,
       'is-rail-open': railOpen,
       'is-studio': isStudio,

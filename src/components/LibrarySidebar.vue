@@ -102,6 +102,8 @@ const treeScrollRef = ref<HTMLElement | null>(null)
 const newListRef = ref<HTMLElement | null>(null)
 const focusedKey = ref('')
 const folders = ref<string[]>([])
+const foldersLoaded = ref(false)
+let foldersSeq = 0
 const seenLocal = ref(new Set<string>())
 const newOnly = ref(false)
 const sortOpen = ref(false)
@@ -205,6 +207,7 @@ function markSeen(id: string): void {
 const newNotes = computed(() => props.notes.filter((note) => isNew(note)))
 const filtering = computed(() => query.value.trim().length > 0)
 const tree = computed(() => buildTree(props.notes, sort.value, folders.value))
+const treeReady = computed(() => library.loaded && foldersLoaded.value)
 const rows = computed(() => flattenTree(tree.value, filtering.value ? new Set<string>() : collapsed.value))
 const pinnedNotes = computed(() => {
   const byId = new Map(props.notes.map((note) => [note.id, note]))
@@ -1276,10 +1279,16 @@ function onRowKeydown(event: KeyboardEvent, row: TreeRow): void {
 }
 
 async function loadFolders(): Promise<void> {
+  const seq = ++foldersSeq
   try {
-    folders.value = await api.listFolders()
+    const next = await api.listFolders()
+    if (seq !== foldersSeq) return
+    folders.value = next
   } catch {
+    if (seq !== foldersSeq) return
     folders.value = []
+  } finally {
+    if (seq === foldersSeq) foldersLoaded.value = true
   }
 }
 
@@ -2141,6 +2150,9 @@ function revealActiveNote(): void {
   // Hidden on plugin routes; scrolling a display:none tree writes 0 and would
   // lose the reading position. Reveal again on the next real note navigation.
   if (!props.active) return
+  // Wait until notes and folders are both settled; otherwise the active row
+  // is resolved against an empty tree and never scrolled to after data lands.
+  if (!treeReady.value) return
   const id = props.activeId
   if (!id || id === revealedFor) return
   // The unread view does not render the virtual file tree. Its rows share the
@@ -2167,7 +2179,7 @@ function revealActiveNote(): void {
 }
 
 watch(
-  () => [props.activeId, props.notes, grouping.value] as const,
+  () => [props.activeId, props.notes, grouping.value, treeReady.value] as const,
   () => revealActiveNote(),
   { immediate: true },
 )
@@ -2319,7 +2331,12 @@ watch(
       @click.self="clearSelection"
       @contextmenu.prevent.self="openMenu($event, { kind: 'root', relPath: '', name: '笔记库' })"
     >
-      <section v-if="!filtering && !newOnly && grouping === 'folder' && pinnedNotes.length" class="pinned" aria-label="收藏">
+      <div v-if="!filtering && !treeReady" class="side-tree-skeleton" aria-hidden="true">
+        <div class="side-tree-skeleton-head"><i /></div>
+        <div v-for="row in 12" :key="row" class="side-tree-skeleton-row"><i /></div>
+      </div>
+
+      <section v-if="treeReady && !filtering && !newOnly && grouping === 'folder' && pinnedNotes.length" class="pinned" aria-label="收藏">
         <div class="section-label">
           <button type="button" class="section-toggle" :aria-expanded="pinnedOpen" @click="togglePinnedOpen">
             <ChevronDown v-if="pinnedOpen" :size="12" :stroke-width="1.8" />
@@ -2435,7 +2452,7 @@ watch(
         </div>
       </div>
 
-      <div v-if="!filtering && grouping === 'folder'" class="tree-section-head">
+      <div v-if="treeReady && !filtering && grouping === 'folder'" class="tree-section-head">
         <button v-if="!newOnly" type="button" class="section-toggle" :aria-expanded="!allCollapsed" @click="toggleAll">
           <ChevronDown v-if="!allCollapsed" :size="12" :stroke-width="1.8" />
           <ChevronRight v-else :size="12" :stroke-width="1.8" />
@@ -2466,7 +2483,7 @@ watch(
       </div>
 
       <div
-        v-if="newOnly && !filtering"
+        v-if="treeReady && newOnly && !filtering"
         ref="newListRef"
         class="side-search side-newlist"
       >
@@ -2493,7 +2510,7 @@ watch(
       </div>
 
       <div
-        v-if="!filtering && !newOnly && grouping === 'folder'"
+        v-if="treeReady && !filtering && !newOnly && grouping === 'folder'"
         ref="treeRef"
         class="tree-body"
         role="tree"
@@ -2615,7 +2632,7 @@ watch(
         </div>
       </div>
 
-      <div v-if="!filtering && !newOnly && grouping === 'folder' && !rows.length" class="side-empty">
+      <div v-if="treeReady && !filtering && !newOnly && grouping === 'folder' && !rows.length" class="side-empty">
         <span>这个文件夹还是空的。</span>
         <button type="button" @click="createNote()">新建第一篇</button>
       </div>
@@ -2632,7 +2649,7 @@ watch(
         拖到这里移到笔记库根目录
       </div>
 
-      <div v-if="!filtering && !newOnly && grouping === 'up'" class="up-view">
+      <div v-if="treeReady && !filtering && !newOnly && grouping === 'up'" class="up-view">
         <div class="tree-section-head up-section-head">
           <span class="section-title">全部 UP 主</span>
           <span class="section-count">{{ upGroups.length }}</span>

@@ -27,9 +27,11 @@ import App from './App.vue'
 import { router } from './router'
 import { initAppearance } from './stores/appearance'
 import { installNativeWindowBackground } from './lib/nativeWindow'
+import { warmCoreFonts } from './lib/fontWarmup'
 
 initAppearance()
 installNativeWindowBackground()
+warmCoreFonts()
 
 // The main window disables Tauri's native drag-drop handler so HTML5 file
 // drops reach plugin iframes. Keep unhandled file drops from navigating the

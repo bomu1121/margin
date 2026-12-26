@@ -2062,7 +2062,7 @@ onBeforeUnmount(() => {
       </div>
     </template>
 
-    <details class="plugins-security">
+    <details v-if="plugins.loaded || plugins.error || plugins.items.length" class="plugins-security">
       <summary>安全与边界</summary>
       <p>
         命令插件在独立 Worker 中运行，不能直接写笔记、联网或访问 Tauri IPC；面板插件在跨域

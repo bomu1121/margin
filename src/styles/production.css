@@ -65,7 +65,11 @@
 .prod-engine-pill {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
+  /* Labels swap between 读取中 / 引擎就绪 / AI 未配置; reserve the widest one
+   * so the status pill never nudges its neighbours when settings arrive. */
+  min-width: 88px;
   padding: 2px 7px;
   border: 1px solid var(--line);
   border-radius: 999px;
