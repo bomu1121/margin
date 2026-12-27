@@ -128,6 +128,53 @@ fn default_height() -> f64 {
     160.0
 }
 
+const IMAGE_CARD_BORDER: f64 = 2.0;
+const IMAGE_CARD_HEADER: f64 = 23.0;
+const IMAGE_CARD_MAX_W: f64 = 900.0;
+const IMAGE_CARD_MAX_H: f64 = 2_000.0;
+const IMAGE_FRAME_MIN_W: f64 = 160.0;
+const IMAGE_FRAME_MIN_H: f64 = 40.0;
+const IMAGE_FRAME_MAX_W: f64 = IMAGE_CARD_MAX_W - IMAGE_CARD_BORDER;
+const IMAGE_FRAME_MAX_H: f64 = IMAGE_CARD_MAX_H - IMAGE_CARD_HEADER - IMAGE_CARD_BORDER;
+
+fn image_source_aspect(data_json: &str) -> Option<f64> {
+    let value: serde_json::Value = serde_json::from_str(data_json).ok()?;
+    let width = value.get("width")?.as_f64()?;
+    let height = value.get("height")?.as_f64()?;
+    if width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0 {
+        Some(width / height)
+    } else {
+        None
+    }
+}
+
+/// Keep the image frame at the source aspect before applying the card bounds,
+/// mirroring clampImageFrame in src/lib/imageCard.ts. Clamping width and height
+/// independently used to leave a stretched frame once either axis hit a limit.
+fn fit_image_card(w: f64, h: f64, aspect: f64) -> (f64, f64) {
+    let frame_w = (w - IMAGE_CARD_BORDER).min((h - IMAGE_CARD_HEADER - IMAGE_CARD_BORDER) * aspect);
+    let min_w = IMAGE_FRAME_MIN_W.max(IMAGE_FRAME_MIN_H * aspect);
+    let max_w = IMAGE_FRAME_MAX_W.min(IMAGE_FRAME_MAX_H * aspect);
+    let next_w = frame_w.max(min_w).min(max_w);
+    let next_h = next_w / aspect;
+    (
+        next_w + IMAGE_CARD_BORDER,
+        next_h + IMAGE_CARD_HEADER + IMAGE_CARD_BORDER,
+    )
+}
+
+fn saved_card_size(kind: &str, w: f64, h: f64, data_json: &str) -> (f64, f64) {
+    if kind == "image" {
+        if let Some(aspect) = image_source_aspect(data_json) {
+            return fit_image_card(w, h, aspect);
+        }
+    }
+    (
+        w.clamp(120.0, IMAGE_CARD_MAX_W),
+        h.clamp(60.0, IMAGE_CARD_MAX_H),
+    )
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportedImage {
@@ -408,6 +455,7 @@ impl WhiteboardStore {
         } else {
             clip(&input.data_json, 200_000)
         };
+        let (w, h) = saved_card_size(kind, input.w, input.h, &data_json);
         conn.execute(
             "INSERT INTO whiteboard_items(
                 id, board_id, kind, x, y, w, h, z, text, title, url, asset_path,
@@ -437,8 +485,8 @@ impl WhiteboardStore {
                 kind,
                 input.x.clamp(-200_000.0, 200_000.0),
                 input.y.clamp(-200_000.0, 200_000.0),
-                input.w.clamp(120.0, 900.0),
-                input.h.clamp(60.0, 2_000.0),
+                w,
+                h,
                 input.z.clamp(0, 1_000_000),
                 text,
                 title,
@@ -757,6 +805,90 @@ mod tests {
         assert!(store.item(&item.id).unwrap().is_some());
         assert!(store.delete(&item.id).unwrap());
         assert!(store.items(DEFAULT_BOARD_ID).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn saving_image_cards_keeps_the_source_aspect_within_limits() {
+        let (dir, store) = temp_store("image-aspect");
+        let aspect = 2531.0 / 1256.0;
+        let data_json = r#"{"width":2531,"height":1256}"#;
+        let save_image = |w: f64, h: f64, data_json: &str| {
+            store
+                .save(WhiteboardItemInput {
+                    id: String::new(),
+                    board_id: String::new(),
+                    kind: "image".into(),
+                    x: 0.0,
+                    y: 0.0,
+                    w,
+                    h,
+                    z: 1,
+                    text: String::new(),
+                    title: String::new(),
+                    url: String::new(),
+                    asset_path: "whiteboard/assets/test.png".into(),
+                    color: String::new(),
+                    checked: false,
+                    note_id: String::new(),
+                    job_id: String::new(),
+                    data_json: data_json.into(),
+                })
+                .unwrap()
+        };
+
+        // The old save path clamped w to 900 and kept the oversized drag's
+        // height, leaving a letterboxed frame.
+        let legacy = save_image(900.0, 543.8804, data_json);
+        assert!((legacy.w - 900.0).abs() < 1e-6, "legacy width {}", legacy.w);
+        assert!(
+            ((legacy.w - 2.0) / (legacy.h - 25.0) - aspect).abs() < 1e-9,
+            "legacy ratio {}",
+            (legacy.w - 2.0) / (legacy.h - 25.0)
+        );
+
+        // Oversized drags are scaled down as a whole, stopping at the width
+        // or height limit without touching the other axis independently.
+        let wide = save_image(1400.0, 850.0, data_json);
+        assert!((wide.w - 900.0).abs() < 1e-6, "wide width {}", wide.w);
+        assert!(
+            ((wide.w - 2.0) / (wide.h - 25.0) - aspect).abs() < 1e-9,
+            "wide ratio {}",
+            (wide.w - 2.0) / (wide.h - 25.0)
+        );
+
+        let tall = save_image(1000.0, 4000.0, r#"{"width":800,"height":2600}"#);
+        assert!((tall.h - 2000.0).abs() < 1e-6, "tall height {}", tall.h);
+        assert!(
+            ((tall.w - 2.0) / (tall.h - 25.0) - 800.0 / 2600.0).abs() < 1e-9,
+            "tall ratio {}",
+            (tall.w - 2.0) / (tall.h - 25.0)
+        );
+
+        // Extreme panoramic ratios cannot satisfy both the card minimums and
+        // the 900x2000 upper bounds at once; upper bounds win and the ratio stays.
+        let panorama = save_image(1400.0, 300.0, r#"{"width":3000,"height":100}"#);
+        assert!(panorama.w <= 900.0 && panorama.h <= 2_000.0);
+        assert!(
+            ((panorama.w - 2.0) / (panorama.h - 25.0) - 30.0).abs() < 1e-9,
+            "panorama ratio {}",
+            (panorama.w - 2.0) / (panorama.h - 25.0)
+        );
+
+        // Other card kinds and images without a source size keep the plain clamps.
+        let normal_card = store.save(sticky(DEFAULT_BOARD_ID, "普通卡片")).unwrap();
+        assert_eq!((normal_card.w, normal_card.h), (240.0, 160.0));
+        let oversized_sticky = store
+            .save(WhiteboardItemInput {
+                w: 1400.0,
+                h: 3000.0,
+                ..sticky(DEFAULT_BOARD_ID, "普通卡片")
+            })
+            .unwrap();
+        assert_eq!((oversized_sticky.w, oversized_sticky.h), (900.0, 2_000.0));
+        let unknown_image = save_image(1400.0, 3000.0, "{}");
+        assert_eq!((unknown_image.w, unknown_image.h), (900.0, 2_000.0));
+
         let _ = std::fs::remove_dir_all(dir);
     }
 

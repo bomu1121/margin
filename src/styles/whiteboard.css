@@ -450,6 +450,28 @@
   border-color: var(--blue);
 }
 
+/* A scaled CSS border is snapped to device pixels, which makes the content
+   box drift from the 2px image-frame geometry at zoom levels like 81%. Draw
+   the image card ring without taking layout space and use exact padding so the
+   frame stays at the source aspect at every view scale and DPR. */
+.wb-card.is-image {
+  border: 0;
+  padding: calc(1px * var(--wb-scale));
+}
+
+.wb-card.is-image::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: calc(1px * var(--wb-scale)) solid var(--line);
+  border-radius: 0 0 var(--wb-corner-radius) 0;
+  pointer-events: none;
+}
+
+.wb-card.is-image.is-selected::after {
+  border-color: var(--blue);
+}
+
 .wb-card.is-dragging {
   cursor: move;
   user-select: none;
