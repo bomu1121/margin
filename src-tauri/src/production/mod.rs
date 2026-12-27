@@ -10,6 +10,7 @@ mod checkpoint;
 pub(crate) mod cite_agent;
 mod classify;
 pub(crate) mod clients;
+pub(crate) mod editorial_layout;
 mod engine_mode;
 pub mod expand;
 mod facts;
@@ -22,7 +23,7 @@ mod operation;
 mod pipeline;
 mod prompts;
 mod providers;
-mod publish;
+pub(crate) mod publish;
 mod retry;
 mod screen;
 pub(crate) mod source_search;
@@ -827,6 +828,8 @@ pub struct ProductionSettings {
     pub has_visual_key: bool,
     #[serde(default)]
     pub visual_skill: String,
+    #[serde(default)]
+    pub visual_layout: bool,
     pub bili_logged_in: bool,
     pub bili_name: String,
     pub bili_mid: i64,
@@ -874,6 +877,8 @@ pub struct SaveSettings {
     pub visual_key: Option<String>,
     #[serde(default)]
     pub visual_skill: Option<String>,
+    #[serde(default)]
+    pub visual_layout: Option<bool>,
     pub default_template: Option<String>,
     pub retries: Option<u32>,
     pub notify: Option<bool>,
@@ -1308,13 +1313,22 @@ impl ProductionService {
         root: &Path,
         input: VisualRerunInput,
     ) -> Result<VisualRerunResult, String> {
-        let ai = self.ai_config()?;
-        let price = resolve_price(&self.store, &self.cache_dir, &ai.provider, &ai.model).await;
-        let cost = checkpoint::CostModel {
-            price,
-            asr_price_per_minute: 0.0,
+        let mode = visual_rerun::resolve_mode(&self.store, &input)?;
+        let result = match mode {
+            visual_rerun::VisualMode::Layout => {
+                visual_rerun::run_layout(&self.store, root, &input).await?
+            }
+            visual_rerun::VisualMode::Legacy => {
+                let ai = self.ai_config()?;
+                let price =
+                    resolve_price(&self.store, &self.cache_dir, &ai.provider, &ai.model).await;
+                let cost = checkpoint::CostModel {
+                    price,
+                    asr_price_per_minute: 0.0,
+                };
+                visual_rerun::run(&self.store, &self.cache_dir, root, &input, &ai, &cost).await?
+            }
         };
-        let result = visual_rerun::run(&self.store, &self.cache_dir, root, &input, &ai, &cost).await?;
         let target = root.join(&result.note_rel_path);
         if let Err(error) = self.index.delta_wait(root, vec![target]) {
             log::warn!("index after visual rerun failed: {error}");
@@ -3742,6 +3756,7 @@ fn ensure_legacy_artifact(
         annotation_count: 0,
         derived: false,
         error: None,
+        layout: None,
     };
     crate::outbox::write_registry(root, &artifact)?;
     Ok(artifact)
@@ -4241,6 +4256,7 @@ mod tests {
             annotation_count: 0,
             derived: false,
             error: None,
+            layout: None,
         };
         for item in [
             artifact(canonical_id, canonical_rel, 2),
@@ -4310,6 +4326,7 @@ mod tests {
             annotation_count: 0,
             derived: false,
             error: None,
+            layout: None,
         };
         for item in [
             artifact(canonical_id, canonical_rel),
@@ -4370,6 +4387,7 @@ mod tests {
             annotation_count: 0,
             derived: false,
             error: None,
+            layout: None,
         };
         std::fs::write(
             root.join(crate::artifact::REGISTRY_DIR)
@@ -4418,6 +4436,7 @@ mod tests {
             annotation_count: 0,
             derived: false,
             error: None,
+            layout: None,
         };
         std::fs::write(
             root.join(crate::artifact::REGISTRY_DIR)
@@ -4497,6 +4516,7 @@ mod tests {
             annotation_count: 0,
             derived: false,
             error: None,
+            layout: None,
         };
         for item in [
             artifact(stable_id, canonical_rel),
@@ -4555,6 +4575,7 @@ mod tests {
             annotation_count: 0,
             derived: false,
             error: None,
+            layout: None,
         };
         std::fs::write(
             root.join(crate::artifact::REGISTRY_DIR)
@@ -4612,6 +4633,7 @@ mod tests {
             annotation_count: 0,
             derived: false,
             error: None,
+            layout: None,
         };
         std::fs::write(
             root.join(crate::artifact::REGISTRY_DIR)
@@ -4733,6 +4755,7 @@ mod tests {
             annotation_count: 0,
             derived: false,
             error: None,
+            layout: None,
         };
         std::fs::write(
             root.join(crate::artifact::REGISTRY_DIR)

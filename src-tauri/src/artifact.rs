@@ -179,6 +179,37 @@ pub(crate) struct ArtifactFile {
     /// lineage into the note's front matter.
     #[serde(default)]
     pub expand: Option<ArtifactExpand>,
+    /// Whole-note reading layout attachment installed for this revision.
+    #[serde(default)]
+    pub layout: Option<NoteLayoutMeta>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteLayoutMeta {
+    #[serde(default)]
+    pub renderer: String,
+    #[serde(default)]
+    pub template: String,
+    #[serde(default)]
+    pub revision: i64,
+    #[serde(default)]
+    pub body_hash: String,
+    #[serde(default)]
+    pub visual_count: usize,
+    #[serde(default)]
+    pub generated_at: String,
+    #[serde(default)]
+    pub json_path: String,
+    #[serde(default)]
+    pub html_path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteLayoutPayload {
+    pub meta: NoteLayoutMeta,
+    pub html: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -201,6 +232,8 @@ pub struct StudioArtifact {
     pub annotation_count: i64,
     pub derived: bool,
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<NoteLayoutMeta>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -496,6 +529,7 @@ fn build(
         .or(rel_hint)
         .unwrap_or_default();
     let note_exists = note_path.as_deref().map(Path::exists).unwrap_or(false);
+    let layout = file.layout;
     let front = note_path.as_deref().map(front_matter).unwrap_or_default();
     let note_id = if !file.note_id.is_empty() {
         file.note_id
@@ -592,6 +626,7 @@ fn build(
         annotation_count: note.map(|note| note.annotation_count).unwrap_or(0),
         derived: sidecar.is_none(),
         error: file.error,
+        layout,
     }
 }
 

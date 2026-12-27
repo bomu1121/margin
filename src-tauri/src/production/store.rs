@@ -580,6 +580,7 @@ impl ProductionStore {
                     .is_empty()
             }),
             visual_skill: self.setting_or("production.visual.skill", ""),
+            visual_layout: self.setting_bool("production.visual.layout", true),
             bili_logged_in: !cookies.is_empty(),
             bili_name: account
                 .as_ref()
@@ -731,6 +732,9 @@ impl ProductionStore {
                 return Err("视觉 Skill id 无效".into());
             }
             self.set_setting("production.visual.skill", value)?;
+        }
+        if let Some(value) = input.visual_layout {
+            self.set_setting("production.visual.layout", if value { "1" } else { "0" })?;
         }
         if let Some(key) = input
             .visual_key
@@ -4066,12 +4070,14 @@ mod tests {
         assert_eq!(settings.ai_model, DEFAULT_AI_MODEL);
         assert_eq!(settings.default_fields, vec!["人物", "事件"]);
         assert!(settings.visual_enabled);
+        assert!(settings.visual_layout);
         assert!(!settings.has_visual_key);
         store
             .save_settings(&SaveSettings {
                 ai_key: Some("sk-test".into()),
                 default_fields: Some(vec!["人物".into(), "公司".into()]),
                 visual_enabled: Some(false),
+                visual_layout: Some(false),
                 visual_base_url: Some("https://vision.example/v1".into()),
                 visual_model: Some("Qwen/Qwen3-VL-32B-Instruct".into()),
                 visual_key: Some("vk-test".into()),
@@ -4082,6 +4088,7 @@ mod tests {
         assert!(updated.has_ai_key);
         assert_eq!(updated.default_fields, vec!["人物", "公司"]);
         assert!(!updated.visual_enabled);
+        assert!(!updated.visual_layout);
         assert_eq!(updated.visual_base_url, "https://vision.example/v1");
         assert_eq!(updated.visual_model, "Qwen/Qwen3-VL-32B-Instruct");
         assert!(updated.has_visual_key);
@@ -4273,6 +4280,7 @@ mod tests {
             annotation_count: 0,
             derived: false,
             error: None,
+            layout: None,
         };
         std::fs::write(
             registry.join(format!("{legacy}.json")),
@@ -4409,6 +4417,7 @@ mod tests {
                 annotation_count: 0,
                 derived: false,
                 error: None,
+                layout: None,
             }
         };
 

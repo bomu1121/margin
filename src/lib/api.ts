@@ -31,6 +31,7 @@ import type {
   IndexStatus,
   MoveReport,
   NoteDetail,
+  NoteLayoutPayload,
   NoteMeta,
   OutboxReport,
   StudioArtifact,
@@ -137,6 +138,13 @@ export function touchCommonPage(id: string): Promise<CommonPage | null> {
 
 export function getNote(id: string): Promise<NoteDetail | null> {
   return invoke<NoteDetail | null>('get_note', { id })
+}
+
+export function getNoteLayout(noteId: string, revision?: number): Promise<NoteLayoutPayload | null> {
+  return invoke<NoteLayoutPayload | null>('get_note_layout', {
+    noteId,
+    revision: revision ?? null,
+  })
 }
 
 export function searchNotes(query: string): Promise<NoteMeta[]> {

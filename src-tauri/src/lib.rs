@@ -634,8 +634,16 @@ fn set_vault(
         let mut vault = state.vault.lock().map_err(|_| "vault lock poisoned")?;
         *vault = Some(path.clone());
     }
-    if let Err(error) = start_watcher(state.index.sender(), path_buf, &state.watcher) {
+    if let Err(error) = start_watcher(
+        state.index.sender(),
+        path_buf,
+        &state.watcher,
+        state.sync.clone(),
+    ) {
         log::warn!("file watcher unavailable: {error}");
+    }
+    if let Err(error) = state.sync.bump_dirty() {
+        log::warn!("could not mark sync dirty after vault change: {error}");
     }
     let _ = app.emit("vault-changed", &stats);
     Ok(stats)
@@ -703,6 +711,44 @@ fn list_artifacts(state: State<'_, AppState>) -> Result<Vec<artifact::StudioArti
     let root = vault_root(&state)?;
     let notes = state.store.list_notes()?;
     Ok(artifact::scan(&root, &notes))
+}
+
+/// Whole-note reading layout for a note's current revision. Returns `None`
+/// whenever the registry has no layout, the revision does not match, the
+/// live note body changed since the layout was rendered, or the installed
+/// attachment fails validation; readers then fall back to the Markdown body.
+#[tauri::command(async)]
+fn get_note_layout(
+    state: State<'_, AppState>,
+    note_id: String,
+    revision: Option<i64>,
+) -> Result<Option<artifact::NoteLayoutPayload>, String> {
+    let root = vault_root(&state)?;
+    let Some(artifact) = artifact::registry_for_note(&root, &note_id) else {
+        return Ok(None);
+    };
+    let Some(meta) = artifact.layout else {
+        return Ok(None);
+    };
+    if let Some(requested) = revision {
+        if requested != meta.revision {
+            return Ok(None);
+        }
+    }
+    if meta.revision < 1 || meta.revision != artifact.revision {
+        return Ok(None);
+    }
+    let Ok(raw) = std::fs::read_to_string(root.join(&artifact.note_rel_path)) else {
+        return Ok(None);
+    };
+    let expected_hash = production::editorial_layout::body_hash(outbox::body_only(&raw));
+    Ok(outbox::read_installed_layout(
+        &root,
+        &artifact.note_id,
+        meta.revision,
+        &expected_hash,
+        &meta,
+    ))
 }
 
 #[tauri::command(async)]
@@ -1107,11 +1153,16 @@ fn spawn_auto_sync(engine: Arc<sync::SyncEngine>, store: Arc<Store>) {
             let Ok(transport) = sync::HttpTransport::new(&server, &token) else {
                 continue;
             };
-            if let Err(error) = engine.sync_once(&transport, Path::new(&vault)) {
-                log::warn!("auto sync failed: {error}");
-                next_attempt = std::time::Instant::now() + Duration::from_secs(30);
+            // Only retire the dirty marker after a successful cycle. On failure
+            // `last_dirty` stays behind so the change is retried once the
+            // backoff expires, instead of waiting for the poll interval.
+            match engine.sync_once(&transport, Path::new(&vault)) {
+                Ok(_) => last_dirty = dirty,
+                Err(error) => {
+                    log::warn!("auto sync failed: {error}");
+                    next_attempt = std::time::Instant::now() + Duration::from_secs(30);
+                }
             }
-            last_dirty = dirty;
         }
     });
 }
@@ -1624,18 +1675,32 @@ fn start_watcher(
     sender: Sender<IndexJob>,
     vault: PathBuf,
     holder: &Mutex<Option<RecommendedWatcher>>,
+    sync_engine: Arc<sync::SyncEngine>,
 ) -> Result<(), String> {
-    let (tx, rx) = std::sync::mpsc::channel::<PathBuf>();
+    struct WatchMessage {
+        path: PathBuf,
+        indexable: bool,
+        sync_relevant: bool,
+    }
+
+    let (tx, rx) = std::sync::mpsc::channel::<WatchMessage>();
     let watch_root = vault.clone();
     let mut watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
         if let Ok(event) = result {
-            for path in event.paths {
+            let notify::Event { kind, paths, .. } = event;
+            for path in paths {
                 // Production writes audio/video frames under `.yebian/production-tmp`.
                 // Forwarding those paths made the indexer run a full scan every
                 // 450ms, toggling the sidebar's index banner and making the note
                 // tree jump. Only forward paths the index can actually own.
-                if watch_path_is_indexable(&watch_root, &path) {
-                    let _ = tx.send(path);
+                let indexable = watch_path_is_indexable(&watch_root, &path);
+                let sync_relevant = watch_path_may_change_sync(&watch_root, &path, &kind);
+                if indexable || sync_relevant {
+                    let _ = tx.send(WatchMessage {
+                        path,
+                        indexable,
+                        sync_relevant,
+                    });
                 }
             }
         }
@@ -1650,16 +1715,32 @@ fn start_watcher(
     std::thread::spawn(move || {
         loop {
             let first = match rx.recv() {
-                Ok(path) => path,
+                Ok(message) => message,
                 Err(_) => break,
             };
-            let mut paths = vec![first];
+            let mut messages = vec![first];
             loop {
                 match rx.recv_timeout(Duration::from_millis(450)) {
-                    Ok(path) => paths.push(path),
+                    Ok(message) => messages.push(message),
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
                 }
+            }
+            let mut paths = Vec::new();
+            let mut sync_relevant = false;
+            for message in messages {
+                if message.indexable {
+                    paths.push(message.path);
+                }
+                sync_relevant |= message.sync_relevant;
+            }
+            if sync_relevant {
+                if let Err(error) = sync_engine.bump_dirty() {
+                    log::warn!("could not mark sync dirty: {error}");
+                }
+            }
+            if paths.is_empty() {
+                continue;
             }
             paths.sort();
             paths.dedup();
@@ -1698,6 +1779,48 @@ fn watch_path_is_indexable(root: &Path, path: &Path) -> bool {
                 | "90-Templates"
         )
     })
+}
+
+/// True when a filesystem event can change anything the sync engine mirrors.
+/// Unlike the indexer, sync owns Markdown/JSON/images anywhere in the vault
+/// (including `Attachments` and `90-Templates`), and it also tracks folders.
+fn watch_path_may_change_sync(root: &Path, path: &Path, kind: &notify::EventKind) -> bool {
+    use notify::event::{EventKind, ModifyKind};
+
+    let rel = vault::rel_path(path, root);
+    let parts: Vec<&str> = rel
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect();
+    if parts.is_empty() {
+        // An event on the vault root itself can mean a child was replaced.
+        return true;
+    }
+    if parts
+        .iter()
+        .any(|part| part.starts_with('.') || matches!(*part, "node_modules" | "target"))
+    {
+        return false;
+    }
+    let extension = path.extension().and_then(|value| value.to_str());
+    if extension.is_some_and(sync::engine::syncable_extension) {
+        return true;
+    }
+    match kind {
+        EventKind::Access(_) => false,
+        // Structural events may target folders, whose names carry no reliable
+        // extension, and removed/renamed paths may already be gone.
+        EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)) => {
+            true
+        }
+        // Content/metadata changes on unsyncable attachments (PDF, audio) are
+        // ignored; a directory modification has no extension or is on disk.
+        EventKind::Modify(_) => match extension {
+            None => true,
+            Some(_) => path.is_dir(),
+        },
+        EventKind::Any | EventKind::Other => true,
+    }
 }
 
 fn find_sample_vault(app: &tauri::App) -> Option<String> {
@@ -3274,6 +3397,7 @@ pub fn run() {
                     index.sender(),
                     PathBuf::from(path),
                     &app.state::<AppState>().watcher,
+                    app.state::<AppState>().sync.clone(),
                 ) {
                     log::warn!("startup watcher unavailable: {error}");
                 }
@@ -3379,6 +3503,7 @@ pub fn run() {
             common_page_touch,
             get_note,
             list_artifacts,
+            get_note_layout,
             drain_outbox,
             studio_info,
             open_scribeflow,
@@ -3586,6 +3711,69 @@ mod tests {
         assert!(watch_path_is_indexable(
             root,
             Path::new("D:/notes/时事/聚焦核心问题.md")
+        ));
+    }
+
+    #[test]
+    fn watcher_marks_syncable_files_and_folders_but_not_runtime_artifacts() {
+        use notify::event::{CreateKind, EventKind, ModifyKind, RemoveKind, RenameMode};
+
+        let root = Path::new("D:/notes");
+        let modify = EventKind::Modify(ModifyKind::Any);
+        assert!(watch_path_may_change_sync(
+            root,
+            Path::new("D:/notes/笔记/聚焦.md"),
+            &modify
+        ));
+        assert!(watch_path_may_change_sync(
+            root,
+            Path::new("D:/notes/Attachments/photo.PNG"),
+            &EventKind::Create(CreateKind::File)
+        ));
+        assert!(watch_path_may_change_sync(
+            root,
+            Path::new("D:/notes/Attachments/diagram.svg"),
+            &modify
+        ));
+        assert!(watch_path_may_change_sync(
+            root,
+            Path::new("D:/notes/新文件夹"),
+            &EventKind::Create(CreateKind::Folder)
+        ));
+        assert!(watch_path_may_change_sync(
+            root,
+            Path::new("D:/notes/旧文件夹"),
+            &EventKind::Remove(RemoveKind::Folder)
+        ));
+        assert!(watch_path_may_change_sync(
+            root,
+            Path::new("D:/notes/改名前"),
+            &EventKind::Modify(ModifyKind::Name(RenameMode::From))
+        ));
+        assert!(!watch_path_may_change_sync(
+            root,
+            Path::new("D:/notes/.yebian/production-tmp/run/a.md"),
+            &EventKind::Create(CreateKind::File)
+        ));
+        assert!(!watch_path_may_change_sync(
+            root,
+            Path::new("D:/notes/.trash/old.md"),
+            &EventKind::Remove(RemoveKind::File)
+        ));
+        assert!(!watch_path_may_change_sync(
+            root,
+            Path::new("D:/notes/node_modules/pkg/a.md"),
+            &modify
+        ));
+        assert!(!watch_path_may_change_sync(
+            root,
+            Path::new("D:/notes/Attachments/voice.m4a"),
+            &modify
+        ));
+        assert!(!watch_path_may_change_sync(
+            root,
+            Path::new("D:/notes/笔记/.git/HEAD"),
+            &EventKind::Any
         ));
     }
 }

@@ -129,6 +129,7 @@ const form = reactive({
   visualModel: '',
   visualKey: '',
   visualSkill: '',
+  visualLayout: true,
   defaultTemplate: 'ai-note',
   retries: 2,
   notify: true,
@@ -315,6 +316,7 @@ function fill(): void {
   form.visualBaseUrl = settings.visualBaseUrl || ''
   form.visualModel = settings.visualModel || ''
   form.visualSkill = settings.visualSkill || ''
+  form.visualLayout = settings.visualLayout ?? true
   form.defaultTemplate = settings.defaultTemplate
   form.retries = settings.retries
   form.notify = settings.notify
@@ -358,6 +360,7 @@ async function save(): Promise<void> {
     visualBaseUrl: form.visualBaseUrl,
     visualModel: form.visualModel,
     visualSkill: form.visualSkill,
+    visualLayout: form.visualLayout,
     defaultTemplate: form.defaultTemplate,
     retries: form.retries,
     notify: form.notify,
@@ -1175,6 +1178,13 @@ onUnmounted(() => {
 
       <section v-if="active === 'visual'" class="prod-settings-panel is-active">
         <div class="prod-panel-head"><h2>视觉评审</h2><p>把真实渲染截图交给视觉模型做六维审美检查。几何验收只保证不溢出、不裁切；评审不合格的图会回到结构化视觉编辑重排，仍不合格就剔除，不阻断正文。</p></div>
+        <div class="settings-toggle-row">
+          <div class="settings-toggle-copy">
+            <b>整篇笔记版式</b>
+            <span>新笔记默认生成整篇阅读版式；版式失败会记录警告并回退旧视觉导演，不阻断正文。设置默认旧视觉 Skill 后优先走旧流程；历史笔记不批量重排。</span>
+          </div>
+          <SettingsSwitch v-model="form.visualLayout" label="整篇笔记版式" />
+        </div>
         <div class="prod-option-section visual-skill-section">
           <h4>默认视觉 Skill · {{ visualSkillSummary }}</h4>
           <div class="prod-form-grid">
@@ -1188,7 +1198,7 @@ onUnmounted(() => {
               </select>
             </label>
           </div>
-          <p class="prod-wizard-hint">每个 Skill 在独立工作区运行，按自己的指令、脚本和设计系统输出自由 HTML / SVG / 位图，不强制套用旧 8 种图型。Skill 失败只跳过本次视觉阶段并保留正文，不会静默回退到旧导演；单次任务可在新建向导里覆盖。</p>
+          <p class="prod-wizard-hint">每个 Skill 在独立工作区运行，按自己的指令、脚本和设计系统输出自由 HTML / SVG / 位图，不强制套用旧 8 种图型。选定默认 Skill 后走旧视觉流程；Skill 失败只跳过本次视觉阶段并保留正文，不会静默回退到旧导演；单次任务可在新建向导里覆盖。</p>
           <div class="prod-inline-actions">
             <button type="button" class="prod-btn" :disabled="visualSkillsBusy" @click="importVisualSkill">
               <Upload :size="13" /> 导入 Skill 目录

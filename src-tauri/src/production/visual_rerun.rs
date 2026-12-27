@@ -35,6 +35,51 @@ pub struct VisualRerunInput {
     /// the legacy editorial director runs.
     #[serde(default)]
     pub visual_skill: String,
+    /// Empty follows the workspace default. `layout` rerenders the whole-note
+    /// reading layout; `legacy` reruns visual blocks.
+    #[serde(default)]
+    pub visual_mode: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VisualMode {
+    Layout,
+    Legacy,
+}
+
+/// Single-note mode precedence: explicit skill > explicit mode > workspace
+/// default (whole-note layout only when no default legacy skill is configured).
+pub fn resolve_mode(
+    store: &ProductionStore,
+    input: &VisualRerunInput,
+) -> Result<VisualMode, String> {
+    if !input.visual_skill.trim().is_empty() {
+        return Ok(VisualMode::Legacy);
+    }
+    let explicit = input.visual_mode.trim();
+    if !explicit.is_empty() {
+        return match explicit {
+            "layout" => Ok(VisualMode::Layout),
+            "legacy" => Ok(VisualMode::Legacy),
+            other => Err(format!("不认识的视觉模式：{other}")),
+        };
+    }
+    let layout_enabled = store
+        .get_setting("production.visual.layout")
+        .ok()
+        .flatten()
+        .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+        .unwrap_or(true);
+    let default_skill = store
+        .get_setting("production.visual.skill")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    if layout_enabled && default_skill.trim().is_empty() {
+        Ok(VisualMode::Layout)
+    } else {
+        Ok(VisualMode::Legacy)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -199,6 +244,208 @@ fn replace_body_preserving_frontmatter(current: &str, new_body: &str) -> String 
     format!("{prefix}{body}")
 }
 
+struct LayoutMetadata {
+    title: String,
+    tags: Vec<String>,
+    source_label: String,
+    source_author: String,
+    source_url: String,
+    published_at: String,
+}
+
+fn non_empty(value: Option<String>) -> Option<String> {
+    value
+        .map(|item| item.trim().to_string())
+        .filter(|item| !item.is_empty())
+}
+
+/// Read the layout metadata from the live note's real front matter, falling
+/// back to the artifact registry when a field is absent. Nothing is invented
+/// for a legacy note that never recorded a source.
+fn layout_metadata(
+    root: &Path,
+    target: &Path,
+    current_raw: &str,
+    artifact: Option<&crate::artifact::StudioArtifact>,
+) -> LayoutMetadata {
+    let parsed = vault::parse_file_at(target, root, 0);
+    let scalar = |key: &str| non_empty(vault::front_scalar_of(current_raw, key));
+    let source = artifact.and_then(|item| item.source.as_ref());
+    let title = scalar("标题")
+        .or_else(|| {
+            parsed
+                .as_ref()
+                .map(|note| note.title.trim().to_string())
+                .filter(|value| !value.is_empty())
+        })
+        .or_else(|| non_empty(artifact.map(|item| item.title.clone())))
+        .or_else(|| publish::extract_h1(outbox::body_only(current_raw)))
+        .unwrap_or_else(|| "未命名".into());
+    let tags = parsed
+        .as_ref()
+        .map(|note| note.tags.clone())
+        .filter(|tags| !tags.is_empty())
+        .unwrap_or_default();
+    let source_label = scalar("来源")
+        .or_else(|| non_empty(source.map(|item| item.label.clone())))
+        .unwrap_or_default();
+    let source_author = scalar("作者")
+        .or_else(|| {
+            parsed
+                .as_ref()
+                .map(|note| note.up.trim().to_string())
+                .filter(|value| !value.is_empty())
+        })
+        .or_else(|| non_empty(source.map(|item| item.author.clone())))
+        .unwrap_or_default();
+    let source_url = scalar("原始链接")
+        .or_else(|| non_empty(source.map(|item| item.url.clone())))
+        .unwrap_or_default();
+    let published_at = scalar("发布日期")
+        .or_else(|| non_empty(source.map(|item| item.published_at.clone())))
+        .unwrap_or_default();
+    LayoutMetadata {
+        title,
+        tags,
+        source_label,
+        source_author,
+        source_url,
+        published_at,
+    }
+}
+
+/// Whole-note reading layout rerun. The prose is never rewritten; only a new
+/// revision package carrying the rendered layout is recorded and installed
+/// under `.yebian/layouts/<note_id>/<revision>/`. No model is involved.
+pub async fn run_layout(
+    _store: &ProductionStore,
+    root: &Path,
+    input: &VisualRerunInput,
+) -> Result<VisualRerunResult, String> {
+    let (rel_path, stable_id) = resolve_target(root, input)?;
+    let target = root.join(&rel_path);
+    let current_raw = std::fs::read_to_string(&target).map_err(|error| error.to_string())?;
+    let existing_artifact = crate::artifact::registry_for_note(root, &stable_id);
+    let metadata = layout_metadata(root, &target, &current_raw, existing_artifact.as_ref());
+    let canonical_body =
+        publish::ensure_body(outbox::body_only(&current_raw).trim(), &metadata.title);
+    let generated_at = Utc::now().to_rfc3339();
+    let rendered = crate::production::editorial_layout::render(
+        &crate::production::editorial_layout::LayoutInput {
+            title: &metadata.title,
+            body: &canonical_body,
+            tags: &metadata.tags,
+            source_label: &metadata.source_label,
+            source_author: &metadata.source_author,
+            source_url: &metadata.source_url,
+            published_at: &metadata.published_at,
+            generated_at: &generated_at,
+        },
+    );
+    let body_hash = crate::production::editorial_layout::body_hash(&canonical_body);
+    publish::validate_rendered_layout(&rendered, &canonical_body, &body_hash)?;
+
+    let artifact = super::ensure_legacy_artifact(root, &stable_id, Some(&rel_path))?;
+    let revision = publish::next_revision(root, &stable_id);
+    let meta = outbox::layout_meta(
+        &stable_id,
+        revision,
+        &rendered.body_hash,
+        rendered.visual_count,
+        &generated_at,
+    );
+    let run_id = format!("layout-rerun-{}", uuid::Uuid::new_v4().simple());
+    let mut file = build_artifact_file(
+        root,
+        &stable_id,
+        &rel_path,
+        &current_raw,
+        &artifact,
+        revision,
+        &run_id,
+        "整篇阅读版式",
+        "editorial-layout",
+        &Usage::default(),
+        &generated_at,
+    );
+    let prior_run = file.run.take().unwrap_or_default();
+    file.run = Some(ArtifactRun {
+        project_id: prior_run.project_id,
+        project_name: prior_run.project_name,
+        run_id,
+        node_id: "layout".into(),
+        prompt: "整篇阅读版式".into(),
+        model: "editorial-layout".into(),
+    });
+    file.usage = Some(ArtifactUsage::default());
+    file.layout = Some(meta.clone());
+
+    let layout_dir = root
+        .join(".yebian")
+        .join("layouts")
+        .join(outbox::safe_component(&stable_id))
+        .join(revision.to_string());
+    let cleanup = |package: &Path| {
+        let _ = std::fs::remove_dir_all(package);
+        let _ = std::fs::remove_dir_all(&layout_dir);
+    };
+
+    outbox::snapshot_note_labeled(root, &target, &stable_id, "layout")?;
+    let package = outbox::write_acked_revision_with_layout(
+        root,
+        &stable_id,
+        revision,
+        &file,
+        &canonical_body,
+        &rel_path,
+        Some((&meta, &rendered.html)),
+    )?;
+    let installed = outbox::read_installed_layout(
+        root,
+        &stable_id,
+        revision,
+        &rendered.body_hash,
+        &meta,
+    );
+    let Some(payload) = installed else {
+        cleanup(&package);
+        return Err("整篇阅读版式安装校验失败，已保留原笔记".into());
+    };
+
+    let mut updated = artifact.clone();
+    updated.artifact_id = if updated.artifact_id.trim().is_empty() {
+        stable_id.clone()
+    } else {
+        updated.artifact_id
+    };
+    updated.note_id = stable_id.clone();
+    updated.note_rel_path = rel_path.clone();
+    updated.status = "published".into();
+    updated.revision = revision;
+    updated.generated_at = generated_at;
+    updated.run = file.run.clone();
+    updated.usage = file.usage.clone();
+    updated.note_exists = true;
+    updated.error = None;
+    updated.layout = Some(payload.meta);
+    if let Err(error) = outbox::write_registry(root, &updated) {
+        cleanup(&package);
+        return Err(format!("更新生成记录失败：{error}"));
+    }
+
+    Ok(VisualRerunResult {
+        note_rel_path: rel_path,
+        note_id: stable_id,
+        revision,
+        visual_count: rendered.visual_count,
+        visual_skill: "layout".into(),
+        visual_skill_name: "整篇阅读版式".into(),
+        changed: true,
+        detail: format!("整篇阅读版式已更新：{} 处版式元素", rendered.visual_count),
+        warning: String::new(),
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn run(
     store: &ProductionStore,
@@ -286,6 +533,13 @@ pub async fn run(
 
     let new_raw = replace_body_preserving_frontmatter(&current_raw, &outcome.body);
     if new_raw.trim() == current_raw.trim() {
+        // A legacy visual rerun retires any stale whole-note layout so the
+        // reader falls back to the canonical Markdown + visual blocks view.
+        if artifact.layout.is_some() {
+            let mut updated = artifact.clone();
+            updated.layout = None;
+            outbox::write_registry(root, &updated)?;
+        }
         return Ok(VisualRerunResult {
             note_rel_path: rel_path,
             note_id: stable_id,
@@ -315,6 +569,7 @@ pub async fn run(
         &generated_at,
     );
     file.note_rel_path = rel_path.clone();
+    file.layout = None;
 
     outbox::snapshot_note_labeled(root, &target, &stable_id, "visual")?;
     let package = outbox::write_acked_revision(
@@ -344,6 +599,7 @@ pub async fn run(
     updated.usage = file.usage.clone();
     updated.note_exists = true;
     updated.error = None;
+    updated.layout = None;
     if let Err(error) = outbox::write_registry(root, &updated) {
         let _ = vault::write_atomic(&target, &current_raw);
         let _ = std::fs::remove_dir_all(&package);
@@ -466,6 +722,7 @@ fs.writeFileSync('result.json', JSON.stringify({
                 note_id: "note-rerun".into(),
                 note_path: rel.into(),
                 visual_skill: "rerender".into(),
+                visual_mode: String::new(),
             },
             &ai_config(),
             &cost_model(),
@@ -537,6 +794,7 @@ fs.writeFileSync('result.json', JSON.stringify({
                 note_id: "note-fail".into(),
                 note_path: rel.into(),
                 visual_skill: "failing".into(),
+                visual_mode: String::new(),
             },
             &ai_config(),
             &cost_model(),
@@ -547,6 +805,166 @@ fs.writeFileSync('result.json', JSON.stringify({
         assert_eq!(std::fs::read_to_string(&note_path).unwrap(), original);
         assert!(!root.join(".yebian/versions/note-fail").exists());
         assert!(!root.join(".yebian/outbox/note-fail/1").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn resolve_mode_applies_skill_mode_and_workspace_precedence() {
+        let root = temp_root("mode");
+        let store = ProductionStore::open(&root.join("test.sqlite")).unwrap();
+        let input = |skill: &str, mode: &str| VisualRerunInput {
+            note_id: "note".into(),
+            note_path: String::new(),
+            visual_skill: skill.into(),
+            visual_mode: mode.into(),
+        };
+        // Defaults: layout on, no default legacy skill.
+        assert_eq!(
+            resolve_mode(&store, &input("", "")).unwrap(),
+            VisualMode::Layout
+        );
+        assert_eq!(
+            resolve_mode(&store, &input("", "layout")).unwrap(),
+            VisualMode::Layout
+        );
+        assert_eq!(
+            resolve_mode(&store, &input("", "legacy")).unwrap(),
+            VisualMode::Legacy
+        );
+        // An explicit skill wins over an explicit layout mode.
+        assert_eq!(
+            resolve_mode(&store, &input("custom", "layout")).unwrap(),
+            VisualMode::Legacy
+        );
+        assert!(resolve_mode(&store, &input("", "bogus"))
+            .unwrap_err()
+            .contains("不认识的视觉模式"));
+        // A default legacy skill sends new notes down the legacy path.
+        store
+            .set_setting("production.visual.skill", "custom")
+            .unwrap();
+        assert_eq!(
+            resolve_mode(&store, &input("", "")).unwrap(),
+            VisualMode::Legacy
+        );
+        assert_eq!(
+            resolve_mode(&store, &input("", "layout")).unwrap(),
+            VisualMode::Layout
+        );
+        // Turning the workspace layout switch off also defaults to legacy.
+        store.set_setting("production.visual.skill", "").unwrap();
+        store.set_setting("production.visual.layout", "0").unwrap();
+        assert_eq!(
+            resolve_mode(&store, &input("", "")).unwrap(),
+            VisualMode::Legacy
+        );
+        assert_eq!(
+            resolve_mode(&store, &input("", "layout")).unwrap(),
+            VisualMode::Layout
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn layout_rerun_installs_layout_without_touching_live_note() {
+        let root = temp_root("layout-success");
+        let rel = "notes/版式.md";
+        let note_path = root.join(rel);
+        std::fs::create_dir_all(note_path.parent().unwrap()).unwrap();
+        let original = "---\nid: \"note-layout\"\n标题: \"版式测试\"\n来源: \"B站\"\n作者: \"某作者\"\n原始链接: \"https://www.bilibili.com/video/BV1test\"\n发布日期: \"2026-01-02\"\n自定义字段: \"keep-me\"\ntags:\n  - \"读书\"\n  - \"方法\"\n---\n\n# 版式测试\n\n开篇一段，用来作为导语。\n\n## 第一章\n\n正文里的 **重点** 与列表：\n\n- 第一条\n- 第二条\n\n> 引用一句。\n\n## 第二章\n\n结尾段。\n";
+        std::fs::write(&note_path, original).unwrap();
+        let store = ProductionStore::open(&root.join("test.sqlite")).unwrap();
+        let result = run_layout(
+            &store,
+            &root,
+            &VisualRerunInput {
+                note_id: "note-layout".into(),
+                note_path: rel.into(),
+                visual_skill: String::new(),
+                visual_mode: "layout".into(),
+            },
+        )
+        .await
+        .expect("layout rerun");
+        assert!(result.changed);
+        assert_eq!(result.revision, 1);
+        assert_eq!(result.visual_skill, "layout");
+        assert_eq!(result.visual_skill_name, "整篇阅读版式");
+        assert_eq!(
+            std::fs::read_to_string(&note_path).unwrap(),
+            original,
+            "layout rerun must not rewrite the live note"
+        );
+        let registry: crate::artifact::StudioArtifact = serde_json::from_str(
+            &std::fs::read_to_string(root.join(".yebian/artifacts/note-layout.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(registry.revision, 1);
+        assert_eq!(registry.note_rel_path, rel);
+        assert_eq!(registry.status, "published");
+        let meta = registry.layout.clone().expect("registry layout meta");
+        assert_eq!(meta.revision, 1);
+        assert_eq!(meta.renderer, crate::production::editorial_layout::RENDERER);
+        assert_eq!(meta.template, crate::production::editorial_layout::TEMPLATE);
+        assert_eq!(meta.visual_count, result.visual_count);
+        let run = registry.run.as_ref().unwrap();
+        assert_eq!(run.node_id, "layout");
+        assert!(run.prompt.contains("整篇阅读版式"));
+        let payload = outbox::read_installed_layout(
+            &root,
+            "note-layout",
+            meta.revision,
+            &meta.body_hash,
+            &meta,
+        )
+        .expect("installed layout payload");
+        assert!(payload.html.contains("版式测试"));
+        assert!(payload.html.contains("某作者"));
+        assert!(!payload.html.to_ascii_lowercase().contains("<script"));
+        assert!(root
+            .join(".yebian/layouts/note-layout/1/layout.json")
+            .is_file());
+        assert!(root
+            .join(".yebian/layouts/note-layout/1/note.html")
+            .is_file());
+        let package = root.join(".yebian/outbox/note-layout/1");
+        assert!(package.join("note.html").is_file());
+        assert!(package.join("layout.json").is_file());
+        assert!(package.join("ACK").is_file());
+        let backups = root.join(".yebian/versions/note-layout");
+        assert!(std::fs::read_dir(&backups).unwrap().flatten().any(|entry| {
+            entry.file_name().to_string_lossy().starts_with("layout-")
+        }));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn failed_layout_rerun_leaves_live_note_and_history_untouched() {
+        let root = temp_root("layout-failure");
+        let rel = "notes/超长.md";
+        let note_path = root.join(rel);
+        std::fs::create_dir_all(note_path.parent().unwrap()).unwrap();
+        let filler = "长".repeat(1_600_000);
+        let original = format!(
+            "---\nid: \"note-layout-fail\"\n标题: \"超长\"\n---\n\n# 超长\n\n## 一节\n\n{filler}\n"
+        );
+        std::fs::write(&note_path, &original).unwrap();
+        let store = ProductionStore::open(&root.join("test.sqlite")).unwrap();
+        let error = run_layout(
+            &store,
+            &root,
+            &VisualRerunInput {
+                note_id: "note-layout-fail".into(),
+                note_path: rel.into(),
+                visual_skill: String::new(),
+                visual_mode: "layout".into(),
+            },
+        )
+        .await
+        .expect_err("oversized layout must fail validation");
+        assert!(error.contains("4MB"), "{error}");
+        assert_eq!(std::fs::read_to_string(&note_path).unwrap(), original);
+        assert!(!root.join(".yebian").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -5,8 +5,8 @@ use std::path::Path;
 use chrono::Utc;
 
 use crate::artifact::{
-    ArtifactExpand, ArtifactFile, ArtifactRun, ArtifactSource, ArtifactUsage, OUTBOX_DIR,
-    REGISTRY_DIR,
+    ArtifactExpand, ArtifactFile, ArtifactRun, ArtifactSource, ArtifactUsage, NoteLayoutMeta,
+    OUTBOX_DIR, REGISTRY_DIR,
 };
 use crate::production::store::ProductionStore;
 use crate::production::{Job, SourceSpec};
@@ -29,7 +29,87 @@ pub struct PublishInput<'a> {
     pub folder: String,
 }
 
+pub struct LayoutAttachment {
+    pub html: String,
+    pub body_hash: String,
+    pub visual_count: usize,
+    pub generated_at: String,
+}
+
+/// Render the deterministic whole-note reading layout from the canonical
+/// publish body and the job's real metadata. Returns an error when the
+/// rendered document cannot be attached safely; callers keep the Markdown.
+pub(crate) fn layout_attachment_for_job(
+    job: &Job,
+    body: &str,
+    tags: &[String],
+    generated_at: &str,
+) -> Result<LayoutAttachment, String> {
+    let canonical = ensure_body(body, &job.title);
+    let title = source_video_title(&job.source)
+        .or_else(|| extract_h1(&canonical))
+        .unwrap_or_else(|| job.title.clone());
+    let source = source_meta(&job.template_id, &job.source);
+    let rendered = crate::production::editorial_layout::render(
+        &crate::production::editorial_layout::LayoutInput {
+            title: &title,
+            body: &canonical,
+            tags,
+            source_label: &source.label,
+            source_author: &source.author,
+            source_url: &source.url,
+            published_at: &source.published_at,
+            generated_at,
+        },
+    );
+    let body_hash = crate::production::editorial_layout::body_hash(&canonical);
+    validate_rendered_layout(&rendered, &canonical, &body_hash)?;
+    Ok(LayoutAttachment {
+        html: rendered.html,
+        body_hash,
+        visual_count: rendered.visual_count,
+        generated_at: generated_at.to_string(),
+    })
+}
+
+/// Shared safety checks for a freshly rendered whole-note layout. Any defect
+/// keeps the Markdown note readable and drops the layout attachment.
+pub(crate) fn validate_rendered_layout(
+    rendered: &crate::production::editorial_layout::RenderedLayout,
+    canonical_body: &str,
+    body_hash: &str,
+) -> Result<(), String> {
+    if rendered.body_hash != body_hash
+        || body_hash != crate::production::editorial_layout::body_hash(canonical_body)
+    {
+        return Err("布局正文摘要与发布正文不一致".into());
+    }
+    if rendered.html.trim().is_empty() {
+        return Err("布局 HTML 为空".into());
+    }
+    if rendered.html.len() as u64 > crate::outbox::LAYOUT_HTML_LIMIT {
+        return Err("布局 HTML 超过 4MB".into());
+    }
+    if rendered.html.to_ascii_lowercase().contains("<script") {
+        return Err("布局 HTML 含脚本".into());
+    }
+    let counted = rendered.html.matches("class=\"plate\"").count()
+        + rendered.html.matches("class=\"pull\"").count();
+    if counted != rendered.visual_count {
+        return Err("布局 visualCount 不一致".into());
+    }
+    Ok(())
+}
+
 pub fn publish(store: &ProductionStore, input: PublishInput<'_>) -> Result<String, String> {
+    publish_with_layout(store, input, None)
+}
+
+pub fn publish_with_layout(
+    store: &ProductionStore,
+    input: PublishInput<'_>,
+    layout: Option<LayoutAttachment>,
+) -> Result<String, String> {
     let body = ensure_body(&input.body, &input.job.title);
     let source_title = if input.job.template_id == "ai-note" {
         source_video_title(&input.job.source)
@@ -55,6 +135,44 @@ pub fn publish(store: &ProductionStore, input: PublishInput<'_>) -> Result<Strin
     let note_type = note_type(input.job);
     let source = source_meta(&input.job.template_id, &input.job.source);
     let revision = next_revision(input.root, &input.job.note_id);
+    let generated_at = Utc::now().to_rfc3339();
+    let body_hash = crate::production::editorial_layout::body_hash(&body);
+    // A layout attachment that fails validation is dropped; the Markdown note
+    // still publishes normally.
+    let mut layout_meta: Option<NoteLayoutMeta> = None;
+    let mut layout_html: Option<String> = None;
+    if let Some(attachment) = layout {
+        if attachment.body_hash != body_hash {
+            log::warn!("布局 bodyHash 与发布正文不一致，已忽略布局");
+        } else {
+            let layout_generated_at = if attachment.generated_at.trim().is_empty() {
+                generated_at.clone()
+            } else {
+                attachment.generated_at.clone()
+            };
+            let meta = crate::outbox::layout_meta(
+                &input.job.note_id,
+                revision,
+                &body_hash,
+                attachment.visual_count,
+                &layout_generated_at,
+            );
+            match crate::outbox::validate_layout_meta(
+                &meta,
+                revision,
+                &body_hash,
+                &attachment.html,
+            ) {
+                Ok(()) => {
+                    layout_meta = Some(meta);
+                    layout_html = Some(attachment.html);
+                }
+                Err(error) => {
+                    log::warn!("布局附件未通过发布校验，已降级为正文：{error}");
+                }
+            }
+        }
+    }
     let package = input
         .root
         .join(OUTBOX_DIR)
@@ -64,6 +182,17 @@ pub fn publish(store: &ProductionStore, input: PublishInput<'_>) -> Result<Strin
     let _ = fs::remove_dir_all(&temp);
     fs::create_dir_all(&temp).map_err(|error| error.to_string())?;
     fs::write(temp.join("note.md"), body.as_bytes()).map_err(|error| error.to_string())?;
+    if let Some(html) = &layout_html {
+        if let Some(meta) = &layout_meta {
+            fs::write(
+                temp.join("layout.json"),
+                serde_json::to_string_pretty(meta).map_err(|error| error.to_string())?,
+            )
+            .map_err(|error| error.to_string())?;
+            fs::write(temp.join("note.html"), html.as_bytes())
+                .map_err(|error| error.to_string())?;
+        }
+    }
     let artifact = ArtifactFile {
         schema: "yebian.artifact.v2".into(),
         artifact_id: input.job.note_id.clone(),
@@ -100,7 +229,7 @@ pub fn publish(store: &ProductionStore, input: PublishInput<'_>) -> Result<Strin
             prompt: input.prompt,
             model: input.model,
         }),
-        generated_at: Utc::now().to_rfc3339(),
+        generated_at,
         usage: Some(ArtifactUsage {
             prompt_tokens: input.prompt_tokens as i64,
             completion_tokens: input.completion_tokens as i64,
@@ -125,6 +254,7 @@ pub fn publish(store: &ProductionStore, input: PublishInput<'_>) -> Result<Strin
         } else {
             None
         },
+        layout: layout_meta,
     };
     fs::write(
         temp.join("artifact.json"),
@@ -295,7 +425,7 @@ pub(crate) fn next_revision(root: &Path, note_id: &str) -> i64 {
     max + 1
 }
 
-fn ensure_body(body: &str, title: &str) -> String {
+pub(crate) fn ensure_body(body: &str, title: &str) -> String {
     let body = body.trim();
     if body.starts_with("# ") {
         body.to_string()
@@ -304,7 +434,7 @@ fn ensure_body(body: &str, title: &str) -> String {
     }
 }
 
-fn extract_h1(body: &str) -> Option<String> {
+pub(crate) fn extract_h1(body: &str) -> Option<String> {
     body.lines()
         .find_map(|line| {
             line.strip_prefix("# ")

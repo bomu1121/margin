@@ -376,7 +376,6 @@ pub async fn run(
                         root,
                         item_index,
                         token,
-                        &config.asr_engine,
                         &config.ffmpeg_path,
                     )
                     .await?;
@@ -1235,6 +1234,17 @@ pub async fn run(
             material_text.push_str(&screen_reason);
             material_text.push_str("）。涉及界面文字时写“素材未提供”，不要猜。");
         }
+        let material_chars = material_text.chars().count();
+        if material_chars > MATERIAL_CHAR_LIMIT {
+            let _ = store.log(
+                id,
+                Some(index),
+                "warn",
+                &format!(
+                    "素材 {material_chars} 字超过上限 {MATERIAL_CHAR_LIMIT} 字，超出部分已截断"
+                ),
+            );
+        }
         let material = clip_material(&material_text);
         let mode = engine_mode::resolve(&job.template_id);
         let capabilities = mode.map(|mode| mode.capabilities).unwrap_or_default();
@@ -1600,6 +1610,23 @@ pub async fn run(
         variant.body = strip_unheard_markers(&variant.body);
     }
     let mut body = strip_unheard_markers(&body);
+    let mut layout_attachment: Option<publish::LayoutAttachment> = None;
+    let visual_layout_enabled = store
+        .get_setting("production.visual.layout")
+        .ok()
+        .flatten()
+        .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+        .unwrap_or(true);
+    let default_skill = store
+        .get_setting("production.visual.skill")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let explicit_skill = job.options.visual_skill.trim().to_string();
+    let legacy_visual_requested =
+        !explicit_skill.is_empty() || !default_skill.trim().is_empty() || !visual_layout_enabled;
+    let engine_with_visual = engine_mode::resolve(&job.template_id).is_some()
+        && find_step(&job, "visual").is_some();
     if engine_mode::resolve(&job.template_id).is_some() {
         if let Some(index) = find_step(&job, "visual") {
             if token.is_cancelled() {
@@ -1618,175 +1645,228 @@ pub async fn run(
             let log = |message: &str| {
                 let _ = store.log(id, Some(index), "info", message);
             };
-            let default_skill = store
-                .get_setting("production.visual.skill")
-                .ok()
-                .flatten()
-                .unwrap_or_default();
-            let skill_id =
-                super::visual_skills::effective_skill_id(&job.options.visual_skill, &default_skill);
-            if !skill_id.is_empty() {
-                let _ = store.log(
-                    id,
-                    Some(index),
-                    "info",
-                    &format!("使用视觉 Skill：{skill_id}"),
-                );
-            }
-            let visual_result = if skill_id.is_empty() {
-                visual::apply(
-                    store,
-                    id,
-                    cache_dir,
+            let mut run_legacy_visual = legacy_visual_requested;
+            if !run_legacy_visual {
+                let generated_at = chrono::Utc::now().to_rfc3339();
+                match publish::layout_attachment_for_job(
+                    &job,
                     &body,
-                    &job.options.note_task,
-                    &ai,
-                    &mut usage,
-                    &cost,
-                    token,
-                    &log,
-                )
-                .await
-            } else {
-                let skills_root = super::visual_skills::skills_root_for_cache(cache_dir);
-                super::visual_skills::apply(
-                    store,
-                    id,
-                    cache_dir,
-                    &skills_root,
-                    &body,
-                    &job.options.note_task,
-                    &skill_id,
-                    &ai,
-                    &mut usage,
-                    &cost,
-                    token,
-                    &log,
-                )
-                .await
-            };
-            match visual_result {
-                Ok(outcome) => {
-                    body = outcome.body;
-                    store.set_usage(id, &usage)?;
-                    let count = outcome.plan.visuals.len();
-                    if count == 0 {
-                        let reason = if outcome.skipped_reason.trim().is_empty() {
-                            "没有安排配图"
-                        } else {
-                            outcome.skipped_reason.trim()
-                        };
-                        let _ = mark(store, app, id, index, "skipped", reason, token);
-                    } else {
-                        let plan = if let Some(report) = &outcome.skill_report {
-                            serde_json::to_string_pretty(report).unwrap_or_default()
-                        } else {
-                            serde_json::to_string_pretty(&outcome.plan).unwrap_or_default()
-                        };
-                        let visual_meta = if outcome.skill_id.is_empty() {
-                            json!({ "visuals": count }).to_string()
-                        } else {
-                            json!({ "visuals": count, "skillId": outcome.skill_id }).to_string()
-                        };
-                        write_artifact(
-                            root,
-                            store,
-                            id,
-                            "visual",
-                            "plan.json",
-                            "json",
-                            plan.as_bytes(),
-                            &visual_meta,
-                        );
-                        write_artifact(
-                            root,
-                            store,
-                            id,
-                            "visual",
-                            "render.html",
-                            "html",
-                            outcome.render_html.as_bytes(),
-                            &visual_meta,
-                        );
-                        let qa = serde_json::to_string_pretty(&outcome.checks).unwrap_or_default();
-                        write_artifact(
-                            root,
-                            store,
-                            id,
-                            "visual",
-                            "qa.json",
-                            "json",
-                            qa.as_bytes(),
-                            &json!({ "checks": outcome.checks.len(), "warning": &outcome.warning })
-                                .to_string(),
-                        );
-                        if let Some(report) = &outcome.judge {
-                            let judge = serde_json::to_string_pretty(report).unwrap_or_default();
-                            write_artifact(root, store, id, "visual", "judge.json", "json", judge.as_bytes(), &json!({ "model": report.model, "judged": report.judgements.len(), "dropped": report.dropped.len() }).to_string());
-                        }
-                        if !outcome.warning.trim().is_empty() {
-                            let _ = store.log(id, Some(index), "info", &outcome.warning);
-                        }
-                        let judge_detail = if let Some(report) = &outcome.judge {
-                            let scored: Vec<f64> = report
-                                .judgements
-                                .iter()
-                                .filter(|judgement| !report.dropped.contains(&judgement.index))
-                                .map(|judgement| judgement.overall)
-                                .collect();
-                            if scored.is_empty() {
-                                String::new()
-                            } else {
-                                let average = scored.iter().sum::<f64>() / scored.len() as f64;
-                                if report.dropped.is_empty() {
-                                    format!(" · 审美 {average:.1}/5")
-                                } else {
-                                    format!(
-                                        " · 审美 {average:.1}/5，剔除 {} 张",
-                                        report.dropped.len()
-                                    )
-                                }
-                            }
-                        } else {
-                            " · 审美未评审".to_string()
-                        };
-                        let detail = if outcome.checks.is_empty() {
-                            format!("{count} 张图 · 未做真实渲染验收")
-                        } else {
-                            format!("{count} 张图 · 1120/575/350 明暗通过{judge_detail}")
-                        };
-                        let _ =
-                            store.log(id, Some(index), "info", &format!("视觉排版完成：{detail}"));
+                    &options.tags,
+                    &generated_at,
+                ) {
+                    Ok(attachment) => {
+                        let detail =
+                            format!("整篇阅读版式 · {} 处版式元素", attachment.visual_count);
+                        log(&format!("整篇阅读版式已生成：{detail}"));
                         let _ = mark(store, app, id, index, "done", &detail, token);
+                        layout_attachment = Some(attachment);
+                    }
+                    Err(error) => {
+                        if token.is_cancelled() {
+                            return Err("已取消".into());
+                        }
+                        let _ = store.log(
+                            id,
+                            Some(index),
+                            "warn",
+                            &format!("整篇阅读版式生成失败，回退旧视觉导演：{error}"),
+                        );
+                        run_legacy_visual = true;
                     }
                 }
-                Err(error) => {
-                    if token.is_cancelled() {
-                        return Err("已取消".into());
-                    }
-                    let (log_message, reason) = if skill_id.is_empty() {
-                        (
-                            format!("视觉排版已降级：{error}"),
-                            "视觉不可用，保留正文".to_string(),
-                        )
-                    } else {
-                        let short: String = error.chars().take(120).collect();
-                        (
-                            format!("视觉 Skill「{skill_id}」失败，保留正文：{error}"),
-                            format!("Skill 运行失败，保留正文：{short}"),
-                        )
-                    };
-                    let _ = store.log(id, Some(index), "info", &log_message);
-                    let _ = mark(
-                        store,
-                        app,
+            }
+            if run_legacy_visual {
+                let skill_id = super::visual_skills::effective_skill_id(
+                    &job.options.visual_skill,
+                    &default_skill,
+                );
+                if !skill_id.is_empty() {
+                    let _ = store.log(
                         id,
-                        index,
-                        "skipped",
-                        &reason,
-                        token,
+                        Some(index),
+                        "info",
+                        &format!("使用视觉 Skill：{skill_id}"),
                     );
                 }
+                let visual_result = if skill_id.is_empty() {
+                    visual::apply(
+                        store,
+                        id,
+                        cache_dir,
+                        &body,
+                        &job.options.note_task,
+                        &ai,
+                        &mut usage,
+                        &cost,
+                        token,
+                        &log,
+                    )
+                    .await
+                } else {
+                    let skills_root = super::visual_skills::skills_root_for_cache(cache_dir);
+                    super::visual_skills::apply(
+                        store,
+                        id,
+                        cache_dir,
+                        &skills_root,
+                        &body,
+                        &job.options.note_task,
+                        &skill_id,
+                        &ai,
+                        &mut usage,
+                        &cost,
+                        token,
+                        &log,
+                    )
+                    .await
+                };
+                match visual_result {
+                    Ok(outcome) => {
+                        body = outcome.body;
+                        layout_attachment = None;
+                        store.set_usage(id, &usage)?;
+                        let count = outcome.plan.visuals.len();
+                        if count == 0 {
+                            let reason = if outcome.skipped_reason.trim().is_empty() {
+                                "没有安排配图"
+                            } else {
+                                outcome.skipped_reason.trim()
+                            };
+                            let _ = mark(store, app, id, index, "skipped", reason, token);
+                        } else {
+                            let plan = if let Some(report) = &outcome.skill_report {
+                                serde_json::to_string_pretty(report).unwrap_or_default()
+                            } else {
+                                serde_json::to_string_pretty(&outcome.plan).unwrap_or_default()
+                            };
+                            let visual_meta = if outcome.skill_id.is_empty() {
+                                json!({ "visuals": count }).to_string()
+                            } else {
+                                json!({ "visuals": count, "skillId": outcome.skill_id })
+                                    .to_string()
+                            };
+                            write_artifact(
+                                root,
+                                store,
+                                id,
+                                "visual",
+                                "plan.json",
+                                "json",
+                                plan.as_bytes(),
+                                &visual_meta,
+                            );
+                            write_artifact(
+                                root,
+                                store,
+                                id,
+                                "visual",
+                                "render.html",
+                                "html",
+                                outcome.render_html.as_bytes(),
+                                &visual_meta,
+                            );
+                            let qa =
+                                serde_json::to_string_pretty(&outcome.checks).unwrap_or_default();
+                            write_artifact(
+                                root,
+                                store,
+                                id,
+                                "visual",
+                                "qa.json",
+                                "json",
+                                qa.as_bytes(),
+                                &json!({ "checks": outcome.checks.len(), "warning": &outcome.warning })
+                                    .to_string(),
+                            );
+                            if let Some(report) = &outcome.judge {
+                                let judge = serde_json::to_string_pretty(report).unwrap_or_default();
+                                write_artifact(root, store, id, "visual", "judge.json", "json", judge.as_bytes(), &json!({ "model": report.model, "judged": report.judgements.len(), "dropped": report.dropped.len() }).to_string());
+                            }
+                            if !outcome.warning.trim().is_empty() {
+                                let _ = store.log(id, Some(index), "info", &outcome.warning);
+                            }
+                            let judge_detail = if let Some(report) = &outcome.judge {
+                                let scored: Vec<f64> = report
+                                    .judgements
+                                    .iter()
+                                    .filter(|judgement| {
+                                        !report.dropped.contains(&judgement.index)
+                                    })
+                                    .map(|judgement| judgement.overall)
+                                    .collect();
+                                if scored.is_empty() {
+                                    String::new()
+                                } else {
+                                    let average = scored.iter().sum::<f64>() / scored.len() as f64;
+                                    if report.dropped.is_empty() {
+                                        format!(" · 审美 {average:.1}/5")
+                                    } else {
+                                        format!(
+                                            " · 审美 {average:.1}/5，剔除 {} 张",
+                                            report.dropped.len()
+                                        )
+                                    }
+                                }
+                            } else {
+                                " · 审美未评审".to_string()
+                            };
+                            let detail = if outcome.checks.is_empty() {
+                                format!("{count} 张图 · 未做真实渲染验收")
+                            } else {
+                                format!("{count} 张图 · 1120/575/350 明暗通过{judge_detail}")
+                            };
+                            let _ = store.log(
+                                id,
+                                Some(index),
+                                "info",
+                                &format!("视觉排版完成：{detail}"),
+                            );
+                            let _ = mark(store, app, id, index, "done", &detail, token);
+                        }
+                    }
+                    Err(error) => {
+                        if token.is_cancelled() {
+                            return Err("已取消".into());
+                        }
+                        layout_attachment = None;
+                        let (log_message, reason) = if skill_id.is_empty() {
+                            (
+                                format!("视觉排版已降级：{error}"),
+                                "视觉不可用，保留正文".to_string(),
+                            )
+                        } else {
+                            let short: String = error.chars().take(120).collect();
+                            (
+                                format!("视觉 Skill「{skill_id}」失败，保留正文：{error}"),
+                                format!("Skill 运行失败，保留正文：{short}"),
+                            )
+                        };
+                        let _ = store.log(id, Some(index), "info", &log_message);
+                        let _ = mark(store, app, id, index, "skipped", &reason, token);
+                    }
+                }
+            }
+        }
+    }
+    if !engine_with_visual && !legacy_visual_requested {
+        let generated_at = chrono::Utc::now().to_rfc3339();
+        match publish::layout_attachment_for_job(&job, &body, &options.tags, &generated_at) {
+            Ok(attachment) => {
+                let _ = store.log(
+                    id,
+                    None,
+                    "info",
+                    &format!("已生成整篇阅读版式（{} 处版式元素）", attachment.visual_count),
+                );
+                layout_attachment = Some(attachment);
+            }
+            Err(error) => {
+                let _ = store.log(
+                    id,
+                    None,
+                    "warn",
+                    &format!("整篇阅读版式生成失败，保留正文：{error}"),
+                );
             }
         }
     }
@@ -1833,7 +1913,7 @@ pub async fn run(
             );
         }
     }
-    let note_rel = publish::publish(
+    let note_rel = publish::publish_with_layout(
         store,
         PublishInput {
             root,
@@ -1849,6 +1929,7 @@ pub async fn run(
             prompt: prompt_name,
             folder: destination_folder,
         },
+        layout_attachment,
     )?;
     result.note_path = note_rel.clone();
     if let Some(index) = publish_index {
@@ -2807,16 +2888,19 @@ fn join_items(items: &[Item]) -> String {
         .join("\n\n---\n\n")
 }
 
-/// The AI 成稿 template writes the whole note in one pass, so the
-/// material has to fit one prompt. 48k chars covers a 20–40 minute video while
-/// keeping a runaway source from silently blowing the context.
+/// The agent engine reads material.md in pages, so the cap only needs to stop
+/// runaway sources. 150k chars covers multi-hour Chinese speech transcripts
+/// while staying under the `read_file` size limit.
+const MATERIAL_CHAR_LIMIT: usize = 150_000;
+
 fn clip_material(text: &str) -> String {
-    const LIMIT: usize = 48_000;
-    if text.chars().count() <= LIMIT {
+    if text.chars().count() <= MATERIAL_CHAR_LIMIT {
         return text.to_string();
     }
-    let clipped: String = text.chars().take(LIMIT).collect();
-    format!("{clipped}\n\n（素材超过 {LIMIT} 字，已截断；以上为前 {LIMIT} 字。）")
+    let clipped: String = text.chars().take(MATERIAL_CHAR_LIMIT).collect();
+    format!(
+        "{clipped}\n\n（素材超过 {MATERIAL_CHAR_LIMIT} 字，已截断；以上为前 {MATERIAL_CHAR_LIMIT} 字。）"
+    )
 }
 
 /// The technical-note contract belongs to the engine mode, not to the prompt
@@ -3195,5 +3279,23 @@ mod tests {
     #[test]
     fn mostly_empty_parts_are_rejected_even_with_some_chars() {
         assert!(asr_coverage_issue(414, 7, 2, 300).is_some());
+    }
+
+    #[test]
+    fn clip_material_keeps_long_transcripts_intact() {
+        let transcript = "会议记录".repeat(20_000);
+        let material = format!("【转写】\n{transcript}");
+        let clipped = clip_material(&material);
+        assert_eq!(clipped, material);
+        assert!(!clipped.contains("已截断"));
+    }
+
+    #[test]
+    fn clip_material_still_caps_runaway_sources() {
+        let huge = "字".repeat(MATERIAL_CHAR_LIMIT + 5_000);
+        let clipped = clip_material(&huge);
+        assert!(clipped.contains("已截断"));
+        let prefix: String = clipped.chars().take(MATERIAL_CHAR_LIMIT).collect();
+        assert_eq!(prefix.chars().count(), MATERIAL_CHAR_LIMIT);
     }
 }

@@ -13,10 +13,13 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::artifact::{
-    ArtifactFile, ArtifactSource, OUTBOX_DIR, REGISTRY_DIR, STUDIO_FOLDER, StudioArtifact,
-    registry_for_note,
+    ArtifactFile, ArtifactSource, NoteLayoutMeta, NoteLayoutPayload, OUTBOX_DIR, REGISTRY_DIR,
+    STUDIO_FOLDER, StudioArtifact, registry_for_note,
 };
 use crate::vault;
+
+pub(crate) const LAYOUT_JSON_LIMIT: u64 = 512 * 1024;
+pub(crate) const LAYOUT_HTML_LIMIT: u64 = 4 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -109,8 +112,28 @@ fn publish_package(root: &Path, package: &Path) -> Result<Option<String>, String
 
     // A previous drain may have written the note but failed before ACK. If the
     // registry already has this revision and the note is still there, only ACK.
-    if let Some(previous) = registry_for_note(root, &file.note_id) {
-        if previous.revision >= file.revision && root.join(&previous.note_rel_path).is_file() {
+    // A same-revision retry can still install (or clear) its layout attachment.
+    if let Some(mut previous) = registry_for_note(root, &file.note_id) {
+        if previous.revision > file.revision && root.join(&previous.note_rel_path).is_file() {
+            write_ack(package, &previous.note_rel_path, file.revision)?;
+            return Ok(None);
+        }
+        if previous.revision == file.revision && root.join(&previous.note_rel_path).is_file() {
+            let live = fs::read_to_string(root.join(&previous.note_rel_path)).unwrap_or_default();
+            let expected_hash =
+                crate::production::editorial_layout::body_hash(body_only(&live));
+            let installed = install_layout_from_package(
+                root,
+                package,
+                &file.note_id,
+                file.revision,
+                &expected_hash,
+                file.layout.as_ref(),
+            );
+            if previous.layout != installed {
+                previous.layout = installed;
+                write_registry(root, &previous)?;
+            }
             write_ack(package, &previous.note_rel_path, file.revision)?;
             return Ok(None);
         }
@@ -126,11 +149,20 @@ fn publish_package(root: &Path, package: &Path) -> Result<Option<String>, String
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
     let markdown = render_note(&file, &body);
+    let expected_hash = crate::production::editorial_layout::body_hash(body_only(&markdown));
     if file.conflict_action == "overwrite" && target.is_file() {
         snapshot_note(root, &target, &file.note_id)?;
     }
     vault::write_atomic(&target, &markdown)?;
 
+    let installed_layout = install_layout_from_package(
+        root,
+        package,
+        &file.note_id,
+        file.revision,
+        &expected_hash,
+        file.layout.as_ref(),
+    );
     let artifact = StudioArtifact {
         artifact_id: if file.artifact_id.is_empty() {
             file.note_id.clone()
@@ -152,6 +184,7 @@ fn publish_package(root: &Path, package: &Path) -> Result<Option<String>, String
         annotation_count: 0,
         derived: false,
         error: None,
+        layout: installed_layout,
     };
     write_registry(root, &artifact)?;
     write_ack(package, &rel, file.revision)?;
@@ -195,6 +228,19 @@ pub(crate) fn write_acked_revision(
     body: &str,
     note_rel_path: &str,
 ) -> Result<PathBuf, String> {
+    write_acked_revision_with_layout(root, note_id, revision, file, body, note_rel_path, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn write_acked_revision_with_layout(
+    root: &Path,
+    note_id: &str,
+    revision: i64,
+    file: &ArtifactFile,
+    body: &str,
+    note_rel_path: &str,
+    layout: Option<(&NoteLayoutMeta, &str)>,
+) -> Result<PathBuf, String> {
     let package = root
         .join(OUTBOX_DIR)
         .join(note_id)
@@ -208,11 +254,238 @@ pub(crate) fn write_acked_revision(
         serde_json::to_string_pretty(file).map_err(|error| error.to_string())?,
     )
     .map_err(|error| error.to_string())?;
+    if let Some((meta, html)) = layout {
+        fs::write(
+            temp.join("layout.json"),
+            serde_json::to_string_pretty(meta).map_err(|error| error.to_string())?,
+        )
+        .map_err(|error| error.to_string())?;
+        fs::write(temp.join("note.html"), html.as_bytes()).map_err(|error| error.to_string())?;
+    }
     fs::write(temp.join("READY"), "").map_err(|error| error.to_string())?;
     write_ack(&temp, note_rel_path, revision)?;
     let _ = fs::remove_dir_all(&package);
     fs::rename(&temp, &package).map_err(|error| error.to_string())?;
+    if layout.is_some() {
+        let expected_hash =
+            crate::production::editorial_layout::body_hash(body_only(&render_note(file, body)));
+        let _ = install_layout_from_package(
+            root,
+            &package,
+            note_id,
+            revision,
+            &expected_hash,
+            file.layout.as_ref(),
+        );
+    }
     Ok(package)
+}
+
+pub(crate) fn layout_rel_paths(note_id: &str, revision: i64) -> (String, String) {
+    let base = format!(
+        ".yebian/layouts/{}/{}",
+        safe_component(note_id),
+        revision
+    );
+    (format!("{base}/layout.json"), format!("{base}/note.html"))
+}
+
+pub(crate) fn layout_meta(
+    note_id: &str,
+    revision: i64,
+    body_hash: &str,
+    visual_count: usize,
+    generated_at: &str,
+) -> NoteLayoutMeta {
+    let (json_path, html_path) = layout_rel_paths(note_id, revision);
+    NoteLayoutMeta {
+        renderer: crate::production::editorial_layout::RENDERER.to_string(),
+        template: crate::production::editorial_layout::TEMPLATE.to_string(),
+        revision,
+        body_hash: body_hash.to_string(),
+        visual_count,
+        generated_at: generated_at.to_string(),
+        json_path,
+        html_path,
+    }
+}
+
+pub(crate) fn validate_layout_meta(
+    meta: &NoteLayoutMeta,
+    revision: i64,
+    expected_body_hash: &str,
+    html: &str,
+) -> Result<(), String> {
+    if revision < 1 || meta.revision != revision {
+        return Err(format!(
+            "布局 revision 不匹配：{} != {revision}",
+            meta.revision
+        ));
+    }
+    if meta.renderer != crate::production::editorial_layout::RENDERER {
+        return Err(format!("不认识的布局 renderer：{}", meta.renderer));
+    }
+    if meta.template != crate::production::editorial_layout::TEMPLATE {
+        return Err(format!("不认识的布局 template：{}", meta.template));
+    }
+    if meta.generated_at.trim().is_empty() {
+        return Err("布局缺少 generatedAt".into());
+    }
+    if meta.body_hash.trim().is_empty() || meta.body_hash != expected_body_hash {
+        return Err("布局 bodyHash 与正文不一致".into());
+    }
+    if html.trim().is_empty() {
+        return Err("布局 note.html 为空".into());
+    }
+    if html.len() as u64 > LAYOUT_HTML_LIMIT {
+        return Err("布局 note.html 超过 4MB".into());
+    }
+    if html.to_ascii_lowercase().contains("<script") {
+        return Err("布局 note.html 含脚本".into());
+    }
+    let counted =
+        html.matches("class=\"plate\"").count() + html.matches("class=\"pull\"").count();
+    if meta.visual_count != counted {
+        return Err(format!(
+            "布局 visualCount 不一致：{} != {counted}",
+            meta.visual_count
+        ));
+    }
+    Ok(())
+}
+
+fn layout_meta_matches(a: &NoteLayoutMeta, b: &NoteLayoutMeta) -> bool {
+    a.renderer == b.renderer
+        && a.template == b.template
+        && a.revision == b.revision
+        && a.body_hash == b.body_hash
+        && a.visual_count == b.visual_count
+        && a.generated_at == b.generated_at
+}
+
+/// Validate a package's layout attachment and install it under
+/// `.yebian/layouts/<safe_note_id>/<revision>/`. Any defect degrades to `None`
+/// so the Markdown note still publishes.
+pub(crate) fn install_layout_from_package(
+    root: &Path,
+    package: &Path,
+    note_id: &str,
+    revision: i64,
+    expected_body_hash: &str,
+    hint: Option<&NoteLayoutMeta>,
+) -> Option<NoteLayoutMeta> {
+    let json_path = package.join("layout.json");
+    let html_path = package.join("note.html");
+    if !json_path.is_file() || !html_path.is_file() {
+        return None;
+    }
+    if fs::metadata(&json_path)
+        .map(|meta| meta.len() > LAYOUT_JSON_LIMIT)
+        .unwrap_or(true)
+        || fs::metadata(&html_path)
+            .map(|meta| meta.len() > LAYOUT_HTML_LIMIT)
+            .unwrap_or(true)
+    {
+        log::warn!("布局附件超过大小限制，已忽略");
+        return None;
+    }
+    let Ok(json) = fs::read_to_string(&json_path) else {
+        return None;
+    };
+    let Ok(mut meta) = serde_json::from_str::<NoteLayoutMeta>(&json) else {
+        log::warn!("layout.json 无法解析，已忽略");
+        return None;
+    };
+    if let Some(hint) = hint {
+        if !layout_meta_matches(hint, &meta) {
+            log::warn!("artifact.json 布局元数据与 layout.json 不一致，已忽略");
+            return None;
+        }
+    }
+    let Ok(html) = fs::read_to_string(&html_path) else {
+        return None;
+    };
+    if let Err(error) = validate_layout_meta(&meta, revision, expected_body_hash, &html) {
+        log::warn!("布局附件无效，已降级为正文：{error}");
+        return None;
+    }
+    let (json_rel, html_rel) = layout_rel_paths(note_id, revision);
+    meta.json_path = json_rel;
+    meta.html_path = html_rel;
+    let dir = root
+        .join(".yebian")
+        .join("layouts")
+        .join(safe_component(note_id))
+        .join(revision.to_string());
+    if let Err(error) = fs::create_dir_all(&dir) {
+        log::warn!("创建布局目录失败：{error}");
+        return None;
+    }
+    let Ok(json_out) = serde_json::to_string_pretty(&meta) else {
+        return None;
+    };
+    if let Err(error) = vault::write_atomic(&dir.join("layout.json"), &json_out) {
+        log::warn!("写入 layout.json 失败：{error}");
+        return None;
+    }
+    if let Err(error) = vault::write_atomic(&dir.join("note.html"), &html) {
+        log::warn!("写入 note.html 失败：{error}");
+        return None;
+    }
+    Some(meta)
+}
+
+/// Read and validate the installed whole-note layout for a revision. Only the
+/// canonical `.yebian/layouts/<safe_note_id>/<revision>/` paths are trusted;
+/// paths carried in the manifest are never followed. Any mismatch returns
+/// `None` so the reader falls back to the Markdown body.
+pub(crate) fn read_installed_layout(
+    root: &Path,
+    note_id: &str,
+    revision: i64,
+    expected_body_hash: &str,
+    hint: &NoteLayoutMeta,
+) -> Option<NoteLayoutPayload> {
+    if revision < 1 || hint.revision != revision || hint.body_hash != expected_body_hash {
+        return None;
+    }
+    let (json_rel, html_rel) = layout_rel_paths(note_id, revision);
+    let json_path = root.join(&json_rel);
+    let html_path = root.join(&html_rel);
+    if fs::metadata(&json_path)
+        .map(|meta| meta.len() > LAYOUT_JSON_LIMIT)
+        .unwrap_or(true)
+        || fs::metadata(&html_path)
+            .map(|meta| meta.len() > LAYOUT_HTML_LIMIT)
+            .unwrap_or(true)
+    {
+        log::warn!("布局附件缺失或超过大小限制");
+        return None;
+    }
+    let Ok(json) = fs::read_to_string(&json_path) else {
+        return None;
+    };
+    let Ok(mut manifest) = serde_json::from_str::<NoteLayoutMeta>(&json) else {
+        log::warn!("layout.json 无法解析");
+        return None;
+    };
+    if !layout_meta_matches(hint, &manifest) {
+        log::warn!("layout.json 与注册表布局元数据不一致");
+        return None;
+    }
+    let Ok(html) = fs::read_to_string(&html_path) else {
+        return None;
+    };
+    if let Err(error) = validate_layout_meta(&manifest, revision, expected_body_hash, &html) {
+        log::warn!("已安装布局校验失败：{error}");
+        return None;
+    }
+    manifest.json_path = json_rel;
+    manifest.html_path = html_rel;
+    Some(NoteLayoutPayload {
+        meta: manifest,
+        html,
+    })
 }
 
 fn existing_note_for_id(root: &Path, note_id: &str) -> Option<PathBuf> {
@@ -444,7 +717,7 @@ fn write_ack(package: &Path, note: &str, revision: i64) -> Result<(), String> {
     .map_err(|error| error.to_string())
 }
 
-fn title_of(file: &ArtifactFile) -> String {
+pub(crate) fn title_of(file: &ArtifactFile) -> String {
     if !file.title.trim().is_empty() {
         return file.title.trim().to_string();
     }
@@ -487,7 +760,7 @@ fn safe_file_stem(value: &str) -> String {
     }
 }
 
-fn safe_component(value: &str) -> String {
+pub(crate) fn safe_component(value: &str) -> String {
     let cleaned: String = value
         .chars()
         .map(|ch| {
@@ -801,6 +1074,7 @@ id: x
             annotation_count: 0,
             derived: false,
             error: None,
+            layout: None,
         };
         write_registry(&root, &registry).unwrap();
 

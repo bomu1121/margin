@@ -219,22 +219,20 @@ fn collect_ffmpeg_under(
     }
 }
 
-/// Split MiMo input into deterministic 60-second parts. MiMo has an 8K
-/// context / 2K output window and drops middle content on long single passes;
-/// the ASR pipeline checkpoints each part, so a failure late in the file does
-/// not re-bill the earlier parts.
+/// Split audio input into deterministic 60-second parts for every ASR engine.
+/// MiMo has an 8K context / 2K output window and drops middle content on long
+/// single passes; OpenAI-compatible/local engines also receive one request per
+/// part so a multi-hour file is never uploaded or decoded in one pass. The ASR
+/// pipeline checkpoints each part, so a failure late in the file does not
+/// re-bill the earlier parts.
 pub async fn prepare_asr_parts(
     source: &Path,
     job_id: &str,
     root: &Path,
     index: usize,
     token: &CancellationToken,
-    engine: &str,
     ffmpeg_path: &str,
 ) -> Result<Vec<PathBuf>, String> {
-    if engine != "mimo" {
-        return Ok(vec![source.to_path_buf()]);
-    }
     let dir = job_temp_dir(root, job_id)
         .join("asr-parts")
         .join(format!("item-{index}"));
@@ -358,11 +356,9 @@ pub async fn prepare_audio(
             return Ok(source.to_path_buf());
         }
     }
-    let output = if mimo {
-        job_temp_dir(root, job_id).join(format!("audio-{index}.mp3"))
-    } else {
-        job_temp_dir(root, job_id).join(format!("audio-{index}.wav"))
-    };
+    // Parts are always re-encoded to 16k mono mp3, so the intermediate file
+    // never needs to be a multi-hundred-MB wav.
+    let output = job_temp_dir(root, job_id).join(format!("audio-{index}.mp3"));
     if let Some(parent) = output.parent() {
         tokio::fs::create_dir_all(parent)
             .await
@@ -382,11 +378,7 @@ pub async fn prepare_audio(
         .arg("1")
         .arg("-ar")
         .arg("16000");
-    if mimo {
-        command.arg("-c:a").arg("libmp3lame").arg("-b:a").arg("48k");
-    } else {
-        command.arg("-c:a").arg("pcm_s16le");
-    }
+    command.arg("-c:a").arg("libmp3lame").arg("-b:a").arg("48k");
     command
         .arg(&output)
         .stdin(Stdio::null())
@@ -472,5 +464,61 @@ mod tests {
             candidates.len(),
             "candidate list must be unique"
         );
+    }
+
+    fn write_silent_wav(path: &Path, seconds: u32) {
+        let sample_rate = 16_000u32;
+        let data_len = sample_rate * seconds * 2;
+        let mut bytes = Vec::with_capacity(44 + data_len as usize);
+        bytes.extend_from_slice(b"RIFF");
+        bytes.extend_from_slice(&(36 + data_len).to_le_bytes());
+        bytes.extend_from_slice(b"WAVEfmt ");
+        bytes.extend_from_slice(&16u32.to_le_bytes());
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend_from_slice(&sample_rate.to_le_bytes());
+        bytes.extend_from_slice(&(sample_rate * 2).to_le_bytes());
+        bytes.extend_from_slice(&2u16.to_le_bytes());
+        bytes.extend_from_slice(&16u16.to_le_bytes());
+        bytes.extend_from_slice(b"data");
+        bytes.extend_from_slice(&data_len.to_le_bytes());
+        bytes.resize(44 + data_len as usize, 0);
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    #[tokio::test]
+    async fn long_audio_is_split_for_every_engine() {
+        let Ok(ffmpeg) = resolve_ffmpeg("") else {
+            return;
+        };
+        let root = std::env::temp_dir().join(format!(
+            "yebian-asr-parts-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let source = root.join("source.wav");
+        write_silent_wav(&source, 125);
+        let token = CancellationToken::new();
+        let parts = prepare_asr_parts(
+            &source,
+            "run-test",
+            &root,
+            0,
+            &token,
+            &ffmpeg.to_string_lossy(),
+        )
+        .await
+        .expect("125s wav should split into 60s parts");
+        assert!(parts.len() >= 3, "expected 3+ parts, got {}", parts.len());
+        for part in &parts {
+            assert_eq!(
+                part.extension().and_then(|value| value.to_str()),
+                Some("mp3"),
+                "parts must be compact mp3 for every engine: {part:?}"
+            );
+            let size = std::fs::metadata(part).unwrap().len();
+            assert!(size > 0 && size < MIMO_MAX_AUDIO_BYTES as u64);
+        }
+        let _ = std::fs::remove_dir_all(root);
     }
 }

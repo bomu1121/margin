@@ -315,7 +315,7 @@ fn tool_specs(
     let mut tools = vec![
         ToolSpec {
             name: "read_file".into(),
-            description: "读取工作区里的文本文件。offset/limit 按字符计数；文件上限 512 KB。".into(),
+            description: "读取工作区里的文本文件。offset/limit 按字符计数；文件上限 2 MB。".into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -453,8 +453,8 @@ fn tool_read_file(root: &Path, args: &Value) -> String {
         Ok(value) => value,
         Err(error) => return format!("读取失败：{error}"),
     };
-    if bytes.len() > 512 * 1024 {
-        return format!("文件 {} B，超过 512 KB", bytes.len());
+    if bytes.len() > 2 * 1024 * 1024 {
+        return format!("文件 {} B，超过 2 MB", bytes.len());
     }
     let text = String::from_utf8_lossy(&bytes).to_string();
     let total = text.chars().count();
@@ -792,9 +792,22 @@ fn note_budget_feedback(
             prose - budget.ceiling
         ))
     } else {
+        let below = prose < budget.low;
         Some(format!(
-            "，未超硬上限 {} 字（目标约 {}–{} 字），不要继续为字数修改，可以直接结束",
-            budget.ceiling, budget.low, budget.high
+            "，未超硬上限 {} 字（目标约 {}–{} 字{}），不要继续为字数修改，可以直接结束{}",
+            budget.ceiling,
+            budget.low,
+            budget.high,
+            if below {
+                "；当前低于下限也没关系，信息密度高时宁可更短，不要为凑下限扩写"
+            } else {
+                ""
+            },
+            if below {
+                "，不要再调用工具"
+            } else {
+                ""
+            }
         ))
     }
 }
@@ -1221,6 +1234,50 @@ pub async fn run(
             })
         }
         Err(failure) => {
+            // Long materials can tempt the model to keep micro-editing a draft
+            // for word count until the runtime budget runs out. If the
+            // workspace already holds a contract-valid note, deliver it rather
+            // than failing the whole job.
+            let salvage = if matches!(
+                failure.stop_reason.as_str(),
+                "budget" | "wall_timeout" | "max_rounds"
+            ) {
+                std::fs::read_to_string(workspace.join("note.md"))
+                    .ok()
+                    .filter(|text| !text.trim().is_empty())
+                    .map(|text| strip_empty_claims(normalize_year_numerals(&text)))
+                    .filter(|text| {
+                        validate_contract(text, contract, material_chars, dense_source).is_ok()
+                    })
+            } else {
+                None
+            };
+            if let Some(note) = salvage {
+                (hooks.log)(&format!(
+                    "{}；note.md 已通过产出校验，直接采用已完成的稿子",
+                    failure.error
+                ));
+                let run_json = agent_runtime::build_run_json(
+                    "done",
+                    None,
+                    &task,
+                    &failure.turns,
+                    &failure.usage,
+                    failure.compacted,
+                    failure.rounds,
+                    failure.wall_ms,
+                    &failure.final_content,
+                );
+                return Ok(NoteEngineResult {
+                    note,
+                    turns: failure.turns,
+                    usage: failure.usage,
+                    workspace,
+                    rounds: failure.rounds,
+                    run_json,
+                    note_source: "note.md".into(),
+                });
+            }
             let status = if failure.stop_reason == "cancelled" {
                 "cancelled"
             } else {
@@ -1493,6 +1550,97 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    #[tokio::test]
+    async fn budget_exhaustion_delivers_valid_note_instead_of_failing() {
+        let (base_url, calls) = mock_llm(vec![
+            (
+                200,
+                reply_tool(
+                    "write_file",
+                    json!({"path": "note.md", "content": "# 测试笔记\n\n这是正文。\n"}),
+                ),
+            ),
+            (
+                200,
+                reply_tool(
+                    "edit_file",
+                    json!({"path": "note.md", "old": "这是正文。", "new": "这是正文。"}),
+                ),
+            ),
+        ])
+        .await;
+        let root = temp_workspace("budget-salvage");
+        let ai = ai_config(&base_url, 0);
+        let mut options = NoteEngineOptions::default();
+        options.contract = NoteContract::FullNote;
+        options.max_rounds = 10;
+        options.max_prompt_tokens = 250;
+        let logs = std::sync::Mutex::new(Vec::<String>::new());
+        let log = |message: &str| logs.lock().unwrap().push(message.to_string());
+        let hooks = NoteEngineHooks {
+            log: &log,
+            turn: &|_| {},
+        };
+        let token = CancellationToken::new();
+        let result = run(
+            &ai,
+            &root,
+            "job_budget",
+            "测试笔记",
+            "# 测试笔记\n\n这是素材。\n",
+            Some("把素材整理成完整笔记。"),
+            &options,
+            &hooks,
+            &token,
+        )
+        .await
+        .expect("a valid draft should be delivered when the budget runs out");
+        assert!(result.note.contains("这是正文"));
+        assert_eq!(result.rounds, 3, "round 3 trips the 250 prompt token budget");
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+        let run_json: Value = serde_json::from_str(&result.run_json).unwrap();
+        assert_eq!(run_json["status"], "done");
+        let logs = logs.lock().unwrap();
+        assert!(
+            logs.iter().any(|line| line.contains("直接采用已完成的稿子")),
+            "{logs:?}"
+        );
+        drop(logs);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn budget_exhaustion_without_a_valid_note_still_fails() {
+        let (base_url, _) = mock_llm(vec![(
+            200,
+            reply_tool("list_dir", json!({"path": ""})),
+        )])
+        .await;
+        let root = temp_workspace("budget-fail");
+        let ai = ai_config(&base_url, 0);
+        let mut options = NoteEngineOptions::default();
+        options.contract = NoteContract::FullNote;
+        options.max_rounds = 10;
+        options.max_prompt_tokens = 150;
+        let hooks = NoteEngineHooks::noop();
+        let token = CancellationToken::new();
+        let failure = run(
+            &ai,
+            &root,
+            "job_budget_fail",
+            "测试笔记",
+            "# 测试笔记\n\n这是素材。\n",
+            Some("把素材整理成完整笔记。"),
+            &options,
+            &hooks,
+            &token,
+        )
+        .await
+        .expect_err("budget exhaustion without a valid note must still fail");
+        assert!(failure.error.contains("token 预算耗尽"), "{}", failure.error);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     fn temp_workspace(name: &str) -> PathBuf {
         let dir =
             std::env::temp_dir().join(format!("yebian-note-engine-{}-{name}", std::process::id()));
@@ -1665,6 +1813,12 @@ mod tests {
         std::fs::write(root.join("note.md"), "字".repeat(4_500)).unwrap();
         let in_target = note_budget_feedback(&root, &call, budget).unwrap();
         assert!(in_target.contains("目标约 4400–4960 字"), "{in_target}");
+        assert!(!in_target.contains("低于下限也没关系"), "{in_target}");
+        std::fs::write(root.join("note.md"), "字".repeat(4_000)).unwrap();
+        let below = note_budget_feedback(&root, &call, budget).unwrap();
+        assert!(below.contains("未超硬上限 5200 字"), "{below}");
+        assert!(below.contains("低于下限也没关系"), "{below}");
+        assert!(below.contains("不要再调用工具"), "{below}");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1740,6 +1894,23 @@ mod tests {
         // unit test; assert the normal async path still works and returns.
         let obs = tool_bash_async(&root, &json!({"command": "echo async-ok"})).await;
         assert!(obs.contains("async-ok"), "{obs}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn read_file_accepts_material_larger_than_old_512kb_cap() {
+        let root = temp_workspace("read-large");
+        let material = "a".repeat(700_000);
+        std::fs::write(root.join("material.md"), &material).unwrap();
+        let (observation, _) = execute_tool(
+            &root,
+            &call(
+                "read_file",
+                json!({"path": "material.md", "limit": 500}),
+            ),
+        );
+        assert!(observation.contains("700000 B"), "{observation}");
+        assert!(observation.contains("500/700000"), "{observation}");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

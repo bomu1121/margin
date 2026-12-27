@@ -64,9 +64,21 @@ pub fn sha256_bytes(bytes: &[u8]) -> String {
 }
 
 pub fn file_sha256(path: &Path) -> Result<String, String> {
-    let bytes = std::fs::read(path)
+    use std::io::Read;
+    let mut file = std::fs::File::open(path)
         .map_err(|error| format!("读取音频失败（{}）：{error}", path.display()))?;
-    Ok(sha256_bytes(&bytes))
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|error| format!("读取音频失败（{}）：{error}", path.display()))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
 }
 
 pub fn usage_from_chat(result: &ChatResult) -> Usage {
@@ -391,5 +403,17 @@ mod tests {
         assert!((total.estimated_cost - 0.0246).abs() < 1e-9);
         assert!(total.priced);
         assert_eq!(total.currency, "CNY");
+    }
+
+    #[test]
+    fn file_sha256_matches_whole_file_hash_across_chunks() {
+        let path = std::env::temp_dir().join(format!(
+            "yebian-hash-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let data: Vec<u8> = (0..200_000usize).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&path, &data).unwrap();
+        assert_eq!(file_sha256(&path).unwrap(), sha256_bytes(&data));
+        let _ = std::fs::remove_file(path);
     }
 }

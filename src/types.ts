@@ -49,6 +49,22 @@ export interface ArtifactAsset {
   bytes: number
 }
 
+export interface NoteLayoutMeta {
+  renderer: string
+  template: string
+  revision: number
+  bodyHash: string
+  visualCount: number
+  generatedAt: string
+  jsonPath: string
+  htmlPath: string
+}
+
+export interface NoteLayoutPayload {
+  meta: NoteLayoutMeta
+  html: string
+}
+
 export interface StudioArtifact {
   artifactId: string
   noteId: string
@@ -65,6 +81,7 @@ export interface StudioArtifact {
   annotationCount: number
   derived: boolean
   error: string | null
+  layout?: NoteLayoutMeta | null
 }
 
 export interface StudioInfo {
@@ -968,6 +985,7 @@ export interface ProductionSettings {
   visualModel: string
   hasVisualKey: boolean
   visualSkill: string
+  visualLayout: boolean
   biliLoggedIn: boolean
   biliName: string
   biliMid: number
@@ -1008,6 +1026,7 @@ export interface VisualRerunInput {
   noteId?: string
   notePath: string
   visualSkill?: string
+  visualMode?: 'layout' | 'legacy' | ''
 }
 
 export interface VisualRerunResult {
@@ -1052,6 +1071,7 @@ export interface ProductionSaveSettings {
   visualModel?: string
   visualKey?: string
   visualSkill?: string
+  visualLayout?: boolean
   defaultTemplate?: string
   retries?: number
   notify?: boolean

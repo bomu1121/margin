@@ -20,6 +20,7 @@ import { normalizePluginBrowserUrl, PLUGIN_BROWSER_OPEN_EVENT } from '../lib/bro
 import { toSimplified } from '../lib/t2s'
 import { parseNote, stripFrontMatter, type Block, type ParsedNote } from '../lib/markdown'
 import { buildHtmlNoteDoc, isHtmlNote, postHtmlNoteTheme } from '../lib/htmlNote'
+import { applyLayoutFrameTheme, buildLayoutNoteDoc } from '../lib/noteLayout'
 import { buildQuickBiliRequest, looksLikeBiliLink } from '../lib/production'
 import { ENGINE_PRESETS, isEngineTemplate, promptByName } from '../lib/productionEngine'
 import type { EngineTemplateId } from '../lib/productionEngine'
@@ -28,7 +29,7 @@ import { canOpenHistoricalMap, extractMapPoints, type MapPoint } from '../lib/ma
 import { mapLinks, openMapPoint, setMapLinks } from '../stores/mapLinks'
 import { planAnchorRelocations } from '../lib/annotationAnchor'
 import { isVibeFatherModuleNote, isVibeFatherUrl, toVibeFatherConceptCard, type VibeFatherConceptCard } from '../lib/vibefather'
-import type { Annotation, AnnotationSegment, ChatCitation, ExpandSeed, Fact, NoteCitation, NoteDetail, ProductionConflict, ProductionDuplicateNote, ProductionJob, ProductionStartRequest, ProductionVersion, VisualSkillInfo } from '../types'
+import type { Annotation, AnnotationSegment, ChatCitation, ExpandSeed, Fact, NoteCitation, NoteDetail, NoteLayoutPayload, ProductionConflict, ProductionDuplicateNote, ProductionJob, ProductionStartRequest, ProductionVersion, VisualSkillInfo } from '../types'
 import { factHasEvidence, factRailState, factSourceSummary, factStatusClass, factStatusKey } from '../lib/facts'
 import { confirmAction } from '../stores/confirm'
 import { library, refreshNotes } from '../stores/library'
@@ -74,9 +75,15 @@ const quickResetEngine = ref<EngineTemplateId>('ai-note')
 const quickResetVisualSkill = ref('')
 const quickResetVisualSkills = ref<VisualSkillInfo[]>([])
 const quickResetVisualSkillsBusy = ref(false)
+const quickResetVisualMode = ref<'' | 'layout' | 'legacy'>('')
 const visualRerunBusy = ref(false)
 const visualRerunError = ref('')
 const visualRerunNotice = ref('')
+const showLayoutView = ref(false)
+const noteLayout = ref<NoteLayoutPayload | null>(null)
+const layoutFrame = ref<HTMLIFrameElement | null>(null)
+const layoutFrameDoc = ref('')
+const layoutViewBeforeVersion = ref(false)
 const expandSeed = ref<ExpandSeed | null>(null)
 const noteJobOutcome = ref<'' | 'success' | 'error'>('')
 const quickResetConflict = ref<ProductionConflict | null>(null)
@@ -268,6 +275,49 @@ async function preloadHtmlFrame(doc: string): Promise<void> {
   htmlFrameDoc.value = doc
   htmlFrameReady.value = false
   await waitForHtmlFrameLoad()
+}
+
+function switchToMarkdownView(): void {
+  showLayoutView.value = false
+  void nextTick(() => {
+    paintHighlights()
+    scheduleRailLayout()
+  })
+}
+
+function switchToLayoutView(): void {
+  if (!noteLayout.value || !layoutFrameDoc.value) return
+  showLayoutView.value = true
+  void nextTick(() => applyLayoutFrameTheme(layoutFrame.value))
+}
+
+function onLayoutFrameClick(event: MouseEvent): void {
+  const link = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href]')
+  if (!link) return
+  const href = (link.getAttribute('href') ?? '').trim()
+  if (!href) {
+    event.preventDefault()
+    return
+  }
+  if (href.startsWith('#')) return
+  event.preventDefault()
+  if (isVibeFatherNote.value && isVibeFatherUrl(href)) return
+  if (/^https?:\/\//i.test(href) || /^mailto:/i.test(href)) {
+    void api.openExternalUrl(href)
+  }
+}
+
+function bindLayoutFrameLinks(): void {
+  const doc = layoutFrame.value?.contentDocument
+  const root = doc?.documentElement
+  if (!doc || !root || root.dataset.ybLayoutBound === '1') return
+  root.dataset.ybLayoutBound = '1'
+  doc.addEventListener('click', onLayoutFrameClick)
+}
+
+function onLayoutFrameLoad(): void {
+  applyLayoutFrameTheme(layoutFrame.value)
+  bindLayoutFrameLinks()
 }
 
 const historyNote = computed(() => {
@@ -499,10 +549,26 @@ const quickResetDefaultVisualSkillLabel = computed(() => {
   if (!id) return '原自动导演'
   return quickResetVisualSkills.value.find((item) => item.id === id)?.name || id
 })
+const quickResetDefaultVisualModeLabel = computed(() => {
+  if (quickResetDefaultVisualSkill.value) return `旧视觉（${quickResetDefaultVisualSkillLabel.value}）`
+  return production.settings?.visualLayout === false ? '旧视觉导演' : '整篇阅读版式'
+})
+const quickResetEffectiveVisualMode = computed<'layout' | 'legacy'>(() => {
+  if (quickResetVisualMode.value === 'layout') return 'layout'
+  if (quickResetVisualMode.value === 'legacy') return 'legacy'
+  if (quickResetDefaultVisualSkill.value) return 'legacy'
+  return production.settings?.visualLayout === false ? 'legacy' : 'layout'
+})
 const quickResetVisualSkillLabel = computed(() => {
   const id = quickResetVisualSkill.value
   if (!id) return `默认（${quickResetDefaultVisualSkillLabel.value}）`
   return quickResetVisualSkills.value.find((item) => item.id === id)?.name || id
+})
+const quickResetFullVisualLabel = computed(() => {
+  if (quickResetVisualSkill.value || quickResetDefaultVisualSkill.value) {
+    return quickResetVisualSkillLabel.value
+  }
+  return production.settings?.visualLayout === false ? '旧视觉导演' : '整篇阅读版式'
 })
 function engineTemplateId(value: string | undefined): EngineTemplateId | null {
   const id = value?.trim() ?? ''
@@ -516,7 +582,7 @@ const quickResetDefaultEngine = computed<EngineTemplateId>(() => (
 const quickResetRunHint = computed(() => (
   `${quickResetEngine.value === 'tech-note'
     ? '技术笔记 · 转写 + 画面识别 + 术语校正 · 全部分P'
-    : `AI 成稿 · ${quickResetPromptName.value} · 全部分P`} · 视觉：${quickResetVisualSkillLabel.value}`
+    : `AI 成稿 · ${quickResetPromptName.value} · 全部分P`} · 视觉：${quickResetFullVisualLabel.value}`
 ))
 const quickResetErrorMessage = computed(() => {
   const raw = quickResetError.value
@@ -819,6 +885,7 @@ function resetQuickReset(): void {
   quickResetSeq += 1
   quickResetEngineTouched = false
   quickResetVisualSkillTouched = false
+  quickResetVisualMode.value = ''
   quickResetBusy.value = false
   visualRerunBusy.value = false
   visualRerunError.value = ''
@@ -868,6 +935,18 @@ function chooseQuickResetVisualSkill(skillId: string): void {
   quickResetVisualSkill.value = skillId
 }
 
+function chooseQuickResetVisualMode(value: string): void {
+  const next = value === 'layout' || value === 'legacy' ? value : ''
+  quickResetVisualMode.value = next
+  if (next === 'layout') {
+    const preferred = quickResetDefaultVisualSkill.value
+    quickResetVisualSkillTouched = false
+    quickResetVisualSkill.value = quickResetVisualSkills.value.some((item) => item.id === preferred && item.ready)
+      ? preferred
+      : ''
+  }
+}
+
 async function startVisualRerun(): Promise<void> {
   if (visualRerunBusy.value || !note.value) return
   const target = note.value
@@ -875,10 +954,12 @@ async function startVisualRerun(): Promise<void> {
   visualRerunError.value = ''
   visualRerunNotice.value = ''
   try {
+    const mode = quickResetVisualMode.value
     const result = await api.productionRerunVisual({
       noteId: productionNoteId.value || target.id,
       notePath: target.relPath,
-      visualSkill: quickResetVisualSkill.value,
+      visualSkill: mode === 'layout' ? '' : quickResetVisualSkill.value,
+      visualMode: mode === 'layout' ? 'layout' : mode === 'legacy' ? 'legacy' : '',
     })
     if (note.value?.id !== target.id) return
     await load(target.id)
@@ -979,7 +1060,9 @@ async function startQuickReset(): Promise<void> {
       noteTask,
       searchProvider: production.settings?.searchProvider ?? 'deepseek',
       templateId: quickResetEngine.value,
-      visualSkill: quickResetEngine.value === 'ai-note' || quickResetEngine.value === 'tech-note' ? quickResetVisualSkill.value : '',
+      visualSkill: quickResetEngine.value === 'ai-note' || quickResetEngine.value === 'tech-note'
+        ? (quickResetVisualMode.value === 'layout' ? '' : quickResetVisualSkill.value)
+        : '',
     })
     const target = note.value
     if (target) {
@@ -2039,6 +2122,10 @@ async function load(id: string): Promise<void> {
   }
   videoOpen.value = false
   videoPortrait.value = false
+  showLayoutView.value = false
+  noteLayout.value = null
+  layoutFrameDoc.value = ''
+  layoutViewBeforeVersion.value = false
   loading.value = true
   error.value = ''
   resetPending()
@@ -2066,11 +2153,17 @@ async function load(id: string): Promise<void> {
       parsed.value = null
       htmlFrameDoc.value = ''
       htmlFrameReady.value = false
+      noteLayout.value = null
+      layoutFrameDoc.value = ''
+      layoutViewBeforeVersion.value = false
       annotations.value = []
       facts.value = []
       noteCitations.value = []
       return
     }
+    const layoutPromise = !isHtmlNote(data.meta) && data.artifact?.layout
+      ? api.getNoteLayout(data.artifact.noteId?.trim() || id).catch(() => null)
+      : Promise.resolve(null)
     // Load versions before swapping the note. The reading pane must not render
     // an intermediate "current row only" state, or the file block below bounces.
     const versionState = await readVersions(
@@ -2115,6 +2208,15 @@ async function load(id: string): Promise<void> {
       htmlFrameDoc.value = ''
       htmlFrameReady.value = false
     }
+    const nextLayout = await layoutPromise
+    if (seq !== loadSeq) return
+    const nextLayoutDoc = nextLayout?.html ? buildLayoutNoteDoc(nextLayout.html) : ''
+    noteLayout.value = nextLayoutDoc ? nextLayout : null
+    layoutFrameDoc.value = nextLayoutDoc
+    layoutViewBeforeVersion.value = false
+    const hasDeepLink =
+      Boolean(route.query.cite) || Boolean(String(route.query.fact ?? ''))
+    showLayoutView.value = Boolean(nextLayoutDoc) && !hasDeepLink
     detail.value = data
     parsed.value = parseNote(data.body, resolveWiki)
     factLocateError.value = ''
@@ -2184,6 +2286,10 @@ async function openVersion(version: ProductionVersion): Promise<void> {
   const targetId = productionNoteId.value
   if (!id || !targetId) return
   const seq = ++versionSelectSeq
+  if (selectedVersionId.value === CURRENT_VERSION_ID) {
+    layoutViewBeforeVersion.value = showLayoutView.value
+  }
+  showLayoutView.value = false
   selectedVersionId.value = version.id
   versionNoteDraft.value = version.note ?? ''
   versionNoteSaved.value = false
@@ -2212,10 +2318,13 @@ async function openVersion(version: ProductionVersion): Promise<void> {
 }
 
 function closeVersionPreview(): void {
+  const hadPreview =
+    Boolean(versionPreview.value) ||
+    versionBodyLoading.value ||
+    selectedVersionId.value !== CURRENT_VERSION_ID
   versionSelectSeq += 1
   selectedVersionId.value = CURRENT_VERSION_ID
   versionBodyLoading.value = false
-  if (!versionPreview.value) return
   versionPreview.value = null
   if (htmlNote.value && detail.value) {
     const nextDoc = buildHtmlFrameDoc(detail.value.body)
@@ -2224,6 +2333,11 @@ function closeVersionPreview(): void {
       htmlFrameReady.value = false
     }
   }
+  const restoreLayout =
+    !htmlNote.value && layoutViewBeforeVersion.value && Boolean(layoutFrameDoc.value)
+  layoutViewBeforeVersion.value = false
+  if (restoreLayout) showLayoutView.value = true
+  if (!hadPreview) return
   void nextTick(() => {
     docScroll.value?.scrollTo({ top: 0 })
     paintHighlights()
@@ -2358,6 +2472,7 @@ watch(
   () => route.query.cite,
   (value) => {
     if (typeof value === 'string' && value) {
+      if (showLayoutView.value) showLayoutView.value = false
       void nextTick(() => scrollToQuote(value))
     }
   },
@@ -3418,6 +3533,7 @@ onMounted(() => {
   }
   stopHtmlTheme = onThemeChange(() => {
     if (htmlNote.value) syncHtmlNoteTheme()
+    if (layoutFrame.value) applyLayoutFrameTheme(layoutFrame.value)
   })
   void document.fonts?.ready.then(() => {
     if (!docScroll.value) return
@@ -3473,6 +3589,7 @@ onBeforeUnmount(() => {
       'is-rail-overlay': isRailOverlay,
       'is-resizing': railResizing,
       'html-note-mode': htmlNote,
+      'layout-note-mode': showLayoutView && !htmlNote,
       'vf-study-layout': isVibeFatherNote,
     }"
     :style="railStyle"
@@ -3514,7 +3631,37 @@ onBeforeUnmount(() => {
         />
       </div>
 
-      <article v-if="!htmlNote && detail && displayParsed" class="doc" :class="{ 'is-version-preview': previewVersion, 'vf-study-note': isVibeFatherNote }">
+      <div
+        v-if="!htmlNote && !loading && showLayoutView && layoutFrameDoc"
+        class="layout-note-view"
+      >
+        <div class="layout-note-toolbar">
+          <button
+            type="button"
+            class="layout-note-back"
+            title="回到原文与标注"
+            @click="switchToMarkdownView"
+          >
+            <List :size="13" />
+            原文与标注
+          </button>
+          <span class="layout-note-bar-label">
+            <BookOpen :size="13" />
+            整篇阅读版式
+          </span>
+        </div>
+        <iframe
+          ref="layoutFrame"
+          class="layout-note-frame"
+          :srcdoc="layoutFrameDoc"
+          :title="note?.title || '整篇阅读版式'"
+          sandbox="allow-same-origin"
+          referrerpolicy="no-referrer"
+          @load="onLayoutFrameLoad"
+        />
+      </div>
+
+      <article v-else-if="!htmlNote && !showLayoutView && detail && displayParsed" class="doc" :class="{ 'is-version-preview': previewVersion, 'vf-study-note': isVibeFatherNote }">
         <div class="doc-main">
         <div v-if="previewVersion" class="version-preview-bar" role="status">
           <div class="version-preview-copy">
@@ -3578,6 +3725,15 @@ onBeforeUnmount(() => {
               </router-link>
             </div>
             <span class="byline-actions">
+              <button
+                v-if="layoutFrameDoc && !previewVersion"
+                type="button"
+                class="note-chat-trigger note-layout-toggle"
+                title="切换到整篇阅读版式"
+                @click="switchToLayoutView"
+              >
+                <BookOpen :size="11" /> 整篇版式
+              </button>
               <button
                 type="button"
                 class="note-chat-trigger"
@@ -4280,6 +4436,21 @@ onBeforeUnmount(() => {
                 </div>
               </template>
               <label class="rail-regenerate-field">
+                <span class="rail-regenerate-label">版式</span>
+                <select
+                  class="rail-visual-skill-select"
+                  :value="quickResetVisualMode"
+                  :disabled="quickResetBusy || visualRerunBusy"
+                  aria-label="本次重跑的视觉模式"
+                  title="只作用于「只重跑」按钮"
+                  @change="chooseQuickResetVisualMode(($event.target as HTMLSelectElement).value)"
+                >
+                  <option value="">跟随默认（{{ quickResetDefaultVisualModeLabel }}）</option>
+                  <option value="layout">整篇阅读版式</option>
+                  <option value="legacy">旧视觉 Skill / 配图</option>
+                </select>
+              </label>
+              <label v-if="quickResetVisualMode !== 'layout'" class="rail-regenerate-field">
                 <span class="rail-regenerate-label">视觉</span>
                 <select
                   class="rail-visual-skill-select"
@@ -4310,12 +4481,19 @@ onBeforeUnmount(() => {
                 type="button"
                 class="rail-action"
                 :disabled="visualRerunBusy || quickResetBusy"
-                :title="`只重跑配图（正文不变）：${quickResetVisualSkillLabel}`"
+                :title="quickResetEffectiveVisualMode === 'layout'
+                  ? '只重跑整篇版式（正文不变）'
+                  : `只重跑配图（正文不变）：${quickResetVisualSkillLabel}`"
                 @click="startVisualRerun"
               >
                 <LoaderCircle v-if="visualRerunBusy" :size="12" class="prod-spin" />
+                <BookOpen v-else-if="quickResetEffectiveVisualMode === 'layout'" :size="12" />
                 <Sparkles v-else :size="12" />
-                {{ visualRerunBusy ? '重跑配图中…' : '只重跑配图' }}
+                {{
+                  visualRerunBusy
+                    ? (quickResetEffectiveVisualMode === 'layout' ? '重跑版式中…' : '重跑配图中…')
+                    : (quickResetEffectiveVisualMode === 'layout' ? '只重跑版式' : '只重跑配图')
+                }}
               </button>
               <template v-if="noteActiveJob">
                 <button
@@ -4356,7 +4534,7 @@ onBeforeUnmount(() => {
             <p v-if="visualRerunNotice" class="rail-panel-hint">{{ visualRerunNotice }}</p>
             <p v-if="visualRerunError" class="rail-note-error" :title="visualRerunError">
               <span class="rail-note-error-text">{{ visualRerunError }}</span>
-              <button type="button" class="rail-note-error-dismiss" aria-label="关闭配图重跑失败提示" @click="dismissVisualRerunError">
+              <button type="button" class="rail-note-error-dismiss" aria-label="关闭视觉重跑失败提示" @click="dismissVisualRerunError">
                 <X :size="11" />
               </button>
             </p>
