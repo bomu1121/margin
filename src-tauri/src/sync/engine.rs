@@ -9,7 +9,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::io::Write;
+use std::path::{Path, PathBuf};
 
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
@@ -24,8 +25,9 @@ use super::transport::{OP_DELETE, OP_UPSERT, Op, Transport};
 
 const PULL_BATCH: usize = 200;
 const MAX_PULL_BATCHES: usize = 500;
-const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const FILE_ENTITY: &str = "file";
+const DIR_ENTITY: &str = "dir";
 
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -149,20 +151,49 @@ impl SyncEngine {
 
     pub fn configure(&self, server_url: &str, token: &str, vault_id: &str) -> Result<(), String> {
         let conn = open_db(&self.db_path)?;
-        conn.execute(
-            // An empty token means "keep the stored one": the settings page
-            // never echoes the token back, so saving the form must not wipe it.
-            "UPDATE sync_state SET server_url = ?1,
+        let server_url = server_url.trim().trim_end_matches('/');
+        let vault_id = vault_id.trim();
+        let (current_server, current_vault): (String, String) = conn
+            .query_row(
+                "SELECT server_url, vault_id FROM sync_state WHERE id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(|error| error.to_string())?;
+        let target_changed =
+            current_server.trim().trim_end_matches('/') != server_url || current_vault != vault_id;
+        let transaction = conn
+            .unchecked_transaction()
+            .map_err(|error| error.to_string())?;
+        transaction
+            .execute(
+                // An empty token means "keep the stored one": the settings page
+                // never echoes the token back, so saving the form must not wipe it.
+                "UPDATE sync_state SET server_url = ?1,
                token = CASE WHEN ?2 = '' THEN token ELSE ?2 END,
                vault_id = ?3, last_error = '', auto_enabled = 1 WHERE id = 1",
-            rusqlite::params![
-                server_url.trim().trim_end_matches('/'),
-                token.trim(),
-                vault_id.trim()
-            ],
-        )
-        .map_err(|error| error.to_string())?;
-        bump_dirty(&conn)?;
+                rusqlite::params![server_url, token.trim(), vault_id],
+            )
+            .map_err(|error| error.to_string())?;
+        if target_changed {
+            // Shadows and cursors belong to one (server, vault) pair. Reusing
+            // them after switching either target would diff one vault against
+            // another vault's history and push destructive deletes.
+            transaction
+                .execute_batch(
+                    "DELETE FROM sync_shadow;
+                     DELETE FROM sync_blobs;
+                     UPDATE sync_state SET cursor = 0, last_hlc = '', last_sync_at = 0,
+                       last_error = '' WHERE id = 1;
+                     UPDATE sync_dirty SET seq = seq + 1 WHERE id = 1;",
+                )
+                .map_err(|error| error.to_string())?;
+        } else {
+            transaction
+                .execute("UPDATE sync_dirty SET seq = seq + 1 WHERE id = 1", [])
+                .map_err(|error| error.to_string())?;
+        }
+        transaction.commit().map_err(|error| error.to_string())?;
         Ok(())
     }
 
@@ -825,6 +856,9 @@ fn apply_remote<T: Transport>(
     vault_root: &Path,
     op: &Op,
 ) -> Result<ApplyOutcome, String> {
+    if op.entity == DIR_ENTITY {
+        return apply_dir(conn, vault_root, op);
+    }
     if op.entity == FILE_ENTITY {
         return apply_file(conn, transport, vault_id, vault_root, op);
     }
@@ -926,6 +960,9 @@ fn apply_remote_first<T: Transport>(
     vault_root: &Path,
     op: &Op,
 ) -> Result<ApplyOutcome, String> {
+    if op.entity == DIR_ENTITY {
+        return apply_dir_first(conn, vault_root, op);
+    }
     if op.entity == FILE_ENTITY {
         return apply_file_first(conn, transport, vault_id, vault_root, op);
     }
@@ -1306,33 +1343,85 @@ struct FileEntry {
     size: u64,
 }
 
-/// Text notes and the whiteboard's own bitmaps travel as blobs. Other vault
-/// images (screenshots, attachments) stay local until there is an attachment
-/// model; this keeps a large existing vault from being uploaded by accident.
-fn syncable_file(rel: &str, extension: &str) -> bool {
+const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "svg"];
+
+pub(crate) fn syncable_extension(extension: &str) -> bool {
     let ext = extension.to_ascii_lowercase();
-    if ext == "md" || ext == "json" {
-        return true;
-    }
-    rel.starts_with("whiteboard/assets/")
-        && matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif")
+    matches!(ext.as_str(), "md" | "json") || IMAGE_EXTENSIONS.contains(&ext.as_str())
 }
 
-fn walk_vault(root: &Path) -> Result<Vec<FileEntry>, String> {
-    let mut out = Vec::new();
+/// Notes, artifact JSON and images anywhere in the vault travel as blobs.
+/// PDFs and other binary attachments are outside the current sync contract.
+fn syncable_file(_rel: &str, extension: &str) -> bool {
+    syncable_extension(extension)
+}
+
+fn dir_payload(rel: &str) -> Value {
+    json!({ "path": rel })
+}
+
+fn dir_hash(rel: &str) -> String {
+    hash_json(&dir_payload(rel))
+}
+
+fn path_depth(rel: &str) -> usize {
+    rel.split('/').filter(|part| !part.is_empty()).count()
+}
+
+#[derive(Default)]
+struct VaultScan {
+    files: Vec<FileEntry>,
+    dirs: Vec<String>,
+    present_files: HashSet<String>,
+    present_dirs: HashSet<String>,
+    /// Paths the walker deliberately did not traverse (symlinks and other
+    /// blocked entries). Existing shadows below these prefixes are preserved.
+    blocked: HashSet<String>,
+}
+
+fn is_blocked(blocked: &HashSet<String>, rel: &str) -> bool {
+    blocked.iter().any(|prefix| {
+        rel == prefix
+            || rel
+                .strip_prefix(prefix)
+                .is_some_and(|rest| rest.starts_with('/'))
+    })
+}
+
+fn walk_vault(root: &Path) -> Result<VaultScan, String> {
+    let mut scan = VaultScan::default();
     for entry in walkdir::WalkDir::new(root)
         .follow_links(false)
         .into_iter()
         .filter_entry(|entry| {
-            if !entry.file_type().is_dir() {
+            if entry.depth() == 0 || !entry.file_type().is_dir() {
                 return true;
             }
             let name = entry.file_name().to_string_lossy();
-            !SKIP_DIRS.contains(&name.as_ref())
+            !SKIP_DIRS.contains(&name.as_ref()) && !name.starts_with('.')
         })
     {
-        let Ok(entry) = entry else { continue };
-        if !entry.file_type().is_file() {
+        let entry = entry.map_err(|error| format!("扫描 vault 失败: {error}"))?;
+        if entry.depth() == 0 {
+            continue;
+        }
+        let Ok(relative) = entry.path().strip_prefix(root) else {
+            continue;
+        };
+        let rel = relative.to_string_lossy().replace('\\', "/");
+        let file_type = entry.file_type();
+        if file_type.is_symlink() {
+            // Never follow symlinks. Remember the path so shadows underneath
+            // it are not mistaken for files/folders the user deleted.
+            scan.blocked.insert(rel);
+            continue;
+        }
+        if file_type.is_dir() {
+            scan.present_dirs.insert(rel.clone());
+            scan.dirs.push(rel);
+            continue;
+        }
+        if !file_type.is_file() {
             continue;
         }
         let path = entry.path();
@@ -1344,28 +1433,28 @@ fn walk_vault(root: &Path) -> Result<Vec<FileEntry>, String> {
             .extension()
             .and_then(|value| value.to_str())
             .unwrap_or("");
-        let Ok(relative) = path.strip_prefix(root) else {
-            continue;
-        };
-        let rel = relative.to_string_lossy().replace('\\', "/");
         if !syncable_file(&rel, extension) {
             continue;
         }
-        let Ok(metadata) = entry.metadata() else {
-            continue;
-        };
+        // Even an over-limit file is still present locally: record it so its
+        // shadow is never turned into a remote delete op.
+        scan.present_files.insert(rel.clone());
+        let metadata = entry
+            .metadata()
+            .map_err(|error| format!("读取 {rel} 元数据失败: {error}"))?;
         if metadata.len() > MAX_FILE_BYTES {
             continue;
         }
         let bytes = fs::read(path).map_err(|error| format!("读取 {rel} 失败: {error}"))?;
-        out.push(FileEntry {
+        scan.files.push(FileEntry {
             rel,
             hash: hash_bytes(&bytes),
             size: metadata.len(),
         });
     }
-    out.sort_by(|left, right| left.rel.cmp(&right.rel));
-    Ok(out)
+    scan.files.sort_by(|left, right| left.rel.cmp(&right.rel));
+    scan.dirs.sort();
+    Ok(scan)
 }
 
 fn build_file_ops(
@@ -1375,14 +1464,13 @@ fn build_file_ops(
     _vault_path: &str,
 ) -> Result<(Vec<Pending>, Vec<(String, Vec<u8>)>), String> {
     let shadow = load_shadow(conn)?;
-    let local = walk_vault(root)?;
+    let scan = walk_vault(root)?;
     let mut uploads: HashMap<String, Vec<u8>> = HashMap::new();
-    let mut seen = HashSet::new();
-    let mut out = Vec::new();
+    let mut file_upserts = Vec::new();
+    let mut dir_upserts = Vec::new();
 
-    for entry in &local {
+    for entry in &scan.files {
         let key = (FILE_ENTITY.to_string(), entry.rel.clone());
-        seen.insert(key.clone());
         let changed = match shadow.get(&key) {
             None => true,
             Some(previous) => previous.deleted || previous.row_hash != entry.hash,
@@ -1405,7 +1493,7 @@ fn build_file_ops(
             uploads.insert(entry.hash.clone(), bytes);
         }
         let hlc = clock.now().encode();
-        out.push(Pending {
+        file_upserts.push(Pending {
             op: Op {
                 op_id: Uuid::new_v4().to_string(),
                 entity: FILE_ENTITY.to_string(),
@@ -1423,29 +1511,100 @@ fn build_file_ops(
         });
     }
 
-    for (key, previous) in &shadow {
-        if key.0 != FILE_ENTITY || previous.deleted || seen.contains(key) {
+    for rel in &scan.dirs {
+        let key = (DIR_ENTITY.to_string(), rel.clone());
+        let hash = dir_hash(rel);
+        let changed = match shadow.get(&key) {
+            None => true,
+            Some(previous) => previous.deleted || previous.row_hash != hash,
+        };
+        if !changed {
             continue;
         }
         let hlc = clock.now().encode();
-        out.push(Pending {
+        dir_upserts.push(Pending {
             op: Op {
                 op_id: Uuid::new_v4().to_string(),
-                entity: FILE_ENTITY.to_string(),
+                entity: DIR_ENTITY.to_string(),
+                pk: rel.clone(),
+                kind: OP_UPSERT.to_string(),
+                hlc: hlc.clone(),
+                device_id: clock.device().to_string(),
+                codec: "json".to_string(),
+                payload: dir_payload(rel),
+            },
+            entity: DIR_ENTITY.to_string(),
+            pk: rel.clone(),
+            row_hash: hash,
+            deleted: false,
+        });
+    }
+
+    let mut deletes: Vec<Pending> = Vec::new();
+    for (key, previous) in &shadow {
+        if previous.deleted || (key.0 != FILE_ENTITY && key.0 != DIR_ENTITY) {
+            continue;
+        }
+        if is_blocked(&scan.blocked, &key.1) {
+            continue;
+        }
+        if key.0 == FILE_ENTITY && scan.present_files.contains(&key.1) {
+            continue;
+        }
+        if key.0 == DIR_ENTITY && scan.present_dirs.contains(&key.1) {
+            continue;
+        }
+        let hlc = clock.now().encode();
+        let (payload, row_hash) = if key.0 == DIR_ENTITY {
+            (dir_payload(&key.1), String::new())
+        } else {
+            (json!({ "path": key.1 }), String::new())
+        };
+        deletes.push(Pending {
+            op: Op {
+                op_id: Uuid::new_v4().to_string(),
+                entity: key.0.clone(),
                 pk: key.1.clone(),
                 kind: OP_DELETE.to_string(),
                 hlc: hlc.clone(),
                 device_id: clock.device().to_string(),
                 codec: "json".to_string(),
-                payload: json!({ "path": key.1 }),
+                payload,
             },
-            entity: FILE_ENTITY.to_string(),
+            entity: key.0.clone(),
             pk: key.1.clone(),
-            row_hash: String::new(),
+            row_hash,
             deleted: true,
         });
     }
 
+    file_upserts.sort_by(|left, right| left.pk.cmp(&right.pk));
+    dir_upserts.sort_by(|left, right| {
+        path_depth(&left.pk)
+            .cmp(&path_depth(&right.pk))
+            .then_with(|| left.pk.cmp(&right.pk))
+    });
+    // Delete files before folders, deepest first, so a removed folder tree
+    // drains bottom-up and the folder itself is empty when its turn arrives.
+    deletes.sort_by(|left, right| {
+        let left_rank = (
+            left.entity != FILE_ENTITY,
+            std::cmp::Reverse(path_depth(&left.pk)),
+        );
+        let right_rank = (
+            right.entity != FILE_ENTITY,
+            std::cmp::Reverse(path_depth(&right.pk)),
+        );
+        left_rank
+            .cmp(&right_rank)
+            .then_with(|| left.pk.cmp(&right.pk))
+    });
+
+    // Deletes go first so a path that switched between file and folder is
+    // removed as its old type before the new type is created.
+    let mut out = deletes;
+    out.extend(file_upserts);
+    out.extend(dir_upserts);
     Ok((out, uploads.into_iter().collect()))
 }
 
@@ -1467,14 +1626,12 @@ fn apply_file<T: Transport>(
     let shadow = get_shadow(conn, FILE_ENTITY, rel)?;
     if let Some(shadow) = &shadow {
         if shadow.hlc >= op.hlc {
-            return Ok(ApplyOutcome {
-                applied: false,
-                conflict: false,
-                blob_downloaded: false,
-            });
+            return Ok(ApplyOutcome::default());
         }
     }
-    let local_bytes = if target.is_file() {
+    let path_kind = classify_path(root, &path)?;
+    let target_conflict = matches!(path_kind, PathKind::Dir | PathKind::Unsafe);
+    let local_bytes = if path_kind == PathKind::File {
         Some(fs::read(&target).map_err(|error| error.to_string())?)
     } else {
         None
@@ -1482,6 +1639,23 @@ fn apply_file<T: Transport>(
     let local_hash = local_bytes.as_ref().map(|bytes| hash_bytes(bytes));
 
     if op.is_delete() {
+        if target_conflict {
+            // Never recursively remove or replace a directory/symlink because
+            // a file with the same path was deleted remotely.
+            record_conflict_values(
+                conn,
+                FILE_ENTITY,
+                rel,
+                Some(&json!({ "path": rel, "blocked": true })),
+                Some(&Value::Null),
+                "",
+            )?;
+            put_shadow(conn, FILE_ENTITY, rel, "", &op.hlc, true)?;
+            return Ok(ApplyOutcome {
+                conflict: true,
+                ..Default::default()
+            });
+        }
         let local_changed = match (&shadow, &local_hash) {
             (Some(shadow), Some(hash)) => !shadow.deleted && shadow.row_hash != *hash,
             (None, Some(_)) => true,
@@ -1490,19 +1664,17 @@ fn apply_file<T: Transport>(
         if local_changed {
             record_conflict(conn, op, None, "")?;
             return Ok(ApplyOutcome {
-                applied: false,
                 conflict: true,
-                blob_downloaded: false,
+                ..Default::default()
             });
         }
-        if target.is_file() {
+        if path_kind == PathKind::File {
             fs::remove_file(&target).map_err(|error| error.to_string())?;
         }
         put_shadow(conn, FILE_ENTITY, rel, "", &op.hlc, true)?;
         return Ok(ApplyOutcome {
             applied: true,
-            conflict: false,
-            blob_downloaded: false,
+            ..Default::default()
         });
     }
 
@@ -1520,9 +1692,26 @@ fn apply_file<T: Transport>(
     if local_changed {
         record_conflict(conn, op, None, &hash)?;
         return Ok(ApplyOutcome {
-            applied: false,
             conflict: true,
-            blob_downloaded: false,
+            ..Default::default()
+        });
+    }
+    if target_conflict {
+        record_conflict_values(
+            conn,
+            FILE_ENTITY,
+            rel,
+            Some(&json!({ "path": rel, "blocked": true })),
+            Some(&op.payload),
+            &hash,
+        )?;
+        // A folder (or unsafe entry) occupies this path locally. Record the
+        // conflict and settle the shadow as deleted so the push phase does not
+        // emit a file delete that would ping-pong against the folder's owner.
+        put_shadow(conn, FILE_ENTITY, rel, "", &op.hlc, true)?;
+        return Ok(ApplyOutcome {
+            conflict: true,
+            ..Default::default()
         });
     }
 
@@ -1557,12 +1746,8 @@ fn apply_file<T: Transport>(
             Some(bytes) => bytes,
             None => download_blob(transport, vault_id, &hash)?,
         };
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        }
-        let temporary = target.with_extension(format!("{}.sync-tmp", hash));
-        fs::write(&temporary, &bytes).map_err(|error| error.to_string())?;
-        fs::rename(&temporary, &target).map_err(|error| error.to_string())?;
+        write_file_atomic(root, &path, &bytes)
+            .map_err(|error| format!("写入 {rel} 失败: {error}"))?;
         put_shadow(conn, FILE_ENTITY, rel, &hash, &op.hlc, false)?;
         return Ok(ApplyOutcome {
             applied: true,
@@ -1602,7 +1787,9 @@ fn apply_file_first<T: Transport>(
             return Ok(ApplyOutcome::default());
         }
     }
-    let local_bytes = if target.is_file() {
+    let path_kind = classify_path(root, &path)?;
+    let target_conflict = matches!(path_kind, PathKind::Dir | PathKind::Unsafe);
+    let local_bytes = if path_kind == PathKind::File {
         Some(fs::read(&target).map_err(|error| error.to_string())?)
     } else {
         None
@@ -1615,6 +1802,21 @@ fn apply_file_first<T: Transport>(
     });
 
     if op.is_delete() {
+        if target_conflict {
+            record_conflict_values(
+                conn,
+                FILE_ENTITY,
+                rel,
+                Some(&json!({ "path": rel, "blocked": true })),
+                Some(&Value::Null),
+                "",
+            )?;
+            put_shadow(conn, FILE_ENTITY, rel, "", &op.hlc, true)?;
+            return Ok(ApplyOutcome {
+                conflict: true,
+                ..Default::default()
+            });
+        }
         let Some(local_hash) = local_hash else {
             put_shadow(conn, FILE_ENTITY, rel, "", &op.hlc, true)?;
             return Ok(ApplyOutcome {
@@ -1623,7 +1825,7 @@ fn apply_file_first<T: Transport>(
             });
         };
         if from_sync {
-            if target.is_file() {
+            if path_kind == PathKind::File {
                 fs::remove_file(&target).map_err(|error| error.to_string())?;
             }
             put_shadow(conn, FILE_ENTITY, rel, "", &op.hlc, true)?;
@@ -1651,6 +1853,21 @@ fn apply_file_first<T: Transport>(
         .and_then(Value::as_str)
         .ok_or_else(|| "文件 op 缺 hash".to_string())?
         .to_string();
+    if target_conflict {
+        record_conflict_values(
+            conn,
+            FILE_ENTITY,
+            rel,
+            Some(&json!({ "path": rel, "blocked": true })),
+            Some(&op.payload),
+            &hash,
+        )?;
+        put_shadow(conn, FILE_ENTITY, rel, "", &op.hlc, true)?;
+        return Ok(ApplyOutcome {
+            conflict: true,
+            ..Default::default()
+        });
+    }
     let Some(local_hash) = local_hash else {
         write_remote_file(transport, vault_id, root, &path, &hash)?;
         put_shadow(conn, FILE_ENTITY, rel, &hash, &op.hlc, false)?;
@@ -1752,6 +1969,213 @@ fn apply_file_first<T: Transport>(
     }
 }
 
+fn apply_dir(conn: &Connection, root: &Path, op: &Op) -> Result<ApplyOutcome, String> {
+    let rel = op
+        .payload
+        .get("path")
+        .and_then(Value::as_str)
+        .unwrap_or(op.pk.as_str());
+    let path = safe_relative(rel).ok_or_else(|| format!("拒绝不安全路径: {rel}"))?;
+    let target = root.join(&path);
+    let shadow = get_shadow(conn, DIR_ENTITY, rel)?;
+    if let Some(shadow) = &shadow {
+        if shadow.hlc >= op.hlc {
+            return Ok(ApplyOutcome::default());
+        }
+    }
+    let kind = classify_path(root, &path)?;
+    if op.is_delete() {
+        match kind {
+            PathKind::Missing => {
+                put_shadow(conn, DIR_ENTITY, rel, "", &op.hlc, true)?;
+                Ok(ApplyOutcome {
+                    applied: true,
+                    ..Default::default()
+                })
+            }
+            PathKind::Dir => match fs::remove_dir(&target) {
+                Ok(()) => {
+                    put_shadow(conn, DIR_ENTITY, rel, "", &op.hlc, true)?;
+                    Ok(ApplyOutcome {
+                        applied: true,
+                        ..Default::default()
+                    })
+                }
+                Err(error) => {
+                    let non_empty = fs::read_dir(&target)
+                        .ok()
+                        .and_then(|mut entries| entries.next())
+                        .is_some();
+                    if non_empty {
+                        // A folder that still holds local content is kept
+                        // instead of recursively deleting the user's files.
+                        // The tombstone makes the push phase resurrect it.
+                        record_conflict_values(
+                            conn,
+                            DIR_ENTITY,
+                            rel,
+                            Some(&json!({ "path": rel, "kind": "dir" })),
+                            Some(&Value::Null),
+                            "",
+                        )?;
+                        put_shadow(conn, DIR_ENTITY, rel, "", &op.hlc, true)?;
+                        Ok(ApplyOutcome {
+                            conflict: true,
+                            ..Default::default()
+                        })
+                    } else {
+                        Err(format!("删除目录 {rel} 失败: {error}"))
+                    }
+                }
+            },
+            PathKind::File | PathKind::Unsafe => {
+                record_conflict_values(
+                    conn,
+                    DIR_ENTITY,
+                    rel,
+                    Some(&json!({ "path": rel, "blocked": true })),
+                    Some(&Value::Null),
+                    "",
+                )?;
+                put_shadow(conn, DIR_ENTITY, rel, "", &op.hlc, true)?;
+                Ok(ApplyOutcome {
+                    conflict: true,
+                    ..Default::default()
+                })
+            }
+        }
+    } else {
+        match kind {
+            PathKind::Missing => {
+                create_dir_if_missing(root, &path)?;
+                put_shadow(conn, DIR_ENTITY, rel, &dir_hash(rel), &op.hlc, false)?;
+                Ok(ApplyOutcome {
+                    applied: true,
+                    ..Default::default()
+                })
+            }
+            PathKind::Dir => {
+                put_shadow(conn, DIR_ENTITY, rel, &dir_hash(rel), &op.hlc, false)?;
+                Ok(ApplyOutcome {
+                    applied: true,
+                    ..Default::default()
+                })
+            }
+            PathKind::File | PathKind::Unsafe => {
+                record_conflict_values(
+                    conn,
+                    DIR_ENTITY,
+                    rel,
+                    Some(&json!({ "path": rel, "blocked": true })),
+                    Some(&op.payload),
+                    "",
+                )?;
+                // A file (or unsafe entry) occupies this path locally. Record
+                // the conflict and settle the shadow as deleted so the push
+                // phase does not keep asking the other device to delete a
+                // folder it refuses to remove recursively.
+                put_shadow(conn, DIR_ENTITY, rel, "", &op.hlc, true)?;
+                Ok(ApplyOutcome {
+                    conflict: true,
+                    ..Default::default()
+                })
+            }
+        }
+    }
+}
+
+fn apply_dir_first(conn: &Connection, root: &Path, op: &Op) -> Result<ApplyOutcome, String> {
+    let rel = op
+        .payload
+        .get("path")
+        .and_then(Value::as_str)
+        .unwrap_or(op.pk.as_str());
+    let path = safe_relative(rel).ok_or_else(|| format!("拒绝不安全路径: {rel}"))?;
+    let shadow = get_shadow(conn, DIR_ENTITY, rel)?;
+    if let Some(shadow) = &shadow {
+        if shadow.hlc >= op.hlc {
+            return Ok(ApplyOutcome::default());
+        }
+    }
+    let kind = classify_path(root, &path)?;
+    if op.is_delete() {
+        match kind {
+            PathKind::Missing => {
+                put_shadow(conn, DIR_ENTITY, rel, "", &op.hlc, true)?;
+                Ok(ApplyOutcome {
+                    applied: true,
+                    ..Default::default()
+                })
+            }
+            PathKind::Dir => {
+                // First-sync merges keep the local folder, archive the remote
+                // delete and let the push phase publish the folder again.
+                record_conflict_values(
+                    conn,
+                    DIR_ENTITY,
+                    rel,
+                    Some(&json!({ "path": rel, "kind": "dir" })),
+                    Some(&Value::Null),
+                    "",
+                )?;
+                put_shadow(conn, DIR_ENTITY, rel, "", &op.hlc, true)?;
+                Ok(ApplyOutcome {
+                    conflict: true,
+                    ..Default::default()
+                })
+            }
+            PathKind::File | PathKind::Unsafe => {
+                record_conflict_values(
+                    conn,
+                    DIR_ENTITY,
+                    rel,
+                    Some(&json!({ "path": rel, "blocked": true })),
+                    Some(&Value::Null),
+                    "",
+                )?;
+                put_shadow(conn, DIR_ENTITY, rel, "", &op.hlc, true)?;
+                Ok(ApplyOutcome {
+                    conflict: true,
+                    ..Default::default()
+                })
+            }
+        }
+    } else {
+        match kind {
+            PathKind::Missing => {
+                create_dir_if_missing(root, &path)?;
+                put_shadow(conn, DIR_ENTITY, rel, &dir_hash(rel), &op.hlc, false)?;
+                Ok(ApplyOutcome {
+                    applied: true,
+                    ..Default::default()
+                })
+            }
+            PathKind::Dir => {
+                put_shadow(conn, DIR_ENTITY, rel, &dir_hash(rel), &op.hlc, false)?;
+                Ok(ApplyOutcome {
+                    applied: true,
+                    ..Default::default()
+                })
+            }
+            PathKind::File | PathKind::Unsafe => {
+                record_conflict_values(
+                    conn,
+                    DIR_ENTITY,
+                    rel,
+                    Some(&json!({ "path": rel, "blocked": true })),
+                    Some(&op.payload),
+                    "",
+                )?;
+                put_shadow(conn, DIR_ENTITY, rel, "", &op.hlc, true)?;
+                Ok(ApplyOutcome {
+                    conflict: true,
+                    ..Default::default()
+                })
+            }
+        }
+    }
+}
+
 fn file_meta(hash: &str, size: usize, mtime: Option<u64>) -> Value {
     json!({ "hash": hash, "size": size as u64, "mtime": mtime })
 }
@@ -1798,31 +2222,195 @@ fn write_remote_file<T: Transport>(
     hash: &str,
 ) -> Result<(), String> {
     let bytes = download_blob(transport, vault_id, hash)?;
-    let target = root.join(path);
-    if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    }
-    let temporary = target.with_extension(format!("{hash}.sync-tmp"));
-    fs::write(&temporary, &bytes).map_err(|error| error.to_string())?;
-    fs::rename(&temporary, &target).map_err(|error| error.to_string())?;
-    Ok(())
+    write_file_atomic(root, path, &bytes)
 }
 
-fn safe_relative(rel: &str) -> Option<PathBuf> {
-    if rel.is_empty() {
-        return None;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PathKind {
+    Missing,
+    File,
+    Dir,
+    /// A symlink, a non-directory ancestor, or another special file. Writes
+    /// must never follow or replace these.
+    Unsafe,
+}
+
+fn classify_path(root: &Path, path: &Path) -> Result<PathKind, String> {
+    let components: Vec<_> = path.components().collect();
+    if components.is_empty() {
+        return Ok(PathKind::Unsafe);
     }
-    let path = Path::new(rel);
-    if path.is_absolute() {
+    let mut current = root.to_path_buf();
+    for (index, component) in components.iter().enumerate() {
+        current.push(component.as_os_str());
+        let last = index + 1 == components.len();
+        match fs::symlink_metadata(&current) {
+            Ok(metadata) => {
+                let file_type = metadata.file_type();
+                if last {
+                    return Ok(if file_type.is_symlink() {
+                        PathKind::Unsafe
+                    } else if file_type.is_file() {
+                        PathKind::File
+                    } else if file_type.is_dir() {
+                        PathKind::Dir
+                    } else {
+                        PathKind::Unsafe
+                    });
+                }
+                if file_type.is_symlink() || !file_type.is_dir() {
+                    return Ok(PathKind::Unsafe);
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(PathKind::Missing);
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    Ok(PathKind::Missing)
+}
+
+fn ensure_safe_parent(root: &Path, path: &Path) -> Result<PathBuf, String> {
+    let components: Vec<_> = path.components().collect();
+    let Some((_, parents)) = components.split_last() else {
+        return Err("目标路径为空".to_string());
+    };
+    let mut current = root.to_path_buf();
+    for component in parents {
+        current.push(component.as_os_str());
+        match fs::symlink_metadata(&current) {
+            Ok(metadata) if metadata.file_type().is_dir() && !metadata.file_type().is_symlink() => {
+            }
+            Ok(_) => {
+                return Err(format!("父路径不是普通目录: {}", current.to_string_lossy()));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                fs::create_dir(&current).map_err(|error| error.to_string())?;
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    Ok(current)
+}
+
+fn create_dir_if_missing(root: &Path, path: &Path) -> Result<(), String> {
+    let mut parent = ensure_safe_parent(root, path)?;
+    let Some(name) = path.file_name() else {
+        return Err("目录路径缺少名称".to_string());
+    };
+    parent.push(name);
+    match fs::symlink_metadata(&parent) {
+        Ok(metadata) if metadata.file_type().is_dir() && !metadata.file_type().is_symlink() => {
+            Ok(())
+        }
+        Ok(_) => Err(format!(
+            "目标路径已被非目录占用: {}",
+            parent.to_string_lossy()
+        )),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            match fs::create_dir(&parent) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    match fs::symlink_metadata(&parent) {
+                        Ok(metadata)
+                            if metadata.file_type().is_dir()
+                                && !metadata.file_type().is_symlink() =>
+                        {
+                            Ok(())
+                        }
+                        _ => Err(format!(
+                            "目标路径已被非目录占用: {}",
+                            parent.to_string_lossy()
+                        )),
+                    }
+                }
+                Err(error) => Err(error.to_string()),
+            }
+        }
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn write_file_atomic(root: &Path, path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let mut parent = ensure_safe_parent(root, path)?;
+    let Some(name) = path.file_name() else {
+        return Err("目标路径缺少文件名".to_string());
+    };
+    parent.push(name);
+    match fs::symlink_metadata(&parent) {
+        Ok(metadata) if metadata.file_type().is_file() && !metadata.file_type().is_symlink() => {}
+        Ok(_) => {
+            return Err(format!(
+                "目标路径不是普通文件: {}",
+                parent.to_string_lossy()
+            ));
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.to_string()),
+    }
+    let parent = parent
+        .parent()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| "目标路径缺少父目录".to_string())?;
+    let file_name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or_else(|| "目标路径文件名不是 UTF-8".to_string())?;
+    let target = parent.join(file_name);
+    let temporary = parent.join(format!(".{file_name}.{}.sync-tmp", Uuid::new_v4()));
+    let result = (|| -> Result<(), String> {
+        let mut file = fs::File::create(&temporary).map_err(|error| error.to_string())?;
+        file.write_all(bytes).map_err(|error| error.to_string())?;
+        file.sync_all().map_err(|error| error.to_string())?;
+        drop(file);
+        fs::rename(&temporary, &target).map_err(|error| error.to_string())?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
+
+const WINDOWS_RESERVED_NAMES: &[&str] = &[
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
+
+fn safe_relative(rel: &str) -> Option<PathBuf> {
+    if rel.is_empty()
+        || rel.starts_with('/')
+        || rel.contains('\\')
+        || rel.contains(':')
+        || rel.contains('\0')
+    {
         return None;
     }
     let mut clean = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::Normal(part) => clean.push(part),
-            Component::CurDir => {}
-            _ => return None,
+    for part in rel.split('/') {
+        if part.is_empty() || part == "." || part == ".." {
+            return None;
         }
+        // Dot entries are hidden/runtime state on every platform and would be
+        // ignored by the vault walker; trailing dots/spaces alias on Windows.
+        if part.starts_with('.') || part.ends_with('.') || part.ends_with(' ') {
+            return None;
+        }
+        if part
+            .chars()
+            .any(|ch| ch.is_control() || matches!(ch, '<' | '>' | ':' | '"' | '|' | '?' | '*'))
+        {
+            return None;
+        }
+        let stem = part.split('.').next().unwrap_or(part).to_ascii_uppercase();
+        if WINDOWS_RESERVED_NAMES.contains(&stem.as_str()) {
+            return None;
+        }
+        if SKIP_DIRS.contains(&part) {
+            return None;
+        }
+        clean.push(part);
     }
     if clean.as_os_str().is_empty() {
         None
@@ -1843,17 +2431,51 @@ fn mark_blob_uploaded(conn: &Connection, hash: &str, size: usize) -> Result<(), 
 
 #[cfg(test)]
 mod whiteboard_file_tests {
-    use super::syncable_file;
+    use super::{safe_relative, syncable_file};
 
     #[test]
-    fn only_whiteboard_images_join_the_file_face() {
+    fn notes_json_and_images_anywhere_in_the_vault_sync() {
         assert!(syncable_file("notes/a.md", "md"));
         assert!(syncable_file("data.json", "json"));
         assert!(syncable_file("whiteboard/assets/abc.png", "png"));
         assert!(syncable_file("whiteboard/assets/abc.webp", "WEBP"));
-        assert!(!syncable_file("Attachments/photo.png", "png"));
-        assert!(!syncable_file("whiteboard/assets/abc.svg", "svg"));
+        assert!(syncable_file("Attachments/photo.png", "png"));
+        assert!(syncable_file("Attachments/photo.jpg", "jpg"));
+        assert!(syncable_file("whiteboard/assets/abc.svg", "svg"));
+        assert!(syncable_file("notes/diagram.gif", "gif"));
         assert!(!syncable_file("whiteboard/assets/abc.pdf", "pdf"));
+        assert!(!syncable_file("Attachments/voice.m4a", "m4a"));
+    }
+
+    #[test]
+    fn remote_paths_cannot_escape_or_alias_windows_names() {
+        assert!(safe_relative("notes/a.md").is_some());
+        assert!(safe_relative("笔记/图片/a.png").is_some());
+        for bad in [
+            "",
+            "/abs/a.md",
+            "../escape.md",
+            "notes/../escape.md",
+            "notes//a.md",
+            "notes/./a.md",
+            "notes\\a.md",
+            "C:/a.md",
+            ".yebian/state.md",
+            ".hidden.md",
+            "notes/a.md.",
+            "notes/a.md ",
+            "CON.md",
+            "notes/aux.txt",
+            "node_modules/a.md",
+            "target/a.md",
+            "notes/bad?.md",
+            "notes/bad*.md",
+            "notes/pipe|.md",
+            "notes/colon:.md",
+            "notes/line\nbreak.md",
+        ] {
+            assert!(safe_relative(bad).is_none(), "accepted unsafe path {bad:?}");
+        }
     }
 }
 

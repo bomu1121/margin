@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::Connection;
 use uuid::Uuid;
 
-use super::engine::SyncEngine;
+use super::engine::{MAX_FILE_BYTES, SyncEngine};
 use super::transport::MemoryTransport;
 
 struct Device {
@@ -600,6 +600,25 @@ fn two_devices_converge_over_real_http() {
         std::fs::read_to_string(b.vault.join("http.md")).unwrap(),
         "# http\n"
     );
+
+    // Folders and images travel as real blobs/ops over HTTP too.
+    let png = b"\x89PNG\r\n\x1a\nhttp-image";
+    std::fs::create_dir_all(a.vault.join("空目录")).unwrap();
+    std::fs::create_dir_all(a.vault.join("相册")).unwrap();
+    std::fs::write(a.vault.join("相册/pic.png"), png).unwrap();
+    a.engine.sync_once(&transport_a, &a.vault).unwrap();
+    b.engine.sync_once(&transport_b, &b.vault).unwrap();
+    assert!(b.vault.join("空目录").is_dir());
+    assert_eq!(std::fs::read(b.vault.join("相册/pic.png")).unwrap(), png);
+
+    std::fs::remove_file(b.vault.join("相册/pic.png")).unwrap();
+    std::fs::remove_dir(b.vault.join("相册")).unwrap();
+    std::fs::remove_dir(b.vault.join("空目录")).unwrap();
+    b.engine.sync_once(&transport_b, &b.vault).unwrap();
+    a.engine.sync_once(&transport_a, &a.vault).unwrap();
+    assert!(!a.vault.join("相册/pic.png").exists());
+    assert!(!a.vault.join("相册").exists());
+    assert!(!a.vault.join("空目录").exists());
 }
 
 #[test]
@@ -816,4 +835,375 @@ fn vault_scoped_rows_do_not_loop_on_every_sync() {
     assert_eq!(report.conflicts, 0, "A conflicted: {report:?}");
     assert!(a.conflicts().is_empty());
     assert!(b.conflicts().is_empty());
+}
+
+#[test]
+fn images_sync_in_attachments_and_whiteboard_and_delete() {
+    let root = temp_root("images");
+    let a = Device::new(&root, "a");
+    let b = Device::new(&root, "b");
+    let transport = MemoryTransport::new();
+
+    std::fs::create_dir_all(a.vault.join("Attachments")).unwrap();
+    std::fs::create_dir_all(a.vault.join("whiteboard/assets")).unwrap();
+    let png = b"\x89PNG\r\n\x1a\nfirst-image";
+    std::fs::write(a.vault.join("Attachments/photo.png"), png).unwrap();
+    let svg = b"<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"1\" height=\"1\"/></svg>";
+    std::fs::write(a.vault.join("whiteboard/assets/logo.svg"), svg).unwrap();
+    // Unsupported and hidden files stay local.
+    std::fs::write(a.vault.join("Attachments/paper.pdf"), b"%PDF-1.7").unwrap();
+    std::fs::write(a.vault.join("Attachments/.secret.png"), b"hidden").unwrap();
+    std::fs::create_dir_all(a.vault.join(".hidden")).unwrap();
+    std::fs::write(a.vault.join(".hidden/private.png"), b"hidden").unwrap();
+
+    a.sync(&transport);
+    b.sync(&transport);
+    assert_eq!(
+        std::fs::read(b.vault.join("Attachments/photo.png")).unwrap(),
+        png
+    );
+    assert_eq!(
+        std::fs::read(b.vault.join("whiteboard/assets/logo.svg")).unwrap(),
+        svg
+    );
+    assert!(!b.vault.join("Attachments/paper.pdf").exists());
+    assert!(!b.vault.join("Attachments/.secret.png").exists());
+    assert!(!b.vault.join(".hidden/private.png").exists());
+
+    let updated = b"\x89PNG\r\n\x1a\nsecond-image";
+    std::fs::write(a.vault.join("Attachments/photo.png"), updated).unwrap();
+    a.sync(&transport);
+    b.sync(&transport);
+    assert_eq!(
+        std::fs::read(b.vault.join("Attachments/photo.png")).unwrap(),
+        updated
+    );
+
+    std::fs::remove_file(b.vault.join("whiteboard/assets/logo.svg")).unwrap();
+    b.sync(&transport);
+    a.sync(&transport);
+    assert!(!a.vault.join("whiteboard/assets/logo.svg").exists());
+
+    std::fs::remove_file(a.vault.join("Attachments/photo.png")).unwrap();
+    a.sync(&transport);
+    b.sync(&transport);
+    assert!(!b.vault.join("Attachments/photo.png").exists());
+    assert_eq!(a.conflicts().len(), 0);
+    assert_eq!(b.conflicts().len(), 0);
+}
+
+#[test]
+fn directories_sync_create_rename_move_and_delete() {
+    let root = temp_root("dirs");
+    let a = Device::new(&root, "a");
+    let b = Device::new(&root, "b");
+    let transport = MemoryTransport::new();
+
+    std::fs::create_dir_all(a.vault.join("空目录")).unwrap();
+    std::fs::create_dir_all(a.vault.join("项目/子目录")).unwrap();
+    std::fs::write(a.vault.join("项目/子目录/note.md"), "# moved note\n").unwrap();
+    a.sync(&transport);
+    b.sync(&transport);
+    assert!(b.vault.join("空目录").is_dir());
+    assert!(b.vault.join("项目/子目录").is_dir());
+    assert_eq!(
+        std::fs::read_to_string(b.vault.join("项目/子目录/note.md")).unwrap(),
+        "# moved note\n"
+    );
+
+    std::fs::rename(a.vault.join("空目录"), a.vault.join("改名目录")).unwrap();
+    a.sync(&transport);
+    b.sync(&transport);
+    assert!(!b.vault.join("空目录").exists());
+    assert!(b.vault.join("改名目录").is_dir());
+
+    std::fs::create_dir_all(a.vault.join("归档")).unwrap();
+    std::fs::rename(a.vault.join("项目/子目录"), a.vault.join("归档/子目录")).unwrap();
+    a.sync(&transport);
+    b.sync(&transport);
+    assert!(b.vault.join("项目").is_dir());
+    assert!(!b.vault.join("项目/子目录").exists());
+    assert_eq!(
+        std::fs::read_to_string(b.vault.join("归档/子目录/note.md")).unwrap(),
+        "# moved note\n"
+    );
+
+    std::fs::remove_dir_all(a.vault.join("归档")).unwrap();
+    a.sync(&transport);
+    b.sync(&transport);
+    assert!(!b.vault.join("归档").exists());
+    assert!(!b.vault.join("归档/子目录").exists());
+    assert_eq!(a.conflicts().len(), 0);
+    assert_eq!(b.conflicts().len(), 0);
+
+    assert_eq!(a.sync(&transport).pushed, 0);
+    assert_eq!(b.sync(&transport).pushed, 0);
+}
+
+#[test]
+fn deleting_and_recreating_a_note_at_the_same_path_converges() {
+    let root = temp_root("recreate");
+    let a = Device::new(&root, "a");
+    let b = Device::new(&root, "b");
+    let transport = MemoryTransport::new();
+
+    std::fs::write(a.vault.join("note.md"), "# v1\n").unwrap();
+    a.sync(&transport);
+    b.sync(&transport);
+    std::fs::remove_file(a.vault.join("note.md")).unwrap();
+    a.sync(&transport);
+    b.sync(&transport);
+    assert!(!b.vault.join("note.md").exists());
+
+    std::fs::write(a.vault.join("note.md"), "# v2\n").unwrap();
+    a.sync(&transport);
+    b.sync(&transport);
+    assert_eq!(
+        std::fs::read_to_string(b.vault.join("note.md")).unwrap(),
+        "# v2\n"
+    );
+
+    // Delete and recreate between two syncs: the final bytes win, no delete op
+    // for the path may overwrite the freshly recreated note on the peer.
+    std::fs::remove_file(b.vault.join("note.md")).unwrap();
+    std::fs::write(b.vault.join("note.md"), "# v3\n").unwrap();
+    b.sync(&transport);
+    a.sync(&transport);
+    assert_eq!(
+        std::fs::read_to_string(a.vault.join("note.md")).unwrap(),
+        "# v3\n"
+    );
+}
+
+#[test]
+fn over_limit_file_is_not_mistaken_for_a_deletion() {
+    let root = temp_root("over-limit");
+    let a = Device::new(&root, "a");
+    let b = Device::new(&root, "b");
+    let transport = MemoryTransport::new();
+
+    std::fs::write(a.vault.join("big.md"), "# small\n").unwrap();
+    a.sync(&transport);
+    b.sync(&transport);
+
+    let oversized = std::fs::OpenOptions::new()
+        .write(true)
+        .open(a.vault.join("big.md"))
+        .unwrap();
+    oversized.set_len(MAX_FILE_BYTES + 1).unwrap();
+    drop(oversized);
+
+    let report = a.sync(&transport);
+    assert_eq!(report.pushed, 0, "oversized file must not emit a delete");
+    b.sync(&transport);
+    assert_eq!(
+        std::fs::read_to_string(b.vault.join("big.md")).unwrap(),
+        "# small\n"
+    );
+
+    // Once the user actually deletes it, the deletion still propagates.
+    std::fs::remove_file(a.vault.join("big.md")).unwrap();
+    a.sync(&transport);
+    b.sync(&transport);
+    assert!(!b.vault.join("big.md").exists());
+}
+
+#[test]
+fn configure_resets_sync_state_only_when_the_target_changes() {
+    let root = temp_root("configure-reset");
+    let device = Device::new(&root, "a");
+    let transport = MemoryTransport::new();
+    std::fs::write(device.vault.join("a.md"), "# a\n").unwrap();
+    device.sync(&transport);
+
+    let before = device.engine.state().unwrap();
+    let device_id = before.device_id.clone();
+    assert!(before.cursor > 0);
+    assert!(before.known_entities > 0);
+    assert!(before.last_sync_at > 0);
+
+    // Changing only the token (or trailing slash) keeps the merged state.
+    device
+        .engine
+        .configure("http://sync.test/", "token-2", "vault-1")
+        .unwrap();
+    let after_token = device.engine.state().unwrap();
+    assert_eq!(after_token.device_id, device_id);
+    assert_eq!(after_token.cursor, before.cursor);
+    assert_eq!(after_token.known_entities, before.known_entities);
+    assert_eq!(after_token.last_sync_at, before.last_sync_at);
+    assert_eq!(device.engine.credentials().unwrap().1, "token-2");
+
+    // Switching vault or server must drop shadows/blobs/cursor so one vault's
+    // manifest is never diffed against another vault's history.
+    device
+        .engine
+        .configure("http://sync.test", "token-2", "vault-2")
+        .unwrap();
+    let after_vault = device.engine.state().unwrap();
+    assert_eq!(after_vault.vault_id, "vault-2");
+    assert_eq!(after_vault.device_id, device_id);
+    assert_eq!(after_vault.cursor, 0);
+    assert_eq!(after_vault.known_entities, 0);
+    assert_eq!(after_vault.last_sync_at, 0);
+    let conn = Connection::open(&device.db).unwrap();
+    let blobs: i64 = conn
+        .query_row("SELECT COUNT(*) FROM sync_shadow", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(blobs, 0);
+
+    device.sync(&transport);
+    assert!(device.engine.state().unwrap().cursor > 0);
+    device
+        .engine
+        .configure("http://other.test", "token-2", "vault-2")
+        .unwrap();
+    let after_server = device.engine.state().unwrap();
+    assert_eq!(after_server.server_url, "http://other.test");
+    assert_eq!(after_server.cursor, 0);
+    assert_eq!(after_server.known_entities, 0);
+}
+
+#[test]
+fn first_sync_merges_directories_from_both_sides() {
+    let root = temp_root("first-dirs");
+    let a = Device::new(&root, "a");
+    let transport = MemoryTransport::new();
+
+    std::fs::create_dir_all(a.vault.join("远端目录/sub")).unwrap();
+    std::fs::write(a.vault.join("远端目录/sub/r.md"), "# remote\n").unwrap();
+    a.sync(&transport);
+
+    let b = Device::new(&root, "b");
+    std::fs::create_dir_all(b.vault.join("本地空目录")).unwrap();
+    let report = b.sync(&transport);
+    assert_eq!(report.conflicts, 0);
+    assert!(b.vault.join("本地空目录").is_dir());
+    assert!(b.vault.join("远端目录/sub").is_dir());
+    assert_eq!(
+        std::fs::read_to_string(b.vault.join("远端目录/sub/r.md")).unwrap(),
+        "# remote\n"
+    );
+    assert_eq!(b.conflicts().len(), 0);
+
+    let report = a.sync(&transport);
+    assert_eq!(report.conflicts, 0);
+    assert!(a.vault.join("本地空目录").is_dir());
+}
+
+#[test]
+fn file_and_directory_type_conflicts_keep_both_versions_without_ping_pong() {
+    let root = temp_root("type-conflict-file-local");
+    let a = Device::new(&root, "a");
+    let b = Device::new(&root, "b");
+    let transport = MemoryTransport::new();
+
+    std::fs::write(a.vault.join("shared.md"), "file version").unwrap();
+    std::fs::create_dir_all(b.vault.join("shared.md")).unwrap();
+    std::fs::write(b.vault.join("shared.md/inside.md"), "inside version").unwrap();
+    a.sync(&transport);
+    b.sync(&transport);
+    a.sync(&transport);
+    assert_eq!(
+        std::fs::read_to_string(a.vault.join("shared.md")).unwrap(),
+        "file version"
+    );
+    assert_eq!(
+        std::fs::read_to_string(b.vault.join("shared.md/inside.md")).unwrap(),
+        "inside version"
+    );
+    let a_conflicts = a.conflicts().len();
+    let b_conflicts = b.conflicts().len();
+    assert!(a_conflicts + b_conflicts > 0);
+    for _ in 0..2 {
+        assert_eq!(a.sync(&transport).pushed, 0);
+        assert_eq!(b.sync(&transport).pushed, 0);
+    }
+    assert_eq!(a.conflicts().len(), a_conflicts);
+    assert_eq!(b.conflicts().len(), b_conflicts);
+
+    let root = temp_root("type-conflict-dir-local");
+    let c = Device::new(&root, "c");
+    let d = Device::new(&root, "d");
+    let transport = MemoryTransport::new();
+
+    std::fs::create_dir_all(c.vault.join("folder.md")).unwrap();
+    std::fs::write(d.vault.join("folder.md"), "file version").unwrap();
+    d.sync(&transport);
+    c.sync(&transport);
+    d.sync(&transport);
+    assert!(c.vault.join("folder.md").is_dir());
+    assert_eq!(
+        std::fs::read_to_string(d.vault.join("folder.md")).unwrap(),
+        "file version"
+    );
+    let c_conflicts = c.conflicts().len();
+    let d_conflicts = d.conflicts().len();
+    assert!(c_conflicts + d_conflicts > 0);
+    for _ in 0..2 {
+        assert_eq!(c.sync(&transport).pushed, 0);
+        assert_eq!(d.sync(&transport).pushed, 0);
+    }
+    assert_eq!(c.conflicts().len(), c_conflicts);
+    assert_eq!(d.conflicts().len(), d_conflicts);
+}
+
+#[test]
+fn remote_directory_delete_keeps_a_non_empty_local_folder_and_resurrects_it() {
+    let root = temp_root("non-empty-dir-delete");
+    let a = Device::new(&root, "a");
+    let b = Device::new(&root, "b");
+    let transport = MemoryTransport::new();
+
+    std::fs::create_dir_all(a.vault.join("folder")).unwrap();
+    std::fs::write(a.vault.join("folder/a.md"), "# a\n").unwrap();
+    a.sync(&transport);
+    b.sync(&transport);
+
+    // B has a note that A never saw, then A deletes the whole folder.
+    std::fs::write(b.vault.join("folder/b.md"), "# b from B\n").unwrap();
+    std::fs::remove_dir_all(a.vault.join("folder")).unwrap();
+    a.sync(&transport);
+    let report = b.sync(&transport);
+    assert!(report.conflicts > 0);
+    assert_eq!(
+        std::fs::read_to_string(b.vault.join("folder/b.md")).unwrap(),
+        "# b from B\n"
+    );
+    assert!(!b.vault.join("folder/a.md").exists());
+
+    a.sync(&transport);
+    assert_eq!(
+        std::fs::read_to_string(a.vault.join("folder/b.md")).unwrap(),
+        "# b from B\n"
+    );
+    let a_conflicts = a.conflicts().len();
+    let b_conflicts = b.conflicts().len();
+
+    // Pulling `folder/b.md` recreated `folder/` on A while its dir shadow was
+    // still a tombstone, and B kept its non-empty folder with a deleted dir
+    // shadow. Both sides therefore re-publish the folder once; after that the
+    // system must settle with no further pushes and no new conflicts.
+    let mut settled = false;
+    for round in 0..4 {
+        let ra = a.sync(&transport);
+        let rb = b.sync(&transport);
+        if round > 0 && ra.pushed == 0 && rb.pushed == 0 {
+            settled = true;
+            break;
+        }
+    }
+    assert!(settled, "directory and file changes did not converge");
+    assert_eq!(a.conflicts().len(), a_conflicts);
+    assert_eq!(b.conflicts().len(), b_conflicts);
+    assert_eq!(
+        std::fs::read_to_string(a.vault.join("folder/b.md")).unwrap(),
+        "# b from B\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(b.vault.join("folder/b.md")).unwrap(),
+        "# b from B\n"
+    );
+    assert!(a.vault.join("folder").is_dir());
+    assert!(b.vault.join("folder").is_dir());
 }

@@ -10,9 +10,9 @@
 **方案：服务器权威的「有序操作日志 + 本地 SQLite 物化」同步层，分记录面和文件面两条数据流。**
 
 - **记录面**：`yebian.sqlite` 里的业务表按「行级 LWW（Last-Writer-Wins）+ 墓碑 + HLC（混合逻辑时钟）」同步。
-- **文件面**：vault 里的 Markdown / artifact JSON 按「内容寻址 blob（SHA-256）+ 路径清单 LWW」同步；正文并发修改保留双方内容，不要求用户操作。
+- **文件面**：vault 里的 Markdown / JSON / 图片（`png/jpg/jpeg/webp/gif/bmp/avif/svg`）按「内容寻址 blob（SHA-256）+ 路径清单 LWW」同步，包含 `Attachments/` 与白板资源目录；文件删除、空目录创建、目录删除、重命名和移动都进入同一个操作日志。正文并发修改保留双方内容，不要求用户操作。
 - **服务端**：只做「幂等、去重、按序追加的加密日志 + blob 仓」，不跑业务逻辑。TLS + 每库 token；协议把 payload 当不透明字节，后续加端到端加密不需要改服务端。
-- **冲突策略**：全部自动。LWW 决定同一行的最终值；被覆盖的一方写进 `sync_conflicts` 留档，用户不需要点任何按钮。文件冲突保留失败方的 blob，永不静默丢数据。
+- **冲突策略**：全部自动。LWW 决定同一行的最终值；被覆盖的一方写进 `sync_conflicts` 留档，用户不需要点任何按钮。文件冲突保留失败方的 blob，删除与本地修改并发、文件与目录同路径冲突都保留本地内容，永不静默丢数据。
 
 **为什么这是「不是权宜之计」的解法**：
 
@@ -38,7 +38,9 @@
 | 用户库 | `%APPDATA%\com.yebian.notes\yebian.sqlite` | **是** | 标注、设置、事实、史料、引用、任务、订阅、提示词等全部用户数据 |
 | 索引库 | `%APPDATA%\com.yebian.notes\yebian-index.sqlite` | **否** | 派生数据，每台设备本地重建；同步它只会制造冲突和体积 |
 
-文件面：vault 目录下的 Markdown、artifact JSON 等非隐藏文件。`.trash/`、`.yebian/`、`.git/`、`node_modules/`、`target/` 不同步。
+文件面：vault 目录下的非隐藏 Markdown、JSON 与图片（扩展名 `png/jpg/jpeg/webp/gif/bmp/avif/svg`）。`Attachments/` 以及白板资源所在的普通目录同样在同步范围内。`.trash/`、`.yebian/`、`.git/`、`node_modules/`、`target/`、`.obsidian/` 与点号开头的隐藏文件/目录不同步。PDF、音频等其他附件不在当前同步契约内。
+
+目录本身也同步：非隐藏目录作为独立的 `dir` 实体会上传/拉取，因此空目录创建、目录删除、重命名（删除旧路径 + 新建新路径）和移动都能跨设备生效。超过 64 MiB 的文件、读取失败的文件、符号链接不会被当成“已删除”推给其他设备；符号链接之下的路径也不会触发远端删除。
 
 ### 1.1 用户库里的表怎么分类
 
@@ -91,8 +93,10 @@
 ```
 
 - **服务器是权威排序，客户端是本地物化**：服务器给每条 op 一个单调 `seq`；客户端按 `seq` 拉取，按 HLC 做 LWW。
-- **推送幂等**：op 有全局唯一 `op_id`，服务器 `INSERT OR IGNORE` 去重；客户端超时重推不会重复。
-- **两阶段同步**：先 diff 本地 → 推 op + blob；再拉远端 op → 应用。两个方向都用同一套 op 格式。
+- **推送幂等且整批确认**：op 有全局唯一 `op_id`；同 `op_id` 同内容重试幂等，同 `op_id` 不同内容整批拒绝；整批先校验再在单个事务里落库，不会留下半批。客户端只有在响应的 `accepted` 包含本次全部 `op_id` 后才提交本地 shadow。
+- **两阶段同步**：先 diff 本地 → 上传缺失 blob → 推送 op；再拉远端 op → 应用。两个方向都用同一套 op 格式。
+- **删除是一等操作**：文件与目录的删除都写 `delete` op；同一批里删除排在新建之前，文件删除先于目录删除，目录从深到浅；目录创建/恢复从浅到深。路径在文件和目录之间切换时先删旧类型再建新类型。
+- **blob 完整性**：上传时服务端校验 SHA-256，先写唯一临时文件并 `sync_all`，再原子 rename；下载时客户端与服务端都校验 SHA-256。blob 缺失或损坏不会被当成成功。
 - **离线**：所有本地写先落 SQLite，同步是后台附加动作；断网只影响「什么时候同步」，不影响使用。
 
 ---
@@ -117,17 +121,19 @@
 ```json
 {
   "op_id": "uuid",
-  "entity": "table:annotations",     // 或 "file"
-  "pk": "note_id\u001fblock_id",      // 表的主键拼接；file 用 rel_path
+  "entity": "table:annotations",     // 或 "file" / "dir"
+  "pk": "note_id\u001fblock_id",      // 表的主键拼接；file/dir 用相对路径
   "kind": "upsert" | "delete",
   "hlc": "0001794068583104-00000-设备",
-  "payload": { ... },                // upsert 是整行 JSON；delete 为 null
+  "payload": { ... },                // 记录 upsert 是整行；file 是 {path,hash,size}；dir 是 {path}
   "codec": "json"                    // 预留 "xchacha20poly1305"，服务端不解析
 }
 ```
 
 - **payload 对服务端不透明**。现在 `codec=json`，将来开启 E2E 只改客户端编码；服务端仍按字节存储和转发。
 - 行级整行覆盖（而不是字段级 diff），因为本项目的冲突面主要是「同一行谁最后改」，整行 LWW 足够且实现简单。
+- `file` 的 upsert 指向一个已上传的 SHA-256 blob；`file`/`dir` 的 delete 也携带 `{path}`，用于让对端定位与安全检查，但删除的判定只看 entity + pk。
+- `dir` 的 `pk` 与 `payload.path` 都是规范化后的相对路径（`/` 分隔）；目录 upsert 的 `row_hash` 是该 payload 的 canonical JSON 哈希。
 
 ### 4.3 接口
 
@@ -135,13 +141,16 @@
 
 | 方法 | 路径 | 作用 |
 | --- | --- | --- |
-| `POST` | `/v1/vaults/{vault}/ops` | 推送一批 op；按 `op_id` 去重；返回 `{accepted:[op_id], next_seq}` |
+| `POST` | `/v1/vaults/{vault}/ops` | 推送一批 op；整批校验后事务写入；同 `op_id` 同内容幂等、不同内容整批拒绝；返回 `{accepted:[op_id]}` |
 | `GET` | `/v1/vaults/{vault}/ops?cursor=&limit=` | 按 `seq` 升序拉取；返回 `{ops:[...], cursor, has_more}` |
-| `PUT` | `/v1/vaults/{vault}/blobs/{sha256}` | 上传 blob；服务端校验 SHA-256；幂等 |
-| `GET` | `/v1/vaults/{vault}/blobs/{sha256}` | 下载 blob |
+| `GET` | `/v1/vaults/{vault}/snapshot` | 返回当前最新的 `{files, annotations, dirs, cursor}`，供首次/手机快照使用 |
+| `PUT` | `/v1/vaults/{vault}/blobs/{sha256}` | 上传 blob；服务端校验 SHA-256；已存在且校验通过时幂等，缺失或损坏时临时文件 + `sync_all` + 原子 rename |
+| `GET` | `/v1/vaults/{vault}/blobs/{sha256}` | 下载 blob；服务端读取后再次校验 SHA-256，损坏返回错误 |
 | `GET` | `/v1/health` | 健康检查（不需要 token） |
 
 `cursor` 是服务器 `seq`，不是 HLC。客户端只记「我拉到哪」，不参与冲突判定。
+
+推送响应必须是 2xx 且包含字符串数组 `accepted`；客户端会检查本次发送的每一个 `op_id` 都在其中。缺字段、非数组、非字符串或漏掉任一 `op_id` 都视为推送失败，本地 shadow 不提交、下一轮重试，避免“服务端没收到但客户端以为已同步”的静默丢变更。
 
 ### 4.4 鉴权与部署
 
@@ -179,8 +188,12 @@ cargo build --release
 | 史料/引用/候选 | 按 `id` LWW；删除墓碑 | 无 |
 | 制作任务/订阅 | 按主键 LWW；`vault_path` 归一化 | 无 |
 | 笔记文件 | 路径清单 LWW；同路径并发改内容时保留本机版本，远端版本写进 `sync_conflicts` 并保留 blob | 无 |
+| 文件删除 vs 本地修改 | 本机文件相对 shadow 有改动时保留本机内容并记录冲突，远端删除不生效；本机未改动才删除 | 无 |
+| 目录 | 目录 upsert/delete 参与 HLC LWW；空目录可被远端删除，重命名/移动表现为旧路径 delete + 新路径 upsert | 无 |
+| 远端删目录但本地非空 | 不递归删除本地内容：保留目录与文件，记录冲突并把目录 shadow 落为 deleted；下一次同步重新发布该目录（可能多一轮才完全收敛） | 无 |
+| 同路径文件/目录类型冲突 | 本地是文件、远端要建目录（或反过来）时保留本地实体、记录冲突，并把冲突类型的 shadow 落为 deleted，避免两端反复互相删除 | 无 |
 | 隐藏笔记 | 本地 `隐藏: true` 优先：远端同路径版本若没有隐藏标记，不覆盖本地文件；写入 `sync_conflicts`，下一次 push 用新 HLC 重新发布隐藏版。远端仍是隐藏版的更新正常应用 | 无 |
-| 正文并发编辑 | 当前版本：块级并集合并（按已有 `block_id`），不丢段落；同块冲突时保留双方 | 无 |
+| 正文并发编辑 | 当前版本：路径级 LWW + 冲突留档（失败方 blob 保留在服务器，冲突内容可恢复），不做块级自动合并 | 无 |
 
 隐藏规则同时覆盖正常同步和首次同步。它保护的是“已经隐藏的一端”：如果另一台机器把整篇旧文件重传上来，隐藏端会保留隐藏版并在下一轮 push 中重新胜出；要真正取消隐藏，需要先在本机去掉 frontmatter 标记（当前没有 UI 入口）。
 
@@ -201,6 +214,7 @@ cargo build --release
 
 - **记录行**：两边都有数值 `updated_at` 时，大的赢；相等或没有该列时，服务器赢。
 - **文件**：本地文件 mtime 与远端 op 的 HLC 物理时间比，新的赢；相等时服务器赢。
+- **目录**：本地已有目录对远端目录删除时保留本地目录并重新发布；两端都有目录时取并集（空目录也会被创建），不做递归删除。
 - 输家无论在本机还是服务器，都写进 `sync_conflicts`；**文件冲突额外把输家内容复制到 `vault/.yebian/conflicts/<毫秒时间戳>/<相对路径>`**，不需要用户点任何按钮。
 
 首次同步完成后，后续走正常的 HLC LWW（上表）。`sync_shadow` 有记录或 `cursor > 0` 时不会再次进入首次同步分支。
@@ -232,13 +246,17 @@ sync_conflicts(id, entity, pk, local_json, remote_json, remote_blob, created_at)
 
 0. `first sync`：`cursor = 0` 且 `sync_shadow` 为空时，先拉取服务器全部 op 并按 §5.1 合并，再把 cursor 推到远端末尾；之后才进入下面的 diff → push → pull。这样本地从未见过服务器的旧副本不会先覆盖远端。
 1. `collect`：读取所有同步表的当前行，规范化 `vault_path`，按 `(entity, pk)` 算 canonical JSON 的 SHA-256。
-2. `diff`：和 `sync_shadow` 比。新增/变化 → 生成 upsert op；影子有而本地无 → 生成 delete op。
-3. `push`：上传缺失 blob、推送 op；服务器返回接受情况。
+2. `diff`：和 `sync_shadow` 比。新增/变化 → 生成 upsert op；影子有而本地无 → 生成 delete op。vault 扫描同时收集文件、目录、超限文件与 blocked（符号链接等）路径；超限或 blocked 路径不会被误判为删除。输出顺序固定为：删除（文件先于目录、目录深到浅）→ 文件 upsert（按路径）→ 目录 upsert（浅到深）。
+3. `push`：先上传缺失 blob（客户端校验 SHA-256），再推送 op；服务器整批确认后客户端才提交本地 shadow 和 blob 上传记录。响应缺少 `accepted` 或漏掉任一 `op_id` 时视为失败并重试。
 4. `pull`：从 `cursor` 拉远端 op。
-5. `apply`：跳过自己的 op；`shadow.hlc >= op.hlc` 跳过；否则写入/删除，并更新影子。若本机这一行在影子之外还有未同步修改，保留本机、把远端写进 `sync_conflicts`（本地优先，不丢）。
-6. `commit cursor`。
+5. `apply`：跳过自己的 op；`shadow.hlc >= op.hlc` 跳过；否则写入/删除，并更新影子。若本机这一行在影子之外还有未同步修改，保留本机、把远端写进 `sync_conflicts`（本地优先，不丢）。文件与目录同路径冲突时保留本地实体，记录冲突并把该类型 shadow 落为 deleted，防止 ping-pong。
+6. `commit cursor`。只有整批应用成功才推进 cursor。
 
-触发时机：保存配置后立即生效；任意同步表写入会 bump `sync_dirty.seq`，后台线程每 2 秒检查一次，有本地改动就推送；远端按设置间隔（默认 1 分钟）拉取；「手动同步一次」只是可选的兜底，不是正常流程的一部分。同步在后台线程跑，不阻塞 UI。
+配置与状态：`configure()` 切换到不同的 server URL 或 vault_id 时会清空 `sync_shadow`、`sync_blobs`、cursor、HLC 和错误状态并重新标脏；只改 token、或 URL 仅多了尾斜杠不重置。`set_vault()` 会启动文件 watcher 并立即标脏。
+
+触发时机：保存配置后立即生效；任意同步表写入会 bump `sync_dirty.seq`，watcher 对同步相关的文件/目录事件也会 bump；后台线程每 2 秒检查一次，有本地改动就推送；远端按设置间隔（默认 1 分钟）拉取。同步失败保留脏标记，30 秒 backoff 后重试同一次变更；只有成功才推进 `last_dirty`。「手动同步一次」只是可选的兜底，不是正常流程的一部分。同步在后台线程跑，不阻塞 UI。
+
+手机端（`src/mobile/sync.ts`）使用同一服务端，但本地库目前只消费 Markdown 正文和 annotations：图片与 `dir` op 不会在手机端展示或物化；手机上传的 outbox 同样要求响应 `accepted` 覆盖整批，否则保留 outbox 重试。
 
 ---
 
@@ -259,9 +277,18 @@ sync_conflicts(id, entity, pk, local_json, remote_json, remote_blob, created_at)
 ## 9. 验证
 
 - 单元：HLC 单调/偏序、canonical JSON 哈希稳定、路径安全、设置过滤。
-- 收敛：两个独立 `yebian.sqlite` + 两个 vault + 内存传输，模拟离线并发（新增/修改/删除/同一行同时改/文件新建/移动/删除），断言双方最终表内容与文件哈希一致。
-- 服务端：push 去重、seq 游标、blob 校验、无 token 拒绝。
-- 端到端：真实 axum 服务 + 两个客户端跑完整 push/pull。
+- 收敛：两个独立 `yebian.sqlite` + 两个 vault + 内存传输，模拟离线并发（新增/修改/删除/同一行同时改/文件新建/移动/删除），覆盖：
+  - 图片在 `Attachments/` 与白板资源目录中的新建、修改、删除；
+  - 目录新建、重命名、移动、空目录与递归删除；
+  - 同路径删除后立即重建的收敛；
+  - 超限文件不被误判为删除；
+  - 切换 server/vault 重置同步状态、仅换 token/尾斜杠不重置；
+  - 首次同步两端目录并集；
+  - 文件/目录同路径类型冲突保留双方且不 ping-pong；
+  - 远端删除非空目录时保留本地内容并多轮收敛。
+- 传输：`push_ops` 对 2xx 缺失 `accepted`、非数组、非字符串、漏 `op_id` 全部报错；网关失败重试。
+- 服务端：整批校验与事务、push 去重/同 `op_id` 冲突整批拒绝、seq 游标、snapshot 返回 `dirs`、blob SHA-256 校验与幂等、无 token 拒绝。
+- 端到端：真实 axum 服务 + 两个客户端通过 HTTP 完整 push/pull，包含目录与图片的创建、下载、删除。
 
 结果写进 `docs/experiment-log.txt`，数字以实测为准。
 
@@ -276,7 +303,12 @@ sync_conflicts(id, entity, pk, local_json, remote_json, remote_blob, created_at)
 - 隐藏是**文件级本地保护**，不是独立的同步字段：远端“取消隐藏”会被当成陈旧版本挡回；当前没有显式取消隐藏的 UI。若另一台机器通过 git checkout/reset 把被 git 跟踪的笔记恢复成旧内容，它仍会以新 HLC push；应用侧只能保护已隐藏的一端，根治要把个人 vault 移出 git 或不再跟踪这些笔记。
 - 首次同步只在 `cursor = 0` 且 `sync_shadow` 为空时触发；如果本机曾经同步过、之后被手动清空影子，不会重新合并。
 - 文件面正文目前是**路径级 LWW + 冲突留档**；块级并集合并是后续项，本文档先定义规则。
-- 同步是**最终一致**，不是实时；手动/定时触发，延迟取决于配置。
+- 同步范围目前是 Markdown、JSON、图片与目录；PDF、音频等其他附件不参与同步。
+- 超过 64 MiB 的图片/文件不会上传，也不会因此被当成删除推给其他设备；当前上限固定，没有分片上传。
+- 远端删除非空目录时本地内容优先保留，目录会在后续同步重新发布；这类场景是**多轮最终一致**，不保证一轮同步内完成。
+- 同步是**最终一致**，不是实时；本地改动由 watcher 触发后约 2 秒内开始推送（失败按 30 秒 backoff 重试），远端拉取按设置间隔（默认 1 分钟）。
+- 手机端目前只同步 Markdown 正文与标注，不物化/展示图片和目录，也不支持在手机端创建或删除目录。
+- 服务端协议有新增行为（整批 `accepted` 校验、snapshot 含 `dirs`、blob 原子写入与校验），需要重新部署 `sync-server` 才能对线上生效；未重新部署前，桌面客户端遇到不含 `accepted` 的旧响应会报错并保留重试。
 - 服务端是单机 SQLite；没有分片、没有多副本、没有限流。适合个人/小团队，不适合公开多租户。
 - 没有 E2E、没有设备配对 UI；`sync_conflicts` 有数据但没有查看界面（P2）。
 - 断开同步/删除服务器数据不会删除本地数据；但服务器上的 blob 不做垃圾回收（P2 需要）。

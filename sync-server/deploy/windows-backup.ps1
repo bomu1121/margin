@@ -1,6 +1,7 @@
 $ErrorActionPreference = 'Stop'
 $root = 'C:\YebianSync'
 $taskName = 'YebianSync'
+$watchdogTaskName = 'YebianSyncWatchdog'
 $dest = Join-Path $root 'backups'
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $snap = Join-Path $dest $stamp
@@ -25,11 +26,25 @@ function Wait-RelayHealth([int]$TimeoutSeconds = 30) {
 
 New-Item -ItemType Directory -Force -Path $snap | Out-Null
 $stopped = $false
+$watchdogPaused = $false
 $backupError = $null
 
 try {
   # Stop the relay for a consistent SQLite + WAL copy, then always restart it
   # below even when copying fails.
+  $watchdog = Get-ScheduledTask -TaskName $watchdogTaskName -ErrorAction SilentlyContinue
+  if ($watchdog -and $watchdog.State -ne 'Disabled') {
+    Disable-ScheduledTask -TaskName $watchdogTaskName | Out-Null
+    $watchdogPaused = $true
+    Stop-ScheduledTask -TaskName $watchdogTaskName -ErrorAction SilentlyContinue
+    $watchdogStopDeadline = (Get-Date).AddSeconds(10)
+    while ((Get-Date) -lt $watchdogStopDeadline) {
+      $watchTask = Get-ScheduledTask -TaskName $watchdogTaskName -ErrorAction SilentlyContinue
+      if (-not $watchTask -or $watchTask.State -ne 'Running') { break }
+      Start-Sleep -Milliseconds 250
+    }
+  }
+
   $stopped = $true
   Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
   $stopDeadline = (Get-Date).AddSeconds(15)
@@ -60,6 +75,14 @@ try {
       }
     } catch {
       Write-Error "failed to restart $taskName after backup: $_" -ErrorAction Continue
+      if (-not $backupError) { $backupError = $_ }
+    }
+  }
+  if ($watchdogPaused) {
+    try {
+      Enable-ScheduledTask -TaskName $watchdogTaskName | Out-Null
+    } catch {
+      Write-Error "failed to re-enable $watchdogTaskName after backup: $_" -ErrorAction Continue
       if (-not $backupError) { $backupError = $_ }
     }
   }

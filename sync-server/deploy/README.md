@@ -153,12 +153,14 @@ Caddy 的 HTTPS 入口依赖 Let's Encrypt IP 证书，不需要手机安装任�
 
 ## 备份
 
-服务器每日备份（停止同步服务约 1 秒，复制 SQLite + WAL + blobs，保留 14 份）：
+服务器每日备份（临时停用 watchdog 并停止同步服务约 1 秒，复制 SQLite + WAL + blobs）：
 
 ```powershell
 ssh Administrator@119.91.210.85 `
   'schtasks /Create /F /SC DAILY /ST 03:30 /TN YebianSyncBackup /TR "powershell -NoProfile -ExecutionPolicy Bypass -File C:\YebianSync\windows-backup.ps1" /RU SYSTEM /RL HIGHEST'
 ```
+
+`windows-backup.ps1` 只在本机保留最近 **2** 份快照，更早的快照会被自动清理。请每周至少把最新快照复制到另一台机器或另一个存储位置；仅依赖服务器本机快照无法防止整机或磁盘故障。
 
 ## 群渡远程执行端中继
 

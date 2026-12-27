@@ -5,6 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashSet;
 
 pub const OP_UPSERT: &str = "upsert";
 pub const OP_DELETE: &str = "delete";
@@ -163,6 +164,35 @@ impl Transport for HttpTransport {
         let response = send_with_retry("push", request)?;
         if !response.status().is_success() {
             return Err(format!("push failed: HTTP {}", response.status()));
+        }
+        // A 2xx only means the relay answered. The batch is durable only when
+        // every op id we sent is listed in `accepted`; otherwise we must keep
+        // the local shadows and retry instead of pretending the push landed.
+        let body: Value = response
+            .json()
+            .map_err(|error| format!("push response is not valid JSON: {error}"))?;
+        let accepted = body
+            .get("accepted")
+            .and_then(Value::as_array)
+            .ok_or_else(|| "push response has no accepted list".to_string())?;
+        let mut accepted_ids = HashSet::with_capacity(accepted.len());
+        for entry in accepted {
+            let id = entry
+                .as_str()
+                .ok_or_else(|| "push response accepted list contains a non-string".to_string())?;
+            accepted_ids.insert(id);
+        }
+        let missing: Vec<&str> = ops
+            .iter()
+            .map(|op| op.op_id.as_str())
+            .filter(|id| !accepted_ids.contains(id))
+            .collect();
+        if let Some(first) = missing.first() {
+            return Err(format!(
+                "push response did not accept {} of {} ops (first missing: {first})",
+                missing.len(),
+                ops.len()
+            ));
         }
         Ok(())
     }
@@ -359,8 +389,9 @@ mod http_tests {
 
     fn read_request(stream: &mut TcpStream) {
         stream
-            .set_read_timeout(Some(Duration::from_secs(2)))
+            .set_read_timeout(Some(Duration::from_secs(5)))
             .expect("read timeout");
+        let deadline = Instant::now() + Duration::from_secs(10);
         let mut data = Vec::new();
         let mut chunk = [0u8; 4096];
         let mut expected = None;
@@ -386,6 +417,19 @@ mod http_tests {
                         }
                     }
                     if expected.is_some_and(|total| data.len() >= total) {
+                        break;
+                    }
+                }
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    // Under a loaded test runner the client can be scheduled
+                    // slowly; keep waiting instead of answering an incomplete
+                    // request (closing with unread bytes resets the response).
+                    if Instant::now() >= deadline {
                         break;
                     }
                 }
@@ -463,6 +507,63 @@ mod http_tests {
             .put_blob("vault", &"a".repeat(64), b"hello")
             .expect_err("rejected upload");
         assert_eq!(error, "blob upload failed: HTTP 401 Unauthorized");
+        assert_eq!(server.join().expect("server"), 1);
+    }
+
+    fn sample_op(id: &str) -> Op {
+        Op {
+            op_id: id.to_string(),
+            entity: "file".to_string(),
+            pk: "notes/a.md".to_string(),
+            kind: OP_UPSERT.to_string(),
+            hlc: "1".to_string(),
+            device_id: "device-1".to_string(),
+            codec: "json".to_string(),
+            payload: serde_json::json!({ "path": "notes/a.md" }),
+        }
+    }
+
+    #[test]
+    fn push_rejects_a_response_without_the_accepted_list() {
+        let (base, server) = fake_server(vec![(200, "OK", "{\"ok\":true}")]);
+        let transport = HttpTransport::new(&base, "token").expect("transport");
+        let error = transport
+            .push_ops("vault", &[sample_op("op-1")])
+            .expect_err("missing accepted list must fail");
+        assert!(error.contains("accepted"), "unexpected error: {error}");
+        assert_eq!(server.join().expect("server"), 1);
+    }
+
+    #[test]
+    fn push_rejects_a_response_that_omits_sent_ops() {
+        let (base, server) = fake_server(vec![(200, "OK", "{\"accepted\":[\"op-1\"]}")]);
+        let transport = HttpTransport::new(&base, "token").expect("transport");
+        let error = transport
+            .push_ops("vault", &[sample_op("op-1"), sample_op("op-2")])
+            .expect_err("partial acceptance must fail");
+        assert!(error.contains("op-2"), "unexpected error: {error}");
+        assert_eq!(server.join().expect("server"), 1);
+    }
+
+    #[test]
+    fn push_rejects_a_non_array_accepted_field() {
+        let (base, server) = fake_server(vec![(200, "OK", "{\"accepted\":\"op-1\"}")]);
+        let transport = HttpTransport::new(&base, "token").expect("transport");
+        let error = transport
+            .push_ops("vault", &[sample_op("op-1")])
+            .expect_err("non-array accepted must fail");
+        assert!(error.contains("accepted"), "unexpected error: {error}");
+        assert_eq!(server.join().expect("server"), 1);
+    }
+
+    #[test]
+    fn push_rejects_non_string_entries_in_accepted() {
+        let (base, server) = fake_server(vec![(200, "OK", "{\"accepted\":[1]}")]);
+        let transport = HttpTransport::new(&base, "token").expect("transport");
+        let error = transport
+            .push_ops("vault", &[sample_op("op-1")])
+            .expect_err("non-string accepted entry must fail");
+        assert!(error.contains("non-string"), "unexpected error: {error}");
         assert_eq!(server.join().expect("server"), 1);
     }
 }

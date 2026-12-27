@@ -4,6 +4,10 @@
 
 新电脑拉取代码、恢复工具链和部署服务的步骤见 [`DEVELOPMENT_CONTINUITY.md`](DEVELOPMENT_CONTINUITY.md)。
 
+2026-12-27 本地同步引擎升级（目录/图片/删除与传输可靠性）的上线顺序、各设备配置和必须保存的凭据见 [`SYNC_HANDOFF.md`](SYNC_HANDOFF.md)。本轮代码尚未部署，设备接续以该清单为准。
+
+2026-12-28 复核：从当前开发机访问公网 TCP 443 与 `https://119.91.210.85/v1/health` 已恢复（HTTP 200，`device_pairing = 1`），SSH TCP 22 仍然超时。下方“当前外部阻塞（2026-12-15）”保留为历史记录；当前网络状态与公司端操作以 [`SYNC_HANDOFF.md`](SYNC_HANDOFF.md) 为准。
+
 ## 当前方案
 
 - 目标拓扑：客户端（桌面端与手机）→ `https://119.91.210.85`（Caddy，公网 80/443，Let's Encrypt IP 证书）→ `http://127.0.0.1:8787`（`yebian-sync-server.exe`）。

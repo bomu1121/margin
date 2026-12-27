@@ -785,7 +785,7 @@ export async function pushOutbox(settings: SyncSettings): Promise<number> {
   }
   let sent = 0
   for (const batch of batches) {
-    await requestJson<{ accepted: string[] }>(
+    const response = await requestJson<{ accepted?: unknown }>(
       settings.serverUrl,
       `/v1/vaults/${encodeURIComponent(settings.vaultId)}/ops`,
       {
@@ -794,6 +794,18 @@ export async function pushOutbox(settings: SyncSettings): Promise<number> {
       },
       settings.deviceToken,
     )
+    const accepted = response?.accepted
+    if (!Array.isArray(accepted) || accepted.some((id) => typeof id !== 'string')) {
+      throw new Error('同步响应格式错误：缺少有效的 accepted 确认列表')
+    }
+    const acceptedIds = new Set(accepted as string[])
+    const missing = batch.filter((entry) => !acceptedIds.has(entry.op.op_id))
+    if (missing.length > 0) {
+      // Only drop outbox rows the server explicitly confirmed. Keeping the
+      // unconfirmed ops means the next sync retries them instead of losing
+      // annotations permanently.
+      throw new Error(`服务端未确认全部标注变更（缺少 ${missing.length} 条），将在下次同步重试`)
+    }
     await mobileDb.outbox.bulkDelete(batch.map((entry) => entry.id))
     await mobileDb.annotations
       .where('id')

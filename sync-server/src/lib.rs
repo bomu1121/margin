@@ -5,6 +5,7 @@
 //! guarantees it adds are: a monotonic `seq` per store, op-id dedupe, token
 //! auth and content-addressed blobs.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -24,7 +25,28 @@ pub mod groupferry_relay;
 pub struct ServerStore {
     db: Mutex<Connection>,
     blobs: PathBuf,
+    /// Serialises blob file replacement so two retries of the same upload
+    /// cannot race on the temporary file or leave a half-written target.
+    blob_writes: Mutex<()>,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PushError {
+    Invalid(String),
+    Internal(String),
+}
+
+impl std::fmt::Display for PushError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PushError::Invalid(message) | PushError::Internal(message) => {
+                formatter.write_str(message)
+            }
+        }
+    }
+}
+
+impl std::error::Error for PushError {}
 
 #[derive(Clone)]
 pub struct AppState {
@@ -118,6 +140,7 @@ impl ServerStore {
         Ok(Self {
             db: Mutex::new(conn),
             blobs: blobs.to_path_buf(),
+            blob_writes: Mutex::new(()),
         })
     }
 
@@ -203,11 +226,9 @@ impl ServerStore {
     ) -> Result<CreatedPairing, String> {
         let conn = self.db.lock().map_err(|error| error.to_string())?;
         let exists: Option<i64> = conn
-            .query_row(
-                "SELECT 1 FROM vaults WHERE id = ?1",
-                [vault_id],
-                |row| row.get(0),
-            )
+            .query_row("SELECT 1 FROM vaults WHERE id = ?1", [vault_id], |row| {
+                row.get(0)
+            })
             .optional()
             .map_err(|error| error.to_string())?;
         if exists.is_none() {
@@ -223,11 +244,8 @@ impl ServerStore {
 
         // Expired/unused codes have no ongoing value. Keep the table bounded
         // without touching a racing consumer transaction.
-        conn.execute(
-            "DELETE FROM pairing_codes WHERE expires_at <= ?1",
-            [now],
-        )
-        .map_err(|error| error.to_string())?;
+        conn.execute("DELETE FROM pairing_codes WHERE expires_at <= ?1", [now])
+            .map_err(|error| error.to_string())?;
         conn.execute(
             "INSERT INTO pairing_codes(code_hash, vault_id, created_at, expires_at)
              VALUES (?1, ?2, ?3, ?4)",
@@ -240,18 +258,12 @@ impl ServerStore {
     /// Atomically consume a one-time pairing code and mint an independent
     /// device token. The plaintext token is returned exactly once; the store
     /// persists only its SHA-256 hash.
-    pub fn pair_device(
-        &self,
-        code: &str,
-        device_name: &str,
-    ) -> Result<PairedDevice, String> {
+    pub fn pair_device(&self, code: &str, device_name: &str) -> Result<PairedDevice, String> {
         let normalized = normalize_pairing_code(code)
             .ok_or_else(|| "pairing code is invalid or expired".to_string())?;
         let code_hash = sha256_hex(normalized.as_bytes());
         let mut conn = self.db.lock().map_err(|error| error.to_string())?;
-        let transaction = conn
-            .transaction()
-            .map_err(|error| error.to_string())?;
+        let transaction = conn.transaction().map_err(|error| error.to_string())?;
         let found: Option<(String, i64, Option<i64>)> = transaction
             .query_row(
                 "SELECT vault_id, expires_at, consumed_at FROM pairing_codes WHERE code_hash = ?1",
@@ -345,25 +357,77 @@ impl ServerStore {
         Ok(changed > 0)
     }
 
-    pub fn push(&self, vault_id: &str, ops: &[Value]) -> Result<Vec<String>, String> {
-        let conn = self.db.lock().map_err(|error| error.to_string())?;
-        let mut accepted = Vec::new();
-        for op in ops {
-            let op_id = op.get("op_id").and_then(Value::as_str).unwrap_or("");
-            if op_id.is_empty() {
-                continue;
-            }
-            let inserted = conn
-                .execute(
-                    "INSERT OR IGNORE INTO ops(vault_id, op_id, data, received_at) VALUES (?1, ?2, ?3, ?4)",
-                    rusqlite::params![vault_id, op_id, op.to_string(), now_ms()],
-                )
-                .map_err(|error| error.to_string())?;
-            if inserted > 0 {
-                accepted.push(op_id.to_string());
+    /// Validate and store a whole batch of ops. Either every op in the batch
+    /// is durable (fresh or an exact idempotent retry) or nothing is written.
+    pub fn push(&self, vault_id: &str, ops: &[Value]) -> Result<Vec<String>, PushError> {
+        let mut unique: Vec<(&str, &Value)> = Vec::new();
+        let mut seen = std::collections::HashMap::<&str, &Value>::new();
+        for (index, op) in ops.iter().enumerate() {
+            validate_op(op, index)?;
+            let op_id = op.get("op_id").and_then(Value::as_str).unwrap_or_default();
+            match seen.get(op_id) {
+                Some(previous) if *previous != op => {
+                    return Err(PushError::Invalid(format!(
+                        "op_id {op_id} appears twice in the batch with different content"
+                    )));
+                }
+                Some(_) => {}
+                None => {
+                    seen.insert(op_id, op);
+                    unique.push((op_id, op));
+                }
             }
         }
-        Ok(accepted)
+
+        let conn = self
+            .db
+            .lock()
+            .map_err(|error| PushError::Internal(error.to_string()))?;
+        let mut to_insert: Vec<(&str, &Value)> = Vec::new();
+        for (op_id, op) in unique.iter().copied() {
+            let existing: Option<String> = conn
+                .query_row(
+                    "SELECT data FROM ops WHERE vault_id = ?1 AND op_id = ?2",
+                    rusqlite::params![vault_id, op_id],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(|error| PushError::Internal(error.to_string()))?;
+            match existing {
+                Some(data) => {
+                    let stored: Value = serde_json::from_str(&data)
+                        .map_err(|error| PushError::Internal(error.to_string()))?;
+                    if stored != *op {
+                        return Err(PushError::Invalid(format!(
+                            "op_id {op_id} already exists with different content"
+                        )));
+                    }
+                }
+                None => to_insert.push((op_id, op)),
+            }
+        }
+
+        if !to_insert.is_empty() {
+            let transaction = conn
+                .unchecked_transaction()
+                .map_err(|error| PushError::Internal(error.to_string()))?;
+            let received_at = now_ms();
+            for (op_id, op) in &to_insert {
+                transaction
+                    .execute(
+                        "INSERT INTO ops(vault_id, op_id, data, received_at) VALUES (?1, ?2, ?3, ?4)",
+                        rusqlite::params![vault_id, op_id, op.to_string(), received_at],
+                    )
+                    .map_err(|error| PushError::Internal(error.to_string()))?;
+            }
+            transaction
+                .commit()
+                .map_err(|error| PushError::Internal(error.to_string()))?;
+        }
+        Ok(unique
+            .into_iter()
+            .map(|(op_id, _)| op_id.to_string())
+            .collect())
     }
 
     pub fn pull(
@@ -398,7 +462,10 @@ impl ServerStore {
         Ok((out, next, has_more))
     }
 
-    pub fn snapshot(&self, vault_id: &str) -> Result<(Vec<Value>, Vec<Value>, i64), String> {
+    pub fn snapshot(
+        &self,
+        vault_id: &str,
+    ) -> Result<(Vec<Value>, Vec<Value>, Vec<Value>, i64), String> {
         let conn = self.db.lock().map_err(|error| error.to_string())?;
         let mut statement = conn
             .prepare("SELECT seq, data FROM ops WHERE vault_id = ?1 ORDER BY seq")
@@ -410,6 +477,7 @@ impl ServerStore {
             .map_err(|error| error.to_string())?;
         let mut files = std::collections::HashMap::<String, Value>::new();
         let mut annotations = std::collections::HashMap::<String, Value>::new();
+        let mut dirs = std::collections::HashMap::<String, Value>::new();
         let mut cursor = 0i64;
         for row in rows {
             let (seq, data) = row.map_err(|error| error.to_string())?;
@@ -424,6 +492,8 @@ impl ServerStore {
                 &mut files
             } else if entity == "table:annotations" {
                 &mut annotations
+            } else if entity == "dir" {
+                &mut dirs
             } else {
                 continue;
             };
@@ -444,6 +514,7 @@ impl ServerStore {
         Ok((
             files.into_values().collect(),
             annotations.into_values().collect(),
+            dirs.into_values().collect(),
             cursor,
         ))
     }
@@ -455,16 +526,35 @@ impl ServerStore {
         if sha256_hex(bytes) != hash {
             return Err("blob hash mismatch".to_string());
         }
+        let _guard = self.blob_writes.lock().map_err(|error| error.to_string())?;
         let dir = self.blobs.join(vault_id);
         std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
         let path = dir.join(hash);
-        let temporary = dir.join(format!("{hash}.tmp"));
-        std::fs::write(&temporary, bytes).map_err(|error| error.to_string())?;
-        std::fs::rename(&temporary, &path).map_err(|error| error.to_string())?;
+        let already_valid = match std::fs::read(&path) {
+            Ok(existing) => sha256_hex(&existing) == hash,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => return Err(error.to_string()),
+        };
+        if !already_valid {
+            let temporary = dir.join(format!(".{hash}.{}.tmp", uuid::Uuid::new_v4()));
+            let result = (|| -> Result<(), String> {
+                let mut file =
+                    std::fs::File::create(&temporary).map_err(|error| error.to_string())?;
+                file.write_all(bytes).map_err(|error| error.to_string())?;
+                file.sync_all().map_err(|error| error.to_string())?;
+                drop(file);
+                std::fs::rename(&temporary, &path).map_err(|error| error.to_string())?;
+                Ok(())
+            })();
+            if result.is_err() {
+                let _ = std::fs::remove_file(&temporary);
+            }
+            result?;
+        }
         let conn = self.db.lock().map_err(|error| error.to_string())?;
         conn.execute(
             "INSERT INTO blobs(vault_id, hash, size) VALUES (?1, ?2, ?3)
-             ON CONFLICT(vault_id, hash) DO NOTHING",
+             ON CONFLICT(vault_id, hash) DO UPDATE SET size = excluded.size",
             rusqlite::params![vault_id, hash, bytes.len() as i64],
         )
         .map_err(|error| error.to_string())?;
@@ -477,11 +567,53 @@ impl ServerStore {
         }
         let path = self.blobs.join(vault_id).join(hash);
         match std::fs::read(path) {
-            Ok(bytes) => Ok(Some(bytes)),
+            Ok(bytes) => {
+                if sha256_hex(&bytes) != hash {
+                    return Err(format!("stored blob {hash} failed checksum"));
+                }
+                Ok(Some(bytes))
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error.to_string()),
         }
     }
+}
+
+fn validate_op(op: &Value, index: usize) -> Result<(), PushError> {
+    let Some(object) = op.as_object() else {
+        return Err(PushError::Invalid(format!("op #{index} is not an object")));
+    };
+    for field in ["op_id", "entity", "pk", "hlc"] {
+        match object.get(field).and_then(Value::as_str) {
+            Some(value) if !value.is_empty() => {}
+            _ => {
+                return Err(PushError::Invalid(format!(
+                    "op #{index} is missing a non-empty {field}"
+                )));
+            }
+        }
+    }
+    let kind = object.get("kind").and_then(Value::as_str).unwrap_or("");
+    if kind != "upsert" && kind != "delete" {
+        return Err(PushError::Invalid(format!(
+            "op #{index} has unsupported kind {kind:?}"
+        )));
+    }
+    if !object.contains_key("payload") {
+        return Err(PushError::Invalid(format!(
+            "op #{index} is missing payload"
+        )));
+    }
+    for field in ["device_id", "codec"] {
+        if let Some(value) = object.get(field) {
+            if !value.is_string() {
+                return Err(PushError::Invalid(format!(
+                    "op #{index} field {field} must be a string"
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn valid_vault_id(value: &str) -> bool {
@@ -526,7 +658,10 @@ fn normalize_pairing_code(value: &str) -> Option<String> {
 }
 
 fn valid_hash(value: &str) -> bool {
-    value.len() == 64 && value.chars().all(|character| character.is_ascii_hexdigit())
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -548,7 +683,10 @@ fn authorize(
     let token = bearer_token(headers);
     match state.store.authenticate(vault, token) {
         Ok(true) => Ok(()),
-        Ok(false) => Err((StatusCode::UNAUTHORIZED, "invalid vault or device token".to_string())),
+        Ok(false) => Err((
+            StatusCode::UNAUTHORIZED,
+            "invalid vault or device token".to_string(),
+        )),
         Err(error) => Err((StatusCode::INTERNAL_SERVER_ERROR, error)),
     }
 }
@@ -689,15 +827,16 @@ async fn push_ops(
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     authorize(&state, &headers, &vault)?;
-    let ops = body
-        .get("ops")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let accepted = state
-        .store
-        .push(&vault, &ops)
-        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    let ops = body.get("ops").and_then(Value::as_array).ok_or_else(|| {
+        (
+            StatusCode::BAD_REQUEST,
+            "request body must contain an ops array".to_string(),
+        )
+    })?;
+    let accepted = state.store.push(&vault, ops).map_err(|error| match error {
+        PushError::Invalid(message) => (StatusCode::BAD_REQUEST, message),
+        PushError::Internal(message) => (StatusCode::INTERNAL_SERVER_ERROR, message),
+    })?;
     Ok(Json(json!({ "accepted": accepted })))
 }
 
@@ -731,13 +870,14 @@ async fn snapshot(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     authorize(&state, &headers, &vault)?;
-    let (files, annotations, cursor) = state
+    let (files, annotations, dirs, cursor) = state
         .store
         .snapshot(&vault)
         .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error))?;
     Ok(Json(json!({
         "files": files,
         "annotations": annotations,
+        "dirs": dirs,
         "cursor": cursor,
     })))
 }
@@ -816,10 +956,7 @@ pub fn router(state: AppState) -> Router {
             post(create_pairing_code),
         )
         .route("/v1/vaults/{vault}/devices", get(list_devices))
-        .route(
-            "/v1/vaults/{vault}/devices/{device}",
-            delete(revoke_device),
-        )
+        .route("/v1/vaults/{vault}/devices/{device}", delete(revoke_device))
         .route("/v1/pair", post(pair_device))
         .route("/v1/admin/vaults", post(admin_create_vault))
         .route("/v1/groupferry/rooms", post(groupferry_relay::create_room))
@@ -876,7 +1013,9 @@ mod tests {
         assert_eq!(paired.device_name, "Mate 60 Pro");
         assert_ne!(paired.device_token, owner_token);
         assert!(store.authenticate(&vault, &paired.device_token).unwrap());
-        assert!(!store.authenticate_owner(&vault, &paired.device_token).unwrap());
+        assert!(!store
+            .authenticate_owner(&vault, &paired.device_token)
+            .unwrap());
         assert!(store.pair_device(&created.code, "second").is_err());
     }
 
@@ -922,11 +1061,100 @@ mod tests {
             store.push(&vault, &[op.clone()]).unwrap(),
             vec!["op-1".to_string()]
         );
-        assert!(store.push(&vault, &[op]).unwrap().is_empty());
+        // A retry is idempotent: no second row is written, but the op is still
+        // acknowledged so the sender can retire its local shadow.
+        assert_eq!(store.push(&vault, &[op]).unwrap(), vec!["op-1".to_string()]);
         let (first, cursor, more) = store.pull(&vault, 0, 10).unwrap();
         assert_eq!(first.len(), 1);
         assert!(!more);
         assert!(store.pull(&vault, cursor, 10).unwrap().0.is_empty());
+    }
+
+    #[test]
+    fn push_rejects_the_whole_batch_when_any_op_is_invalid() {
+        let store = store("push-invalid");
+        let (vault, _) = store.create_vault("test").unwrap();
+        let good = json!({
+            "op_id": "ok-1", "entity": "file", "pk": "a.md",
+            "kind": "upsert", "hlc": "1", "payload": {}
+        });
+        let bad_kind = json!({
+            "op_id": "bad-1", "entity": "file", "pk": "b.md",
+            "kind": "replace", "hlc": "1", "payload": {}
+        });
+        let error = store.push(&vault, &[good.clone(), bad_kind]).unwrap_err();
+        assert!(matches!(error, PushError::Invalid(_)), "{error:?}");
+        assert!(store.pull(&vault, 0, 10).unwrap().0.is_empty());
+
+        let missing_payload = json!({
+            "op_id": "bad-2", "entity": "file", "pk": "c.md",
+            "kind": "upsert", "hlc": "1"
+        });
+        let error = store
+            .push(&vault, &[good.clone(), missing_payload])
+            .unwrap_err();
+        assert!(matches!(error, PushError::Invalid(_)), "{error:?}");
+        assert!(store.pull(&vault, 0, 10).unwrap().0.is_empty());
+
+        let empty_pk = json!({
+            "op_id": "bad-3", "entity": "file", "pk": "",
+            "kind": "upsert", "hlc": "1", "payload": {}
+        });
+        let error = store.push(&vault, &[empty_pk]).unwrap_err();
+        assert!(matches!(error, PushError::Invalid(_)), "{error:?}");
+
+        let non_string_device = json!({
+            "op_id": "bad-4", "entity": "file", "pk": "d.md",
+            "kind": "upsert", "hlc": "1", "device_id": 7, "payload": {}
+        });
+        let error = store.push(&vault, &[non_string_device]).unwrap_err();
+        assert!(matches!(error, PushError::Invalid(_)), "{error:?}");
+        assert!(store.pull(&vault, 0, 10).unwrap().0.is_empty());
+
+        assert_eq!(
+            store.push(&vault, &[good]).unwrap(),
+            vec!["ok-1".to_string()]
+        );
+    }
+
+    #[test]
+    fn push_rejects_op_id_reuse_with_different_content() {
+        let store = store("push-reuse");
+        let (vault, _) = store.create_vault("test").unwrap();
+        let first = json!({
+            "op_id": "op-1", "entity": "file", "pk": "a.md",
+            "kind": "upsert", "hlc": "1", "payload": { "v": 1 }
+        });
+        let changed = json!({
+            "op_id": "op-1", "entity": "file", "pk": "a.md",
+            "kind": "upsert", "hlc": "1", "payload": { "v": 2 }
+        });
+        assert_eq!(
+            store.push(&vault, &[first.clone()]).unwrap(),
+            vec!["op-1".to_string()]
+        );
+        let error = store.push(&vault, &[changed]).unwrap_err();
+        assert!(matches!(error, PushError::Invalid(_)), "{error:?}");
+
+        let batch_a = json!({
+            "op_id": "dup", "entity": "file", "pk": "b.md",
+            "kind": "upsert", "hlc": "2", "payload": { "v": 1 }
+        });
+        let batch_b = json!({
+            "op_id": "dup", "entity": "file", "pk": "b.md",
+            "kind": "upsert", "hlc": "2", "payload": { "v": 2 }
+        });
+        let error = store.push(&vault, &[batch_a, batch_b]).unwrap_err();
+        assert!(matches!(error, PushError::Invalid(_)), "{error:?}");
+        assert_eq!(store.pull(&vault, 0, 10).unwrap().0.len(), 1);
+
+        // Identical retries (including duplicates inside one batch) are accepted
+        // once and acknowledged in full.
+        assert_eq!(
+            store.push(&vault, &[first.clone(), first]).unwrap(),
+            vec!["op-1".to_string()]
+        );
+        assert_eq!(store.pull(&vault, 0, 10).unwrap().0.len(), 1);
     }
 
     #[test]
@@ -942,18 +1170,46 @@ mod tests {
     }
 
     #[test]
+    fn blobs_are_repaired_after_corruption_and_hashes_are_lowercase() {
+        let store = store("blob-repair");
+        let (vault, _) = store.create_vault("test").unwrap();
+        let bytes = b"# note\n";
+        let hash = sha256_hex(bytes);
+        store.put_blob(&vault, &hash, bytes).unwrap();
+        // Idempotent retry does not rewrite or fail.
+        store.put_blob(&vault, &hash, bytes).unwrap();
+        assert_eq!(store.get_blob(&vault, &hash).unwrap().unwrap(), bytes);
+
+        // Corrupt the file on disk: reads refuse it and a retry repairs it.
+        let path = store.blobs.join(&vault).join(&hash);
+        std::fs::write(&path, b"corrupt").unwrap();
+        assert!(store.get_blob(&vault, &hash).is_err());
+        store.put_blob(&vault, &hash, bytes).unwrap();
+        assert_eq!(store.get_blob(&vault, &hash).unwrap().unwrap(), bytes);
+
+        assert!(store
+            .put_blob(&vault, &hash.to_ascii_uppercase(), bytes)
+            .is_err());
+    }
+
+    #[test]
     fn snapshot_returns_only_the_latest_row_versions() {
         let store = store("snapshot");
         let (vault, _) = store.create_vault("test").unwrap();
         let file_v1 = json!({ "op_id": "f1", "entity": "file", "pk": "note.md", "kind": "upsert", "hlc": "1", "payload": { "hash": "a" } });
         let file_v2 = json!({ "op_id": "f2", "entity": "file", "pk": "note.md", "kind": "upsert", "hlc": "2", "payload": { "hash": "b" } });
         let annotation = json!({ "op_id": "a1", "entity": "table:annotations", "pk": "a", "kind": "upsert", "hlc": "2", "payload": {} });
-        store.push(&vault, &[file_v1, file_v2, annotation]).unwrap();
-        let (files, annotations, cursor) = store.snapshot(&vault).unwrap();
+        let dir = json!({ "op_id": "d1", "entity": "dir", "pk": "notes", "kind": "upsert", "hlc": "1", "payload": { "path": "notes" } });
+        store
+            .push(&vault, &[file_v1, file_v2, annotation, dir])
+            .unwrap();
+        let (files, annotations, dirs, cursor) = store.snapshot(&vault).unwrap();
         assert_eq!(files.len(), 1);
         assert_eq!(files[0]["payload"]["hash"], "b");
         assert_eq!(annotations.len(), 1);
-        assert_eq!(cursor, 3);
+        assert_eq!(dirs.len(), 1);
+        assert_eq!(dirs[0]["pk"], "notes");
+        assert_eq!(cursor, 4);
     }
 
     #[test]
@@ -963,5 +1219,7 @@ mod tests {
         assert!(valid_vault_id("vault-1"));
         assert!(!valid_hash("abc"));
         assert!(valid_hash(&"a".repeat(64)));
+        assert!(!valid_hash(&"A".repeat(64)));
+        assert!(!valid_hash(&format!("{}g", "a".repeat(63))));
     }
 }

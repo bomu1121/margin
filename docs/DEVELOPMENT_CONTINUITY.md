@@ -4,6 +4,8 @@
 
 本文用于在一台新的 Windows 开发机上接续当前工作。当前手机同步改造位于分支 `feat/native-production-facts-ui`，远端是 `https://github.com/bomu1121/margin.git`。部署现状与剩余阻塞以 [`SYNC_STATE.md`](SYNC_STATE.md) 为准。
 
+同步升级上线与换机配置请先看 [`SYNC_HANDOFF.md`](SYNC_HANDOFF.md)：其中列出了服务端先行的升级顺序、桌面端/手机端配置方法，以及不能写进仓库的凭据该保存在哪里。
+
 ## 1. 拉取代码
 
 首次拉取：
@@ -141,9 +143,9 @@ cargo check --manifest-path src-tauri/Cargo.toml
 cargo test --manifest-path sync-server/Cargo.toml
 ```
 
-2026-12-15 已验证 `npm run build`、`npm run build:mobile`、`cargo check --manifest-path src-tauri/Cargo.toml` 和 12 项同步服务端测试通过。`src-tauri` 的完整单元测试受既有 Windows `TaskDialogIndirect` 环境错误 `0xc0000139` 影响，不能视为通过。
+2026-12-28 本机复核：`npm run build` 通过；服务端 15 项测试通过；桌面端 `cargo test --lib sync::tests` 28 项通过。`src-tauri` 的完整单元测试仍受既有 Windows `TaskDialogIndirect` 环境错误 `0xc0000139` 影响，不能视为通过。
 
-当前还有一个外部阻塞。腾讯云轻量服务器 `lhins-mp0a9rl7` 尚未放行入站 `TCP 443`，所以外部 HTTPS 和 Mate 60 Pro 真机配对尚未验收。放行后先运行：
+2026-12-28 复核：`https://119.91.210.85/v1/health` 已返回 HTTP 200 且 `features.device_pairing = 1`，公网 HTTPS 可达；SSH TCP 22 从当前开发机仍然超时。公司端如何放行 22、部署升级和真机验收见 [`SYNC_HANDOFF.md`](SYNC_HANDOFF.md)。先运行：
 
 ```powershell
 Invoke-WebRequest -UseBasicParsing https://119.91.210.85/v1/health
