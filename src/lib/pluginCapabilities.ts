@@ -116,6 +116,21 @@ const VIBEFATHER_MANAGE_METHODS = [
 const VIBEFATHER_RUN_METHODS = ['start', 'stop', 'openPreview', 'openFolder']
 const DEPLOY_READ_METHODS = ['targets', 'history']
 const DEPLOY_RUN_METHODS = ['saveTarget', 'deleteTarget', 'probe', 'deploy', 'rollback', 'cancel']
+const WATCH_READ_METHODS = ['state', 'syncStatus', 'previewChromeTabs']
+const WATCH_WRITE_METHODS = [
+  'importUrls',
+  'importChromeTabs',
+  'createFolder',
+  'renameFolder',
+  'deleteFolder',
+  'setFolder',
+  'reorder',
+  'update',
+  'delete',
+  'autoClassify',
+  'open',
+  'syncNow',
+]
 
 const GROUPFERRY_READ_METHODS = [
   'health',
@@ -523,6 +538,21 @@ const REGISTRY: Record<string, PanelCapability> = {
     cancel: (runId) => {
       void api.deployCancel(runId)
     },
+  },
+  'watch.read': {
+    id: 'watch.read',
+    permissions: ['watch:read'],
+    methods: WATCH_READ_METHODS,
+    invoke: (method, params) =>
+      method === 'syncStatus' ? api.syncStatus() : api.watchRpc(method, params),
+  },
+  'watch.write': {
+    id: 'watch.write',
+    permissions: ['watch:write'],
+    methods: WATCH_WRITE_METHODS,
+    timeoutMs: 2 * 60_000,
+    invoke: (method, params) =>
+      method === 'syncNow' ? api.syncNow() : api.watchRpc(method, params),
   },
 }
 

@@ -24,6 +24,7 @@ mod research_chat;
 mod sync;
 mod vault;
 mod vibefather;
+mod watch;
 mod weekpane;
 mod whiteboard;
 mod window;
@@ -57,6 +58,7 @@ struct AppState {
     plugins: Arc<plugins::PluginManager>,
     packrunner: Arc<packrunner::PackRunner>,
     vibefather: Arc<vibefather::VibeFatherLauncher>,
+    watch: Arc<watch::WatchService>,
     deploy: Arc<deploy::DeployService>,
     favicon: Arc<favicon::FaviconService>,
     gitpane: Arc<gitpane::GitPaneService>,
@@ -230,6 +232,15 @@ async fn vibefather_rpc(
     params: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     state.vibefather.rpc(&method, params).await
+}
+
+#[tauri::command(async)]
+async fn watch_rpc(
+    state: State<'_, AppState>,
+    method: String,
+    params: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    state.watch.rpc(&method, &params).await
 }
 
 #[tauri::command(async)]
@@ -3351,6 +3362,9 @@ pub fn run() {
                 )
                 .map_err(std::io::Error::other)?,
             );
+            let watch = Arc::new(
+                watch::WatchService::open(&db_path).map_err(std::io::Error::other)?,
+            );
             let sync_engine =
                 Arc::new(sync::SyncEngine::open(&db_path).map_err(std::io::Error::other)?);
             let metrics = Arc::new(metrics::ResourceMonitor::new());
@@ -3368,6 +3382,7 @@ pub fn run() {
                 sites,
                 packrunner,
                 vibefather,
+                watch,
                 deploy,
                 favicon: Arc::new(favicon::FaviconService::new()),
                 chat,
@@ -3458,6 +3473,7 @@ pub fn run() {
             plugin_favicon,
             packrunner_rpc,
             vibefather_rpc,
+            watch_rpc,
             packrunner_cancel,
             deploy_rpc,
             deploy_cancel,

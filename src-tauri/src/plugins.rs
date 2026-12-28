@@ -72,6 +72,8 @@ pub const ALLOWED_PERMISSIONS: &[&str] = &[
     "vibefather:run",
     "deploy:read",
     "deploy:run",
+    "watch:read",
+    "watch:write",
 ];
 pub const MAX_PERMISSIONS: usize = 16;
 pub const MAX_ZIP_ENTRIES: usize = 2_000;
@@ -104,6 +106,8 @@ pub const CAPABILITIES: &[(&str, &[&str])] = &[
     ("vibefather.run", &["vibefather:run"]),
     ("deploy.read", &["deploy:read"]),
     ("deploy.run", &["deploy:run"]),
+    ("watch.read", &["watch:read"]),
+    ("watch.write", &["watch:write"]),
 ];
 
 /// Exact permissions plus `network:<host>` entries. `network:*` is the only

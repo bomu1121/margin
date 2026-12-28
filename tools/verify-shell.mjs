@@ -89,9 +89,10 @@ try {
   )
   check('new-note-chrome-removed', duplicateNewButtons === 0,
     `${duplicateNewButtons} legacy new-note buttons`)
-  const coreNavLabels = structure.navLabels.filter((label) => !['GitPane', 'WeekPane'].includes(label))
+  const expectedCoreNav = ['笔记', '图谱', '标签', '史料', '制作', '插件', '资源', '常用']
+  const coreNavLabels = structure.navLabels.slice(0, expectedCoreNav.length)
   check('nav-moved-into-rail',
-    JSON.stringify(coreNavLabels) === JSON.stringify(['笔记', '图谱', '标签', '史料', '制作', '插件', '资源', '常用']),
+    JSON.stringify(coreNavLabels) === JSON.stringify(expectedCoreNav),
     structure.navLabels.join(' / '))
   check('old-topbar-gone', structure.hasTitlebar && !structure.hasOldTopbar)
   check('settings-fixed-bottom-left',

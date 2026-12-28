@@ -18,6 +18,7 @@ import ResourceWorkbenchView from './views/ResourceWorkbenchView.vue'
 import SettingsView from './views/SettingsView.vue'
 import TagsView from './views/TagsView.vue'
 import VibeFatherView from './views/VibeFatherView.vue'
+import WatchPaneView from './views/WatchPaneView.vue'
 import WeekPaneView from './views/WeekPaneView.vue'
 import { pluginCanOpenWorkbench, pluginWorkbenchForRouteName } from './lib/pluginWorkbench'
 import { loadPlugins, plugins } from './stores/plugins'
@@ -43,6 +44,7 @@ export const router = createRouter({
     { path: '/plugins', name: 'plugins', component: PluginsView },
     { path: '/metrics', name: 'metrics', component: ResourceWorkbenchView },
     { path: '/pack', name: 'pack', component: PackPaneView },
+    { path: '/watch', name: 'watch', component: WatchPaneView },
     { path: '/vibefather', name: 'vibefather', component: VibeFatherView },
     { path: '/settings/:section?', name: 'settings', component: SettingsView },
     { path: '/:pathMatch(.*)*', redirect: '/' },

@@ -18,6 +18,7 @@ import {
   GitBranch,
   GraduationCap,
   Landmark,
+  ListVideo,
   Minus,
   Minimize2,
   MoonStar,
@@ -53,6 +54,7 @@ import GitPaneView from './views/GitPaneView.vue'
 import GroupFerryPaneView from './views/GroupFerryPaneView.vue'
 import ResourceWorkbenchView from './views/ResourceWorkbenchView.vue'
 import VibeFatherView from './views/VibeFatherView.vue'
+import WatchPaneView from './views/WatchPaneView.vue'
 import WeekPaneView from './views/WeekPaneView.vue'
 import * as api from './lib/api'
 import { pluginCanOpenWorkbench } from './lib/pluginWorkbench'
@@ -100,6 +102,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'metrics', label: '资源', to: '/metrics', icon: Activity, key: 'Ctrl 7', pluginId: 'resourcepane.workbench' },
   { id: 'common', label: '常用', to: '/common', icon: Bookmark, key: 'Ctrl 8', pluginId: 'commonpages.workbench' },
   { id: 'pack', label: '打包', to: '/pack', icon: Package, key: 'Ctrl 9', pluginId: 'packrunner.workbench' },
+  { id: 'watch', label: '待看', to: '/watch', icon: ListVideo, pluginId: 'biliwatch.workbench' },
   { id: 'gitpane', label: 'GitPane', to: '/gitpane', icon: GitBranch, pluginId: 'gitpane.workbench' },
   { id: 'weekpane', label: 'WeekPane', to: '/weekpane', icon: CalendarRange, pluginId: 'weekpane.workbench' },
   { id: 'groupferry', label: '群渡', to: '/groupferry', icon: Send, pluginId: 'groupferry.pane' },
@@ -187,6 +190,7 @@ const isWeekPane = computed(() => route.name === 'weekpane')
 const isGroupFerry = computed(() => route.name === 'groupferry')
 const isMetrics = computed(() => route.name === 'metrics')
 const isPack = computed(() => route.name === 'pack')
+const isWatch = computed(() => route.name === 'watch')
 const isVibeFather = computed(() => route.name === 'vibefather')
 const mainLibraryNotes = computed(() => library.notes.filter((note) => !isVibeFatherModuleNote(note)))
 const defaultLibraryNote = computed(() => mainLibraryNotes.value[0] ?? library.notes[0])
@@ -237,6 +241,10 @@ const packMounted = ref(isPack.value)
 watch(isPack, (on) => {
   if (on) packMounted.value = true
 })
+const watchMounted = ref(isWatch.value)
+watch(isWatch, (on) => {
+  if (on) watchMounted.value = true
+})
 const hasSidebar = computed(() => isNote.value || isStudio.value)
 // The library tree is expensive to mount: the virtual window patches over a
 // thousand nodes in its first frame and then scrolls to the active note. Keep
@@ -251,6 +259,7 @@ const activeNav = computed(() => {
   if (isNote.value) return 'note'
   if (isCommon.value) return 'common'
   if (isPack.value) return 'pack'
+  if (isWatch.value) return 'watch'
   if (isGraph.value) return 'graph'
   if (route.name === 'tags') return 'tags'
   if (route.name === 'sources' || route.name === 'source' || route.name === 'source-queue') return 'sources'
@@ -276,6 +285,8 @@ const crumb = computed(() =>
       ? '常用'
     : isPack.value
       ? '打包'
+    : isWatch.value
+      ? '待看'
     : route.name === 'settings'
     ? '设置'
     : isPlugins.value
@@ -616,6 +627,8 @@ async function runShellCommand(id: string): Promise<void> {
     await go('/settings')
   } else if (id === 'open-common') {
     await go('/common')
+  } else if (id === 'open-watch') {
+    await go('/watch')
   } else if (id === 'open-whiteboard') {
     await openWhiteboard()
   } else if (id === 'toggle-theme') {
@@ -1329,7 +1342,7 @@ onBeforeUnmount(() => {
         <div class="shell-main-frame">
           <div v-if="library.error" class="shell-view-error">{{ library.error }}</div>
           <div class="shell-view">
-            <router-view v-if="!isGitPane && !isWeekPane && !isGroupFerry && !isCommon && !isMetrics && !isPack && !isVibeFather" />
+            <router-view v-if="!isGitPane && !isWeekPane && !isGroupFerry && !isCommon && !isMetrics && !isPack && !isWatch && !isVibeFather" />
           </div>
           <GitPaneView
             v-if="gitpaneMounted"
@@ -1367,6 +1380,12 @@ onBeforeUnmount(() => {
             class="shell-pack-layer"
             :active="isPack"
           />
+          <WatchPaneView
+            v-if="watchMounted"
+            v-show="isWatch"
+            class="shell-watch-layer"
+            :active="isWatch"
+          />
           <!-- Prewarm from startup: a cold iframe mount presents one blank host
                frame on first entry, which reads as a flash. -->
           <VibeFatherView
@@ -1377,7 +1396,7 @@ onBeforeUnmount(() => {
             :active="isVibeFather"
           />
           <div
-            v-if="!library.loading && !library.vault && !isSettings && !isPlugins && !isGitPane && !isWeekPane && !isGroupFerry && !isCommon && !isMetrics && !isPack && !isVibeFather"
+            v-if="!library.loading && !library.vault && !isSettings && !isPlugins && !isGitPane && !isWeekPane && !isGroupFerry && !isCommon && !isMetrics && !isPack && !isWatch && !isVibeFather"
             class="shell-welcome"
           >
             <div class="shell-welcome-card">

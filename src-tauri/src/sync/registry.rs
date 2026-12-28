@@ -180,6 +180,18 @@ pub const SYNCED_TABLES: &[TableSpec] = &[
         pk: &["id"],
         kind: TableKind::Plain,
     },
+    // Bilibili watch-later shelf. Folders and videos are user content and
+    // should follow the same sync path as notes and whiteboard items.
+    TableSpec {
+        table: "watch_folders",
+        pk: &["id"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "watch_videos",
+        pk: &["video_key"],
+        kind: TableKind::Plain,
+    },
 ];
 
 /// Settings that describe this machine, not the user's content, stay local.
@@ -274,5 +286,19 @@ mod tests {
             .find(|spec| spec.table == "production_usage_events")
             .expect("usage events should sync");
         assert_eq!(spec.pk, &["id"]);
+    }
+
+    #[test]
+    fn watch_tables_are_synced() {
+        let videos = SYNCED_TABLES
+            .iter()
+            .find(|spec| spec.table == "watch_videos")
+            .expect("watch videos should sync");
+        assert_eq!(videos.pk, &["video_key"]);
+        assert!(
+            SYNCED_TABLES
+                .iter()
+                .any(|spec| spec.table == "watch_folders")
+        );
     }
 }

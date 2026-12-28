@@ -549,6 +549,10 @@ export function groupferryRpc(method: string, params: Record<string, unknown> = 
   return invoke('groupferry_rpc', { method, params })
 }
 
+export function watchRpc(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+  return invoke('watch_rpc', { method, params })
+}
+
 export interface WeekpaneProgress {
   requestId: string
   stage: string

@@ -705,6 +705,7 @@ body.is-resizing-commonpages-rail * {
 .shell-commonpages-layer,
 .shell-metrics-layer,
 .shell-pack-layer,
+.shell-watch-layer,
 .shell-vibefather-layer {
   position: absolute;
   inset: 0;
@@ -873,6 +874,7 @@ body.is-resizing-commonpages-rail * {
 }
 .weekpane-boot { background: var(--shell-canvas); }
 .packpane-boot { background: var(--shell-canvas); }
+.watchpane-boot { background: var(--shell-canvas); }
 .resourcepane-boot {
   background: linear-gradient(
     180deg,

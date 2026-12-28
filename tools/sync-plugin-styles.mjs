@@ -19,7 +19,7 @@ const reposRoot = path.resolve(process.env.PLUGIN_REPOS_ROOT || path.join(root, 
 const check = process.argv.includes('--check')
 const onlyArg = process.argv.find((arg) => arg.startsWith('--only='))
 const only = onlyArg ? onlyArg.slice('--only='.length).split(',').map((item) => item.trim()).filter(Boolean) : []
-const REPOS = ['weekpane', 'resourcepane', 'commonpages', 'gitpane', 'groupferry-pane', 'packrunner']
+const REPOS = ['weekpane', 'resourcepane', 'commonpages', 'gitpane', 'groupferry-pane', 'packrunner', 'biliwatch']
   .filter((name) => !only.length || only.includes(name))
 const LOCAL_TARGETS = [
   { name: 'plugin-template', repo: path.join(root, 'plugin-sdk', 'create-wensu-plugin', 'template') },

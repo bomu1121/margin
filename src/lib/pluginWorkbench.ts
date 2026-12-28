@@ -51,6 +51,13 @@ export const PLUGIN_WORKBENCH_ROUTES: readonly PluginWorkbenchRoute[] = [
     navLabel: '打包',
     actionLabel: '打开打包台',
   },
+  {
+    pluginId: 'biliwatch.workbench',
+    routeName: 'watch',
+    path: '/watch',
+    navLabel: '待看',
+    actionLabel: '打开待看',
+  },
 ]
 
 export function pluginWorkbenchForId(pluginId: string): PluginWorkbenchRoute | null {
