@@ -129,7 +129,7 @@ const form = reactive({
   visualModel: '',
   visualKey: '',
   visualSkill: '',
-  visualLayout: true,
+  visualLayout: false,
   defaultTemplate: 'ai-note',
   retries: 2,
   notify: true,
@@ -316,7 +316,7 @@ function fill(): void {
   form.visualBaseUrl = settings.visualBaseUrl || ''
   form.visualModel = settings.visualModel || ''
   form.visualSkill = settings.visualSkill || ''
-  form.visualLayout = settings.visualLayout ?? true
+  form.visualLayout = settings.visualLayout ?? false
   form.defaultTemplate = settings.defaultTemplate
   form.retries = settings.retries
   form.notify = settings.notify
@@ -1181,7 +1181,7 @@ onUnmounted(() => {
         <div class="settings-toggle-row">
           <div class="settings-toggle-copy">
             <b>整篇笔记版式</b>
-            <span>新笔记默认生成整篇阅读版式；版式失败会记录警告并回退旧视觉导演，不阻断正文。设置默认旧视觉 Skill 后优先走旧流程；历史笔记不批量重排。</span>
+            <span>默认关闭：新笔记使用基于 Markdown 的旧视觉导演与配图，保留标注、目录、检索等完整笔记功能。开启后新笔记额外生成整篇阅读版式，可在笔记内切换查看；设置默认旧视觉 Skill 后优先走旧流程；历史笔记不批量重排。</span>
           </div>
           <SettingsSwitch v-model="form.visualLayout" label="整篇笔记版式" />
         </div>

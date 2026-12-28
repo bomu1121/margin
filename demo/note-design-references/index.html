@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>笔记展示参考 · 22 个真实网站</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{background:#f2f2f2;color:#171717;font:13px/1.5 "Segoe UI Variable Text","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+.top{position:sticky;top:0;z-index:20;border-bottom:1px solid #dedede;background:rgba(250,250,250,.96);backdrop-filter:blur(8px)}
+.top-in{display:flex;align-items:center;gap:14px;width:min(1480px,100%);min-height:56px;margin:0 auto;padding:10px 20px}
+.title{min-width:0;margin-right:auto}
+.title b{display:block;font-size:15px;font-weight:600;line-height:1.3}
+.title span{display:block;margin-top:2px;color:#737373;font-size:12px}
+.filters{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+.filters button{height:28px;padding:0 10px;border:1px solid transparent;border-radius:6px;background:transparent;color:#555;font-size:12px;white-space:nowrap}
+.filters button:hover{background:#ececec;color:#171717}
+.filters button.is-active{border-color:#d5d5d5;background:#fff;color:#171717;font-weight:500}
+.search{width:180px;height:30px;padding:0 10px;border:1px solid #dedede;border-radius:6px;background:#fff;font-size:12px;outline:none}
+.search:focus{border-color:#999}
+.bar{display:flex;align-items:center;gap:10px;width:min(1480px,100%);margin:0 auto;padding:10px 20px 0;color:#666;font-size:12px}
+.picked{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.pick-chip{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border-radius:5px;background:#171717;color:#fff;font-size:12px}
+.pick-chip button{border:0;background:transparent;color:#cfcfcf;padding:0;font-size:13px;line-height:1}
+.pick-chip button:hover{color:#fff}
+.bar-note{margin-left:auto;color:#737373}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;width:min(1480px,100%);margin:0 auto;padding:18px 20px 60px}
+.card{min-width:0;overflow:hidden;border:1px solid #dedede;border-radius:8px;background:#fff;transition:border-color .12s ease,box-shadow .12s ease}
+.card:hover{border-color:#bdbdbd;box-shadow:0 3px 14px rgba(0,0,0,.06)}
+.card.is-picked{border-color:#171717;box-shadow:0 0 0 1px #171717}
+.shot-wrap{position:relative;overflow:hidden;border-bottom:1px solid #ececec;background:#f5f5f5;aspect-ratio:3/2}
+.shot{display:block;width:100%;height:100%;object-fit:cover;object-position:top center;cursor:zoom-in;transition:transform .35s cubic-bezier(.22,1,.36,1)}
+.card:hover .shot{transform:scale(1.012)}
+.num{position:absolute;top:9px;left:9px;display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:24px;padding:0 6px;border-radius:5px;background:rgba(20,20,20,.82);color:#fff;font-size:12px;font-weight:500;letter-spacing:.02em}
+.pick{position:absolute;top:9px;right:9px;display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border:1px solid rgba(255,255,255,.5);border-radius:6px;background:rgba(20,20,20,.72);color:#fff;font-size:12px}
+.pick:hover{background:rgba(20,20,20,.9)}
+.card.is-picked .pick{background:#fff;border-color:#fff;color:#171717}
+.body{padding:13px 15px 15px}
+.head{display:flex;align-items:baseline;gap:8px;min-width:0}
+.head h2{margin:0;font-size:15px;font-weight:600;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cat{flex:none;color:#737373;font-size:12px}
+.note{margin:7px 0 0;color:#4c4c4c;font-size:13px;line-height:1.65}
+.foot{display:flex;align-items:center;gap:10px;margin-top:11px}
+.tags{display:flex;gap:5px;flex-wrap:wrap}
+.tag{display:inline-flex;align-items:center;height:21px;padding:0 7px;border:1px solid #e1e1e1;border-radius:4px;color:#666;font-size:11.5px}
+.tag.mono{border-color:#c9c9c9;color:#171717}
+.open{margin-left:auto;color:#393939;font-size:12px;text-decoration:none;white-space:nowrap}
+.open:hover{text-decoration:underline;text-underline-offset:3px}
+.modal{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:24px;background:rgba(10,10,10,.86)}
+.modal[hidden]{display:none!important}
+.modal-box{display:flex;flex-direction:column;width:min(1320px,100%);max-height:calc(100vh - 48px);overflow:hidden;border-radius:8px;background:#fff;box-shadow:0 24px 70px rgba(0,0,0,.45)}
+.modal-top{display:flex;align-items:center;gap:12px;flex:none;padding:12px 16px;border-bottom:1px solid #ececec}
+.modal-top b{font-size:14px;font-weight:600}
+.modal-top .cat{color:#737373}
+.modal-actions{display:flex;align-items:center;gap:8px;margin-left:auto}
+.modal-actions button,.modal-actions a{display:inline-flex;align-items:center;height:28px;padding:0 10px;border:1px solid #dedede;border-radius:6px;background:#fff;color:#393939;font-size:12px;text-decoration:none}
+.modal-actions button:hover,.modal-actions a:hover{background:#f4f4f4}
+.modal-actions button.is-picked{background:#171717;border-color:#171717;color:#fff}
+.modal-note{flex:none;padding:10px 16px;border-bottom:1px solid #ececec;color:#4c4c4c;font-size:12.5px;line-height:1.65}
+.modal-img-wrap{flex:1;min-height:0;overflow:auto;background:#f4f4f4}
+.modal-img{display:block;width:100%;height:auto}
+.empty{display:none;padding:60px 20px;text-align:center;color:#777;font-size:13px}
+@media(max-width:980px){.grid{grid-template-columns:1fr}.top-in{flex-wrap:wrap}.title{flex:1 1 100%}.filters{justify-content:flex-start}.search{order:3;width:100%}.bar{flex-wrap:wrap}.bar-note{margin-left:0;width:100%}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <div class="title">
+      <b>笔记展示 · 参考网站</b>
+      <span>22 个真实页面截图。点截图看大图，勾选你喜欢的编号，最后把编号告诉我即可。</span>
+    </div>
+    <div class="filters" id="filters"></div>
+    <input class="search" id="search" type="search" placeholder="搜索标题或看点…" aria-label="搜索参考">
+  </div>
+  <div class="bar">
+    <div class="picked" id="picked"></div>
+    <div class="bar-note">参考板只展示截图与链接；所有页面版权归原站所有。</div>
+  </div>
+</header>
+<main class="grid" id="grid"></main>
+<div class="empty" id="empty">没有匹配的参考</div>
+
+<div class="modal" id="modal" hidden role="dialog" aria-modal="true" aria-label="参考大图">
+  <div class="modal-box">
+    <div class="modal-top">
+      <b id="modalTitle"></b>
+      <span class="cat" id="modalCategory"></span>
+      <div class="modal-actions">
+        <button type="button" id="modalPick"></button>
+        <a id="modalOpen" target="_blank" rel="noreferrer">打开原站 ↗</a>
+        <button type="button" id="modalClose">关闭</button>
+      </div>
+    </div>
+    <div class="modal-note" id="modalNote"></div>
+    <div class="modal-img-wrap"><img class="modal-img" id="modalImg" alt=""></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const SITES = [{"id":"01-stripe-press","number":"01","title":"Stripe Press","category":"出版与编辑","originalCategory":"出版 / 编辑","url":"https://stripe.press/","note":"书封面网格、黑白与米白大色块、出版级字体层级。","image":"shots/01-stripe-press.png","mono":true},{"id":"02-stripe-press-book","number":"02","title":"Working in Public — Stripe Press","category":"出版与编辑","originalCategory":"出版 / 编辑","url":"https://stripe.press/book/working-in-public","note":"单本书的编辑式页面：书名、引言、目录与购买区如何编排。","image":"shots/02-stripe-press-book.png","mono":true},{"id":"03-tufte-css","number":"03","title":"Tufte CSS","category":"出版与编辑","originalCategory":"长文阅读","url":"https://edwardtufte.github.io/tufte-css/","note":"经典长文版式：窄正文、右侧页边注、衬线字与极少装饰。","image":"shots/03-tufte-css.png","mono":true},{"id":"04-steph-ango","number":"04","title":"What can we remove? · Steph Ango","category":"个人与长文","originalCategory":"长文 / 个人站点","url":"https://stephango.com/remove","note":"系统字体、克制的黑白灰表面、短行宽与干净的文章列表。","image":"shots/04-steph-ango.png","mono":true},{"id":"05-works-in-progress","number":"05","title":"Why does England have green belts? - Works in Progress Magazine","category":"出版与编辑","originalCategory":"杂志 / 长文","url":"https://www.worksinprogress.co/issue/why-does-england-have-green-belts/","note":"衬线大标题 + 无衬线正文 + 等宽标签，窄版心的现代杂志阅读。","image":"shots/05-works-in-progress.png","mono":true},{"id":"06-distill","number":"06","title":"How to Use t-SNE Effectively","category":"图文与科研","originalCategory":"图文 / 科研阅读","url":"https://distill.pub/2016/misread-tsne/","note":"图表、交互图块和正文共享一套网格，图注与正文同体。","image":"shots/06-distill.png","mono":false},{"id":"07-browser-company","number":"07","title":"Notes on Roadtrips - The Browser Company","category":"出版与编辑","originalCategory":"编辑 / 品牌阅读","url":"https://www.thebrowser.company/values","note":"大字号衬线排版、强留白与连续的编辑式章节节奏。","image":"shots/07-browser-company.png","mono":true},{"id":"08-craig-mod","number":"08","title":"A Swarm of Blood Robots — by Craig Mod","category":"出版与编辑","originalCategory":"长文 / 摄影","url":"https://craigmod.com/essays/robot_blood/","note":"文字、图片与留白交替形成的长文呼吸感。","image":"shots/08-craig-mod.png","mono":false},{"id":"09-robin-sloan","number":"09","title":"An app can be a home-cooked meal","category":"个人与长文","originalCategory":"个人笔记 / 文章","url":"https://www.robinsloan.com/notes/home-cooked-app/","note":"短篇随笔的轻量页面：标题、正文、少量链接与页脚。","image":"shots/09-robin-sloan.png","mono":true},{"id":"10-maggie-appleton","number":"10","title":"A Treatise on AI Chatbots Undermining the Enlightenment","category":"个人与长文","originalCategory":"知识花园 / 长文","url":"https://maggieappleton.com/ai-enlightenment","note":"知识花园式长文：丰富的章节、图注、旁注与引用样式。","image":"shots/10-maggie-appleton.png","mono":false},{"id":"11-ruanyifeng","number":"11","title":"阮一峰的网络日志","category":"个人与长文","originalCategory":"中文长文 / 博客","url":"https://www.ruanyifeng.com/blog/","note":"中文技术长文的极简阅读体验：稳定行宽、清晰章节、少装饰。","image":"shots/11-ruanyifeng.png","mono":true},{"id":"12-liqi","number":"12","title":"利器","category":"个人与长文","originalCategory":"中文访谈 / 极简","url":"https://liqi.io/","note":"问答式访谈的黑白极简编排，适合看“问答节奏”怎么排。","image":"shots/12-liqi.png","mono":true},{"id":"13-quartz","number":"13","title":"Welcome to Quartz 5","category":"笔记与知识库","originalCategory":"笔记 / 知识库","url":"https://quartz.jzhao.xyz/","note":"数字花园式文档：侧栏、正文、目录、笔记链接与组件语法。","image":"shots/13-quartz.png","mono":true},{"id":"14-andy-matuschak","number":"14","title":"About these notes","category":"笔记与知识库","originalCategory":"笔记 / 常青笔记","url":"https://notes.andymatuschak.org/","note":"纯文本感很强的网络笔记：链接、堆叠段落与克制层级。","image":"shots/14-andy-matuschak.png","mono":true},{"id":"15-are-na","number":"15","title":"Are.na","category":"笔记与知识库","originalCategory":"黑白灰 / 内容优先","url":"https://www.are.na/","note":"中性灰阶、细线栅格、内容优先的频道式布局。","image":"shots/15-are-na.png","mono":true},{"id":"16-notion-help","number":"16","title":"Intro to writing & editing in Notion | Notion Help","category":"文档与产品","originalCategory":"文档 / 知识库","url":"https://www.notion.com/help/writing-and-editing-basics","note":"产品文档的干净层级：标题、正文、提示块和侧栏。","image":"shots/16-notion-help.png","mono":true},{"id":"17-linear-docs","number":"17","title":"Issues – Linear Docs","category":"文档与产品","originalCategory":"现代文档 / 产品","url":"https://linear.app/docs/creating-issues","note":"现代产品文档的低噪音材质、密度和导航。","image":"shots/17-linear-docs.png","mono":true},{"id":"18-vercel-geist","number":"18","title":"Geist Design System","category":"文档与产品","originalCategory":"设计系统 / 黑白灰","url":"https://vercel.com/geist/introduction","note":"黑白灰设计系统、字号/间距 token 与极简组件示例。","image":"shots/18-vercel-geist.png","mono":true},{"id":"19-stripe-docs","number":"19","title":"构建支付页面 | Stripe 文档","category":"文档与产品","originalCategory":"文档 / 技术","url":"https://docs.stripe.com/payments/checkout","note":"高密度技术文档仍保持清晰层级，可看代码/表格/侧栏处理。","image":"shots/19-stripe-docs.png","mono":true},{"id":"20-readwise-reader","number":"20","title":"Readwise Reader | The first read-it-later app built for power readers.","category":"阅读与写作工具","originalCategory":"阅读器 / 笔记产品","url":"https://readwise.io/reader","note":"阅读器产品的核心价值表达与界面展示方式。","image":"shots/20-readwise-reader.png","mono":false},{"id":"21-bear","number":"21","title":"Bear: Markdown Notes App for Mac, iPhone & iPad","category":"阅读与写作工具","originalCategory":"笔记产品 / 黑白","url":"https://bear.app/","note":"黑白纸感的笔记产品页面，重点看 App 界面的留白与字体。","image":"shots/21-bear.png","mono":true},{"id":"22-ia-writer","number":"22","title":"iA Writer：让你专心写作的 Markdown 编辑器","category":"阅读与写作工具","originalCategory":"写作产品 / 专注","url":"https://ia.net/writer","note":"专注写作工具的排版理念：字体、行宽、光标与留白。","image":"shots/22-ia-writer.png","mono":true}];
+  const KEY = 'yb.note.design.refs.picked';
+  const picked = new Set(JSON.parse(localStorage.getItem(KEY) || '[]'));
+  const grid = document.getElementById('grid')
+  const filters = document.getElementById('filters')
+  const search = document.getElementById('search')
+  const pickedEl = document.getElementById('picked')
+  const empty = document.getElementById('empty')
+  const modal = document.getElementById('modal')
+  const modalImg = document.getElementById('modalImg')
+  const modalTitle = document.getElementById('modalTitle')
+  const modalCategory = document.getElementById('modalCategory')
+  const modalNote = document.getElementById('modalNote')
+  const modalOpen = document.getElementById('modalOpen')
+  const modalPick = document.getElementById('modalPick')
+  let activeCategory = '全部'
+  let current = null
+
+  const categories = ['全部', ...Array.from(new Set(SITES.map((s) => s.category)))]
+  const categoryKey = (site) => site.category
+
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(Array.from(picked))) } catch {}
+  }
+  function renderPicked() {
+    pickedEl.innerHTML = ''
+    if (!picked.size) {
+      const span = document.createElement('span')
+      span.textContent = '还没有勾选'
+      pickedEl.appendChild(span)
+      return
+    }
+    SITES.filter((s) => picked.has(s.id)).forEach((site) => {
+      const chip = document.createElement('span')
+      chip.className = 'pick-chip'
+      chip.textContent = site.number
+      const x = document.createElement('button')
+      x.type = 'button'
+      x.setAttribute('aria-label', '取消选择 ' + site.number)
+      x.textContent = '×'
+      x.addEventListener('click', () => { picked.delete(site.id); save(); render() })
+      chip.appendChild(x)
+      pickedEl.appendChild(chip)
+    })
+  }
+  function togglePick(id) {
+    if (picked.has(id)) picked.delete(id)
+    else picked.add(id)
+    save()
+    render()
+    if (current?.id === id) updateModalPick()
+  }
+  function renderFilters() {
+    filters.innerHTML = ''
+    categories.forEach((cat) => {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.textContent = cat === '全部' ? '全部' : cat
+      button.className = cat === activeCategory ? 'is-active' : ''
+      button.addEventListener('click', () => { activeCategory = cat; renderFilters(); render() })
+      filters.appendChild(button)
+    })
+  }
+  function matches(site) {
+    const q = search.value.trim().toLowerCase()
+    const catOk = activeCategory === '全部' || categoryKey(site) === activeCategory
+    const text = [site.title, site.category, site.note, site.mono ? '黑白灰' : ''].join(' ').toLowerCase()
+    return catOk && (!q || text.includes(q))
+  }
+  function render() {
+    grid.innerHTML = ''
+    const list = SITES.filter(matches)
+    empty.style.display = list.length ? 'none' : 'block'
+    list.forEach((site) => {
+      const card = document.createElement('article')
+      card.className = 'card' + (picked.has(site.id) ? ' is-picked' : '')
+      card.innerHTML = `
+        <div class="shot-wrap">
+          <img class="shot" src="${site.image}" alt="${site.title} 页面截图" loading="lazy">
+          <span class="num">${site.number}</span>
+          <button type="button" class="pick">${picked.has(site.id) ? '已选' : '选这个'}</button>
+        </div>
+        <div class="body">
+          <div class="head"><h2 title="${site.title}">${site.number} · ${site.title}</h2><span class="cat">${site.category}</span></div>
+          <p class="note">${site.note}</p>
+          <div class="foot">
+            <div class="tags">${site.mono ? '<span class="tag mono">黑白灰倾向</span>' : ''}</div>
+            <a class="open" href="${site.url}" target="_blank" rel="noreferrer">打开原站 ↗</a>
+          </div>
+        </div>`
+      card.querySelector('.pick').addEventListener('click', (event) => { event.stopPropagation(); togglePick(site.id) })
+      card.querySelector('.shot').addEventListener('click', () => openModal(site))
+      grid.appendChild(card)
+    })
+    renderPicked()
+  }
+  function updateModalPick() {
+    if (!current) return
+    modalPick.textContent = picked.has(current.id) ? '已选 ' + current.number : '选这个'
+    modalPick.classList.toggle('is-picked', picked.has(current.id))
+  }
+  function openModal(site) {
+    current = site
+    modalImg.src = site.image
+    modalImg.alt = site.title + ' 页面截图'
+    modalTitle.textContent = site.number + ' · ' + site.title
+    modalCategory.textContent = site.category
+    modalNote.textContent = site.note
+    modalOpen.href = site.url
+    updateModalPick()
+    modal.hidden = false
+  }
+  function closeModal() { modal.hidden = true; current = null; modalImg.src = '' }
+  modalPick.addEventListener('click', () => { if (current) togglePick(current.id) })
+  document.getElementById('modalClose').addEventListener('click', closeModal)
+  modal.addEventListener('click', (event) => { if (event.target === modal) closeModal() })
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !modal.hidden) closeModal() })
+  search.addEventListener('input', render)
+  renderFilters()
+  render()
+})()
+</script>
+</body>
+</html>

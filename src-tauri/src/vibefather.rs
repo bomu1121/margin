@@ -91,6 +91,9 @@ pub struct VibeProject {
     pub name: String,
     #[serde(default)]
     pub description: String,
+    /// Longer project introduction shown directly on the project page.
+    #[serde(default)]
+    pub intro: String,
     #[serde(default)]
     pub note_id: String,
     #[serde(default)]
@@ -568,6 +571,7 @@ impl VibeFatherLauncher {
         let existing_id = optional_str(params, "id");
         let name = clean_single_line(require_str(params, "name")?, "项目名称", 80)?;
         let description = clean_multi_line(optional_str(params, "description"), "项目简介", 400)?;
+        let intro = clean_multi_line(optional_str(params, "intro"), "项目介绍", 4000)?;
         let note_id = clean_single_line(&optional_str(params, "noteId"), "关联笔记", 160)?;
         let note_title = clean_single_line(&optional_str(params, "noteTitle"), "笔记标题", 160)?;
         let source_url = validate_source_url(&optional_str(params, "sourceUrl"))?;
@@ -613,6 +617,7 @@ impl VibeFatherLauncher {
             id: id.clone(),
             name,
             description,
+            intro,
             note_id,
             note_title,
             source_url,

@@ -25,6 +25,13 @@ import { parseNote, type ParsedNote } from '../../lib/markdown'
 import { buildHtmlNoteDoc } from '../../lib/htmlNote'
 import { useModalDialog } from '../../lib/modalDialog'
 import type { AnnotationSegment } from '../../types'
+import {
+  ANNOTATION_COLORS,
+  ANNOTATION_STYLES,
+  normalizeAnnotationColor,
+  normalizeAnnotationStyle,
+  type AnnotationStyle,
+} from '../../lib/annotationStyle'
 import MobileNoteBlock from '../components/MobileNoteBlock.vue'
 import {
   annotationsForNote,
@@ -48,6 +55,7 @@ const draftMode = ref<DraftMode>('create')
 const draftId = ref('')
 const draftBody = ref('')
 const draftColor = ref('gold')
+const draftStyle = ref<AnnotationStyle>('underline')
 const pendingSegments = ref<AnnotationSegment[]>([])
 const pendingQuote = ref('')
 const pendingBlockId = ref('')
@@ -119,7 +127,8 @@ function openAnnotation(annotation: MobileAnnotation): void {
   draftMode.value = 'edit'
   draftId.value = annotation.id
   draftBody.value = annotation.body
-  draftColor.value = annotation.color || 'gold'
+  draftColor.value = normalizeAnnotationColor(annotation.color)
+  draftStyle.value = normalizeAnnotationStyle(annotation.style)
   pendingSegments.value = []
   pendingQuote.value = annotation.quote
   pendingBlockId.value = annotation.blockId
@@ -133,6 +142,7 @@ function openComposer(): void {
   draftId.value = ''
   draftBody.value = ''
   draftColor.value = 'gold'
+  draftStyle.value = 'underline'
   selectionToolbar.value = false
   window.getSelection()?.removeAllRanges()
   sheetMode.value = 'annotation'
@@ -208,8 +218,9 @@ function captureSelection(): void {
   pendingQuote.value = quote
   pendingBlockId.value = segments[0].blockId
   draftColor.value = 'gold'
+  draftStyle.value = 'underline'
   const rect = range.getBoundingClientRect()
-  const width = 294
+  const width = Math.min(340, window.innerWidth - 16)
   const left = Math.min(
     Math.max(12, rect.left + rect.width / 2 - width / 2),
     window.innerWidth - width - 12,
@@ -249,6 +260,7 @@ function wrapSegment(
   className: 'mobile-highlight' | 'mobile-pending-highlight',
   annotationId = '',
   color = 'gold',
+  style: AnnotationStyle = 'underline',
 ): void {
   const block = blockElement(segment.blockId)
   if (!block) return
@@ -277,7 +289,7 @@ function wrapSegment(
     if (item.start > 0) target = target.splitText(item.start)
     if (item.end - item.start < target.data.length) target.splitText(item.end - item.start)
     const mark = document.createElement('mark')
-    mark.className = `${className} is-${color || 'gold'}`
+    mark.className = `${className} is-${normalizeAnnotationColor(color)} is-style-${style}`
     if (annotationId) mark.dataset.anno = annotationId
     target.parentNode?.insertBefore(mark, target)
     mark.appendChild(target)
@@ -296,15 +308,15 @@ function paintHighlights(): void {
           end: blockElement(annotation.blockId)?.textContent?.length ?? 0,
         }]
     for (const segment of segments) {
-      wrapSegment(segment, 'mobile-highlight', annotation.id, annotation.color)
+      wrapSegment(segment, 'mobile-highlight', annotation.id, annotation.color, annotation.style)
     }
   }
   for (const segment of pendingSegments.value) {
-    wrapSegment(segment, 'mobile-pending-highlight', '', draftColor.value)
+    wrapSegment(segment, 'mobile-pending-highlight', '', draftColor.value, draftStyle.value)
   }
 }
 
-async function quickHighlight(color: string): Promise<void> {
+async function quickHighlight(color: string, style: AnnotationStyle = draftStyle.value): Promise<void> {
   if (!note.value || !pendingSegments.value.length) return
   saving.value = true
   saveMessage.value = ''
@@ -315,6 +327,7 @@ async function quickHighlight(color: string): Promise<void> {
       quote: pendingQuote.value,
       body: '',
       color,
+      style,
       segments: pendingSegments.value,
     })
     clearSelectionState()
@@ -339,6 +352,7 @@ async function saveDraft(): Promise<void> {
       await editAnnotation(draftId.value, {
         body: draftBody.value,
         color: draftColor.value,
+        style: draftStyle.value,
       })
     } else {
       await createAnnotation({
@@ -347,6 +361,7 @@ async function saveDraft(): Promise<void> {
         quote: pendingQuote.value,
         body: draftBody.value,
         color: draftColor.value,
+        style: draftStyle.value,
         segments: pendingSegments.value,
       })
     }
@@ -596,19 +611,26 @@ onBeforeUnmount(() => {
       :style="toolbarStyle"
       @pointerdown.prevent
     >
-      <Highlighter :size="14" />
       <button
-        v-for="color in [
-          { value: 'gold', label: '赭石' },
-          { value: 'blue', label: '石青' },
-          { value: 'rose', label: '陶红' },
-        ]"
+        type="button"
+        class="selection-style"
+        :class="{ 'is-highlighter': draftStyle === 'highlighter' }"
+        :aria-label="`当前样式：${draftStyle === 'underline' ? '划线' : '荧光笔'}，点击切换`"
+        :title="draftStyle === 'underline' ? '划线' : '荧光笔'"
+        @click="draftStyle = draftStyle === 'underline' ? 'highlighter' : 'underline'"
+      >
+        <Highlighter :size="13" />
+        {{ draftStyle === 'underline' ? '划线' : '荧光' }}
+      </button>
+      <button
+        v-for="color in ANNOTATION_COLORS"
         :key="color.value"
         type="button"
         class="selection-color"
         :class="`is-${color.value}`"
         :aria-label="`划为${color.label}`"
-        @click="quickHighlight(color.value)"
+        :title="color.label"
+        @click="quickHighlight(color.value, draftStyle)"
       />
       <span class="selection-divider" />
       <button type="button" class="selection-note" @click="openComposer">
@@ -688,11 +710,7 @@ onBeforeUnmount(() => {
           <div class="annotation-color-row">
             <span>颜色</span>
             <button
-              v-for="color in [
-                { value: 'gold', label: '赭石' },
-                { value: 'blue', label: '石青' },
-                { value: 'rose', label: '陶红' },
-              ]"
+              v-for="color in ANNOTATION_COLORS"
               :key="color.value"
               type="button"
               class="annotation-color-choice"
@@ -701,6 +719,20 @@ onBeforeUnmount(() => {
               @click="draftColor = color.value"
             >
               <i />{{ color.label }}
+            </button>
+          </div>
+          <div class="annotation-color-row annotation-style-row">
+            <span>样式</span>
+            <button
+              v-for="item in ANNOTATION_STYLES"
+              :key="item.value"
+              type="button"
+              class="annotation-style-choice"
+              :class="{ 'is-active': draftStyle === item.value }"
+              :aria-pressed="draftStyle === item.value"
+              @click="draftStyle = item.value"
+            >
+              {{ item.label }}
             </button>
           </div>
           <p v-if="saveMessage" class="annotation-save-message">{{ saveMessage }}</p>

@@ -41,6 +41,7 @@ import type {
   SyncSettings,
   SyncSnapshot,
 } from './types'
+import { normalizeAnnotationColor, normalizeAnnotationStyle } from '../lib/annotationStyle'
 
 export const mobileRuntime = reactive({
   ready: false,
@@ -71,7 +72,11 @@ export async function refreshMobileData(): Promise<void> {
   notes.sort((left, right) => right.updatedAt - left.updatedAt)
   annotations.sort((left, right) => left.createdAt - right.createdAt)
   mobileRuntime.notes = notes
-  mobileRuntime.annotations = annotations
+  mobileRuntime.annotations = annotations.map((annotation) => ({
+    ...annotation,
+    color: normalizeAnnotationColor(annotation.color),
+    style: normalizeAnnotationStyle(annotation.style),
+  }))
   mobileRuntime.settings = settings
   mobileRuntime.snapshot = snapshot
   mobileRuntime.demo = demo
@@ -267,6 +272,7 @@ function annotationRow(annotation: MobileAnnotation): Record<string, unknown> {
     body: annotation.body,
     kind: annotation.kind,
     color: annotation.color,
+    style: annotation.style || 'underline',
     segments_json: JSON.stringify(annotation.segments),
     created_at: annotation.createdAt,
   }
@@ -299,6 +305,7 @@ export async function createAnnotation(input: {
   quote: string
   body: string
   color: string
+  style?: string
   segments: MobileAnnotation['segments']
 }): Promise<MobileAnnotation> {
   // Values copied out of Vue refs are Proxies. IndexedDB's structured clone
@@ -317,6 +324,7 @@ export async function createAnnotation(input: {
     body: input.body.trim(),
     kind: '标记',
     color: input.color || 'gold',
+    style: input.style === 'highlighter' ? 'highlighter' : 'underline',
     createdAt: Date.now(),
     remoteHlc: nextHlc(),
     pending: !mobileRuntime.demo,
@@ -334,7 +342,7 @@ export async function createAnnotation(input: {
 
 export async function editAnnotation(
   id: string,
-  input: { body: string; color: string },
+  input: { body: string; color: string; style?: string },
 ): Promise<MobileAnnotation> {
   const existing = await mobileDb.annotations.get(id)
   if (!existing) throw new Error('这条标注已经不存在')
@@ -342,6 +350,9 @@ export async function editAnnotation(
     ...existing,
     body: input.body.trim(),
     color: input.color || 'gold',
+    style: input.style === undefined
+      ? existing.style || 'underline'
+      : input.style === 'highlighter' ? 'highlighter' : 'underline',
     pending: !mobileRuntime.demo,
     remoteHlc: nextHlc(),
   }

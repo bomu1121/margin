@@ -315,7 +315,904 @@ tags:
 }
 
 @media print{.ybw{break-inside:avoid}}
-</style><div class="ybw"><div class="ybv is-kind-process"><div class="ybv-mast"><span class="ybv-fig">FIG. 01</span><span class="ybv-kicker">流程 · PROCESS</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">先用蒸馏做出能力，再把学习通道关上</h3><p class="ybv-sub">从蒸馏定义到单向准入的逻辑链</p></div><div class="ybv-body ybv-process"><div class="ybv-step"><div class="ybv-step-num">01</div><div><div class="ybv-step-title">先用外部模型蒸馏</div><div class="ybv-step-text">Anthropic 实验室团队在 2025 年 12 月的论文中写明，训练方法包括从其他模型蒸馏。</div></div></div><div class="ybv-step"><div class="ybv-step-num">02</div><div><div class="ybv-step-title">再做成自己的能力</div><div class="ybv-step-text">老师模型输出一整套概率分布，里面藏着答案与答案之间的相似关系，学生模型据此学习。</div></div></div><div class="ybv-step"><div class="ybv-step-num">03</div><div><div class="ybv-step-title">封住核心研究环节</div><div class="ybv-step-text">预训练数据、分词器、模型架构、优化器、扩展规律等核心环节被纳入封禁。</div></div></div><div class="ybv-step is-key"><div class="ybv-step-num">04</div><div><div class="ybv-step-title">把准入资格变成壁垒</div><div class="ybv-step-text">后来者不能再学同一套体系，能力差距被固化为事实上的垄断。</div></div></div></div></div></div>
+
+/* V2: black / white / grey editorial skin + aligned compare + pillar layers. */
+.ybv,
+.ybv.is-gold,
+.ybv.is-green,
+.ybv.is-red,
+.ybv.is-ink{
+  --ybv-surface:#ffffff;
+  --ybv-paper:#f5f5f5;
+  --ybv-ink:#1a1a1a;
+  --ybv-ink-2:#4a4a4a;
+  --ybv-ink-3:#707070;
+  --ybv-line:#e3e3e3;
+  --ybv-line-2:#cacaca;
+  --ybv-blue:#1a1a1a;
+  --ybv-gold:#1a1a1a;
+  --ybv-green:#1a1a1a;
+  --ybv-red:#1a1a1a;
+  --ybv-accent:#1a1a1a;
+  --ybv-accent-soft:rgb(26 26 26 / .07);
+  --ybv-accent-text:#1a1a1a;
+  --ybv-hair:#e3e3e3;
+}
+
+html[data-mode="dark"] .ybv,
+html[data-mode="dark"] .ybv.is-gold,
+html[data-mode="dark"] .ybv.is-green,
+html[data-mode="dark"] .ybv.is-red,
+html[data-mode="dark"] .ybv.is-ink{
+  --ybv-surface:#161616;
+  --ybv-paper:#1d1d1d;
+  --ybv-ink:#ededed;
+  --ybv-ink-2:#b8b8b8;
+  --ybv-ink-3:#878787;
+  --ybv-line:#2a2a2a;
+  --ybv-line-2:#444444;
+  --ybv-blue:#ededed;
+  --ybv-gold:#ededed;
+  --ybv-green:#ededed;
+  --ybv-red:#ededed;
+  --ybv-accent:#ededed;
+  --ybv-accent-soft:rgb(237 237 237 / .08);
+  --ybv-accent-text:#ededed;
+  --ybv-hair:#2a2a2a;
+}
+
+.ybv .ybv-fig,
+.ybv .ybv-kicker{
+  color:var(--ybv-ink-2);
+  font:600 12px/1.2 var(--ybv-sans);
+  letter-spacing:.04em;
+}
+
+.ybv .ybv-kicker{color:var(--ybv-accent-text)}
+
+.ybv .ybv-title{
+  font-size:clamp(20px,2.3cqw,26px);
+  line-height:1.34;
+  letter-spacing:0;
+}
+
+.ybv .ybv-tl-date,
+.ybv .ybv-tl-meta,
+.ybv .ybv-step-num,
+.ybv .ybv-layer-label,
+.ybv .ybv-cmp-corner span,
+.ybv .ybv-cmp-label,
+.ybv .ybv-cmp-dim,
+.ybv .ybv-cmp-pair b,
+.ybv .ybv-mx-axis-y,
+.ybv .ybv-mx-label,
+.ybv .ybv-mx-axis-x,
+.ybv .ybv-bar-scale-track,
+.ybv .ybv-metric-label,
+.ybv .ybv-quote-attr{
+  font-size:12px;
+  letter-spacing:.02em;
+}
+
+/* Layers: three parallel pillars resting on one shared baseline. */
+.ybv .ybv-layers{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:0 28px;
+  padding-bottom:16px;
+  border-bottom:1px solid var(--ybv-line-2);
+  counter-reset:ybv-pillar;
+}
+
+.ybv .ybv-layer{
+  display:block;
+  min-width:0;
+  margin-left:0;
+  padding:14px 0 0;
+  border:0;
+  border-top:2px solid var(--ybv-ink);
+  border-radius:0;
+  background:transparent;
+  counter-increment:ybv-pillar;
+}
+
+.ybv .ybv-layer::before{
+  content:counter(ybv-pillar,decimal-leading-zero);
+  position:static;
+  display:block;
+  margin-bottom:8px;
+  color:var(--ybv-ink-3);
+  font:600 12px/1.2 var(--ybv-mono);
+  letter-spacing:.06em;
+}
+
+.ybv .ybv-layer-label{
+  display:block;
+  margin:0 0 6px;
+  color:var(--ybv-ink-2);
+  font:600 13px/1.4 var(--ybv-sans);
+  letter-spacing:.04em;
+}
+
+.ybv .ybv-layer-title{
+  margin:0 0 8px;
+  padding:0;
+  color:var(--ybv-ink);
+  font-family:var(--ybv-serif);
+  font-size:21px;
+  font-weight:600;
+  line-height:1.35;
+  letter-spacing:0;
+}
+
+.ybv .ybv-layer-text{
+  margin:0;
+  padding:0;
+  max-width:none;
+  color:var(--ybv-ink-2);
+  font-size:14px;
+  line-height:1.72;
+}
+
+.ybv .ybv-layer.is-key{border-top-color:var(--ybv-ink)}
+
+/* Compare: one shared rail + two aligned lanes + a continuous centre rule. */
+.ybv .ybv-cmp-head{
+  grid-template-columns:96px repeat(var(--cols,2),minmax(0,1fr));
+  gap:0 22px;
+  border-top:1px solid var(--ybv-ink);
+  background:transparent;
+}
+
+.ybv .ybv-cmp-corner{
+  display:flex;
+  align-items:flex-end;
+  border-top:0;
+}
+
+.ybv .ybv-cmp-corner span{
+  position:static;
+  padding-bottom:2px;
+  color:var(--ybv-ink-3);
+  font:600 12px/1.2 var(--ybv-sans);
+  letter-spacing:.04em;
+}
+
+.ybv .ybv-cmp-col{
+  padding:16px 0 18px;
+  border-top:0;
+  background:transparent;
+}
+
+.ybv .ybv-cmp-col:nth-child(2){padding-right:22px}
+
+.ybv .ybv-cmp-col:nth-child(3){
+  padding-left:22px;
+  border-left:1px solid var(--ybv-line);
+}
+
+.ybv .ybv-cmp-label{
+  color:var(--ybv-ink-2);
+  font:600 12px/1.4 var(--ybv-sans);
+  letter-spacing:.04em;
+  text-transform:none;
+}
+
+.ybv .ybv-cmp-title{
+  margin-top:8px;
+  font-family:var(--ybv-serif);
+  font-size:24px;
+  font-weight:600;
+  line-height:1.32;
+  letter-spacing:0;
+}
+
+.ybv .ybv-cmp-text{
+  margin-top:8px;
+  max-width:none;
+  color:var(--ybv-ink-2);
+  font-size:14px;
+  line-height:1.65;
+}
+
+.ybv .ybv-cmp-rows{border-top:1px solid var(--ybv-ink-2)}
+
+.ybv .ybv-cmp-row{
+  grid-template-columns:96px repeat(var(--cols,2),minmax(0,1fr));
+  gap:0 22px;
+  align-items:start;
+  padding:13px 0;
+  border-bottom:1px solid var(--ybv-line);
+  background:transparent;
+}
+
+.ybv .ybv-cmp-row:nth-child(even){background:transparent}
+.ybv .ybv-cmp-row:last-child{border-bottom:0}
+.ybv .ybv-cmp-row > .ybv-cmp-val:nth-child(2){padding-right:22px}
+
+.ybv .ybv-cmp-row > .ybv-cmp-val:nth-child(3){
+  padding-left:22px;
+  border-left:1px solid var(--ybv-line);
+}
+
+.ybv .ybv-cmp-dim{
+  padding-left:0;
+  color:var(--ybv-ink-3);
+  font:500 12px/1.7 var(--ybv-sans);
+  letter-spacing:.02em;
+}
+
+.ybv .ybv-cmp-val{
+  color:var(--ybv-ink);
+  font-size:15px;
+  line-height:1.65;
+}
+
+@container (max-width:719px){
+  .ybv .ybv-layers{
+    grid-template-columns:1fr;
+    gap:0;
+    padding-bottom:0;
+    border-bottom:0;
+  }
+
+  .ybv .ybv-layer{
+    padding:14px 0 16px;
+    border-top:1px solid var(--ybv-line-2);
+  }
+
+  .ybv .ybv-layer:first-child{border-top:2px solid var(--ybv-ink)}
+}
+
+/* V2 process: sequential stage ledger rows, distinct from parallel layer pillars. */
+.ybv .ybv-process{
+  display:grid;
+  grid-auto-flow:row;
+  grid-auto-columns:auto;
+  gap:0;
+  border:0;
+}
+
+.ybv .ybv-step,
+.ybv .ybv-step:last-child{
+  position:relative;
+  display:grid;
+  grid-template-columns:128px minmax(0,1fr);
+  column-gap:clamp(18px,2.4cqw,28px);
+  align-items:start;
+  padding:14px 0;
+  border:0;
+  border-left:0;
+}
+
+.ybv .ybv-step:first-child{padding-top:2px}
+.ybv .ybv-step:last-child{padding-bottom:2px}
+.ybv .ybv-step.is-key{padding-top:14px}
+.ybv .ybv-step::before,
+.ybv .ybv-step::after{display:none}
+
+.ybv .ybv-step-num + div{
+  display:grid;
+  grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);
+  column-gap:clamp(20px,3.2cqw,44px);
+  align-items:start;
+  min-width:0;
+}
+
+.ybv .ybv-step-num,
+.ybv .ybv-step.is-key .ybv-step-num{
+  position:relative;
+  z-index:auto;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  width:auto;
+  height:auto;
+  margin:0;
+  padding:2px 0 0;
+  background:transparent;
+  color:var(--ybv-ink-3);
+  font:600 12px/1.3 var(--ybv-sans);
+  letter-spacing:.04em;
+  text-align:left;
+  box-shadow:none;
+}
+
+.ybv .ybv-step.is-key .ybv-step-num{color:var(--ybv-ink)}
+
+.ybv .ybv-step-num::before{
+  content:"";
+  flex:none;
+  width:6px;
+  height:6px;
+  border:1px solid var(--ybv-line-2);
+  background:transparent;
+}
+
+.ybv .ybv-step.is-key .ybv-step-num::before{
+  border-color:var(--ybv-ink);
+  background:var(--ybv-ink);
+}
+
+.ybv .ybv-step-num::after{display:none}
+
+.ybv .ybv-step-title{
+  margin:0;
+  padding:0;
+  color:var(--ybv-ink-2);
+  font-family:var(--ybv-serif);
+  font-size:clamp(19px,1.95cqw,21px);
+  font-weight:600;
+  line-height:1.38;
+  letter-spacing:0;
+}
+
+.ybv .ybv-step.is-key .ybv-step-title{color:var(--ybv-ink)}
+
+.ybv .ybv-step-text{
+  margin:0;
+  padding:2px 0 0;
+  max-width:none;
+  color:var(--ybv-ink-2);
+  font-size:14px;
+  line-height:1.72;
+}
+
+@container (max-width:719px){
+  .ybv .ybv-step,
+  .ybv .ybv-step:last-child{
+    grid-template-columns:88px minmax(0,1fr);
+    column-gap:14px;
+    padding:12px 0;
+  }
+
+  .ybv .ybv-step:first-child{padding-top:2px}
+  .ybv .ybv-step:last-child{padding-bottom:2px}
+  .ybv .ybv-step.is-key{padding-top:12px}
+  .ybv .ybv-step-num + div{display:block}
+  .ybv .ybv-step-num,
+  .ybv .ybv-step.is-key .ybv-step-num{padding-top:3px}
+  .ybv .ybv-step-title{margin-bottom:6px}
+}
+
+/* V2 metrics: one figure per ledger row, aligned like an editorial stat sheet. */
+.ybv .ybv-metrics,
+.ybv .ybv-metrics.is-count-2,
+.ybv .ybv-metrics.is-count-3,
+.ybv .ybv-metrics.is-count-4{
+  display:block;
+  border-top:1px solid var(--ybv-ink);
+  border-bottom:1px solid var(--ybv-line-2);
+}
+
+.ybv .ybv-metrics .ybv-metric,
+.ybv .ybv-metrics .ybv-metric:first-child,
+.ybv .ybv-metrics .ybv-metric:last-child,
+.ybv .ybv-metrics .ybv-metric:not(:first-child){
+  display:grid;
+  grid-template-columns:minmax(0,46fr) minmax(0,54fr);
+  grid-template-areas:"value label" "value text";
+  grid-template-rows:auto auto;
+  align-items:center;
+  column-gap:clamp(24px,3.8cqw,52px);
+  row-gap:0;
+  padding:16px 0;
+  border:0;
+  border-top:1px solid var(--ybv-line);
+  background:transparent;
+}
+
+.ybv .ybv-metrics .ybv-metric:first-child{
+  grid-column:auto;
+  grid-row:auto;
+  padding-top:20px;
+  padding-bottom:20px;
+  border-top:0;
+}
+
+.ybv .ybv-metrics .ybv-metric:last-child{padding-bottom:20px}
+
+.ybv .ybv-metrics .ybv-metric .ybv-metric-value,
+.ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-value,
+.ybv .ybv-metrics .ybv-metric:last-child .ybv-metric-value,
+.ybv .ybv-metrics .ybv-metric:not(:first-child) .ybv-metric-value{
+  grid-area:value;
+  align-self:center;
+  justify-self:start;
+  color:var(--ybv-ink);
+  font-family:var(--ybv-serif);
+  font-size:clamp(26px,3.3cqw,42px);
+  font-weight:600;
+  line-height:1.04;
+  letter-spacing:-.02em;
+  white-space:nowrap;
+}
+
+.ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-value{
+  font-size:clamp(36px,4.8cqw,56px);
+}
+
+.ybv .ybv-metrics .ybv-metric .ybv-metric-unit{
+  margin-left:.16em;
+  color:var(--ybv-ink-2);
+  font-family:var(--ybv-mono);
+  font-size:clamp(12px,.34em,18px);
+  font-weight:600;
+  line-height:1;
+  letter-spacing:.03em;
+}
+
+.ybv .ybv-metrics .ybv-metric .ybv-metric-label,
+.ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-label,
+.ybv .ybv-metrics .ybv-metric:last-child .ybv-metric-label,
+.ybv .ybv-metrics .ybv-metric:not(:first-child) .ybv-metric-label{
+  grid-area:label;
+  margin:0 0 5px;
+  color:var(--ybv-ink-2);
+  font:600 12px/1.45 var(--ybv-sans);
+  letter-spacing:.04em;
+  text-align:left;
+  text-transform:none;
+}
+
+.ybv .ybv-metrics .ybv-metric .ybv-metric-text,
+.ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-text,
+.ybv .ybv-metrics .ybv-metric:last-child .ybv-metric-text,
+.ybv .ybv-metrics .ybv-metric:not(:first-child) .ybv-metric-text{
+  grid-area:text;
+  margin:0;
+  max-width:46ch;
+  color:var(--ybv-ink-2);
+  font-size:14px;
+  line-height:1.68;
+}
+
+@container (max-width:719px){
+  .ybv .ybv-metrics .ybv-metric,
+  .ybv .ybv-metrics .ybv-metric:first-child,
+  .ybv .ybv-metrics .ybv-metric:last-child,
+  .ybv .ybv-metrics .ybv-metric:not(:first-child){
+    grid-template-columns:minmax(0,1fr);
+    grid-template-areas:"value" "label" "text";
+    grid-template-rows:auto;
+    align-items:start;
+    column-gap:0;
+    padding:14px 0;
+  }
+
+  .ybv .ybv-metrics .ybv-metric:first-child{padding-top:16px;padding-bottom:16px}
+  .ybv .ybv-metrics .ybv-metric:last-child{padding-bottom:18px}
+
+  .ybv .ybv-metrics .ybv-metric .ybv-metric-value,
+  .ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-value,
+  .ybv .ybv-metrics .ybv-metric:last-child .ybv-metric-value,
+  .ybv .ybv-metrics .ybv-metric:not(:first-child) .ybv-metric-value{
+    align-self:start;
+    margin-bottom:8px;
+    font-size:clamp(26px,7cqw,38px);
+  }
+
+  .ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-value{
+    font-size:clamp(36px,10cqw,52px);
+  }
+
+  .ybv .ybv-metrics .ybv-metric .ybv-metric-label,
+  .ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-label,
+  .ybv .ybv-metrics .ybv-metric:last-child .ybv-metric-label,
+  .ybv .ybv-metrics .ybv-metric:not(:first-child) .ybv-metric-label{
+    margin-bottom:4px;
+  }
+
+  .ybv .ybv-metrics .ybv-metric .ybv-metric-text,
+  .ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-text,
+  .ybv .ybv-metrics .ybv-metric:last-child .ybv-metric-text,
+  .ybv .ybv-metrics .ybv-metric:not(:first-child) .ybv-metric-text{
+    max-width:none;
+  }
+}
+
+/* V2 timeline: one continuous axis with square nodes, no column dividers. */
+.ybv .ybv-timeline{
+  display:grid;
+  grid-auto-flow:row;
+  grid-auto-columns:auto;
+  gap:0;
+  position:relative;
+}
+
+.ybv .ybv-tl-item,
+.ybv .ybv-tl-item:last-child{
+  display:grid;
+  grid-template-columns:max-content minmax(0,1fr);
+  gap:16px;
+  padding:0 0 22px;
+  border-left:0;
+}
+
+.ybv .ybv-tl-item:last-child{padding-bottom:0}
+
+.ybv .ybv-tl-date{
+  padding-top:3px;
+  text-align:right;
+  font:600 12px/1.45 var(--ybv-mono);
+  letter-spacing:.04em;
+  color:var(--ybv-ink-3);
+  white-space:nowrap;
+}
+
+.ybv .ybv-tl-item.is-key .ybv-tl-date{color:var(--ybv-ink)}
+
+.ybv .ybv-tl-content{
+  position:relative;
+  padding-left:18px;
+}
+
+.ybv .ybv-tl-content::before{
+  content:"";
+  position:absolute;
+  left:-1px;
+  top:2px;
+  bottom:-22px;
+  width:1px;
+  background:var(--ybv-line);
+}
+
+.ybv .ybv-tl-item:last-child .ybv-tl-content::before{bottom:0}
+
+.ybv .ybv-tl-dot{
+  position:absolute;
+  left:-4px;
+  top:6px;
+  width:7px;
+  height:7px;
+  border-radius:0;
+  background:var(--ybv-surface);
+  border:1px solid var(--ybv-line-2);
+  box-shadow:none;
+}
+
+.ybv .ybv-tl-item.is-key .ybv-tl-dot{
+  left:-5px;
+  top:5px;
+  width:9px;
+  height:9px;
+  background:var(--ybv-ink);
+  border-color:var(--ybv-ink);
+  box-shadow:none;
+}
+
+.ybv .ybv-tl-title{
+  margin-top:0;
+  font-family:var(--ybv-serif);
+  font-size:19px;
+  font-weight:600;
+  line-height:1.38;
+  letter-spacing:0;
+  color:var(--ybv-ink-2);
+}
+
+.ybv .ybv-tl-item.is-key .ybv-tl-title{color:var(--ybv-ink)}
+
+.ybv .ybv-tl-text{
+  margin-top:5px;
+  max-width:none;
+  font-size:14px;
+  line-height:1.7;
+  color:var(--ybv-ink-2);
+}
+
+.ybv .ybv-tl-meta{
+  margin-top:6px;
+  font:600 12px/1.45 var(--ybv-sans);
+  letter-spacing:.04em;
+  color:var(--ybv-ink-3);
+}
+
+@container (min-width:720px){
+  .ybv .ybv-timeline{
+    grid-auto-flow:column;
+    grid-auto-columns:minmax(0,1fr);
+    column-gap:26px;
+  }
+
+  .ybv .ybv-timeline::before{
+    content:"";
+    position:absolute;
+    left:0;
+    right:0;
+    top:39px;
+    height:1px;
+    background:var(--ybv-line-2);
+  }
+
+  .ybv .ybv-tl-item,
+  .ybv .ybv-tl-item:last-child{
+    display:block;
+    padding:0;
+    border-left:0;
+  }
+
+  .ybv .ybv-tl-date{
+    margin:0 0 22px;
+    padding:0;
+    text-align:left;
+    font-size:12px;
+  }
+
+  .ybv .ybv-tl-content{padding:18px 0 0}
+  .ybv .ybv-tl-content::before{display:none}
+
+  .ybv .ybv-tl-dot{
+    left:0;
+    top:-4px;
+    width:7px;
+    height:7px;
+  }
+
+  .ybv .ybv-tl-item.is-key .ybv-tl-dot{
+    left:-1px;
+    top:-5px;
+    width:9px;
+    height:9px;
+  }
+
+  .ybv .ybv-tl-title{
+    margin-top:10px;
+    font-size:clamp(19px,2cqw,21px);
+  }
+}
+
+/* V2 bars: clean solid bars, no grid stripes or row rules. */
+.ybv .ybv-bars{display:grid}
+
+.ybv .ybv-bar-scale{
+  display:grid;
+  grid-template-columns:104px minmax(0,1fr) 78px;
+  gap:10px;
+  align-items:end;
+  padding:0 0 8px;
+  border:0;
+}
+
+.ybv .ybv-bar-scale-track{
+  padding-right:0;
+  font:500 12px/1.3 var(--ybv-mono);
+  letter-spacing:.02em;
+  color:var(--ybv-ink-3);
+}
+
+.ybv .ybv-bar-row{
+  display:grid;
+  grid-template-columns:104px minmax(0,1fr) 78px;
+  gap:10px;
+  align-items:center;
+  padding:11px 0;
+  border:0;
+  background:transparent;
+}
+
+.ybv .ybv-bar-label{
+  font-size:14px;
+  line-height:1.45;
+  font-weight:500;
+  color:var(--ybv-ink);
+}
+
+.ybv .ybv-bar-row.is-key .ybv-bar-label{
+  color:var(--ybv-ink);
+  font-weight:600;
+}
+
+.ybv .ybv-bar-track{
+  height:10px;
+  border:0;
+  background:transparent;
+  overflow:hidden;
+}
+
+.ybv .ybv-bar-fill{
+  height:100%;
+  background:var(--ybv-ink-2);
+  box-shadow:none;
+}
+
+.ybv .ybv-bar-row.is-key .ybv-bar-fill{background:var(--ybv-ink)}
+
+.ybv .ybv-bar-value{
+  padding-right:0;
+  text-align:right;
+  font:600 12.5px/1.4 var(--ybv-mono);
+  color:var(--ybv-ink);
+  font-variant-numeric:tabular-nums;
+}
+
+.ybv .ybv-bar-note{
+  margin:-2px 0 12px 114px;
+  font-size:12.5px;
+  line-height:1.55;
+  color:var(--ybv-ink-3);
+}
+
+@container (min-width:720px){
+  .ybv .ybv-bar-scale,
+  .ybv .ybv-bar-row{
+    grid-template-columns:140px minmax(0,1fr) 84px;
+    gap:18px;
+  }
+
+  .ybv .ybv-bar-scale{padding-bottom:10px}
+  .ybv .ybv-bar-row{padding:13px 0}
+  .ybv .ybv-bar-track{height:11px}
+  .ybv .ybv-bar-label{font-size:15px}
+  .ybv .ybv-bar-value{font-size:13px}
+  .ybv .ybv-bar-note{margin-left:158px;font-size:13px}
+}
+
+@container (max-width:430px){
+  .ybv .ybv-bar-scale,
+  .ybv .ybv-bar-row{
+    grid-template-columns:86px minmax(0,1fr) 72px;
+    gap:8px;
+  }
+
+  .ybv .ybv-bar-note{margin-left:94px}
+}
+
+/* V2 matrix: bare crosshair board with square markers, no outer box. */
+.ybv .ybv-mx-axis-y{
+  grid-row:1;
+  grid-column:1;
+  padding:0 0 10px;
+  text-align:left;
+  font:600 12px/1.4 var(--ybv-sans);
+  letter-spacing:.04em;
+  color:var(--ybv-ink-3);
+}
+
+.ybv .ybv-mx-axis-x{
+  grid-row:3;
+  grid-column:1;
+  padding:10px 0 0;
+  text-align:right;
+  font:600 12px/1.4 var(--ybv-sans);
+  letter-spacing:.04em;
+  color:var(--ybv-ink-3);
+}
+
+.ybv .ybv-mx-grid{
+  grid-row:2;
+  grid-column:1;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  gap:1px;
+  border:0;
+  background:var(--ybv-line);
+}
+
+.ybv .ybv-mx-grid .ybv-mx-cell{
+  min-height:146px;
+  padding:16px 20px 18px;
+  background:var(--ybv-surface);
+  border:0;
+  box-shadow:none;
+}
+
+.ybv .ybv-mx-grid .ybv-mx-cell:nth-child(odd){padding-left:0}
+.ybv .ybv-mx-grid .ybv-mx-cell:nth-child(even){padding-right:0}
+.ybv .ybv-mx-grid .ybv-mx-cell.is-key{box-shadow:none}
+
+.ybv .ybv-mx-label{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font:600 12px/1.4 var(--ybv-sans);
+  letter-spacing:.04em;
+  color:var(--ybv-ink-3);
+  text-transform:none;
+}
+
+.ybv .ybv-mx-label::before{
+  content:"";
+  flex:none;
+  width:6px;
+  height:6px;
+  border:1px solid var(--ybv-line-2);
+  background:transparent;
+}
+
+.ybv .ybv-mx-cell.is-key .ybv-mx-label{color:var(--ybv-ink)}
+
+.ybv .ybv-mx-cell.is-key .ybv-mx-label::before{
+  border-color:var(--ybv-ink);
+  background:var(--ybv-ink);
+}
+
+.ybv .ybv-mx-title{
+  margin-top:8px;
+  font-family:var(--ybv-serif);
+  font-size:20px;
+  line-height:1.38;
+  font-weight:600;
+  letter-spacing:0;
+  color:var(--ybv-ink-2);
+}
+
+.ybv .ybv-mx-cell.is-key .ybv-mx-title{color:var(--ybv-ink)}
+
+.ybv .ybv-mx-text{
+  margin-top:6px;
+  max-width:34ch;
+  font-size:14px;
+  line-height:1.68;
+  color:var(--ybv-ink-2);
+}
+
+@container (max-width:719px){
+  .ybv .ybv-mx-grid .ybv-mx-cell{
+    min-height:0;
+    padding:12px 14px 14px;
+  }
+
+  .ybv .ybv-mx-grid .ybv-mx-cell:nth-child(odd){padding-left:0}
+  .ybv .ybv-mx-grid .ybv-mx-cell:nth-child(even){padding-right:0}
+  .ybv .ybv-mx-title{font-size:18px}
+}
+
+/* V2 quote: epigraph hanging from a vertical rule, no oversized quote glyph. */
+.ybv .ybv-quote{
+  position:relative;
+  padding:8px 0 6px 26px;
+  border-left:2px solid var(--ybv-ink);
+}
+
+.ybv .ybv-quote::before{display:none}
+
+.ybv .ybv-quote blockquote{
+  position:relative;
+  margin:0;
+  max-width:24em;
+  font-family:var(--ybv-serif);
+  font-size:clamp(24px,3.3cqw,36px);
+  line-height:1.48;
+  font-weight:500;
+  letter-spacing:0;
+  color:var(--ybv-ink);
+}
+
+.ybv .ybv-quote-attr{
+  margin-top:16px;
+  font:600 12px/1.5 var(--ybv-sans);
+  letter-spacing:.04em;
+  color:var(--ybv-ink-3);
+}
+
+.ybv .ybv-quote-text{
+  margin:10px 0 0;
+  max-width:56ch;
+  font-size:14px;
+  line-height:1.7;
+  color:var(--ybv-ink-2);
+}
+
+.ybv.is-kind-quote .ybv-head{padding-top:clamp(14px,2cqw,24px)}
+
+.ybv.is-kind-quote .ybv-title{
+  max-width:32em;
+  padding-left:0;
+  font-family:var(--ybv-serif);
+  font-size:clamp(19px,2cqw,22px);
+  font-weight:600;
+  line-height:1.38;
+  letter-spacing:0;
+  color:var(--ybv-ink-2);
+}
+
+.ybv.is-kind-quote .ybv-body{margin-top:clamp(12px,1.6cqw,20px)}
+
+@container (max-width:430px){
+  .ybv .ybv-quote{padding-left:18px}
+}
+</style><div class="ybw"><div class="ybv is-kind-compare"><div class="ybv-mast"><span class="ybv-fig">图 01</span><span class="ybv-kicker">对照</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">护城河不是模型能力，而是蒸馏资格</h3><p class="ybv-sub">节目对Anthropic封禁逻辑的概括</p></div><div class="ybv-body ybv-compare" style="--cols:2"><div class="ybv-cmp-head"><div class="ybv-cmp-corner"><span>对照</span></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-gold)"><div class="ybv-cmp-label">Anthropic</div><div class="ybv-cmp-title">先学别人，再锁通道</div><div class="ybv-cmp-text">训练方法含从他模型蒸馏，却限制外部研究核心环节。</div></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-blue)"><div class="ybv-cmp-label">外部用户</div><div class="ybv-cmp-title">被挡在蒸馏资格外</div><div class="ybv-cmp-text">预训练数据、分词器、架构等均受封禁，付费大客户也无豁免。</div></div></div><div class="ybv-cmp-rows"><div class="ybv-cmp-row"><div class="ybv-cmp-dim">能否蒸馏</div><div class="ybv-cmp-val">可以，训练含蒸馏</div><div class="ybv-cmp-val">被禁，核心环节受限</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">付费豁免</div><div class="ybv-cmp-val">规则制定方</div><div class="ybv-cmp-val">Max与API大客户均无</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">规则结果</div><div class="ybv-cmp-val">单向壁垒</div><div class="ybv-cmp-val">后来者通道被关上</div></div></div><div class="ybv-cmp-narrow"><div class="ybv-cmp-card" style="--col-accent:var(--ybv-gold)"><div class="ybv-cmp-label">Anthropic</div><div class="ybv-cmp-title">先学别人，再锁通道</div><div class="ybv-cmp-text">训练方法含从他模型蒸馏，却限制外部研究核心环节。</div><div class="ybv-cmp-pair"><b>能否蒸馏</b><span>可以，训练含蒸馏</span></div><div class="ybv-cmp-pair"><b>付费豁免</b><span>规则制定方</span></div><div class="ybv-cmp-pair"><b>规则结果</b><span>单向壁垒</span></div></div><div class="ybv-cmp-card" style="--col-accent:var(--ybv-blue)"><div class="ybv-cmp-label">外部用户</div><div class="ybv-cmp-title">被挡在蒸馏资格外</div><div class="ybv-cmp-text">预训练数据、分词器、架构等均受封禁，付费大客户也无豁免。</div><div class="ybv-cmp-pair"><b>能否蒸馏</b><span>被禁，核心环节受限</span></div><div class="ybv-cmp-pair"><b>付费豁免</b><span>Max与API大客户均无</span></div><div class="ybv-cmp-pair"><b>规则结果</b><span>后来者通道被关上</span></div></div></div></div><div class="ybv-foot">作者引述的节目材料未标注来源。</div></div></div>
 ```
 
 ## 封禁没有豁免，公告还承认过悄悄削弱响应能力
@@ -337,6 +1234,14 @@ tags:
 用作对照的是中国的产业链条——横跨 41 个工业大类、207 个中类、666 个小类，是全世界唯一拥有联合国产业分类全部工业门类的国家，制造业增加值占全球 32%，超过美国、德国、日本、韩国四国之和；而美国主要依靠 AI，AI 债务压力巨大。他给的数据是：截至 2026 年 12 月（原文如此），美国联邦债务总额突破 40.8 万亿美元，债务利息总支出 1.36 万亿美元，同比增长 12%，约占财政收入的四分之一，等于每挣四块就要还一块利息，而且只是利息不是本金；AI 相关债务规模已达 1.5 万亿美元，成为投资级债券市场最大的单一板块，超过美国银行业；2025 年四大云厂商累计发债约 3370 亿美元，期限超过十年的占四成以上；连马斯克也说 AI 债务危机近在眼前。作者的判断是美国处理债务的核心手段只有两个字——赖账，就像用别国货币换你的人民币，债务实际上就由你承担了。
 
 市值上的对比被他算成一笔账：这两家 AI 公司市值已达 2.5 万亿美元，工农中建四大行加三桶油总市值 13 万亿人民币，换咱们全部，“咱还得倒找人家 4 万亿”。华尔街做梦都想换，可谁也不敢让这个雷在自己手里爆。
+
+## DeepSeek 的低价和高调用量，才是开发者敢顶回去的原因
+
+作者把全球开发者的反抗能否成立，落在一个具体变量上：有没有便宜的替代品可用。
+
+价格上，他说 Claude 的 V5.2 输出价格和 GPT 一样都是 40 美元，而 DeepSeek 是人民币 4 元，两者相差 67 倍；若当年没有 DeepSeek，这个价格敢再翻十倍都不止。调用量上，按相关机构统计，12 月 14 日到 20 日全球 AI 大模型周调用总量为 308 万亿 token，其中 DeepSeek 新发布的模型 1214 为 110 万亿 token，占全球总量的三分之一以上。反制也在形成：图灵奖得主、开源社区、推特平台、卡内基梅隆大学等板块都站了出来。他形容这种规则的观感是“自己开挂、偷看别人屏幕，还利用关系封别人的号”，放在当年网吧里会直接引发真人吃鸡。
+
+节目最后把话头交给 DeepSeek——“这也是全世界开发者感谢 DeepSeek 的原因”——剩下的，就是“咱们就等着看之后局面的发展吧”。
 
 ```html
 <style>
@@ -628,13 +1533,902 @@ tags:
 }
 
 @media print{.ybw{break-inside:avoid}}
-</style><div class="ybw"><div class="ybv is-kind-metrics"><div class="ybv-mast"><span class="ybv-fig">FIG. 02</span><span class="ybv-kicker">指标 · METRICS</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">美国AI扩张被债务利息和债券融资绑住</h3><p class="ybv-sub">节目给出的美国联邦债务与AI融资数字</p></div><div class="ybv-body ybv-metrics is-count-4"><div class="ybv-metric"><div class="ybv-metric-value"><span class="ybv-metric-number">40.8</span></div><div class="ybv-metric-label">联邦债务总额</div><div class="ybv-metric-text">截至 2026 年 12 月，原文如此。</div></div><div class="ybv-metric"><div class="ybv-metric-value"><span class="ybv-metric-number">1.36</span></div><div class="ybv-metric-label">债务利息总支出</div><div class="ybv-metric-text">同比增长 12%，约占财政收入四分之一。</div></div><div class="ybv-metric"><div class="ybv-metric-value"><span class="ybv-metric-number">1.5</span></div><div class="ybv-metric-label">AI 相关债务规模</div><div class="ybv-metric-text">已是投资级债券市场最大单一板块，超过美国银行业。</div></div><div class="ybv-metric"><div class="ybv-metric-value"><span class="ybv-metric-number">3370</span><span class="ybv-metric-unit">亿美元</span></div><div class="ybv-metric-label">2025 年四大云厂商累计发债</div><div class="ybv-metric-text">期限超过十年的占四成以上。</div></div></div><div class="ybv-foot">债务与融资口径不同，节目未标注数据来源。</div></div></div>
+
+/* V2: black / white / grey editorial skin + aligned compare + pillar layers. */
+.ybv,
+.ybv.is-gold,
+.ybv.is-green,
+.ybv.is-red,
+.ybv.is-ink{
+  --ybv-surface:#ffffff;
+  --ybv-paper:#f5f5f5;
+  --ybv-ink:#1a1a1a;
+  --ybv-ink-2:#4a4a4a;
+  --ybv-ink-3:#707070;
+  --ybv-line:#e3e3e3;
+  --ybv-line-2:#cacaca;
+  --ybv-blue:#1a1a1a;
+  --ybv-gold:#1a1a1a;
+  --ybv-green:#1a1a1a;
+  --ybv-red:#1a1a1a;
+  --ybv-accent:#1a1a1a;
+  --ybv-accent-soft:rgb(26 26 26 / .07);
+  --ybv-accent-text:#1a1a1a;
+  --ybv-hair:#e3e3e3;
+}
+
+html[data-mode="dark"] .ybv,
+html[data-mode="dark"] .ybv.is-gold,
+html[data-mode="dark"] .ybv.is-green,
+html[data-mode="dark"] .ybv.is-red,
+html[data-mode="dark"] .ybv.is-ink{
+  --ybv-surface:#161616;
+  --ybv-paper:#1d1d1d;
+  --ybv-ink:#ededed;
+  --ybv-ink-2:#b8b8b8;
+  --ybv-ink-3:#878787;
+  --ybv-line:#2a2a2a;
+  --ybv-line-2:#444444;
+  --ybv-blue:#ededed;
+  --ybv-gold:#ededed;
+  --ybv-green:#ededed;
+  --ybv-red:#ededed;
+  --ybv-accent:#ededed;
+  --ybv-accent-soft:rgb(237 237 237 / .08);
+  --ybv-accent-text:#ededed;
+  --ybv-hair:#2a2a2a;
+}
+
+.ybv .ybv-fig,
+.ybv .ybv-kicker{
+  color:var(--ybv-ink-2);
+  font:600 12px/1.2 var(--ybv-sans);
+  letter-spacing:.04em;
+}
+
+.ybv .ybv-kicker{color:var(--ybv-accent-text)}
+
+.ybv .ybv-title{
+  font-size:clamp(20px,2.3cqw,26px);
+  line-height:1.34;
+  letter-spacing:0;
+}
+
+.ybv .ybv-tl-date,
+.ybv .ybv-tl-meta,
+.ybv .ybv-step-num,
+.ybv .ybv-layer-label,
+.ybv .ybv-cmp-corner span,
+.ybv .ybv-cmp-label,
+.ybv .ybv-cmp-dim,
+.ybv .ybv-cmp-pair b,
+.ybv .ybv-mx-axis-y,
+.ybv .ybv-mx-label,
+.ybv .ybv-mx-axis-x,
+.ybv .ybv-bar-scale-track,
+.ybv .ybv-metric-label,
+.ybv .ybv-quote-attr{
+  font-size:12px;
+  letter-spacing:.02em;
+}
+
+/* Layers: three parallel pillars resting on one shared baseline. */
+.ybv .ybv-layers{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:0 28px;
+  padding-bottom:16px;
+  border-bottom:1px solid var(--ybv-line-2);
+  counter-reset:ybv-pillar;
+}
+
+.ybv .ybv-layer{
+  display:block;
+  min-width:0;
+  margin-left:0;
+  padding:14px 0 0;
+  border:0;
+  border-top:2px solid var(--ybv-ink);
+  border-radius:0;
+  background:transparent;
+  counter-increment:ybv-pillar;
+}
+
+.ybv .ybv-layer::before{
+  content:counter(ybv-pillar,decimal-leading-zero);
+  position:static;
+  display:block;
+  margin-bottom:8px;
+  color:var(--ybv-ink-3);
+  font:600 12px/1.2 var(--ybv-mono);
+  letter-spacing:.06em;
+}
+
+.ybv .ybv-layer-label{
+  display:block;
+  margin:0 0 6px;
+  color:var(--ybv-ink-2);
+  font:600 13px/1.4 var(--ybv-sans);
+  letter-spacing:.04em;
+}
+
+.ybv .ybv-layer-title{
+  margin:0 0 8px;
+  padding:0;
+  color:var(--ybv-ink);
+  font-family:var(--ybv-serif);
+  font-size:21px;
+  font-weight:600;
+  line-height:1.35;
+  letter-spacing:0;
+}
+
+.ybv .ybv-layer-text{
+  margin:0;
+  padding:0;
+  max-width:none;
+  color:var(--ybv-ink-2);
+  font-size:14px;
+  line-height:1.72;
+}
+
+.ybv .ybv-layer.is-key{border-top-color:var(--ybv-ink)}
+
+/* Compare: one shared rail + two aligned lanes + a continuous centre rule. */
+.ybv .ybv-cmp-head{
+  grid-template-columns:96px repeat(var(--cols,2),minmax(0,1fr));
+  gap:0 22px;
+  border-top:1px solid var(--ybv-ink);
+  background:transparent;
+}
+
+.ybv .ybv-cmp-corner{
+  display:flex;
+  align-items:flex-end;
+  border-top:0;
+}
+
+.ybv .ybv-cmp-corner span{
+  position:static;
+  padding-bottom:2px;
+  color:var(--ybv-ink-3);
+  font:600 12px/1.2 var(--ybv-sans);
+  letter-spacing:.04em;
+}
+
+.ybv .ybv-cmp-col{
+  padding:16px 0 18px;
+  border-top:0;
+  background:transparent;
+}
+
+.ybv .ybv-cmp-col:nth-child(2){padding-right:22px}
+
+.ybv .ybv-cmp-col:nth-child(3){
+  padding-left:22px;
+  border-left:1px solid var(--ybv-line);
+}
+
+.ybv .ybv-cmp-label{
+  color:var(--ybv-ink-2);
+  font:600 12px/1.4 var(--ybv-sans);
+  letter-spacing:.04em;
+  text-transform:none;
+}
+
+.ybv .ybv-cmp-title{
+  margin-top:8px;
+  font-family:var(--ybv-serif);
+  font-size:24px;
+  font-weight:600;
+  line-height:1.32;
+  letter-spacing:0;
+}
+
+.ybv .ybv-cmp-text{
+  margin-top:8px;
+  max-width:none;
+  color:var(--ybv-ink-2);
+  font-size:14px;
+  line-height:1.65;
+}
+
+.ybv .ybv-cmp-rows{border-top:1px solid var(--ybv-ink-2)}
+
+.ybv .ybv-cmp-row{
+  grid-template-columns:96px repeat(var(--cols,2),minmax(0,1fr));
+  gap:0 22px;
+  align-items:start;
+  padding:13px 0;
+  border-bottom:1px solid var(--ybv-line);
+  background:transparent;
+}
+
+.ybv .ybv-cmp-row:nth-child(even){background:transparent}
+.ybv .ybv-cmp-row:last-child{border-bottom:0}
+.ybv .ybv-cmp-row > .ybv-cmp-val:nth-child(2){padding-right:22px}
+
+.ybv .ybv-cmp-row > .ybv-cmp-val:nth-child(3){
+  padding-left:22px;
+  border-left:1px solid var(--ybv-line);
+}
+
+.ybv .ybv-cmp-dim{
+  padding-left:0;
+  color:var(--ybv-ink-3);
+  font:500 12px/1.7 var(--ybv-sans);
+  letter-spacing:.02em;
+}
+
+.ybv .ybv-cmp-val{
+  color:var(--ybv-ink);
+  font-size:15px;
+  line-height:1.65;
+}
+
+@container (max-width:719px){
+  .ybv .ybv-layers{
+    grid-template-columns:1fr;
+    gap:0;
+    padding-bottom:0;
+    border-bottom:0;
+  }
+
+  .ybv .ybv-layer{
+    padding:14px 0 16px;
+    border-top:1px solid var(--ybv-line-2);
+  }
+
+  .ybv .ybv-layer:first-child{border-top:2px solid var(--ybv-ink)}
+}
+
+/* V2 process: sequential stage ledger rows, distinct from parallel layer pillars. */
+.ybv .ybv-process{
+  display:grid;
+  grid-auto-flow:row;
+  grid-auto-columns:auto;
+  gap:0;
+  border:0;
+}
+
+.ybv .ybv-step,
+.ybv .ybv-step:last-child{
+  position:relative;
+  display:grid;
+  grid-template-columns:128px minmax(0,1fr);
+  column-gap:clamp(18px,2.4cqw,28px);
+  align-items:start;
+  padding:14px 0;
+  border:0;
+  border-left:0;
+}
+
+.ybv .ybv-step:first-child{padding-top:2px}
+.ybv .ybv-step:last-child{padding-bottom:2px}
+.ybv .ybv-step.is-key{padding-top:14px}
+.ybv .ybv-step::before,
+.ybv .ybv-step::after{display:none}
+
+.ybv .ybv-step-num + div{
+  display:grid;
+  grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);
+  column-gap:clamp(20px,3.2cqw,44px);
+  align-items:start;
+  min-width:0;
+}
+
+.ybv .ybv-step-num,
+.ybv .ybv-step.is-key .ybv-step-num{
+  position:relative;
+  z-index:auto;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  width:auto;
+  height:auto;
+  margin:0;
+  padding:2px 0 0;
+  background:transparent;
+  color:var(--ybv-ink-3);
+  font:600 12px/1.3 var(--ybv-sans);
+  letter-spacing:.04em;
+  text-align:left;
+  box-shadow:none;
+}
+
+.ybv .ybv-step.is-key .ybv-step-num{color:var(--ybv-ink)}
+
+.ybv .ybv-step-num::before{
+  content:"";
+  flex:none;
+  width:6px;
+  height:6px;
+  border:1px solid var(--ybv-line-2);
+  background:transparent;
+}
+
+.ybv .ybv-step.is-key .ybv-step-num::before{
+  border-color:var(--ybv-ink);
+  background:var(--ybv-ink);
+}
+
+.ybv .ybv-step-num::after{display:none}
+
+.ybv .ybv-step-title{
+  margin:0;
+  padding:0;
+  color:var(--ybv-ink-2);
+  font-family:var(--ybv-serif);
+  font-size:clamp(19px,1.95cqw,21px);
+  font-weight:600;
+  line-height:1.38;
+  letter-spacing:0;
+}
+
+.ybv .ybv-step.is-key .ybv-step-title{color:var(--ybv-ink)}
+
+.ybv .ybv-step-text{
+  margin:0;
+  padding:2px 0 0;
+  max-width:none;
+  color:var(--ybv-ink-2);
+  font-size:14px;
+  line-height:1.72;
+}
+
+@container (max-width:719px){
+  .ybv .ybv-step,
+  .ybv .ybv-step:last-child{
+    grid-template-columns:88px minmax(0,1fr);
+    column-gap:14px;
+    padding:12px 0;
+  }
+
+  .ybv .ybv-step:first-child{padding-top:2px}
+  .ybv .ybv-step:last-child{padding-bottom:2px}
+  .ybv .ybv-step.is-key{padding-top:12px}
+  .ybv .ybv-step-num + div{display:block}
+  .ybv .ybv-step-num,
+  .ybv .ybv-step.is-key .ybv-step-num{padding-top:3px}
+  .ybv .ybv-step-title{margin-bottom:6px}
+}
+
+/* V2 metrics: one figure per ledger row, aligned like an editorial stat sheet. */
+.ybv .ybv-metrics,
+.ybv .ybv-metrics.is-count-2,
+.ybv .ybv-metrics.is-count-3,
+.ybv .ybv-metrics.is-count-4{
+  display:block;
+  border-top:1px solid var(--ybv-ink);
+  border-bottom:1px solid var(--ybv-line-2);
+}
+
+.ybv .ybv-metrics .ybv-metric,
+.ybv .ybv-metrics .ybv-metric:first-child,
+.ybv .ybv-metrics .ybv-metric:last-child,
+.ybv .ybv-metrics .ybv-metric:not(:first-child){
+  display:grid;
+  grid-template-columns:minmax(0,46fr) minmax(0,54fr);
+  grid-template-areas:"value label" "value text";
+  grid-template-rows:auto auto;
+  align-items:center;
+  column-gap:clamp(24px,3.8cqw,52px);
+  row-gap:0;
+  padding:16px 0;
+  border:0;
+  border-top:1px solid var(--ybv-line);
+  background:transparent;
+}
+
+.ybv .ybv-metrics .ybv-metric:first-child{
+  grid-column:auto;
+  grid-row:auto;
+  padding-top:20px;
+  padding-bottom:20px;
+  border-top:0;
+}
+
+.ybv .ybv-metrics .ybv-metric:last-child{padding-bottom:20px}
+
+.ybv .ybv-metrics .ybv-metric .ybv-metric-value,
+.ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-value,
+.ybv .ybv-metrics .ybv-metric:last-child .ybv-metric-value,
+.ybv .ybv-metrics .ybv-metric:not(:first-child) .ybv-metric-value{
+  grid-area:value;
+  align-self:center;
+  justify-self:start;
+  color:var(--ybv-ink);
+  font-family:var(--ybv-serif);
+  font-size:clamp(26px,3.3cqw,42px);
+  font-weight:600;
+  line-height:1.04;
+  letter-spacing:-.02em;
+  white-space:nowrap;
+}
+
+.ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-value{
+  font-size:clamp(36px,4.8cqw,56px);
+}
+
+.ybv .ybv-metrics .ybv-metric .ybv-metric-unit{
+  margin-left:.16em;
+  color:var(--ybv-ink-2);
+  font-family:var(--ybv-mono);
+  font-size:clamp(12px,.34em,18px);
+  font-weight:600;
+  line-height:1;
+  letter-spacing:.03em;
+}
+
+.ybv .ybv-metrics .ybv-metric .ybv-metric-label,
+.ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-label,
+.ybv .ybv-metrics .ybv-metric:last-child .ybv-metric-label,
+.ybv .ybv-metrics .ybv-metric:not(:first-child) .ybv-metric-label{
+  grid-area:label;
+  margin:0 0 5px;
+  color:var(--ybv-ink-2);
+  font:600 12px/1.45 var(--ybv-sans);
+  letter-spacing:.04em;
+  text-align:left;
+  text-transform:none;
+}
+
+.ybv .ybv-metrics .ybv-metric .ybv-metric-text,
+.ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-text,
+.ybv .ybv-metrics .ybv-metric:last-child .ybv-metric-text,
+.ybv .ybv-metrics .ybv-metric:not(:first-child) .ybv-metric-text{
+  grid-area:text;
+  margin:0;
+  max-width:46ch;
+  color:var(--ybv-ink-2);
+  font-size:14px;
+  line-height:1.68;
+}
+
+@container (max-width:719px){
+  .ybv .ybv-metrics .ybv-metric,
+  .ybv .ybv-metrics .ybv-metric:first-child,
+  .ybv .ybv-metrics .ybv-metric:last-child,
+  .ybv .ybv-metrics .ybv-metric:not(:first-child){
+    grid-template-columns:minmax(0,1fr);
+    grid-template-areas:"value" "label" "text";
+    grid-template-rows:auto;
+    align-items:start;
+    column-gap:0;
+    padding:14px 0;
+  }
+
+  .ybv .ybv-metrics .ybv-metric:first-child{padding-top:16px;padding-bottom:16px}
+  .ybv .ybv-metrics .ybv-metric:last-child{padding-bottom:18px}
+
+  .ybv .ybv-metrics .ybv-metric .ybv-metric-value,
+  .ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-value,
+  .ybv .ybv-metrics .ybv-metric:last-child .ybv-metric-value,
+  .ybv .ybv-metrics .ybv-metric:not(:first-child) .ybv-metric-value{
+    align-self:start;
+    margin-bottom:8px;
+    font-size:clamp(26px,7cqw,38px);
+  }
+
+  .ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-value{
+    font-size:clamp(36px,10cqw,52px);
+  }
+
+  .ybv .ybv-metrics .ybv-metric .ybv-metric-label,
+  .ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-label,
+  .ybv .ybv-metrics .ybv-metric:last-child .ybv-metric-label,
+  .ybv .ybv-metrics .ybv-metric:not(:first-child) .ybv-metric-label{
+    margin-bottom:4px;
+  }
+
+  .ybv .ybv-metrics .ybv-metric .ybv-metric-text,
+  .ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-text,
+  .ybv .ybv-metrics .ybv-metric:last-child .ybv-metric-text,
+  .ybv .ybv-metrics .ybv-metric:not(:first-child) .ybv-metric-text{
+    max-width:none;
+  }
+}
+
+/* V2 timeline: one continuous axis with square nodes, no column dividers. */
+.ybv .ybv-timeline{
+  display:grid;
+  grid-auto-flow:row;
+  grid-auto-columns:auto;
+  gap:0;
+  position:relative;
+}
+
+.ybv .ybv-tl-item,
+.ybv .ybv-tl-item:last-child{
+  display:grid;
+  grid-template-columns:max-content minmax(0,1fr);
+  gap:16px;
+  padding:0 0 22px;
+  border-left:0;
+}
+
+.ybv .ybv-tl-item:last-child{padding-bottom:0}
+
+.ybv .ybv-tl-date{
+  padding-top:3px;
+  text-align:right;
+  font:600 12px/1.45 var(--ybv-mono);
+  letter-spacing:.04em;
+  color:var(--ybv-ink-3);
+  white-space:nowrap;
+}
+
+.ybv .ybv-tl-item.is-key .ybv-tl-date{color:var(--ybv-ink)}
+
+.ybv .ybv-tl-content{
+  position:relative;
+  padding-left:18px;
+}
+
+.ybv .ybv-tl-content::before{
+  content:"";
+  position:absolute;
+  left:-1px;
+  top:2px;
+  bottom:-22px;
+  width:1px;
+  background:var(--ybv-line);
+}
+
+.ybv .ybv-tl-item:last-child .ybv-tl-content::before{bottom:0}
+
+.ybv .ybv-tl-dot{
+  position:absolute;
+  left:-4px;
+  top:6px;
+  width:7px;
+  height:7px;
+  border-radius:0;
+  background:var(--ybv-surface);
+  border:1px solid var(--ybv-line-2);
+  box-shadow:none;
+}
+
+.ybv .ybv-tl-item.is-key .ybv-tl-dot{
+  left:-5px;
+  top:5px;
+  width:9px;
+  height:9px;
+  background:var(--ybv-ink);
+  border-color:var(--ybv-ink);
+  box-shadow:none;
+}
+
+.ybv .ybv-tl-title{
+  margin-top:0;
+  font-family:var(--ybv-serif);
+  font-size:19px;
+  font-weight:600;
+  line-height:1.38;
+  letter-spacing:0;
+  color:var(--ybv-ink-2);
+}
+
+.ybv .ybv-tl-item.is-key .ybv-tl-title{color:var(--ybv-ink)}
+
+.ybv .ybv-tl-text{
+  margin-top:5px;
+  max-width:none;
+  font-size:14px;
+  line-height:1.7;
+  color:var(--ybv-ink-2);
+}
+
+.ybv .ybv-tl-meta{
+  margin-top:6px;
+  font:600 12px/1.45 var(--ybv-sans);
+  letter-spacing:.04em;
+  color:var(--ybv-ink-3);
+}
+
+@container (min-width:720px){
+  .ybv .ybv-timeline{
+    grid-auto-flow:column;
+    grid-auto-columns:minmax(0,1fr);
+    column-gap:26px;
+  }
+
+  .ybv .ybv-timeline::before{
+    content:"";
+    position:absolute;
+    left:0;
+    right:0;
+    top:39px;
+    height:1px;
+    background:var(--ybv-line-2);
+  }
+
+  .ybv .ybv-tl-item,
+  .ybv .ybv-tl-item:last-child{
+    display:block;
+    padding:0;
+    border-left:0;
+  }
+
+  .ybv .ybv-tl-date{
+    margin:0 0 22px;
+    padding:0;
+    text-align:left;
+    font-size:12px;
+  }
+
+  .ybv .ybv-tl-content{padding:18px 0 0}
+  .ybv .ybv-tl-content::before{display:none}
+
+  .ybv .ybv-tl-dot{
+    left:0;
+    top:-4px;
+    width:7px;
+    height:7px;
+  }
+
+  .ybv .ybv-tl-item.is-key .ybv-tl-dot{
+    left:-1px;
+    top:-5px;
+    width:9px;
+    height:9px;
+  }
+
+  .ybv .ybv-tl-title{
+    margin-top:10px;
+    font-size:clamp(19px,2cqw,21px);
+  }
+}
+
+/* V2 bars: clean solid bars, no grid stripes or row rules. */
+.ybv .ybv-bars{display:grid}
+
+.ybv .ybv-bar-scale{
+  display:grid;
+  grid-template-columns:104px minmax(0,1fr) 78px;
+  gap:10px;
+  align-items:end;
+  padding:0 0 8px;
+  border:0;
+}
+
+.ybv .ybv-bar-scale-track{
+  padding-right:0;
+  font:500 12px/1.3 var(--ybv-mono);
+  letter-spacing:.02em;
+  color:var(--ybv-ink-3);
+}
+
+.ybv .ybv-bar-row{
+  display:grid;
+  grid-template-columns:104px minmax(0,1fr) 78px;
+  gap:10px;
+  align-items:center;
+  padding:11px 0;
+  border:0;
+  background:transparent;
+}
+
+.ybv .ybv-bar-label{
+  font-size:14px;
+  line-height:1.45;
+  font-weight:500;
+  color:var(--ybv-ink);
+}
+
+.ybv .ybv-bar-row.is-key .ybv-bar-label{
+  color:var(--ybv-ink);
+  font-weight:600;
+}
+
+.ybv .ybv-bar-track{
+  height:10px;
+  border:0;
+  background:transparent;
+  overflow:hidden;
+}
+
+.ybv .ybv-bar-fill{
+  height:100%;
+  background:var(--ybv-ink-2);
+  box-shadow:none;
+}
+
+.ybv .ybv-bar-row.is-key .ybv-bar-fill{background:var(--ybv-ink)}
+
+.ybv .ybv-bar-value{
+  padding-right:0;
+  text-align:right;
+  font:600 12.5px/1.4 var(--ybv-mono);
+  color:var(--ybv-ink);
+  font-variant-numeric:tabular-nums;
+}
+
+.ybv .ybv-bar-note{
+  margin:-2px 0 12px 114px;
+  font-size:12.5px;
+  line-height:1.55;
+  color:var(--ybv-ink-3);
+}
+
+@container (min-width:720px){
+  .ybv .ybv-bar-scale,
+  .ybv .ybv-bar-row{
+    grid-template-columns:140px minmax(0,1fr) 84px;
+    gap:18px;
+  }
+
+  .ybv .ybv-bar-scale{padding-bottom:10px}
+  .ybv .ybv-bar-row{padding:13px 0}
+  .ybv .ybv-bar-track{height:11px}
+  .ybv .ybv-bar-label{font-size:15px}
+  .ybv .ybv-bar-value{font-size:13px}
+  .ybv .ybv-bar-note{margin-left:158px;font-size:13px}
+}
+
+@container (max-width:430px){
+  .ybv .ybv-bar-scale,
+  .ybv .ybv-bar-row{
+    grid-template-columns:86px minmax(0,1fr) 72px;
+    gap:8px;
+  }
+
+  .ybv .ybv-bar-note{margin-left:94px}
+}
+
+/* V2 matrix: bare crosshair board with square markers, no outer box. */
+.ybv .ybv-mx-axis-y{
+  grid-row:1;
+  grid-column:1;
+  padding:0 0 10px;
+  text-align:left;
+  font:600 12px/1.4 var(--ybv-sans);
+  letter-spacing:.04em;
+  color:var(--ybv-ink-3);
+}
+
+.ybv .ybv-mx-axis-x{
+  grid-row:3;
+  grid-column:1;
+  padding:10px 0 0;
+  text-align:right;
+  font:600 12px/1.4 var(--ybv-sans);
+  letter-spacing:.04em;
+  color:var(--ybv-ink-3);
+}
+
+.ybv .ybv-mx-grid{
+  grid-row:2;
+  grid-column:1;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  gap:1px;
+  border:0;
+  background:var(--ybv-line);
+}
+
+.ybv .ybv-mx-grid .ybv-mx-cell{
+  min-height:146px;
+  padding:16px 20px 18px;
+  background:var(--ybv-surface);
+  border:0;
+  box-shadow:none;
+}
+
+.ybv .ybv-mx-grid .ybv-mx-cell:nth-child(odd){padding-left:0}
+.ybv .ybv-mx-grid .ybv-mx-cell:nth-child(even){padding-right:0}
+.ybv .ybv-mx-grid .ybv-mx-cell.is-key{box-shadow:none}
+
+.ybv .ybv-mx-label{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font:600 12px/1.4 var(--ybv-sans);
+  letter-spacing:.04em;
+  color:var(--ybv-ink-3);
+  text-transform:none;
+}
+
+.ybv .ybv-mx-label::before{
+  content:"";
+  flex:none;
+  width:6px;
+  height:6px;
+  border:1px solid var(--ybv-line-2);
+  background:transparent;
+}
+
+.ybv .ybv-mx-cell.is-key .ybv-mx-label{color:var(--ybv-ink)}
+
+.ybv .ybv-mx-cell.is-key .ybv-mx-label::before{
+  border-color:var(--ybv-ink);
+  background:var(--ybv-ink);
+}
+
+.ybv .ybv-mx-title{
+  margin-top:8px;
+  font-family:var(--ybv-serif);
+  font-size:20px;
+  line-height:1.38;
+  font-weight:600;
+  letter-spacing:0;
+  color:var(--ybv-ink-2);
+}
+
+.ybv .ybv-mx-cell.is-key .ybv-mx-title{color:var(--ybv-ink)}
+
+.ybv .ybv-mx-text{
+  margin-top:6px;
+  max-width:34ch;
+  font-size:14px;
+  line-height:1.68;
+  color:var(--ybv-ink-2);
+}
+
+@container (max-width:719px){
+  .ybv .ybv-mx-grid .ybv-mx-cell{
+    min-height:0;
+    padding:12px 14px 14px;
+  }
+
+  .ybv .ybv-mx-grid .ybv-mx-cell:nth-child(odd){padding-left:0}
+  .ybv .ybv-mx-grid .ybv-mx-cell:nth-child(even){padding-right:0}
+  .ybv .ybv-mx-title{font-size:18px}
+}
+
+/* V2 quote: epigraph hanging from a vertical rule, no oversized quote glyph. */
+.ybv .ybv-quote{
+  position:relative;
+  padding:8px 0 6px 26px;
+  border-left:2px solid var(--ybv-ink);
+}
+
+.ybv .ybv-quote::before{display:none}
+
+.ybv .ybv-quote blockquote{
+  position:relative;
+  margin:0;
+  max-width:24em;
+  font-family:var(--ybv-serif);
+  font-size:clamp(24px,3.3cqw,36px);
+  line-height:1.48;
+  font-weight:500;
+  letter-spacing:0;
+  color:var(--ybv-ink);
+}
+
+.ybv .ybv-quote-attr{
+  margin-top:16px;
+  font:600 12px/1.5 var(--ybv-sans);
+  letter-spacing:.04em;
+  color:var(--ybv-ink-3);
+}
+
+.ybv .ybv-quote-text{
+  margin:10px 0 0;
+  max-width:56ch;
+  font-size:14px;
+  line-height:1.7;
+  color:var(--ybv-ink-2);
+}
+
+.ybv.is-kind-quote .ybv-head{padding-top:clamp(14px,2cqw,24px)}
+
+.ybv.is-kind-quote .ybv-title{
+  max-width:32em;
+  padding-left:0;
+  font-family:var(--ybv-serif);
+  font-size:clamp(19px,2cqw,22px);
+  font-weight:600;
+  line-height:1.38;
+  letter-spacing:0;
+  color:var(--ybv-ink-2);
+}
+
+.ybv.is-kind-quote .ybv-body{margin-top:clamp(12px,1.6cqw,20px)}
+
+@container (max-width:430px){
+  .ybv .ybv-quote{padding-left:18px}
+}
+</style><div class="ybw"><div class="ybv is-kind-metrics"><div class="ybv-mast"><span class="ybv-fig">图 02</span><span class="ybv-kicker">指标</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">低价和调用量，是开发者敢顶回去的底气</h3><p class="ybv-sub">节目给出的价格与周调用量对照</p></div><div class="ybv-body ybv-metrics is-count-2"><div class="ybv-metric"><div class="ybv-metric-value"><span class="ybv-metric-number">67</span><span class="ybv-metric-unit">倍</span></div><div class="ybv-metric-label">Claude与DeepSeek输出价格差</div><div class="ybv-metric-text">节目称Claude输出价40美元，DeepSeek为人民币4元。</div></div><div class="ybv-metric"><div class="ybv-metric-value"><span class="ybv-metric-number">110</span><span class="ybv-metric-unit">万亿</span></div><div class="ybv-metric-label">DeepSeek新模型周调用量</div><div class="ybv-metric-text">12月14日至20日，占全球周调用总量三分之一以上。</div></div></div><div class="ybv-foot">节目口径，相关统计未标注来源。</div></div></div>
 ```
-
-## DeepSeek 的低价和高调用量，才是开发者敢顶回去的原因
-
-作者把全球开发者的反抗能否成立，落在一个具体变量上：有没有便宜的替代品可用。
-
-价格上，他说 Claude 的 V5.2 输出价格和 GPT 一样都是 40 美元，而 DeepSeek 是人民币 4 元，两者相差 67 倍；若当年没有 DeepSeek，这个价格敢再翻十倍都不止。调用量上，按相关机构统计，12 月 14 日到 20 日全球 AI 大模型周调用总量为 308 万亿 token，其中 DeepSeek 新发布的模型 1214 为 110 万亿 token，占全球总量的三分之一以上。反制也在形成：图灵奖得主、开源社区、推特平台、卡内基梅隆大学等板块都站了出来。他形容这种规则的观感是“自己开挂、偷看别人屏幕，还利用关系封别人的号”，放在当年网吧里会直接引发真人吃鸡。
-
-节目最后把话头交给 DeepSeek——“这也是全世界开发者感谢 DeepSeek 的原因”——剩下的，就是“咱们就等着看之后局面的发展吧”。

@@ -928,6 +928,7 @@ function buildUrl(): string {
     const themed = new URL(filled)
     themed.searchParams.set('theme', appearance.theme)
     themed.searchParams.set('mode', resolvedMode.value)
+    if (props.plugin.version) themed.searchParams.set('v', props.plugin.version)
     const surface = workbenchTokens()['--shell-surface']
     if (surface) themed.searchParams.set('bg', surface)
     return themed.toString()

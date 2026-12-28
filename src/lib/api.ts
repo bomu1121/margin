@@ -147,6 +147,10 @@ export function getNoteLayout(noteId: string, revision?: number): Promise<NoteLa
   })
 }
 
+export function noteAssetData(noteRelPath: string, src: string): Promise<string> {
+  return invoke<string>('note_asset_data', { noteRelPath, src })
+}
+
 export function searchNotes(query: string): Promise<NoteMeta[]> {
   return invoke<NoteMeta[]>('search_notes', { query })
 }
@@ -167,12 +171,13 @@ export function addAnnotation(input: {
   kind: string
   segments?: AnnotationSegment[]
   color?: string
+  style?: string
 }): Promise<Annotation> {
   return invoke<Annotation>('add_annotation', input)
 }
 
-export function updateAnnotation(id: string, body: string, color: string): Promise<Annotation> {
-  return invoke<Annotation>('update_annotation', { id, body, color })
+export function updateAnnotation(id: string, body: string, color: string, style: string): Promise<Annotation> {
+  return invoke<Annotation>('update_annotation', { id, body, color, style })
 }
 
 export function deleteAnnotation(id: string): Promise<void> {

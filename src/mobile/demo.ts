@@ -177,6 +177,7 @@ export async function seedDemoLibrary(): Promise<void> {
       body: '这里的重点是把一次完整动作留在同一个界面里。',
       kind: '标记',
       color: 'gold',
+      style: 'underline',
       createdAt: Date.now() - 3_600_000,
       remoteHlc: '',
       pending: false,

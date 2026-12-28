@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import {
   ArrowUpRight,
   Check,
+  Layers,
   Palette,
   X,
 } from 'lucide-vue-next'
@@ -26,6 +27,8 @@ const props = defineProps<{
   assetUrl: string
   agentState?: AgentState
   linkLoading?: boolean
+  groupCount?: number
+  groupOpen?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -37,6 +40,7 @@ const emit = defineEmits<{
   openNote: []
   openResearch: []
   cycleColor: []
+  toggleGroup: []
 }>()
 
 const dragging = ref(false)
@@ -414,7 +418,22 @@ watch(
     @pointercancel.stop="endDrag"
   >
     <header class="wb-card-grip">
-      <span class="wb-card-kind">{{ kindLabel }}</span>
+      <div class="wb-card-grip-main">
+        <span class="wb-card-kind">{{ kindLabel }}</span>
+        <button
+          v-if="groupCount"
+          type="button"
+          class="wb-group-badge"
+          :class="{ 'is-open': groupOpen }"
+          :aria-label="`${groupCount} 张归属，点击${groupOpen ? '收起' : '查看'}`"
+          :title="`${groupCount} 张归属图 · 点击${groupOpen ? '收起' : '查看'}`"
+          @pointerdown.stop
+          @click.stop="emit('toggleGroup')"
+        >
+          <Layers :size="11" />
+          <span>{{ groupCount }}</span>
+        </button>
+      </div>
       <div class="wb-card-tools">
         <button
           v-if="item.kind === 'link'"

@@ -1,0 +1,1180 @@
+/* Annotation redesign: underline / highlighter marks, six quiet inks, a
+ * stable normal-flow rail list, inline card editing and an anchored viewer.
+ * Loaded last so it supersedes the earlier experimental annotation layers. */
+
+/* ---------- Text marks ---------- */
+.anno-hl,
+.anno-pending-mark {
+  --anno-accent: var(--anno-gold);
+  position: relative;
+  outline: none;
+  margin: -8px -2px;
+  padding: 8px 2px;
+  border-radius: 2px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-decoration-line: none;
+  text-decoration-style: solid;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 4px;
+  transition: none;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.anno-hl.is-gold,
+.anno-pending-mark.is-gold { --anno-accent: var(--anno-gold); }
+.anno-hl.is-blue,
+.anno-pending-mark.is-blue { --anno-accent: var(--anno-blue); }
+.anno-hl.is-rose,
+.anno-pending-mark.is-rose { --anno-accent: var(--anno-rose); }
+.anno-hl.is-green,
+.anno-pending-mark.is-green { --anno-accent: var(--anno-green); }
+.anno-hl.is-violet,
+.anno-pending-mark.is-violet { --anno-accent: var(--anno-violet); }
+.anno-hl.is-teal,
+.anno-pending-mark.is-teal { --anno-accent: var(--anno-teal); }
+
+.anno-hl.is-style-underline,
+.anno-pending-mark.is-style-underline,
+.anno-hl.is-style-underline.is-active {
+  background: transparent;
+  box-shadow: none;
+  text-decoration-line: underline;
+  text-decoration-color: color-mix(in srgb, var(--anno-accent) 58%, transparent);
+  text-decoration-thickness: 1.5px;
+}
+
+.anno-hl.is-style-highlighter,
+.anno-pending-mark.is-style-highlighter,
+.anno-hl.is-style-highlighter.is-active {
+  background: color-mix(in srgb, var(--anno-accent) 22%, transparent);
+  background-clip: content-box;
+  box-shadow: none;
+  text-decoration-line: none;
+}
+
+/* Selection never repaints the mark. The gutter tick and the filled endpoint
+ * badge carry focus instead. */
+.anno-hl.is-active,
+.anno-pending-mark.is-active {
+  color: inherit;
+}
+
+.anno-hl:focus-visible,
+.anno-pending-mark:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--anno-accent) 46%, transparent);
+  outline-offset: 3px;
+}
+
+.doc .unit.is-anno-focus::before {
+  content: "";
+  position: absolute;
+  left: -15px;
+  top: 11px;
+  width: 2px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--anno-focus-color, var(--anno-gold));
+  pointer-events: none;
+}
+
+/* Endpoint badge for annotations that carry a written note. */
+.anno-note-badge {
+  --anno-accent: var(--anno-gold);
+  display: inline-flex;
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  min-width: 21px;
+  height: 18px;
+  margin-left: 3px;
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--anno-accent) 35%, var(--line));
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--anno-accent) 8%, var(--surface));
+  color: var(--anno-accent);
+  font: 500 9.5px/1 var(--sans);
+  vertical-align: super;
+  cursor: pointer;
+  user-select: none;
+  transition: none;
+}
+.anno-note-badge.is-gold { --anno-accent: var(--anno-gold); }
+.anno-note-badge.is-blue { --anno-accent: var(--anno-blue); }
+.anno-note-badge.is-rose { --anno-accent: var(--anno-rose); }
+.anno-note-badge.is-green { --anno-accent: var(--anno-green); }
+.anno-note-badge.is-violet { --anno-accent: var(--anno-violet); }
+.anno-note-badge.is-teal { --anno-accent: var(--anno-teal); }
+.anno-note-badge::before {
+  content: "";
+  position: absolute;
+  inset: -6px -5px;
+  border-radius: 8px;
+}
+.anno-note-badge.is-active {
+  border-color: var(--anno-accent);
+  background: var(--anno-accent);
+  color: var(--surface);
+}
+.anno-note-badge:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--anno-accent) 46%, transparent);
+  outline-offset: 2px;
+}
+
+/* ---------- Shared palette tokens ---------- */
+.anno-composer.is-gold,
+.anno-rail-card.is-gold,
+.anno-tool-menu.is-gold,
+.anno-viewer-pop.is-gold { --anno-accent: var(--anno-gold); --anno-accent-soft: color-mix(in srgb, var(--anno-gold) 8%, transparent); }
+.anno-composer.is-blue,
+.anno-rail-card.is-blue,
+.anno-tool-menu.is-blue,
+.anno-viewer-pop.is-blue { --anno-accent: var(--anno-blue); --anno-accent-soft: color-mix(in srgb, var(--anno-blue) 8%, transparent); }
+.anno-composer.is-rose,
+.anno-rail-card.is-rose,
+.anno-tool-menu.is-rose,
+.anno-viewer-pop.is-rose { --anno-accent: var(--anno-rose); --anno-accent-soft: color-mix(in srgb, var(--anno-rose) 8%, transparent); }
+.anno-composer.is-green,
+.anno-rail-card.is-green,
+.anno-tool-menu.is-green,
+.anno-viewer-pop.is-green { --anno-accent: var(--anno-green); --anno-accent-soft: color-mix(in srgb, var(--anno-green) 8%, transparent); }
+.anno-composer.is-violet,
+.anno-rail-card.is-violet,
+.anno-tool-menu.is-violet,
+.anno-viewer-pop.is-violet { --anno-accent: var(--anno-violet); --anno-accent-soft: color-mix(in srgb, var(--anno-violet) 8%, transparent); }
+.anno-composer.is-teal,
+.anno-rail-card.is-teal,
+.anno-tool-menu.is-teal,
+.anno-viewer-pop.is-teal { --anno-accent: var(--anno-teal); --anno-accent-soft: color-mix(in srgb, var(--anno-teal) 8%, transparent); }
+
+/* Color swatches used by the composer, inline rail editor and selection menu.
+ * Solid fills read clearly on both themes; the picked state adds a ring
+ * without changing box size, so switching colors never shifts layout. */
+.anno-color-row,
+.anno-colors {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.anno-color,
+.anno-composer .anno-color,
+.anno-toolbar-color {
+  --dot: var(--anno-gold);
+  position: relative;
+  display: inline-grid;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: none;
+  transition: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.anno-color:hover,
+.anno-composer .anno-color:hover,
+.anno-toolbar-color:hover {
+  transform: none;
+  background: transparent;
+}
+.anno-color.is-gold { --dot: var(--anno-gold); }
+.anno-color.is-blue { --dot: var(--anno-blue); }
+.anno-color.is-rose { --dot: var(--anno-rose); }
+.anno-color.is-green { --dot: var(--anno-green); }
+.anno-color.is-violet { --dot: var(--anno-violet); }
+.anno-color.is-teal { --dot: var(--anno-teal); }
+
+.anno-color::before,
+.anno-composer .anno-color::before,
+.anno-toolbar-color::before {
+  box-sizing: border-box;
+  width: 15px;
+  height: 15px;
+  border: 1px solid color-mix(in srgb, var(--dot) 72%, var(--line-2));
+  border-radius: 50%;
+  background: var(--dot);
+  content: "";
+  transition: none;
+}
+.anno-color:hover::before,
+.anno-composer .anno-color:hover::before,
+.anno-toolbar-color:hover::before {
+  background: var(--dot);
+  transform: none;
+}
+.anno-color.is-picked::before,
+.anno-composer .anno-color.is-picked::before,
+.anno-toolbar-color.is-picked::before {
+  background: var(--dot);
+  box-shadow: none;
+  transform: none;
+}
+/* The legacy sheet painted a ring on the picked button itself; reset that
+ * for every context (composer, inline editor and the toolbar palette). */
+.anno-color.is-picked,
+.anno-composer .anno-color.is-picked,
+.anno-toolbar-color.is-picked {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.anno-color.is-picked::after,
+.anno-composer .anno-color.is-picked::after,
+.anno-toolbar-color.is-picked::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 7px;
+  border: solid var(--anno-check, #fff);
+  border-width: 0 1.5px 1.5px 0;
+  content: "";
+  pointer-events: none;
+  transform: translate(-50%, -60%) rotate(45deg);
+}
+
+.anno-control-label {
+  color: var(--ink-3);
+  font: 500 9.5px/1 var(--sans);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+/* Style segmented control. */
+.anno-style-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+.anno-style-option {
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-3);
+  font: 500 10px/1 var(--sans);
+  white-space: nowrap;
+  transition: none;
+}
+.anno-style-option.is-picked {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 10%, transparent);
+}
+
+/* ---------- Right rail annotation list ---------- */
+.note-layout .rail-body.is-anno-margin {
+  overflow: hidden;
+  padding: 0;
+}
+.rail-anno-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.rail-anno-head {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px 6px;
+  font-family: var(--sans);
+}
+.rail-anno-head b {
+  color: var(--ink);
+  font: 500 13px/1.3 var(--sans);
+}
+.rail-anno-head span {
+  color: var(--ink-3);
+  font: 400 11px/1.3 var(--sans);
+}
+.rail-anno-filters {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 13px 10px;
+  font-family: var(--sans);
+}
+.rail-anno-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-3);
+  font: 400 11px/1 var(--sans);
+  white-space: nowrap;
+  transition: none;
+}
+.rail-anno-filter[aria-pressed="true"] {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+.rail-anno-filter span {
+  color: var(--ink-3);
+  font: 500 9.5px/1 var(--mono);
+}
+.rail-anno-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 0 13px 34px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-2) transparent;
+}
+.anno-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.rail-empty {
+  padding: 22px 4px;
+  color: var(--ink-3);
+  font-family: var(--serif);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.rail-anno-scroll .rail-orphans {
+  position: static;
+  max-height: none;
+  margin-top: 18px;
+  overflow: visible;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+}
+
+/* ---------- Annotation card ---------- */
+.anno-rail-card.anno-card {
+  position: relative;
+  margin: 0;
+  padding: 10px 11px 9px 13px;
+  border: 1px solid var(--line);
+  border-left: 2px solid color-mix(in srgb, var(--anno-accent, var(--anno-gold)) 62%, var(--line));
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: none;
+  cursor: pointer;
+  outline: none;
+  transition: none;
+}
+.anno-rail-card.is-active {
+  border-color: color-mix(in srgb, var(--anno-accent) 42%, var(--line));
+  background: color-mix(in srgb, var(--anno-accent) 3.5%, var(--surface));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--anno-accent) 7%, transparent),
+    0 2px 10px color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.anno-rail-card:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--anno-accent) 45%, transparent);
+  outline-offset: 1px;
+}
+.anno-card-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 7px;
+  color: var(--ink-3);
+  font-family: var(--sans);
+}
+.anno-type-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--anno-accent, var(--anno-gold));
+  font: 500 10.5px/1 var(--sans);
+}
+.anno-style-mark {
+  display: inline-block;
+  width: 12px;
+  height: 8px;
+  border-bottom: 1.5px solid currentColor;
+  border-radius: 1px;
+  background: transparent;
+}
+.anno-rail-card.is-style-highlighter .anno-style-mark {
+  border-bottom: 0;
+  background: color-mix(in srgb, var(--anno-accent) 28%, transparent);
+}
+.anno-no {
+  margin-left: auto;
+  color: var(--ink-3);
+  font: 400 10px/1 var(--mono);
+}
+
+.anno-rail-card .anno-card-body {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 14px;
+  line-height: 1.68;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.anno-card .anno-link,
+.anno-viewer-pop .anno-link {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.anno-card .wiki-missing,
+.anno-viewer-pop .wiki-missing {
+  color: var(--ink-3);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.rail-quote-direct {
+  position: relative;
+}
+.rail-quote-text {
+  margin: 0;
+  color: var(--ink-2);
+  font-family: var(--serif);
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.rail-quote-direct .rail-quote-text {
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.64;
+}
+.rail-quote-direct:not(.is-expanded) .rail-quote-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.rail-quote-block {
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
+}
+.rail-quote-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 3px;
+  color: var(--ink-3);
+  font: 400 10px/1 var(--sans);
+}
+.rail-quote-text.is-clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.rail-quote-toggle {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-3);
+  font: 400 10px/1 var(--sans);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.rail-quote-toggle:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--anno-accent) 42%, transparent);
+  outline-offset: 2px;
+}
+
+.anno-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  font-family: var(--sans);
+}
+.anno-card .anno-time {
+  color: var(--ink-3);
+  font: 400 10.5px/1 var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+.anno-card .anno-time::before {
+  content: none;
+}
+.card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 1;
+}
+.anno-text-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 25px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-3);
+  font: 500 10.5px/1 var(--sans);
+  white-space: nowrap;
+  transition: none;
+}
+.anno-text-action.is-danger { color: var(--ink-3); }
+.anno-text-action.is-confirm { color: var(--red); }
+.anno-more-btn {
+  display: inline-grid;
+  width: 25px;
+  height: 25px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-3);
+}
+.anno-card-menu {
+  position: relative;
+  display: inline-flex;
+}
+.anno-card-menu-pop {
+  position: fixed;
+  z-index: 130;
+  padding: 4px;
+  border: 1px solid var(--line-2);
+  border-radius: 7px;
+  background: var(--surface);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--ink) 14%, transparent);
+}
+.anno-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-2);
+  font: 400 11px/1 var(--sans);
+  text-align: left;
+  white-space: nowrap;
+}
+.anno-menu-item.is-danger { color: var(--red); }
+.anno-menu-item.is-confirm { font-weight: 500; }
+
+/* ---------- Inline card editor ---------- */
+.rail-anno-editor {
+  margin-top: 2px;
+  cursor: default;
+}
+.rail-anno-editor-quote {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0 0 8px;
+  padding-left: 9px;
+  border-left: 2px solid color-mix(in srgb, var(--anno-accent) 44%, var(--line));
+  color: var(--ink-3);
+  font: 400 12px/1.55 var(--serif);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.rail-anno-input.anno-input {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 64px;
+  max-height: 160px;
+  margin: 0;
+  padding: 8px 9px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  outline: none;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 13px/1.55 var(--serif);
+  resize: vertical;
+}
+.rail-anno-input.anno-input:focus {
+  border-color: color-mix(in srgb, var(--anno-accent) 52%, var(--line));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--anno-accent) 10%, transparent);
+}
+.rail-anno-input.anno-input::placeholder { color: var(--ink-3); }
+.rail-anno-editor-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px 12px;
+  margin-top: 8px;
+}
+.anno-control-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.rail-anno-editor-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.rail-anno-editor-foot .anno-save-state { margin-left: auto; }
+.anno-done-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 27px;
+  padding: 0 11px;
+  border: 1px solid var(--ink);
+  border-radius: 5px;
+  background: var(--ink);
+  color: var(--surface);
+  font: 500 10.5px/1 var(--sans);
+}
+
+.anno-save-state {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 72px;
+  color: var(--ink-3);
+  font: 400 10px/1 var(--sans);
+  white-space: nowrap;
+}
+.anno-save-state::before {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--line-2);
+  content: "";
+  animation: none;
+}
+.anno-save-state.is-saved::before { background: var(--green); }
+.anno-save-state.is-saving::before { background: var(--gold); animation: none; }
+.anno-save-state.is-error { color: var(--red); }
+.anno-save-state.is-error::before { background: var(--red); }
+
+/* ---------- Composer ---------- */
+.anno-composer {
+  position: relative;
+  margin: 0 0 12px;
+  padding: 12px 13px 11px;
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--sans);
+  box-shadow: 0 10px 34px color-mix(in srgb, var(--ink) 12%, transparent);
+}
+.anno-composer::before { display: none; }
+.anno-composer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+}
+.anno-composer-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+  font: 500 11px/1 var(--sans);
+}
+.anno-composer-accent {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border: 1px solid color-mix(in srgb, var(--anno-accent) 82%, var(--ink));
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--anno-accent) 45%, transparent);
+}
+.anno-composer-escape {
+  margin-left: auto;
+  color: var(--ink-3);
+  font: 500 9px/1 var(--mono);
+  opacity: 0.66;
+}
+.anno-composer-close {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-3);
+}
+.anno-composer-q {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0 0 8px;
+  padding: 0 0 0 9px;
+  border: 0;
+  border-left: 2px solid color-mix(in srgb, var(--anno-accent) 45%, var(--line));
+  color: var(--ink-3);
+  font: 400 12px/1.55 var(--serif);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: pre-wrap;
+}
+.anno-composer .anno-input {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 68px;
+  max-height: 150px;
+  margin: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  outline: none;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 14px/1.62 var(--serif);
+  resize: vertical;
+}
+.anno-composer .anno-input:focus {
+  border-color: color-mix(in srgb, var(--anno-accent) 52%, var(--line));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--anno-accent) 10%, transparent);
+}
+.anno-composer .anno-input::placeholder { color: var(--ink-3); }
+.anno-composer-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px 12px;
+  margin-top: 10px;
+}
+.anno-composer-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  margin-top: 9px;
+  color: var(--ink-3);
+  font-size: 11px;
+}
+.anno-composer .anno-colors {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.anno-composer-del {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 25px;
+  margin: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-3);
+  font: 400 10px/1 var(--sans);
+  white-space: nowrap;
+}
+.anno-composer-del.is-hidden-slot {
+  visibility: hidden;
+  pointer-events: none;
+}
+.anno-composer-del.is-confirm { color: var(--red); font-weight: 500; }
+.anno-composer-actions { margin-left: auto; }
+
+/* Legacy sheets styled these shared buttons with hover fills. The redesigned
+ * rail is deliberately stable under a fast cursor sweep. */
+.anno-composer-close:hover {
+  background: transparent;
+  color: var(--ink-3);
+}
+.anno-composer-del:hover {
+  background: transparent;
+  color: var(--ink-3);
+}
+.anno-composer-del.is-confirm,
+.anno-composer-del.is-confirm:hover {
+  color: var(--red);
+  font-weight: 500;
+}
+
+.anno-rail-draft .anno-composer {
+  margin: 0;
+  padding: 10px 11px 9px 13px;
+  border: 1px dashed color-mix(in srgb, var(--line-2) 80%, transparent);
+  border-left: 2px solid color-mix(in srgb, var(--anno-accent) 62%, var(--line));
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: none;
+}
+
+.anno-floating .anno-composer {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* ---------- Selection toolbar ---------- */
+.anno-floating {
+  position: fixed;
+  z-index: 120;
+  max-height: none;
+  overflow: visible;
+  padding: 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--sans);
+  box-shadow:
+    0 10px 34px color-mix(in srgb, var(--ink) 15%, transparent),
+    0 1px 4px color-mix(in srgb, var(--ink) 8%, transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  animation: anno-pop 0.13s ease-out;
+}
+.anno-floating.is-toolbar {
+  display: block;
+  height: auto;
+  min-height: 40px;
+  padding: 4px 5px;
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow:
+    0 10px 34px color-mix(in srgb, var(--ink) 15%, transparent),
+    0 1px 4px color-mix(in srgb, var(--ink) 8%, transparent);
+  overflow: visible;
+}
+.anno-selection-toolbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  height: auto;
+  white-space: nowrap;
+}
+.anno-tool-split {
+  display: inline-flex;
+  width: 98px;
+  flex: none;
+  height: 30px;
+  border-radius: 5px;
+  overflow: hidden;
+}
+.anno-tool-primary,
+.anno-tool-caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font: 500 11.5px/1 var(--sans);
+  white-space: nowrap;
+  transition: none;
+}
+.anno-tool-primary {
+  width: 76px;
+  flex: none;
+  gap: 5px;
+  padding: 0 6px;
+  color: var(--ink);
+}
+.anno-tool-caret {
+  width: 22px;
+  flex: none;
+  color: var(--ink-3);
+}
+.anno-tool-primary svg.is-gold { color: var(--anno-gold); }
+.anno-tool-primary svg.is-blue { color: var(--anno-blue); }
+.anno-tool-primary svg.is-rose { color: var(--anno-rose); }
+.anno-tool-primary svg.is-green { color: var(--anno-green); }
+.anno-tool-primary svg.is-violet { color: var(--anno-violet); }
+.anno-tool-primary svg.is-teal { color: var(--anno-teal); }
+.anno-selection-divider {
+  width: 1px;
+  height: 17px;
+  margin: 0 3px;
+  background: var(--line);
+  opacity: 1;
+}
+.anno-selection-note {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-2);
+  font: 500 11px/1 var(--sans);
+  white-space: nowrap;
+  transition: none;
+}
+.anno-selection-expand { color: var(--blue); }
+.anno-selection-note:hover {
+  background: transparent;
+  color: var(--ink-2);
+}
+.anno-selection-expand:hover {
+  background: transparent;
+  color: var(--blue);
+}
+.anno-selection-close {
+  display: inline-grid;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-3);
+  transition: none;
+}
+.anno-selection-close:hover {
+  background: transparent;
+  color: var(--ink-3);
+}
+.anno-tool-menu {
+  position: absolute;
+  z-index: 8;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 212px;
+  padding: 10px 12px 12px;
+  border: 1px solid color-mix(in srgb, var(--line-2) 82%, transparent);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow:
+    0 14px 36px color-mix(in srgb, var(--ink) 16%, transparent),
+    0 1px 3px color-mix(in srgb, var(--ink) 7%, transparent);
+  white-space: normal;
+}
+.anno-tool-styles {
+  display: flex;
+  width: 100%;
+  padding: 3px;
+  border-radius: 8px;
+}
+.anno-tool-styles .anno-style-option {
+  display: inline-flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  border-radius: 6px;
+  font-size: 10.5px;
+}
+.anno-tool-styles .anno-style-option.is-picked svg {
+  color: var(--anno-accent, var(--ink-2));
+}
+.anno-tool-colors {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  justify-items: center;
+  margin-top: 12px;
+}
+.anno-tool-apply {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 32px;
+  margin-top: 12px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--anno-accent, var(--ink)) 38%, var(--line));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--anno-accent, var(--ink)) 11%, var(--surface));
+  color: var(--ink);
+  font: 500 11px/1 var(--sans);
+  transition: none;
+}
+.anno-tool-apply-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--anno-accent, var(--ink));
+}
+
+/* ---------- Anchored viewer ---------- */
+.anno-viewer-pop {
+  position: fixed;
+  z-index: 122;
+  padding: 12px 13px 11px;
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--sans);
+  box-shadow:
+    0 10px 34px color-mix(in srgb, var(--ink) 15%, transparent),
+    0 1px 4px color-mix(in srgb, var(--ink) 8%, transparent);
+  animation: anno-pop 0.13s ease-out;
+  user-select: none;
+}
+.viewer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.viewer-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+  font: 500 11px/1 var(--sans);
+}
+.viewer-kicker svg {
+  flex: none;
+  color: var(--anno-accent, var(--anno-gold));
+}
+.viewer-no {
+  margin-left: 2px;
+  color: var(--ink-3);
+  font: 400 10px/1 var(--mono);
+}
+.viewer-close {
+  display: inline-grid;
+  width: 25px;
+  height: 25px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-3);
+  transition: none;
+}
+.viewer-body.viewer-body {
+  margin: 10px 0 0;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 14.5px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.viewer-quote {
+  margin: 10px 0 0;
+  color: var(--ink-2);
+  font-family: var(--serif);
+  font-size: 13.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.viewer-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+}
+.viewer-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--ink);
+  border-radius: 5px;
+  background: var(--ink);
+  color: var(--surface);
+  font: 500 10.5px/1 var(--sans);
+  transition: none;
+}
+.viewer-danger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-3);
+  font: 400 10.5px/1 var(--sans);
+  transition: none;
+}
+.viewer-danger.is-confirm { color: var(--red); font-weight: 500; }
+
+/* ---------- Focus and pressed feedback ---------- */
+.anno-tool-primary:active,
+.anno-tool-caret:active,
+.anno-selection-note:active,
+.anno-selection-close:active,
+.anno-text-action:active,
+.anno-more-btn:active,
+.anno-done-btn:active,
+.anno-composer-del:active,
+.viewer-primary:active,
+.viewer-close:active,
+.viewer-danger:active,
+.rail-anno-filter:active {
+  transform: translateY(1px);
+}
+.anno-selection-toolbar button:focus-visible,
+.anno-card-foot button:focus-visible,
+.rail-anno-editor button:focus-visible,
+.anno-composer button:focus-visible,
+.viewer-foot button:focus-visible,
+.viewer-close:focus-visible,
+.rail-anno-filter:focus-visible,
+.anno-style-option:focus-visible,
+.anno-tool-apply:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--anno-accent, var(--blue)) 55%, transparent);
+  outline-offset: 1px;
+}
+
+@media (max-width: 760px) {
+  .anno-floating.is-toolbar {
+    max-width: calc(100vw - 24px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anno-floating,
+  .anno-viewer-pop {
+    animation: none;
+  }
+}

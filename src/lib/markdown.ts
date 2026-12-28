@@ -28,6 +28,7 @@ export interface ParsedNote {
   glossary: GlossaryItem[]
   allBlocks: Block[]
   generic: boolean
+  native: boolean
 }
 
 marked.setOptions({ gfm: true, breaks: false })
@@ -108,10 +109,102 @@ interface MarkedToken {
   type?: string
   text?: string
   raw?: string
+  href?: string
+  title?: string | null
+  depth?: number
   ordered?: boolean
   start?: number
+  checked?: boolean
+  task?: boolean
   items?: MarkedToken[]
   tokens?: MarkedToken[]
+}
+
+function isLocalImageSource(value: string): boolean {
+  const href = value.trim()
+  if (!href) return false
+  if (href.startsWith('/') || href.startsWith('//')) return false
+  if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return false
+  return true
+}
+
+function safeImageSource(value: string): 'local' | 'external' | 'blocked' {
+  const href = value.trim()
+  if (!href) return 'blocked'
+  if (isLocalImageSource(href)) return 'local'
+  if (href.startsWith('/') && !href.startsWith('//')) return 'external'
+  if (/^(?:https?:|data:image\/|blob:|asset:)/i.test(href)) return 'external'
+  return 'blocked'
+}
+
+function imageTag(token: MarkedToken, extraClass = ''): string {
+  const href = String(token.href ?? '').trim()
+  const mode = safeImageSource(href)
+  if (mode === 'blocked') return ''
+  const alt = String(token.text ?? '').trim()
+  const title = typeof token.title === 'string' ? token.title.trim() : ''
+  const className = ['note-image', extraClass].filter(Boolean).join(' ')
+  const src = mode === 'external' ? ` src="${escapeHtml(href)}"` : ''
+  const local = mode === 'local' ? ` data-note-src="${escapeHtml(href)}"` : ''
+  const titleAttr = title ? ` title="${escapeHtml(title)}"` : ''
+  return `<img${src}${local} class="${className}" alt="${escapeHtml(alt)}"${titleAttr} loading="lazy" decoding="async">`
+}
+
+function figureHtml(token: MarkedToken): string {
+  const tag = imageTag(token)
+  if (!tag) return ''
+  const mode = safeImageSource(String(token.href ?? ''))
+  const caption = String(token.text ?? '').trim()
+  const figcaption = caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ''
+  return `<figure class="note-figure${mode === 'local' ? ' is-loading' : ''}">${tag}${figcaption}</figure>`
+}
+
+function imageParagraph(tokens: MarkedToken[] | undefined): MarkedToken[] | null {
+  if (!tokens?.length) return null
+  const images: MarkedToken[] = []
+  for (const token of tokens) {
+    if (token.type === 'image') {
+      images.push(token)
+      continue
+    }
+    if (token.type === 'br' || token.type === 'softbreak') continue
+    if (token.type === 'text' && !String(token.text ?? '').trim()) continue
+    return null
+  }
+  return images.length ? images : null
+}
+
+function renderImageParagraph(images: MarkedToken[]): string {
+  const figures = images.map(figureHtml).filter(Boolean)
+  if (!figures.length) return ''
+  if (figures.length === 1) return figures[0]
+  return `<div class="note-figure-grid">${figures.join('')}</div>`
+}
+
+/** Annotate images that Markdown emitted as inline HTML (or inside a table or
+ * raw HTML block). Relative paths are left without a src so the desktop reader
+ * can resolve them against the note's directory instead of the app origin. */
+function enhanceImages(html: string): string {
+  return html.replace(/<img\b[^>]*>/gi, (tag) => {
+    if (/\bdata-note-src\s*=/.test(tag)) return tag
+    const sourceMatch = tag.match(/\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')/i)
+    if (!sourceMatch) return tag
+    const source = (sourceMatch[1] ?? sourceMatch[2] ?? '').replace(/&amp;/g, '&')
+    if (!isLocalImageSource(source)) {
+      let next = tag
+      if (!/\bloading\s*=/i.test(next)) next = next.replace(/<img\b/i, '<img loading="lazy"')
+      if (!/\bdecoding\s*=/i.test(next)) next = next.replace(/<img\b/i, '<img decoding="async"')
+      return next
+    }
+    let next = tag
+      .replace(/\s+src\s*=\s*(?:"[^"]*"|'[^']*')/i, '')
+      .replace(/\s*\/?>$/i, '')
+    if (!/\bclass\s*=/i.test(next)) next += ' class="note-image"'
+    next += ` data-note-src="${escapeHtml(source)}"`
+    if (!/\bloading\s*=/i.test(next)) next += ' loading="lazy"'
+    if (!/\bdecoding\s*=/i.test(next)) next += ' decoding="async"'
+    return `${next}>`
+  })
 }
 
 /** Render a list item's own text plus any nested lists. The reader stores one
@@ -122,6 +215,7 @@ function listItemHtml(item: MarkedToken): string {
   if (!tokens.length) return inline(String(item.text ?? ''))
   return tokens
     .map((token) => {
+      if (token.type === 'checkbox') return ''
       if (token.type === 'list') return nestedListHtml(token)
       if (token.type === 'code') return sanitize(marked.parse(String(token.raw ?? '')) as string)
       if (token.type === 'paragraph' || token.type === 'text') return inline(String(token.text ?? ''))
@@ -149,7 +243,7 @@ function createFactory(): BlockFactory {
     return {
       id: count > 1 ? `${base}-${count}` : base,
       text: plain(text),
-      html,
+      html: enhanceImages(html),
       kind,
     }
   }
@@ -236,6 +330,7 @@ export function parseNote(markdown: string, resolveWiki?: WikiResolver): ParsedN
   let current: Section | null = null
   let mode: 'lead' | 'summary' | 'body' | 'glossary' | 'other' = 'lead'
   let sawH2 = false
+  let specialBlocks = 0
 
   const target = (): Section => {
     if (!current) {
@@ -271,8 +366,7 @@ export function parseNote(markdown: string, resolveWiki?: WikiResolver): ParsedN
     if (type === 'heading') {
       const depth = Number(token.depth ?? 1)
       const text = plain(String(token.text ?? ''))
-      if (depth === 1) continue
-      if (depth === 2) {
+      if (depth <= 2) {
         sawH2 = true
         current = null
         if (text === '速览' || text === '摘要' || text === '核心结论') {
@@ -291,17 +385,34 @@ export function parseNote(markdown: string, resolveWiki?: WikiResolver): ParsedN
           // `###` is a subheading inside the current section, not a new
           // section. Treating each operation step as a section added 30px of
           // section spacing per step and made short guides look like forms.
-          const block = factory(text, 'raw', `<h3 class="note-h3">${escapeHtml(text)}</h3>`)
+          const level = Math.min(6, Math.max(3, depth))
+          const block = factory(text, 'raw', `<h${level} class="note-h${level}">${escapeHtml(text)}</h${level}>`)
           push(block)
         }
       }
       continue
     }
 
+    if (type === 'hr') {
+      push(factory('---', 'raw', '<hr class="note-rule">'))
+      continue
+    }
+
+    if (type === 'html') {
+      const raw = String(token.raw ?? token.text ?? '')
+      const html = sanitize(raw)
+      if (html.trim()) push(factory(raw, 'raw', html))
+      continue
+    }
+
     if (type === 'paragraph') {
       const text = String(token.text ?? '')
       if (!text.trim()) continue
-      const block = factory(text, 'p', inline(text))
+      const images = imageParagraph(token.tokens as MarkedToken[] | undefined)
+      const imageHtml = images ? renderImageParagraph(images) : ''
+      const block = imageHtml
+        ? factory(text, 'raw', imageHtml)
+        : factory(text, 'p', inline(text))
       if (mode === 'glossary') {
         makeGlossary(text)
       } else {
@@ -330,14 +441,22 @@ export function parseNote(markdown: string, resolveWiki?: WikiResolver): ParsedN
           summary.push(factory(text, 'li', inline(text)))
         } else {
           const label = text.match(/^(做|看到|注意|链接|命令)[：:]\s*([\s\S]*)$/)
-          if (label && !ordered) {
+          const task = Boolean(item.task)
+          const checked = Boolean(item.checked)
+          const taskBox = task
+            ? `<span class="task-box${checked ? ' is-checked' : ''}" role="img" aria-label="${checked ? '已完成' : '未完成'}"></span>`
+            : ''
+          if (label && !ordered && !task) {
             const key = { 做: 'do', 看到: 'see', 注意: 'note', 链接: 'link', 命令: 'cmd' }[label[1]]
             const html = `<span class="step-k is-${key}">${label[1]}</span>${inline(label[2])}`
             push(factory(text, 'li', html))
             continue
           }
           const marker = ordered ? `${start + index}.` : '·'
-          const html = `<span class="li-mark${ordered ? ' is-number' : ''}">${marker}</span> ${listItemHtml(item)}`
+          const mark = task && !ordered
+            ? ''
+            : `<span class="li-mark${ordered ? ' is-number' : ''}">${marker}</span> `
+          const html = `${mark}${taskBox}${listItemHtml(item)}`
           push(factory(text, 'li', html))
         }
       }
@@ -357,7 +476,10 @@ export function parseNote(markdown: string, resolveWiki?: WikiResolver): ParsedN
       if (lang === 'html') {
         const raw = String(token.text ?? '')
         const html = renderVisualBlock(raw)
-        if (html) push(factory(visualText(raw) || '视觉块', 'raw', html))
+        if (html) {
+          specialBlocks += 1
+          push(factory(visualText(raw) || '视觉块', 'raw', html))
+        }
         continue
       }
       if (lang === 'vf-prompt' || lang.startsWith('vf-prompt ')) {
@@ -379,6 +501,7 @@ export function parseNote(markdown: string, resolveWiki?: WikiResolver): ParsedN
         }
         const footerHtml = footer ? `<p class="vf-code-footer">${inline(footer)}</p>` : ''
         const html = `<div class="vf-code-card"><div class="vf-code-head"><div class="vf-code-title"><span class="vf-code-name">${escapeHtml(title)}</span>${badge ? `<span class="vf-code-badge">${escapeHtml(badge)}</span>` : ''}</div><button type="button" class="vf-code-copy">${COPY_ICON_SVG}<span class="vf-code-copy-label">${escapeHtml(buttonLabel)}</span></button></div><pre><code>${escapeHtml(code)}</code></pre>${footerHtml}</div>`
+        specialBlocks += 1
         push(factory(code, 'raw', sanitizeWithSvg(html)))
         continue
       }
@@ -388,6 +511,7 @@ export function parseNote(markdown: string, resolveWiki?: WikiResolver): ParsedN
         const buttonLabel = parts[1] || '复制命令'
         const command = String(token.text ?? '').trim()
         const html = `<div class="vf-command-bar" role="group" aria-label="${escapeHtml(label || '配套模板命令')}"><span class="vf-command-text">${TERMINAL_ICON_SVG}<code>${escapeHtml(command)}</code></span><button type="button" class="vf-code-copy vf-command-copy"><span class="vf-code-copy-label">${escapeHtml(buttonLabel)}</span></button></div>`
+        specialBlocks += 1
         push(factory(command, 'raw', sanitizeWithSvg(html)))
         continue
       }
@@ -416,6 +540,7 @@ export function parseNote(markdown: string, resolveWiki?: WikiResolver): ParsedN
     glossary,
     allBlocks,
     generic: summary.length === 0 && glossary.length === 0,
+    native: summary.length === 0 && glossary.length === 0 && specialBlocks === 0,
   }
 }
 
@@ -427,4 +552,18 @@ export function stripFrontMatter(markdown: string): string {
   const end = rest.indexOf('\n---')
   if (end === -1) return normalized
   return rest.slice(end + 4).replace(/^[\r\n]+/, '')
+}
+
+/** Historical versions can still carry the document's leading H1. The live
+ * index strips it before rendering, so mirror that only for previews. */
+export function stripLeadingH1(markdown: string): string {
+  const normalized = markdown.replace(/\r\n/g, '\n')
+  const lines = normalized.split('\n')
+  let index = 0
+  while (index < lines.length && !lines[index].trim()) index += 1
+  if (index < lines.length && /^#\s+/.test(lines[index].trim())) {
+    lines.splice(index, 1)
+    return lines.join('\n').replace(/^\n+/, '')
+  }
+  return markdown
 }

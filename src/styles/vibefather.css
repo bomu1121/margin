@@ -785,29 +785,31 @@
 
 .vf-study-note .vf-concept-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
   gap: 8px;
 }
 
 .vf-study-note .vf-concept-card {
-  display: grid;
-  gap: 8px;
-  align-content: space-between;
-  min-height: 104px;
-  padding: 11px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 64px;
+  padding: 11px 12px 11px 16px;
   border: 1px solid var(--shell-border, var(--vf-line));
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--shell-surface, var(--vf-panel));
   color: var(--shell-ink, var(--vf-fg));
   font-family: var(--shell-font, var(--vf-sans));
   text-align: left;
   text-decoration: none;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .vf-study-note .vf-concept-card:hover {
   border-color: var(--shell-border-strong, var(--vf-line-strong));
   background: var(--shell-hover, color-mix(in srgb, var(--vf-raised) 55%, transparent));
+  box-shadow: 0 2px 8px -4px rgba(0, 0, 0, 0.08);
 }
 
 .vf-study-note .vf-concept-card:focus-visible {
@@ -815,11 +817,19 @@
   outline-offset: 2px;
 }
 
+.vf-study-note .vf-concept-card-main {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+}
+
 .vf-study-note .vf-concept-card-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
 }
 
 .vf-study-note .vf-concept-card-head b {
@@ -827,7 +837,7 @@
   overflow-wrap: anywhere;
   color: inherit;
   font-family: var(--shell-font, var(--vf-sans));
-  font-size: 12.5px;
+  font-size: 14px;
   font-weight: 600;
   line-height: 1.45;
 }
@@ -836,7 +846,7 @@
   display: inline-flex;
   flex: none;
   align-items: center;
-  height: 21px;
+  height: 20px;
   padding: 0 6px;
   border: 1px solid var(--shell-border, var(--vf-line));
   border-radius: 4px;
@@ -849,12 +859,6 @@
   white-space: nowrap;
 }
 
-.vf-study-note .vf-concept-status.is-complete {
-  border-color: color-mix(in srgb, var(--green) 35%, var(--shell-border, var(--vf-line)));
-  background: color-mix(in srgb, var(--green) 8%, var(--shell-surface, var(--vf-panel)));
-  color: var(--green);
-}
-
 .vf-study-note .vf-concept-status.is-pending {
   border-color: color-mix(in srgb, var(--gold) 36%, var(--shell-border, var(--vf-line)));
   background: color-mix(in srgb, var(--gold) 8%, var(--shell-surface, var(--vf-panel)));
@@ -864,28 +868,26 @@
 .vf-study-note .vf-concept-card-meta {
   color: var(--shell-ink-3, var(--vf-smoke));
   font-family: var(--shell-font, var(--vf-sans));
-  font-size: 11px;
-  line-height: 1.5;
+  font-size: 12px;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
-.vf-study-note .vf-concept-card-foot {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--blue);
-  font-family: var(--shell-font, var(--vf-sans));
-  font-size: 11.5px;
-  font-weight: 500;
-  line-height: 1.5;
-}
-
-.vf-study-note .vf-concept-card:hover .vf-concept-card-foot {
-  text-decoration: underline;
-}
-
-.vf-study-note .vf-concept-card-foot svg {
+.vf-study-note .vf-concept-card-arrow {
+  display: inline-grid;
+  place-items: center;
   flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--shell-ink-3, var(--vf-smoke));
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+
+.vf-study-note .vf-concept-card:hover .vf-concept-card-arrow {
+  background: var(--shell-canvas, var(--vf-raised));
+  color: var(--shell-ink, var(--vf-fg));
+  transform: translateX(1px);
 }
 
 /* The app's tag / chat controls become a quiet footer inside this template. */

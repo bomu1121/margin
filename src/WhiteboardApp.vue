@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open } from '@tauri-apps/plugin-dialog'
@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ImagePlus,
   Images,
+  Layers,
   ListTodo,
   Minus,
   Pencil,
@@ -41,6 +42,7 @@ const dismissedError = ref('')
 const boardMenuOpen = ref(false)
 const boardBusy = ref(false)
 const boardError = ref('')
+const groupPickerOpen = ref(false)
 const deleteArmed = ref(false)
 const renaming = ref(false)
 const renameText = ref('')
@@ -50,12 +52,24 @@ let deleteTimer = 0
 let unlistenDrop: (() => void) | null = null
 
 const selection = computed(() => wb.selectedItems.value)
+const selectionCards = computed(() =>
+  wb.selectedIds.value
+    .map((id) => wb.items.value.find((item) => item.id === id))
+    .filter((item): item is api.WhiteboardItem => !!item),
+)
 const singleImage = computed(() =>
   selection.value.length === 1 && selection.value[0].kind === 'image' ? selection.value[0] : null,
 )
 const zoomLabel = computed(() => `${Math.round(wb.view.scale * 100)}%`)
 const boardName = computed(() => wb.board.value?.name || '我的白板')
 const canDeleteBoard = computed(() => wb.boards.value.length > 1)
+
+watch(
+  () => wb.selectedIds.value.length,
+  (length) => {
+    if (length < 2) groupPickerOpen.value = false
+  },
+)
 
 function isEditable(target: EventTarget | null): boolean {
   const element = target as HTMLElement | null
@@ -389,7 +403,63 @@ async function deleteBoard(): Promise<void> {
 }
 
 function onLookupImage(item: api.WhiteboardItem, mode: 'source' | 'similar'): void {
+  groupPickerOpen.value = false
   imageLookup.value = { item, mode }
+}
+
+function pickKindLabel(item: api.WhiteboardItem): string {
+  switch (item.kind) {
+    case 'sticky':
+      return '便签'
+    case 'link':
+      return '链接'
+    case 'image':
+      return '图片'
+    case 'todo':
+      return '待办'
+    default:
+      return '研究'
+  }
+}
+
+function pickLabel(item: api.WhiteboardItem): string {
+  const title = item.title.trim()
+  if (title) return title
+  const text = item.text.trim()
+  if (text) return text.split(/\r?\n/)[0]
+  if (item.url.trim()) return item.url.trim()
+  return pickKindLabel(item)
+}
+
+function childCount(id: string): number {
+  return wb.items.value.filter((item) => {
+    try {
+      const data = JSON.parse(item.dataJson || '{}') as { parentId?: unknown }
+      return typeof data.parentId === 'string' && data.parentId.trim() === id
+    } catch {
+      return false
+    }
+  }).length
+}
+
+function toggleGroupPicker(): void {
+  if (groupPickerOpen.value) {
+    groupPickerOpen.value = false
+    return
+  }
+  if (selection.value.length < 2) return
+  groupPickerOpen.value = true
+  researchOpen.value = false
+  imageLookup.value = null
+}
+
+async function confirmGroup(parentId: string): Promise<void> {
+  groupPickerOpen.value = false
+  try {
+    await wb.groupItems(parentId)
+  } catch (cause) {
+    wb.error.value = api.errorText(cause)
+  }
 }
 
 async function removeItem(item: api.WhiteboardItem): Promise<void> {
@@ -438,6 +508,7 @@ function openResearchCompose(): void {
   researchItems.value = [...selection.value]
   researchJobId.value = ''
   imageLookup.value = null
+  groupPickerOpen.value = false
   researchOpen.value = true
 }
 
@@ -493,6 +564,10 @@ function onGlobalKeydown(event: KeyboardEvent): void {
     }
     if (researchOpen.value) {
       researchOpen.value = false
+      return
+    }
+    if (groupPickerOpen.value) {
+      groupPickerOpen.value = false
       return
     }
     if (wb.selectedIds.value.length) {
@@ -725,6 +800,16 @@ onUnmounted(() => {
               <Images :size="13" /> 搜相似
             </button>
           </template>
+          <button
+            v-if="selection.length >= 2"
+            type="button"
+            class="wb-btn"
+            :class="{ 'is-active': groupPickerOpen }"
+            title="把选中的卡片归到其中一张下面，平时只显示主卡"
+            @click="toggleGroupPicker"
+          >
+            <Layers :size="13" /> 归属
+          </button>
           <button type="button" class="wb-btn is-primary" @click="openResearchCompose">
             <Sparkles :size="13" /> 研究这几张
           </button>
@@ -735,6 +820,50 @@ onUnmounted(() => {
             <X :size="13" />
           </button>
         </div>
+      </Transition>
+
+      <Transition name="wb-bar">
+        <section
+          v-if="groupPickerOpen && selection.length >= 2"
+          class="wb-group-picker"
+          aria-label="选择归属主卡"
+          @pointerdown.stop
+        >
+          <header class="wb-group-picker-head">
+            <span>选一张主卡</span>
+            <button type="button" aria-label="关闭" @click="groupPickerOpen = false">
+              <X :size="12" />
+            </button>
+          </header>
+          <div class="wb-group-picker-list">
+            <button
+              v-for="item in selectionCards"
+              :key="item.id"
+              type="button"
+              class="wb-group-pick"
+              @click="confirmGroup(item.id)"
+            >
+              <span class="wb-group-pick-thumb">
+                <img
+                  v-if="item.kind === 'image' && wb.assetUrls[item.assetPath]"
+                  :src="wb.assetUrls[item.assetPath]"
+                  alt=""
+                  draggable="false"
+                />
+                <span v-else>{{ pickKindLabel(item) }}</span>
+              </span>
+              <span class="wb-group-pick-main">
+                <b>{{ pickLabel(item) }}</b>
+                <em>
+                  {{ pickKindLabel(item) }}<template v-if="childCount(item.id)">
+                    · 已有 {{ childCount(item.id) }} 张归属</template
+                  >
+                </em>
+              </span>
+              <span class="wb-group-pick-action">设为主卡</span>
+            </button>
+          </div>
+        </section>
       </Transition>
 
       <ImageLookupSheet

@@ -10,6 +10,8 @@
     "agent:ablation:run": "node tools/agent-ablation-runner.mjs",
     "agent:prepush": "npm run verify:agent && npm run verify:perf",
     "agent:report": "node tools/build-agent-context-report.mjs",
+    "archive:research": "node --experimental-sqlite --no-warnings tools/archive-research.mjs",
+    "test:archive": "node --experimental-sqlite --no-warnings --test tools/test-archive-research.mjs",
     "agent:setup-hooks": "node tools/install-agent-hooks.mjs",
     "check:commit-msg": "node tools/validate-commit-msg.mjs",
     "test:agent-tools": "node --test tools/test-agent-tools.mjs",

@@ -1,7 +1,7 @@
 {
   "id": "vibefather.workbench",
   "name": "VibeFather 学习",
-  "version": "0.3.0",
+  "version": "0.3.5",
   "apiVersion": 2,
   "minAppVersion": "0.1.0",
   "description": "按分类浏览 VibeFather 教程入口与概念笔记补全进度，把手动粘贴或本地保存的 HTML 清理后存为对应概念的本机草稿，并把本地项目源码收进一个窄工作台：关联概念笔记、检测启动方式、一键启动/停止并查看日志。只使用用户手动提供的材料，不抓取或打开 vibefather.ai。",

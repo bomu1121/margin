@@ -1,7 +1,7 @@
 //! SSH deployment for the private PackRunner panel.
 //!
 //! The iframe never receives a Tauri handle, a private key or a saved
-//! password. It picks a saved target and one of the two fixed PackRunner
+//! password. It picks a saved target and one of the fixed PackRunner
 //! projects; this module owns host-key verification, SFTP upload, SHA256
 //! comparison, in-place replacement and logs. It never creates remote backup
 //! directories or temporary files outside the selected site directories.
@@ -675,7 +675,7 @@ impl DeployService {
                 );
             }
         };
-        let zip_prefix = if target_project == "computing" {
+        let zip_prefix = if is_flat_project(target_project) {
             None
         } else {
             params
@@ -1475,6 +1475,7 @@ fn target_from_input(
         None | Some("") => None,
         Some("admin") => Some("admin".to_string()),
         Some("computing") => Some("computing".to_string()),
+        Some("portal") => Some("portal".to_string()),
         Some(other) => return Err(format!("部署目标所属项目无效：{other}")),
     };
     let host = input.host.trim();
@@ -1500,7 +1501,7 @@ fn target_from_input(
         }
     }
     let remote_root = normalize_remote_root(&input.remote_root)?;
-    let zip_prefix = if project_id.as_deref() == Some("computing") {
+    let zip_prefix = if project_id.as_deref().is_some_and(is_flat_project) {
         None
     } else {
         match nonempty(input.zip_prefix.clone()) {
@@ -1544,13 +1545,34 @@ fn validate_target_project(
         ("admin", Some("computing")) => {
             Err("部署目标绑定的是算力端，不能用于管理端；请选择或新增管理端目标。".into())
         }
+        ("admin", Some("portal")) => {
+            Err("部署目标绑定的是门户端，不能用于管理端；请选择或新增管理端目标。".into())
+        }
+        ("admin", Some(_)) => {
+            Err("部署目标不属于管理端；请选择或新增管理端目标。".into())
+        }
         ("computing", Some("computing")) => Ok(()),
+        ("computing", Some("portal")) => {
+            Err("部署目标绑定的是门户端，不能用于算力端；请选择或新增算力端目标。".into())
+        }
         ("computing", _) => Err(
             "部署目标未绑定算力端；请在发布页新增或编辑目标，把所属项目设为「算力端」，并确认远端目录。"
                 .into(),
         ),
+        ("portal", Some("portal")) => Ok(()),
+        ("portal", None) => Err(
+            "部署目标未绑定门户端；请在发布页新增或编辑目标，把所属项目设为「门户端」，并确认远端目录。"
+                .into(),
+        ),
+        ("portal", Some(_)) => Err(
+            "部署目标绑定的是其他项目，不能用于门户端；请选择或新增门户端目标。".into(),
+        ),
         _ => Ok(()),
     }
+}
+
+fn is_flat_project(project_id: &str) -> bool {
+    matches!(project_id, "computing" | "portal")
 }
 
 fn requested_zip_prefix<'a>(project_id: &str, zip_prefix: Option<&'a str>) -> Option<&'a str> {

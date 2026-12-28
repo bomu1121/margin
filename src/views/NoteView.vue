@@ -3,8 +3,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRoute, useRouter } from 'vue-router'
 
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
-import { ArrowUpRight, BookOpen, Check, ChevronRight, Copy, Crosshair, ExternalLink, GitBranch, Globe, GripVertical, Info, Link2, List, LoaderCircle, MessageCircle, MessageSquareText, Play, Quote, RectangleHorizontal, RectangleVertical, RotateCcw, Sparkles, Volume2, VolumeX, X } from 'lucide-vue-next'
+import { ArrowUpRight, BookOpen, Check, ChevronDown, ChevronRight, Copy, Crosshair, ExternalLink, GitBranch, Globe, GripVertical, Highlighter, Info, Link2, List, LoaderCircle, MessageCircle, MessageSquareText, Pencil, Play, Quote, RectangleHorizontal, RectangleVertical, RotateCcw, Sparkles, Trash2, Underline, Volume2, VolumeX, X } from 'lucide-vue-next'
 
+import AnnotationBody from '../components/AnnotationBody.vue'
 import AnnotationCard from '../components/AnnotationCard.vue'
 import AnnotationComposer from '../components/AnnotationComposer.vue'
 import BrowserPanel from '../components/BrowserPanel.vue'
@@ -18,7 +19,8 @@ import RelationGraph from '../components/RelationGraph.vue'
 import * as api from '../lib/api'
 import { normalizePluginBrowserUrl, PLUGIN_BROWSER_OPEN_EVENT } from '../lib/browserOpen'
 import { toSimplified } from '../lib/t2s'
-import { parseNote, stripFrontMatter, type Block, type ParsedNote } from '../lib/markdown'
+import { parseNote, stripFrontMatter, stripLeadingH1, type Block, type ParsedNote } from '../lib/markdown'
+import { hydrateNoteAssets } from '../lib/noteAssets'
 import { buildHtmlNoteDoc, isHtmlNote, postHtmlNoteTheme } from '../lib/htmlNote'
 import { applyLayoutFrameTheme, buildLayoutNoteDoc } from '../lib/noteLayout'
 import { buildQuickBiliRequest, looksLikeBiliLink } from '../lib/production'
@@ -28,6 +30,7 @@ import { onThemeChange } from '../lib/theme'
 import { canOpenHistoricalMap, extractMapPoints, type MapPoint } from '../lib/mapText'
 import { mapLinks, openMapPoint, setMapLinks } from '../stores/mapLinks'
 import { planAnchorRelocations } from '../lib/annotationAnchor'
+import { ANNOTATION_COLORS, ANNOTATION_STYLES, annotationColorLabel, annotationKindLabel, annotationStyleLabel, normalizeAnnotationColor, normalizeAnnotationStyle, type AnnotationStyle } from '../lib/annotationStyle'
 import { isVibeFatherModuleNote, isVibeFatherUrl, toVibeFatherConceptCard, type VibeFatherConceptCard } from '../lib/vibefather'
 import type { Annotation, AnnotationSegment, ChatCitation, ExpandSeed, Fact, NoteCitation, NoteDetail, NoteLayoutPayload, ProductionConflict, ProductionDuplicateNote, ProductionJob, ProductionStartRequest, ProductionVersion, VisualSkillInfo } from '../types'
 import { factHasEvidence, factRailState, factSourceSummary, factStatusClass, factStatusKey } from '../lib/facts'
@@ -112,6 +115,7 @@ const pendingSegments = ref<AnnotationSegment[]>([])
 const pendingQuote = ref('')
 const pendingBlockId = ref('')
 const pendingColor = ref('gold')
+const pendingStyle = ref<AnnotationStyle>('underline')
 const pendingBody = ref('')
 const pendingSavedId = ref('')
 const pendingForceSave = ref(false)
@@ -122,9 +126,20 @@ const editingAnnotationId = ref('')
 const editingQuote = ref('')
 const editingBody = ref('')
 const editingColor = ref('gold')
-const annotationIndexOpen = ref(false)
+const editingStyle = ref<AnnotationStyle>('underline')
 const activeAnnotationId = ref('')
-const hoverAnnotationId = ref('')
+const viewerAnnotationId = ref('')
+const viewerAnchor = ref<{ left: number; right: number; top: number; bottom: number; width: number } | null>(null)
+const viewerEl = ref<HTMLElement | null>(null)
+const viewerMeasured = ref({ width: 0, height: 0 })
+const viewerConfirmDelete = ref(false)
+let viewerConfirmTimer = 0
+const locatedAnnotationId = ref('')
+let locatedAnnotationTimer = 0
+type RailAnnoFilter = 'all' | 'note' | 'mark'
+const railAnnoFilter = ref<RailAnnoFilter>('all')
+const toolMenuOpen = ref(false)
+let suppressDocClickUntil = 0
 type RailTab = 'facts' | 'citations' | 'notes' | 'links' | 'browser' | 'expand' | 'info' | 'toc' | 'chat'
 const railTab = ref<RailTab>('notes')
 const browserUrl = ref('')
@@ -136,7 +151,7 @@ const RAIL_MIN = 320
 const RAIL_MAX = 560
 const viewportWidth = ref(window.innerWidth)
 const railBody = ref<HTMLElement | null>(null)
-const railAnnoLayer = ref<HTMLElement | null>(null)
+const railAnnoScroll = ref<HTMLElement | null>(null)
 function railMaxWidth(): number {
   return RAIL_MAX
 }
@@ -192,9 +207,13 @@ const videoMuted = computed(() => videoAppVolume.value <= 0)
 let videoVolumeTimer = 0
 const floatingAnno = ref(false)
 const floatingAnnoId = ref('')
-const floatingStage = ref<'toolbar' | 'composer' | 'view' | ''>('')
+const floatingStage = ref<'toolbar' | 'composer' | ''>('')
 const floatingAnchor = ref<{ left: number; right: number; top: number; bottom: number; width: number } | null>(null)
+const floatingEl = ref<HTMLElement | null>(null)
+const floatingMeasured = ref({ stage: '', width: 0, height: 0 })
 let floatingFrame = 0
+let floatingObserver: ResizeObserver | null = null
+let selectionCaptureSeq = 0
 const railResizing = ref(false)
 const railAnimating = ref(false)
 const railStyle = computed(() => ({ '--rail-width': `${railWidth.value}px` }))
@@ -281,7 +300,6 @@ function switchToMarkdownView(): void {
   showLayoutView.value = false
   void nextTick(() => {
     paintHighlights()
-    scheduleRailLayout()
   })
 }
 
@@ -398,6 +416,7 @@ const previewVersion = computed<ProductionVersion | null>(() => {
   return versionPreview.value?.version ?? null
 })
 const displayParsed = computed(() => versionPreview.value?.parsed ?? parsed.value)
+const isNativeMarkdown = computed(() => Boolean(displayParsed.value?.native) && !isVibeFatherNote.value)
 const VF_RELATED_HEADING = '顺便把这些关联概念也搞明白'
 const vfRelatedCards = computed<VibeFatherConceptCard[]>(() => {
   if (!isVibeFatherNote.value) return []
@@ -421,6 +440,16 @@ const vfRelatedCards = computed<VibeFatherConceptCard[]>(() => {
   }
   return cards
 })
+
+watch(
+  [displayParsed, () => note.value?.relPath, htmlNote],
+  ([value, relPath]) => {
+    if (!value || !relPath || htmlNote.value) return
+    const root = document.querySelector<HTMLElement>('.doc-main')
+    if (root) void hydrateNoteAssets(root, relPath)
+  },
+  { flush: 'post' },
+)
 
 function clearMapTokens(): void {
   const root = document.querySelector<HTMLElement>('.doc-main')
@@ -551,13 +580,13 @@ const quickResetDefaultVisualSkillLabel = computed(() => {
 })
 const quickResetDefaultVisualModeLabel = computed(() => {
   if (quickResetDefaultVisualSkill.value) return `旧视觉（${quickResetDefaultVisualSkillLabel.value}）`
-  return production.settings?.visualLayout === false ? '旧视觉导演' : '整篇阅读版式'
+  return production.settings?.visualLayout === true ? '整篇阅读版式' : '旧视觉导演'
 })
 const quickResetEffectiveVisualMode = computed<'layout' | 'legacy'>(() => {
   if (quickResetVisualMode.value === 'layout') return 'layout'
   if (quickResetVisualMode.value === 'legacy') return 'legacy'
   if (quickResetDefaultVisualSkill.value) return 'legacy'
-  return production.settings?.visualLayout === false ? 'legacy' : 'layout'
+  return production.settings?.visualLayout === true ? 'layout' : 'legacy'
 })
 const quickResetVisualSkillLabel = computed(() => {
   const id = quickResetVisualSkill.value
@@ -568,7 +597,7 @@ const quickResetFullVisualLabel = computed(() => {
   if (quickResetVisualSkill.value || quickResetDefaultVisualSkill.value) {
     return quickResetVisualSkillLabel.value
   }
-  return production.settings?.visualLayout === false ? '旧视觉导演' : '整篇阅读版式'
+  return production.settings?.visualLayout === true ? '整篇阅读版式' : '旧视觉导演'
 })
 function engineTemplateId(value: string | undefined): EngineTemplateId | null {
   const id = value?.trim() ?? ''
@@ -703,55 +732,101 @@ const validAnnotations = computed(() =>
   sortedAnnotations.value.filter((anno) => blockOrder.value[anno.blockId] !== undefined),
 )
 
-const noteCards = computed(() =>
-  validAnnotations.value
+const railAnnoFilters = computed(() => {
+  const items = validAnnotations.value
+  const counts: Record<RailAnnoFilter, number> = {
+    all: items.length,
+    note: items.filter((anno) => anno.body.trim().length > 0).length,
+    mark: items.filter((anno) => anno.body.trim().length === 0).length,
+  }
+  const labels: Array<[RailAnnoFilter, string]> = [
+    ['all', '全部'],
+    ['note', '批注'],
+    ['mark', '划线'],
+  ]
+  return labels.map(([key, label]) => ({ key, label, count: counts[key] }))
+})
+
+const railAnnotations = computed(() => {
+  const filter = railAnnoFilter.value
+  return validAnnotations.value
     .map((annotation) => ({
       annotation,
       index: sortedAnnotations.value.findIndex((item) => item.id === annotation.id),
     }))
-    .filter((item) => item.annotation.body.trim().length > 0),
-)
+    .filter(({ annotation }) => {
+      // Keep the row being edited visible even when its saved body has not
+      // caught up with the filter yet (for example adding a first note).
+      if (editingAnnotationId.value === annotation.id) return true
+      if (filter === 'all') return true
+      if (filter === 'note') return annotation.body.trim().length > 0
+      return annotation.body.trim().length === 0
+    })
+})
 
-const noteCount = computed(() => noteCards.value.length)
-const marginCards = computed(() =>
-  noteCards.value.filter((item) => item.annotation.id !== editingAnnotationId.value),
+const viewerAnnotation = computed(() =>
+  annotations.value.find((anno) => anno.id === viewerAnnotationId.value) ?? null,
 )
-const railHighlightItems = computed(() =>
-  validAnnotations.value.map((annotation) => ({
-    annotation,
-    index: sortedAnnotations.value.findIndex((item) => item.id === annotation.id),
-  })),
+const viewerIndex = computed(() =>
+  sortedAnnotations.value.findIndex((anno) => anno.id === viewerAnnotationId.value),
 )
-const floatingAnnotation = computed(() =>
-  annotations.value.find((anno) => anno.id === floatingAnnoId.value) ?? null,
-)
-const floatingIndex = computed(() =>
-  sortedAnnotations.value.findIndex((anno) => anno.id === floatingAnnoId.value),
-)
+const viewerStyle = computed<{ left: string; top: string; width: string }>(() => {
+  const anchor = viewerAnchor.value
+  if (!anchor) return { left: '12px', top: '12px', width: '344px' }
+  const width = Math.min(344, window.innerWidth - 24)
+  const estimated = viewerMeasured.value.height || 164
+  const left = Math.max(12, Math.min(anchor.left, window.innerWidth - width - 12))
+  let top = anchor.bottom + 10
+  if (top + estimated > window.innerHeight - 12) top = anchor.top - estimated - 10
+  top = Math.max(12, Math.min(top, Math.max(12, window.innerHeight - estimated - 12)))
+  return { left: `${Math.round(left)}px`, top: `${Math.round(top)}px`, width: `${Math.round(width)}px` }
+})
+function floatingBlockRight(): number | null {
+  if (floatingStage.value === 'toolbar') {
+    const selection = window.getSelection()
+    if (!selection || !selection.rangeCount) return null
+    const node = selection.getRangeAt(0).startContainer
+    const element = node.nodeType === Node.TEXT_NODE ? node.parentElement : node as HTMLElement
+    return element?.closest<HTMLElement>('[data-block]')?.getBoundingClientRect().right ?? null
+  }
+  const selector = floatingAnnoId.value
+    ? `.anno-hl[data-anno="${CSS.escape(floatingAnnoId.value)}"]`
+    : '.anno-pending-mark'
+  return document.querySelector<HTMLElement>(selector)?.closest<HTMLElement>('[data-block]')?.getBoundingClientRect().right ?? null
+}
 const floatingStyle = computed<{ left: string; top: string; width: string } | undefined>(() => {
   const anchor = floatingAnchor.value
   if (!anchor) return undefined
   const docRect = docScroll.value?.getBoundingClientRect()
   const contentTop = Math.max(12, (docRect?.top ?? 0) + 8)
-  if (floatingStage.value === 'toolbar') {
+  const stage = floatingStage.value
+  const measured = floatingMeasured.value.stage === stage ? floatingMeasured.value.height : 0
+  const blockRight = Math.max(anchor.right, floatingBlockRight() ?? anchor.right)
+  if (stage === 'toolbar') {
     const width = 292
     const docRight = docRect?.right ?? window.innerWidth - 12
-    // Prefer the free reading margin to the right of the selected line; this
-    // keeps both the selection and the paragraph underneath uncovered.
-    if (anchor.right + 10 + width <= docRight - 8) {
+    // Only use the right side when it is truly outside the reading column.
+    // Placing the bar right of a short selection that sits mid-paragraph used
+    // to cover the rest of the same line.
+    if (blockRight + 12 + width <= docRight - 8) {
       return {
-        left: `${Math.round(anchor.right + 10)}px`,
-        top: `${Math.round(Math.max(contentTop, anchor.top - 7))}px`,
+        left: `${Math.round(blockRight + 12)}px`,
+        top: `${Math.round(Math.max(contentTop, Math.min(anchor.top - 7, window.innerHeight - 56)))}px`,
         width: `${width}px`,
       }
     }
     const left = Math.max(12, Math.min(anchor.left + anchor.width / 2 - width / 2, window.innerWidth - width - 12))
-    const above = anchor.top - 46
-    // Keep clear of the app bar and the article title on the first lines.
-    const top = Math.max(contentTop, anchor.top >= 220 && above >= contentTop ? above : anchor.bottom + 8)
+    const above = anchor.top - 52
+    // Prefer above the first selected line; fall back below the last line when
+    // the selection is near the app bar.
+    const top = above >= contentTop
+      ? above
+      : Math.max(contentTop, Math.min(anchor.bottom + 8, window.innerHeight - 56))
     return { left: `${Math.round(left)}px`, top: `${Math.round(top)}px`, width: `${width}px` }
   }
-  const estimated = 360
+  // Measure the rendered sheet; a fixed 360px estimate made short cards near
+  // the bottom of the viewport drift away from the highlighted sentence.
+  const estimated = measured || 236
   const rail = document.querySelector<HTMLElement>('.note-layout:not(.rail-collapsed) .rail')?.getBoundingClientRect()
   if (rail && rail.width >= 220) {
     const width = Math.min(360, rail.width - 16)
@@ -766,12 +841,13 @@ const floatingStyle = computed<{ left: string; top: string; width: string } | un
     }
   }
   const width = Math.min(360, window.innerWidth - 24)
-  const rightSpace = window.innerWidth - anchor.right - 12
+  const rightSpace = window.innerWidth - blockRight - 12
   let left: number
   let top: number
   if (rightSpace >= width + 14) {
-    // Enough page margin on the right: keep the selected line visible.
-    left = anchor.right + 14
+    // Enough true page margin outside the reading column: keep both the
+    // selected line and the rest of its paragraph visible.
+    left = blockRight + 14
     top = Math.max(contentTop, Math.min(anchor.top, window.innerHeight - estimated - 12))
   } else {
     // Narrow reading column: place the sheet below the selection, and above
@@ -781,26 +857,9 @@ const floatingStyle = computed<{ left: string; top: string; width: string } | un
     if (top + estimated > window.innerHeight - 12) {
       top = Math.max(contentTop, anchor.top - estimated - 10)
     }
+    top = Math.max(contentTop, Math.min(top, window.innerHeight - estimated - 12))
   }
   return { left: `${Math.round(left)}px`, top: `${Math.round(top)}px`, width: `${Math.round(width)}px` }
-})
-
-const annotationGroups = computed(() => {
-  const sectionByBlock = new Map<string, string>()
-  parsed.value?.sections.forEach((section) => {
-    section.blocks.forEach((block) => sectionByBlock.set(block.id, section.heading || '开头'))
-  })
-  const groups = new Map<string, Array<{ annotation: Annotation; index: number }>>()
-  sortedAnnotations.value.forEach((annotation, index) => {
-    const heading =
-      blockOrder.value[annotation.blockId] === undefined
-        ? '锚点失效'
-        : sectionByBlock.get(annotation.blockId) || '开头'
-    const items = groups.get(heading) ?? []
-    items.push({ annotation, index })
-    groups.set(heading, items)
-  })
-  return [...groups.entries()].map(([heading, items]) => ({ heading, items }))
 })
 
 const verifiedFactCount = computed(() =>
@@ -856,13 +915,6 @@ const glossaryGroups = computed(() => {
 
 function pad(value: number): string {
   return String(value).padStart(2, '0')
-}
-
-function annotationGroupBadge(heading: string): string {
-  if (heading === '开头') return '00'
-  if (heading === '锚点失效') return '!'
-  const token = heading.trim().split(/\s+/)[0] ?? ''
-  return /^[0-9一二三四五六七八九十百]+$/.test(token) ? token : '·'
 }
 
 function formatTime(ms: number): string {
@@ -2050,9 +2102,7 @@ function selectRailTab(tab: RailTab): void {
   const ready = setRailCollapsed(false, railCollapsed.value)
   persistRail()
   railTab.value = tab
-  if (tab !== 'notes') annotationIndexOpen.value = false
   void ready.then(() => {
-    if (tab === 'notes') scheduleRailLayout()
     if (tab === 'toc') updateTocActive()
   })
 }
@@ -2120,6 +2170,9 @@ async function load(id: string): Promise<void> {
     await finishAnnotationComposer()
     if (seq !== loadSeq) return
   }
+  selectionCaptureSeq += 1
+  closeFloatingNow()
+  activeAnnotationId.value = ''
   videoOpen.value = false
   videoPortrait.value = false
   showLayoutView.value = false
@@ -2130,7 +2183,9 @@ async function load(id: string): Promise<void> {
   error.value = ''
   resetPending()
   clearAnnotationEdit()
-  annotationIndexOpen.value = false
+  closeViewer({ guard: false })
+  clearLocatedAnnotation()
+  toolMenuOpen.value = false
   stopTracePoll()
   traceTaskId.value = ''
   traceJob.value = null
@@ -2214,9 +2269,9 @@ async function load(id: string): Promise<void> {
     noteLayout.value = nextLayoutDoc ? nextLayout : null
     layoutFrameDoc.value = nextLayoutDoc
     layoutViewBeforeVersion.value = false
-    const hasDeepLink =
-      Boolean(route.query.cite) || Boolean(String(route.query.fact ?? ''))
-    showLayoutView.value = Boolean(nextLayoutDoc) && !hasDeepLink
+    // Markdown is the default note surface. A layout attachment stays
+    // available through the explicit toggle, but never replaces the body on load.
+    showLayoutView.value = false
     detail.value = data
     parsed.value = parseNote(data.body, resolveWiki)
     factLocateError.value = ''
@@ -2296,7 +2351,7 @@ async function openVersion(version: ProductionVersion): Promise<void> {
   versionBodyLoading.value = true
   versionsError.value = ''
   try {
-    const body = stripFrontMatter(await api.productionVersionContent(targetId, version.id))
+    const body = stripLeadingH1(stripFrontMatter(await api.productionVersionContent(targetId, version.id)))
     if (seq !== versionSelectSeq) return
     if (note.value?.id !== id) return
     versionPreview.value = { version, body, parsed: parseNote(body, resolveWiki) }
@@ -2341,7 +2396,6 @@ function closeVersionPreview(): void {
   void nextTick(() => {
     docScroll.value?.scrollTo({ top: 0 })
     paintHighlights()
-    scheduleRailLayout()
   })
 }
 
@@ -2429,34 +2483,16 @@ watch(
   () => {
     void nextTick(() => {
       paintHighlights()
-      layoutRailNotes()
     })
   },
   { deep: true },
 )
 
 watch(
-  editingAnnotationId,
-  () => {
-    void nextTick(layoutRailNotes)
-  },
-  { flush: 'post' },
-)
-
-watch(
   railTab,
   () => {
-    if (railTab.value !== 'notes') annotationIndexOpen.value = false
-    if (railTab.value === 'notes' && railBody.value) railBody.value.scrollTop = 0
-    void nextTick(layoutRailNotes)
-  },
-  { flush: 'post' },
-)
-
-watch(
-  annotationIndexOpen,
-  () => {
-    void nextTick(layoutRailNotes)
+    if (railTab.value !== 'notes') closeViewer({ guard: false })
+    if (railTab.value === 'notes' && railAnnoScroll.value) railAnnoScroll.value.scrollTop = 0
   },
   { flush: 'post' },
 )
@@ -2559,9 +2595,18 @@ watch(noteActiveJob, (job) => {
 })
 
 function setPendingColor(value: string): void {
-  if (pendingColor.value === value) return
-  pendingColor.value = value
-  syncPendingMarkColor(value)
+  const next = normalizeAnnotationColor(value)
+  if (pendingColor.value === next) return
+  pendingColor.value = next
+  syncPendingMarkColor(next)
+  scheduleAnnotationSave(120)
+}
+
+function setPendingStyle(value: AnnotationStyle): void {
+  const next = normalizeAnnotationStyle(value)
+  if (pendingStyle.value === next) return
+  pendingStyle.value = next
+  syncPendingMarkStyle(next)
   scheduleAnnotationSave(120)
 }
 
@@ -2576,16 +2621,29 @@ function setEditingBody(value: string): void {
 }
 
 function setEditingColor(value: string): void {
-  if (editingColor.value === value) return
-  editingColor.value = value
-  if (editingAnnotationId.value) syncAnnotationMarkColor(editingAnnotationId.value, value)
+  const next = normalizeAnnotationColor(value)
+  if (editingColor.value === next) return
+  editingColor.value = next
+  if (editingAnnotationId.value) syncAnnotationMarkColor(editingAnnotationId.value, next)
+  scheduleAnnotationSave(120)
+}
+
+function setEditingStyle(value: AnnotationStyle): void {
+  const next = normalizeAnnotationStyle(value)
+  if (editingStyle.value === next) return
+  editingStyle.value = next
+  if (editingAnnotationId.value) syncAnnotationMarkStyle(editingAnnotationId.value, next)
   scheduleAnnotationSave(120)
 }
 
 function hasAnnotationChanges(): boolean {
   if (editingAnnotationId.value) return true
   if (!pendingSegments.value.length) return false
-  return Boolean(pendingForceSave.value || pendingSavedId.value || pendingBody.value.trim() || pendingColor.value !== 'gold')
+  return Boolean(
+    pendingForceSave.value
+    || pendingSavedId.value
+    || pendingBody.value.trim()
+  )
 }
 
 function scheduleAnnotationSave(delay = 550): void {
@@ -2616,12 +2674,13 @@ async function runAnnotationSave(): Promise<boolean> {
     if (!note.value) return false
     const body = editingBody.value.trim()
     const color = editingColor.value
+    const style = editingStyle.value
     annotationSaveState.value = 'saving'
     try {
-      const updated = await api.updateAnnotation(id, body, color)
+      const updated = await api.updateAnnotation(id, body, color, style)
       const index = annotations.value.findIndex((item) => item.id === id)
       if (index >= 0) annotations.value[index] = updated
-      const clean = editingBody.value.trim() === body && editingColor.value === color
+      const clean = editingBody.value.trim() === body && editingColor.value === color && editingStyle.value === style
       annotationSaveState.value = clean ? 'saved' : 'idle'
       if (!clean) scheduleAnnotationSave()
       return true
@@ -2631,21 +2690,33 @@ async function runAnnotationSave(): Promise<boolean> {
         editingColor.value = persistedColor
         syncAnnotationMarkColor(id, persistedColor)
       }
+      if (editingStyle.value === style) {
+        const persistedStyle = normalizeAnnotationStyle(annotations.value.find((item) => item.id === id)?.style)
+        editingStyle.value = persistedStyle
+        syncAnnotationMarkStyle(id, persistedStyle)
+      }
       annotationSaveState.value = 'error'
       error.value = api.errorText(cause)
       return false
     }
   }
   if (!pendingSegments.value.length) return true
-  if (!pendingSavedId.value && !pendingForceSave.value && !pendingBody.value.trim() && pendingColor.value === 'gold') return true
+  if (
+    !pendingSavedId.value
+    && !pendingForceSave.value
+    && !pendingBody.value.trim()
+    && pendingColor.value === 'gold'
+    && pendingStyle.value === 'underline'
+  ) return true
   if (!note.value) return false
   const body = pendingBody.value.trim()
   const color = pendingColor.value
+  const style = pendingStyle.value
   const segments = pendingSegments.value
   annotationSaveState.value = 'saving'
   try {
     if (pendingSavedId.value) {
-      await api.updateAnnotation(pendingSavedId.value, body, color)
+      await api.updateAnnotation(pendingSavedId.value, body, color, style)
     } else {
       const created = await api.addAnnotation({
         noteId: note.value.id,
@@ -2655,11 +2726,12 @@ async function runAnnotationSave(): Promise<boolean> {
         kind: '',
         segments,
         color,
+        style,
       })
       pendingSavedId.value = created.id
       await refreshNotes()
     }
-    const clean = pendingBody.value.trim() === body && pendingColor.value === color
+    const clean = pendingBody.value.trim() === body && pendingColor.value === color && pendingStyle.value === style
     annotationSaveState.value = clean ? 'saved' : 'idle'
     if (!clean) scheduleAnnotationSave()
     return true
@@ -2679,9 +2751,11 @@ function finishAnnotationComposer(): Promise<boolean> {
       const ok = await flushAnnotationSave()
       if (!ok) return false
       clearAnnotationEdit()
-      if (floatingAnno.value) closeFloatingNow()
+      if (floatingAnno.value) {
+        closeFloatingNow()
+        armClickThroughGuard()
+      }
       paintHighlights()
-      void nextTick(layoutRailNotes)
       return true
     }
     if (pendingSegments.value.length) {
@@ -2691,14 +2765,18 @@ function finishAnnotationComposer(): Promise<boolean> {
         if (!ok) return false
       }
       const noteId = note.value?.id
+      // Fetch the persisted list while the preview marks are still on screen;
+      // only then swap preview -> saved in one synchronous repaint. Clearing
+      // the preview before awaiting the IPC was a visible one-frame blink.
+      if (changed && noteId) await loadAnnotations(noteId)
       resetPending(false)
       removePendingAnnotationMarks()
-      if (changed) {
-        if (noteId) await loadAnnotations(noteId)
-        await refreshNotes()
+      paintHighlights()
+      if (changed) await refreshNotes()
+      if (floatingAnno.value) {
+        closeFloatingNow()
+        armClickThroughGuard()
       }
-      if (floatingAnno.value) closeFloatingNow()
-      void nextTick(layoutRailNotes)
       return true
     }
     closeFloatingNow()
@@ -2729,7 +2807,6 @@ async function deletePendingAnnotation(): Promise<void> {
     await loadAnnotations(note.value.id)
     await refreshNotes()
     if (floatingAnno.value) closeFloatingNow()
-    void nextTick(layoutRailNotes)
   } catch (cause) {
     error.value = api.errorText(cause)
   }
@@ -2740,18 +2817,19 @@ function deleteComposerAnnotation(): void {
   else void deletePendingAnnotation()
 }
 
-function resetPending(repaint = true): void {
+function resetPending(repaint = true, preserveSelection = false): void {
   window.clearTimeout(annotationSaveTimer)
   annotationSaveTimer = 0
   annotationSaveState.value = 'idle'
   pendingSavedId.value = ''
   pendingForceSave.value = false
-  window.getSelection()?.removeAllRanges()
+  if (!preserveSelection) window.getSelection()?.removeAllRanges()
   pendingSegments.value = []
   pendingQuote.value = ''
   pendingBlockId.value = ''
   pendingBody.value = ''
   pendingColor.value = 'gold'
+  pendingStyle.value = 'underline'
   if (repaint) paintHighlights()
 }
 
@@ -2763,6 +2841,7 @@ function clearAnnotationEdit(): void {
   editingQuote.value = ''
   editingBody.value = ''
   editingColor.value = 'gold'
+  editingStyle.value = 'underline'
 }
 
 function beginEditAnnotation(annotation: Annotation, floating = false): void {
@@ -2772,10 +2851,12 @@ function beginEditAnnotation(annotation: Annotation, floating = false): void {
   editingAnnotationId.value = annotation.id
   editingQuote.value = annotation.quote
   editingBody.value = annotation.body
-  editingColor.value = annotation.color || 'gold'
-  annotationIndexOpen.value = false
+  editingColor.value = normalizeAnnotationColor(annotation.color)
+  editingStyle.value = normalizeAnnotationStyle(annotation.style)
+  closeViewer({ guard: false })
+  const inline = !floating && viewportWidth.value > 760
   let railReady: Promise<void> | undefined
-  if (floating) {
+  if (!inline) {
     floatingAnno.value = true
     floatingAnnoId.value = annotation.id
     floatingStage.value = 'composer'
@@ -2785,13 +2866,12 @@ function beginEditAnnotation(annotation: Annotation, floating = false): void {
     railTab.value = 'notes'
     railReady = revealRailForAnnotation()
   }
-  const first = annotation.segments[0]
-  if (!floating) locateBlock(first?.blockId ?? annotation.blockId)
   if (needsRepaint) paintHighlights()
   else syncAnnotationMarkStates()
   void (railReady ?? nextTick()).then(() => {
-    if (!floating) layoutRailNotes()
-    document.querySelector<HTMLTextAreaElement>(floating ? '.anno-floating .anno-input' : '.anno-input')?.focus({ preventScroll: true })
+    if (inline) ensureRailCardVisible(annotation.id)
+    const selector = inline ? '.rail-anno-editor .rail-anno-input' : '.anno-floating .anno-input'
+    document.querySelector<HTMLTextAreaElement>(selector)?.focus({ preventScroll: true })
   })
 }
 
@@ -2835,11 +2915,48 @@ function segmentsFromRange(range: Range): AnnotationSegment[] {
   return out
 }
 
-function captureSelection(): void {
+function textPointAtOffset(block: HTMLElement, offset: number): { node: Text; offset: number } | null {
+  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+  let cursor = 0
+  let node: Node | null
+  while ((node = walker.nextNode())) {
+    const text = node as Text
+    const length = text.data.length
+    if (offset <= cursor + length) return { node: text, offset: Math.max(0, offset - cursor) }
+    cursor += length
+  }
+  return null
+}
+
+function restoreSelectionSegments(segments: AnnotationSegment[]): Range | null {
+  const first = segments[0]
+  const last = segments[segments.length - 1]
+  if (!first || !last) return null
+  const startBlock = blockEl(first.blockId)
+  const endBlock = blockEl(last.blockId)
+  if (!startBlock || !endBlock) return null
+  const start = textPointAtOffset(startBlock, first.start)
+  const end = textPointAtOffset(endBlock, last.end)
+  if (!start || !end) return null
+  const range = document.createRange()
+  try {
+    range.setStart(start.node, start.offset)
+    range.setEnd(end.node, end.offset)
+  } catch {
+    return null
+  }
+  const selection = window.getSelection()
+  if (!selection) return null
+  selection.removeAllRanges()
+  selection.addRange(range)
+  return range
+}
+
+async function captureSelection(): Promise<void> {
   if (versionPreview.value) return
   const selection = window.getSelection()
   if (!selection || selection.isCollapsed || !selection.rangeCount) return
-  const range = selection.getRangeAt(0)
+  const range = selection.getRangeAt(0).cloneRange()
   const doc = docScroll.value
   if (!doc?.contains(range.commonAncestorContainer)) return
   const startNode = range.startContainer.nodeType === Node.TEXT_NODE ? range.startContainer.parentElement : range.startContainer as HTMLElement
@@ -2848,15 +2965,44 @@ function captureSelection(): void {
   const segments = segmentsFromRange(range)
   const quote = range.toString().replace(/\s+/g, ' ').trim()
   if (!segments.length || quote.length < 1) return
+  const captureSeq = ++selectionCaptureSeq
+  if (editingAnnotationId.value || pendingSegments.value.length) {
+    // Save and close the previous composer first. Repainting highlights can
+    // replace text nodes, so put the freshly drawn selection back afterwards.
+    const finished = await finishAnnotationComposer()
+    if (!finished || captureSeq !== selectionCaptureSeq) return
+    await nextTick()
+    await nextTick()
+    if (captureSeq !== selectionCaptureSeq) return
+  }
+  if (captureSeq !== selectionCaptureSeq) return
+  const restored = editingAnnotationId.value || pendingSegments.value.length
+    ? null
+    : restoreSelectionSegments(segments)
+  if (editingAnnotationId.value || pendingSegments.value.length) {
+    // A previous composer reopened while the save was in flight; do not mix
+    // the new selection with its draft.
+    return
+  }
+  const activeSelection = window.getSelection()
+  const activeRange = restored ?? (activeSelection && activeSelection.rangeCount ? activeSelection.getRangeAt(0) : range)
+  let anchor = activeRange.getBoundingClientRect()
+  if (!anchor.width && !anchor.height) {
+    const fallback = blockEl(segments[0].blockId)?.getBoundingClientRect()
+    if (fallback) anchor = fallback
+  }
+  resetPending(false, true)
   clearAnnotationEdit()
-  annotationIndexOpen.value = false
+  closeViewer({ guard: false })
+  toolMenuOpen.value = false
   pendingSegments.value = segments
   pendingQuote.value = quote
   pendingBlockId.value = segments[0].blockId
   pendingBody.value = ''
   pendingColor.value = 'gold'
+  pendingStyle.value = 'underline'
   activeAnnotationId.value = ''
-  const anchor = range.getBoundingClientRect()
+  syncAnnotationMarkStates()
   // Keep the browser selection and show the small action bar first. The
   // selection is only consumed when the user chooses a color or 批注.
   floatingAnno.value = true
@@ -2881,46 +3027,63 @@ function branchFromSelection(): void {
   floatingAnnoId.value = ''
   floatingStage.value = ''
   floatingAnchor.value = null
-  annotationIndexOpen.value = false
+  toolMenuOpen.value = false
   expandSeed.value = { quote, blockId, key: Date.now() }
   selectRailTab('expand')
   void nextTick(() => railBody.value?.scrollTo({ top: 0 }))
 }
 
-function quickHighlight(color: string): void {
+function quickHighlight(color: string, style: AnnotationStyle = pendingStyle.value): void {
   pendingForceSave.value = true
-  pendingColor.value = color
+  pendingColor.value = normalizeAnnotationColor(color)
+  pendingStyle.value = normalizeAnnotationStyle(style)
   commitPendingSelection()
   floatingAnno.value = false
   floatingAnnoId.value = ''
   floatingStage.value = ''
   floatingAnchor.value = null
+  toolMenuOpen.value = false
   void saveQuickHighlight()
+}
+
+// The selection toolbar's style/color menu only updates the pending defaults;
+// nothing is saved until the user applies the mark or opens the composer.
+function pickToolStyle(value: AnnotationStyle): void {
+  pendingStyle.value = normalizeAnnotationStyle(value)
+  syncPendingMarkStyle(pendingStyle.value)
+}
+
+function pickToolColor(value: string): void {
+  pendingColor.value = normalizeAnnotationColor(value)
+  syncPendingMarkColor(pendingColor.value)
 }
 
 async function saveQuickHighlight(): Promise<void> {
   const ok = await flushAnnotationSave()
   if (!ok) return
   const noteId = note.value?.id
-  resetPending()
+  // Keep the preview mark visible during the round-trip, then replace it with
+  // the persisted mark in a single synchronous repaint.
   if (noteId) await loadAnnotations(noteId)
+  resetPending(false)
+  removePendingAnnotationMarks()
+  paintHighlights()
   await refreshNotes()
 }
 
 function openFloatingComposer(): void {
   commitPendingSelection()
+  toolMenuOpen.value = false
   if (railAvailable.value) {
     floatingAnno.value = false
     floatingAnnoId.value = ''
     floatingStage.value = ''
     floatingAnchor.value = null
-    annotationIndexOpen.value = false
     railTab.value = 'notes'
     const railReady = revealRailForAnnotation()
     void railReady.then(() => {
-      layoutRailNotes()
-      railBody.value?.scrollTo({ top: 0 })
-      document.querySelector<HTMLTextAreaElement>('.rail .anno-composer .anno-input')?.focus({ preventScroll: true })
+      railAnnoScroll.value?.scrollTo({ top: 0 })
+      document.querySelector<HTMLTextAreaElement>('.anno-rail-draft .anno-input')?.focus({ preventScroll: true })
     })
     return
   }
@@ -2943,6 +3106,7 @@ function unwrapAnnotationMarks(selector: string): void {
 }
 
 function clearAnnotationMarks(): void {
+  for (const badge of document.querySelectorAll<HTMLElement>('.anno-note-badge')) badge.remove()
   unwrapAnnotationMarks('.anno-hl, .anno-pending-mark')
 }
 
@@ -2950,7 +3114,15 @@ function removePendingAnnotationMarks(): void {
   unwrapAnnotationMarks('.anno-pending-mark')
 }
 
-function wrapSegment(segment: AnnotationSegment, className: string, annoId: string, color = ''): void {
+const ANNOTATION_COLOR_CLASSES = ANNOTATION_COLORS.map((item) => `is-${item.value}`)
+
+function wrapSegment(
+  segment: AnnotationSegment,
+  className: string,
+  annoId: string,
+  color = 'gold',
+  style: AnnotationStyle = 'underline',
+): void {
   const block = blockEl(segment.blockId)
   if (!block) return
   const start = Math.max(0, segment.start)
@@ -2979,104 +3151,151 @@ function wrapSegment(segment: AnnotationSegment, className: string, annoId: stri
     if (item.start > 0) target = target.splitText(item.start)
     if (item.end - item.start < target.data.length) target.splitText(item.end - item.start)
     const mark = document.createElement('mark')
-    mark.className = className === 'anno-hl'
-      ? `anno-hl is-${color || 'gold'}`.trim()
-      : `anno-pending-mark is-${color || 'gold'}`.trim()
+    mark.className = `${className} is-${normalizeAnnotationColor(color)} is-style-${normalizeAnnotationStyle(style)}`
     if (className === 'anno-hl') mark.dataset.anno = annoId
     target.parentNode?.insertBefore(mark, target)
     mark.appendChild(target)
   }
 }
 
-function setHoveredAnnotation(id: string): void {
-  if (hoverAnnotationId.value === id) return
-  hoverAnnotationId.value = id
-  syncAnnotationMarkStates()
-}
-
 function syncAnnotationMarkStates(): void {
+  const focusId = locatedAnnotationId.value
+    || viewerAnnotationId.value
+    || editingAnnotationId.value
+    || activeAnnotationId.value
+    || ''
   for (const mark of document.querySelectorAll<HTMLElement>('.anno-hl')) {
     const id = mark.dataset.anno ?? ''
-    mark.classList.toggle('is-active', Boolean(id) && id === activeAnnotationId.value)
-    mark.classList.toggle('is-hover', Boolean(id) && id === hoverAnnotationId.value)
+    mark.classList.toggle('is-active', Boolean(focusId) && id === focusId)
+    mark.classList.remove('is-hover')
+  }
+  for (const badge of document.querySelectorAll<HTMLElement>('.anno-note-badge')) {
+    badge.classList.toggle('is-active', Boolean(focusId) && badge.dataset.anno === focusId)
+  }
+  for (const block of document.querySelectorAll<HTMLElement>('.doc [data-block]')) {
+    block.classList.remove('is-anno-focus')
+    block.style.removeProperty('--anno-focus-color')
+  }
+  const focusAnnotation = focusId ? annotations.value.find((item) => item.id === focusId) : null
+  let focusColor = ''
+  const focusBlocks = new Set<HTMLElement>()
+  if (focusAnnotation) {
+    const liveColor = editingAnnotationId.value === focusId ? editingColor.value : focusAnnotation.color
+    focusColor = `var(--anno-${normalizeAnnotationColor(liveColor)})`
+    const segments = focusAnnotation.segments.length
+      ? focusAnnotation.segments
+      : [{ blockId: focusAnnotation.blockId }]
+    for (const segment of segments) {
+      const el = blockEl(segment.blockId)
+      if (el) focusBlocks.add(el)
+    }
+  } else if (!focusId && pendingSegments.value.length) {
+    focusColor = `var(--anno-${normalizeAnnotationColor(pendingColor.value)})`
+    for (const segment of pendingSegments.value) {
+      const el = blockEl(segment.blockId)
+      if (el) focusBlocks.add(el)
+    }
+  }
+  for (const el of focusBlocks) {
+    el.classList.add('is-anno-focus')
+    el.style.setProperty('--anno-focus-color', focusColor)
   }
 }
 
 function syncAnnotationMarkColor(id: string, color: string): void {
   if (!id) return
+  const next = normalizeAnnotationColor(color)
   const marks = document.querySelectorAll<HTMLElement>(`.anno-hl[data-anno="${CSS.escape(id)}"]`)
   for (const mark of marks) {
-    mark.classList.remove('is-gold', 'is-blue', 'is-rose')
-    mark.classList.add(`is-${color || 'gold'}`)
+    mark.classList.remove(...ANNOTATION_COLOR_CLASSES)
+    mark.classList.add(`is-${next}`)
+  }
+  for (const badge of document.querySelectorAll<HTMLElement>(`.anno-note-badge[data-anno="${CSS.escape(id)}"]`)) {
+    badge.classList.remove(...ANNOTATION_COLOR_CLASSES)
+    badge.classList.add(`is-${next}`)
+  }
+  syncAnnotationMarkStates()
+}
+
+function syncAnnotationMarkStyle(id: string, style: AnnotationStyle): void {
+  if (!id) return
+  const next = normalizeAnnotationStyle(style)
+  for (const mark of document.querySelectorAll<HTMLElement>(`.anno-hl[data-anno="${CSS.escape(id)}"]`)) {
+    mark.classList.remove('is-style-underline', 'is-style-highlighter')
+    mark.classList.add(`is-style-${next}`)
   }
 }
 
 function syncPendingMarkColor(color: string): void {
+  const next = normalizeAnnotationColor(color)
   for (const mark of document.querySelectorAll<HTMLElement>('.anno-pending-mark')) {
-    mark.classList.remove('is-gold', 'is-blue', 'is-rose')
-    mark.classList.add(`is-${color || 'gold'}`)
+    mark.classList.remove(...ANNOTATION_COLOR_CLASSES)
+    mark.classList.add(`is-${next}`)
   }
+  syncAnnotationMarkStates()
 }
 
-function onDocMouseOver(event: MouseEvent): void {
-  if (versionPreview.value) return
-  const mark = (event.target as Element | null)?.closest<HTMLElement>('.anno-hl')
-  setHoveredAnnotation(mark?.dataset.anno ?? '')
-}
-
-function segmentTop(segment: AnnotationSegment): number | null {
-  const block = blockEl(segment.blockId)
-  if (!block) return null
-  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
-  let cursor = 0
-  let node: Node | null
-  while ((node = walker.nextNode())) {
-    const text = node as Text
-    const next = cursor + text.data.length
-    if (segment.end > cursor && segment.start < next) {
-      const range = document.createRange()
-      range.setStart(text, Math.max(0, segment.start - cursor))
-      range.setEnd(text, Math.min(text.data.length, segment.end - cursor))
-      return range.getBoundingClientRect().top
-    }
-    cursor = next
+function syncPendingMarkStyle(style: AnnotationStyle): void {
+  const next = normalizeAnnotationStyle(style)
+  for (const mark of document.querySelectorAll<HTMLElement>('.anno-pending-mark')) {
+    mark.classList.remove('is-style-underline', 'is-style-highlighter')
+    mark.classList.add(`is-style-${next}`)
   }
-  return block.getBoundingClientRect().top
 }
 
 function paintHighlights(): void {
   clearAnnotationMarks()
   if (versionPreview.value) return
+  const indexById = new Map(sortedAnnotations.value.map((item, index) => [item.id, index]))
   for (const anno of validAnnotations.value) {
     const segments = anno.segments.length
       ? anno.segments
       : [{ blockId: anno.blockId, start: 0, end: blockEl(anno.blockId)?.textContent?.length ?? 0 }]
     for (const segment of segments) {
-      wrapSegment(segment, 'anno-hl', anno.id, anno.color)
+      wrapSegment(segment, 'anno-hl', anno.id, anno.color, normalizeAnnotationStyle(anno.style))
     }
     if (anno.body.trim()) {
-      for (const mark of document.querySelectorAll<HTMLElement>(`.anno-hl[data-anno="${CSS.escape(anno.id)}"]`)) {
-        mark.classList.add('has-note')
+      const marks = document.querySelectorAll<HTMLElement>(`.anno-hl[data-anno="${CSS.escape(anno.id)}"]`)
+      const last = marks[marks.length - 1]
+      if (last) {
+        const number = (indexById.get(anno.id) ?? 0) + 1
+        const badge = document.createElement('button')
+        badge.type = 'button'
+        badge.className = `anno-note-badge is-${normalizeAnnotationColor(anno.color)}`
+        badge.dataset.anno = anno.id
+        badge.textContent = String(number).padStart(2, '0')
+        badge.title = `查看批注 ${String(number).padStart(2, '0')}`
+        badge.setAttribute('aria-label', `查看第 ${number} 条批注`)
+        last.insertAdjacentElement('afterend', badge)
       }
     }
   }
-  syncAnnotationMarkStates()
   for (const segment of pendingSegments.value) {
-    wrapSegment(segment, 'anno-pending-mark', '', pendingColor.value)
+    wrapSegment(segment, 'anno-pending-mark', '', pendingColor.value, pendingStyle.value)
   }
+  syncAnnotationMarkStates()
 }
 
 function onDocMouseUp(): void {
-  window.setTimeout(captureSelection, 0)
+  window.setTimeout(() => void captureSelection(), 0)
 }
 
 function onDocMouseDown(event: MouseEvent): void {
-  const id = (event.target as Element | null)?.closest<HTMLElement>('.anno-hl')?.dataset.anno
-  if (!id) return
-  if (id !== activeAnnotationId.value && id !== editingAnnotationId.value) return
-  // Repeated clicks on the open annotation must not move focus out of its
-  // composer or replace the selected text node.
-  event.preventDefault()
+  if (performance.now() < suppressDocClickUntil) {
+    event.preventDefault()
+    return
+  }
+  // A mark is a click target. Keep the first mousedown available for drag
+  // selection, but stop the second/third click from selecting a word or the
+  // whole paragraph under the cursor.
+  if (event.detail < 2) return
+  const target = event.target as Element | null
+  if (target?.closest('.anno-hl, .anno-note-badge')) event.preventDefault()
+}
+
+function onDocDblClick(event: MouseEvent): void {
+  const target = event.target as Element | null
+  if (target?.closest('.anno-hl, .anno-note-badge')) event.preventDefault()
 }
 
 async function onDocClick(event: MouseEvent): Promise<void> {
@@ -3134,26 +3353,40 @@ async function onDocClick(event: MouseEvent): Promise<void> {
       return
     }
   }
-  const mark = (event.target as Element | null)?.closest<HTMLElement>('.anno-hl')
-  if (mark?.dataset.anno) {
-    const annotation = annotations.value.find((item) => item.id === mark.dataset.anno)
-    if (annotation) await openAnnotation(annotation)
+  if (performance.now() < suppressDocClickUntil) {
+    event.preventDefault()
     return
   }
+  // A drag/double-click selection is not an annotation click. Let the
+  // selection toolbar handle it instead of opening or closing a card.
+  const currentSelection = window.getSelection()
+  if (
+    currentSelection &&
+    !currentSelection.isCollapsed &&
+    currentSelection.toString().trim() &&
+    docScroll.value?.contains(currentSelection.anchorNode ?? null)
+  ) {
+    return
+  }
+  const target = event.target as Element | null
+  const mark = target?.closest<HTMLElement>('.anno-hl')
+  const badge = target?.closest<HTMLElement>('.anno-note-badge')
+  const annoId = mark?.dataset.anno || badge?.dataset.anno || ''
+  if (annoId) {
+    const annotation = annotations.value.find((item) => item.id === annoId)
+    if (annotation) await openViewer(annotation)
+    return
+  }
+  toolMenuOpen.value = false
+  if (floatingAnno.value && floatingStage.value === 'toolbar') closeFloatingNow()
   if (pendingSegments.value.length || editingAnnotationId.value) {
     const finished = await finishAnnotationComposer()
     if (!finished) return
-    activeAnnotationId.value = ''
-    syncAnnotationMarkStates()
-    return
   }
-  // A click only opens an annotation when the event landed on its actual
-  // <mark>. A click in blank paper also clears the active highlight, so the
-  // 36% active block does not stay stuck after closing the popover.
-  if (activeAnnotationId.value) {
-    activeAnnotationId.value = ''
-    syncAnnotationMarkStates()
-  }
+  if (viewerAnnotationId.value) closeViewer()
+  if (locatedAnnotationId.value) clearLocatedAnnotation()
+  if (activeAnnotationId.value) activeAnnotationId.value = ''
+  syncAnnotationMarkStates()
 }
 
 async function removeAnnotation(id: string): Promise<void> {
@@ -3162,9 +3395,12 @@ async function removeAnnotation(id: string): Promise<void> {
     await api.deleteAnnotation(id)
     if (editingAnnotationId.value === id) clearAnnotationEdit()
     if (activeAnnotationId.value === id) activeAnnotationId.value = ''
+    if (locatedAnnotationId.value === id) clearLocatedAnnotation()
+    if (viewerAnnotationId.value === id) closeViewer({ guard: false })
     await loadAnnotations(note.value.id)
     await refreshNotes()
-    if (floatingAnno.value && floatingAnnoId.value === id) closeFloating()
+    if (floatingAnno.value && floatingAnnoId.value === id) closeFloatingNow()
+    syncAnnotationMarkStates()
   } catch (cause) {
     error.value = api.errorText(cause)
   }
@@ -3198,31 +3434,66 @@ async function relocateOrphans(): Promise<void> {
   }
 }
 
-function flash(el: Element | null): void {
-  if (!el) return
-  el.classList.add('is-flash')
-  window.setTimeout(() => el.classList.remove('is-flash'), 1200)
+function armClickThroughGuard(ms = 220): void {
+  suppressDocClickUntil = performance.now() + ms
 }
 
-function locateBlock(blockId: string): void {
-  const el = document.querySelector(`[data-block="${blockId}"]`)
-  if (!el) return
+function clearLocatedAnnotation(): void {
+  window.clearTimeout(locatedAnnotationTimer)
+  locatedAnnotationId.value = ''
+}
+
+function annotationAnchorRect(id: string): { left: number; right: number; top: number; bottom: number; width: number; height: number } | null {
+  const badge = document.querySelector<HTMLElement>(`.anno-note-badge[data-anno="${CSS.escape(id)}"]`)
+  if (badge) {
+    const rect = badge.getBoundingClientRect()
+    if (rect.width || rect.height) return rect
+  }
+  const marks = document.querySelectorAll<HTMLElement>(`.anno-hl[data-anno="${CSS.escape(id)}"]`)
+  for (const mark of marks) {
+    const rects = [...mark.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0)
+    if (rects.length) return rects[0]
+    const rect = mark.getBoundingClientRect()
+    if (rect.width || rect.height) return rect
+  }
+  return null
+}
+
+function scrollAnnotationIntoView(id: string, onlyIfNeeded = true): void {
   const scroller = docScroll.value
   if (!scroller) return
-  const rect = el.getBoundingClientRect()
-  const view = scroller.getBoundingClientRect()
-  const margin = 72
-  const visible = rect.top >= view.top + margin && rect.bottom <= view.bottom - margin
-  if (!visible) {
-    const offset = rect.top - view.top
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    scroller.scrollTo({
-      top: scroller.scrollTop + offset - view.height * 0.28,
-      behavior: reduce ? 'auto' : 'smooth',
-    })
+  const badge = document.querySelector<HTMLElement>(`.anno-note-badge[data-anno="${CSS.escape(id)}"]`)
+  const marks = document.querySelectorAll<HTMLElement>(`.anno-hl[data-anno="${CSS.escape(id)}"]`)
+  let rect: DOMRect | null = null
+  if (badge) rect = badge.getBoundingClientRect()
+  if (!rect) {
+    for (const mark of marks) {
+      const rects = [...mark.getClientRects()].filter((item) => item.width > 0 && item.height > 0)
+      if (rects.length) {
+        rect = rects[0]
+        break
+      }
+    }
   }
-  if (visible) flash(el)
-  else window.setTimeout(() => flash(el), 180)
+  if (!rect) rect = marks[0]?.getBoundingClientRect() ?? null
+  if (!rect) return
+  const view = scroller.getBoundingClientRect()
+  const inset = 96
+  if (onlyIfNeeded && rect.top >= view.top + inset && rect.bottom <= view.bottom - inset) return
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const targetTop = scroller.scrollTop + rect.top - view.top - scroller.clientHeight / 2 + rect.height / 2
+  scroller.scrollTo({ top: Math.max(0, targetTop), behavior: reduce ? 'auto' : 'smooth' })
+}
+
+function ensureRailCardVisible(id: string): void {
+  const card = document.querySelector<HTMLElement>(`.anno-rail-card[data-anno="${CSS.escape(id)}"]`)
+  const scroller = railAnnoScroll.value
+  if (!card || !scroller) return
+  const rect = card.getBoundingClientRect()
+  const view = scroller.getBoundingClientRect()
+  const inset = 8
+  if (rect.bottom > view.bottom - inset) scroller.scrollTop += rect.bottom - (view.bottom - inset)
+  else if (rect.top < view.top + inset) scroller.scrollTop -= (view.top + inset) - rect.top
 }
 
 function revealRailForAnnotation(): Promise<void> {
@@ -3235,6 +3506,14 @@ function paintFloatingAnchor(el: Element | null): void {
   if (!el) return
   const rect = el.getBoundingClientRect()
   floatingAnchor.value = { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width }
+}
+
+function measureFloating(): void {
+  const el = floatingEl.value
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+  if (!rect.height) return
+  floatingMeasured.value = { stage: floatingStage.value, width: rect.width, height: rect.height }
 }
 
 function refreshFloatingAnchor(): void {
@@ -3281,20 +3560,69 @@ function closeFloating(): void {
 }
 
 function onFloatingPointerDown(event: PointerEvent): void {
-  if (!floatingAnno.value) return
+  // Any fresh pointer gesture supersedes an async selection restore.
+  selectionCaptureSeq += 1
   const target = event.target as Element | null
-  if (target?.closest('.anno-floating, .anno-hl')) return
-  closeFloating()
+  if (floatingAnno.value) {
+    if (target?.closest('.anno-floating, .anno-hl, .anno-note-badge, .anno-viewer-pop')) return
+    closeFloating()
+    return
+  }
+  if (viewerAnnotationId.value) {
+    if (target?.closest('.anno-viewer-pop, .anno-hl, .anno-note-badge, .doc-scroll, .rail')) return
+    closeViewer()
+    return
+  }
+  if (pendingSegments.value.length || editingAnnotationId.value) {
+    if (target?.closest('.rail-anno-editor, .anno-rail-draft, .rail-anno-input, .anno-floating, .doc-scroll, .anno-rail-card')) return
+    void finishAnnotationComposer()
+  }
 }
 
 function onFloatingKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return
+  if (event.defaultPrevented) return
+  const target = event.target instanceof HTMLElement ? event.target : null
+  if (
+    target &&
+    (target.matches('input, textarea, select, [contenteditable="true"]') || target.isContentEditable) &&
+    !target.closest('.anno-floating, .rail-anno-editor, .anno-rail-draft, .anno-composer')
+  ) {
+    return
+  }
+  if (toolMenuOpen.value) {
+    event.preventDefault()
+    toolMenuOpen.value = false
+    return
+  }
+  if (viewerAnnotationId.value) {
+    event.preventDefault()
+    selectionCaptureSeq += 1
+    closeViewer()
+    return
+  }
   if (floatingAnno.value) {
+    event.preventDefault()
+    selectionCaptureSeq += 1
     closeFloating()
     return
   }
   if (editingAnnotationId.value || pendingSegments.value.length) {
+    event.preventDefault()
+    selectionCaptureSeq += 1
     void finishAnnotationComposer()
+    return
+  }
+  if (activeAnnotationId.value) {
+    event.preventDefault()
+    activeAnnotationId.value = ''
+    syncAnnotationMarkStates()
+    return
+  }
+  if (locatedAnnotationId.value) {
+    event.preventDefault()
+    clearLocatedAnnotation()
+    syncAnnotationMarkStates()
     return
   }
   if (videoOpen.value) closeSourceVideo()
@@ -3307,69 +3635,101 @@ async function settleOpenAnnotation(targetId: string): Promise<boolean> {
 }
 
 async function selectAnnotation(anno: Annotation): Promise<void> {
-  if (activeAnnotationId.value === anno.id && !editingAnnotationId.value) {
-    annotationIndexOpen.value = false
-    railTab.value = 'notes'
-    revealRailForAnnotation()
-    return
-  }
   if (!(await settleOpenAnnotation(anno.id))) return
-  activeAnnotationId.value = anno.id
-  annotationIndexOpen.value = false
+  if (viewerAnnotationId.value) closeViewer({ guard: false })
+  toolMenuOpen.value = false
+  activeAnnotationId.value = activeAnnotationId.value === anno.id ? '' : anno.id
   railTab.value = 'notes'
-  revealRailForAnnotation()
-  const first = anno.segments[0]
-  locateBlock(first?.blockId ?? anno.blockId)
   syncAnnotationMarkStates()
 }
 
 async function editAnnotation(anno: Annotation): Promise<void> {
   if (editingAnnotationId.value === anno.id) {
-    document.querySelector<HTMLTextAreaElement>('.anno-input')?.focus({ preventScroll: true })
+    void nextTick(() => {
+      const selector = viewportWidth.value > 760 ? '.rail-anno-editor .rail-anno-input' : '.anno-floating .anno-input'
+      document.querySelector<HTMLTextAreaElement>(selector)?.focus({ preventScroll: true })
+    })
     return
   }
   if (!(await settleOpenAnnotation(anno.id))) return
+  if (viewerAnnotationId.value) closeViewer({ guard: false })
   beginEditAnnotation(anno)
 }
 
-async function openAnnotation(anno: Annotation): Promise<void> {
-  if (floatingAnno.value && floatingAnnoId.value === anno.id) {
-    if (editingAnnotationId.value === anno.id) {
-      document.querySelector<HTMLTextAreaElement>('.anno-floating .anno-input')?.focus({ preventScroll: true })
-    }
-    return
-  }
-  if (!(await settleOpenAnnotation(anno.id))) return
-  if (railAvailable.value) {
-    if (activeAnnotationId.value === anno.id) {
-      annotationIndexOpen.value = false
-      railTab.value = 'notes'
-      revealRailForAnnotation()
-      if (!anno.body.trim()) {
-        beginEditAnnotation(anno)
-      }
-      return
-    }
-    if (anno.body.trim()) void selectAnnotation(anno)
-    else beginEditAnnotation(anno)
-    return
-  }
-  floatingAnno.value = true
-  floatingAnnoId.value = anno.id
-  floatingStage.value = anno.body.trim() ? 'view' : 'composer'
-  activeAnnotationId.value = anno.id
-  const mark = document.querySelector(`.anno-hl[data-anno="${CSS.escape(anno.id)}"]`)
-  paintFloatingAnchor(mark)
-  if (anno.body.trim()) {
+function locateAnnotation(anno: Annotation): void {
+  toolMenuOpen.value = false
+  window.clearTimeout(locatedAnnotationTimer)
+  locatedAnnotationId.value = anno.id
+  syncAnnotationMarkStates()
+  scrollAnnotationIntoView(anno.id)
+  locatedAnnotationTimer = window.setTimeout(() => {
+    if (locatedAnnotationId.value !== anno.id) return
+    locatedAnnotationId.value = ''
     syncAnnotationMarkStates()
-  } else {
-    beginEditAnnotation(anno, true)
-  }
+  }, 1600)
+  if (isRailOverlay.value && !railCollapsed.value) toggleRail()
 }
 
-function openAnnotationIndex(): void {
-  annotationIndexOpen.value = true
-  railTab.value = 'notes'
+async function openViewer(anno: Annotation): Promise<void> {
+  if (viewerAnnotationId.value === anno.id) return
+  if (!(await settleOpenAnnotation(''))) return
+  closeFloatingNow()
+  toolMenuOpen.value = false
+  viewerConfirmDelete.value = false
+  window.clearTimeout(viewerConfirmTimer)
+  viewerAnnotationId.value = anno.id
+  viewerAnchor.value = annotationAnchorRect(anno.id)
+  syncAnnotationMarkStates()
+  void nextTick(() => {
+    measureViewer()
+    refreshViewerAnchor()
+  })
+}
+
+function closeViewer(options: { guard?: boolean } = {}): void {
+  if (!viewerAnnotationId.value) return
+  if (options.guard !== false) armClickThroughGuard()
+  viewerAnnotationId.value = ''
+  viewerAnchor.value = null
+  viewerMeasured.value = { width: 0, height: 0 }
+  viewerConfirmDelete.value = false
+  window.clearTimeout(viewerConfirmTimer)
+  syncAnnotationMarkStates()
+}
+
+function measureViewer(): void {
+  const el = viewerEl.value
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+  if (!rect.height) return
+  viewerMeasured.value = { width: rect.width, height: rect.height }
+}
+
+function refreshViewerAnchor(): void {
+  if (!viewerAnnotationId.value) return
+  const rect = annotationAnchorRect(viewerAnnotationId.value)
+  if (rect) viewerAnchor.value = rect
+}
+
+function armViewerDelete(): void {
+  if (!viewerAnnotationId.value) return
+  if (viewerConfirmDelete.value) {
+    const id = viewerAnnotationId.value
+    viewerConfirmDelete.value = false
+    closeViewer({ guard: false })
+    void removeAnnotation(id)
+    return
+  }
+  viewerConfirmDelete.value = true
+  window.clearTimeout(viewerConfirmTimer)
+  viewerConfirmTimer = window.setTimeout(() => {
+    viewerConfirmDelete.value = false
+  }, 3000)
+}
+
+function editFromViewer(anno: Annotation): void {
+  closeViewer({ guard: false })
+  void editAnnotation(anno)
 }
 
 async function copyPath(): Promise<void> {
@@ -3386,56 +3746,9 @@ async function copyPath(): Promise<void> {
   }, 1200)
 }
 
-let railLayoutFrame = 0
 let tocFrame = 0
 let tocUnlockTimer = 0
 let tocLocked = false
-
-function layoutRailNotes(): void {
-  if (railTab.value !== 'notes' || annotationIndexOpen.value) return
-  const body = railBody.value
-  const layer = railAnnoLayer.value
-  if (!body || !layer) return
-  const bodyTop = body.getBoundingClientRect().top
-  const items: Array<{ top: number; el: HTMLElement; priority: number }> = []
-  const composer = layer.querySelector<HTMLElement>('.anno-composer')
-  const editing = editingAnnotationId.value
-    ? validAnnotations.value.find((anno) => anno.id === editingAnnotationId.value)
-    : null
-  const composerSegment = pendingSegments.value[0] ?? editing?.segments[0]
-  if (composer && composerSegment) {
-    const top = segmentTop(composerSegment)
-    if (top !== null) {
-      const relativeTop = top - bodyTop
-      const lowerBound = 44
-      const upperBound = Math.max(lowerBound, body.clientHeight - composer.offsetHeight - 12)
-      const visibleTop = relativeTop < lowerBound || relativeTop > upperBound ? lowerBound : relativeTop
-      items.push({ top: visibleTop, el: composer, priority: 0 })
-    }
-  }
-  for (const item of marginCards.value) {
-    const card = layer.querySelector<HTMLElement>(`[data-anno="${CSS.escape(item.annotation.id)}"]`)
-    const first = item.annotation.segments[0]
-    const top = first ? segmentTop(first) : null
-    if (!card || top === null) continue
-    items.push({ top: top - bodyTop, el: card, priority: 1 })
-  }
-  items.sort((left, right) => left.top - right.top || left.priority - right.priority)
-  let bottom = 44
-  for (const item of items) {
-    const top = Math.max(item.top, bottom)
-    item.el.style.top = `${Math.round(top)}px`
-    bottom = top + item.el.offsetHeight + 12
-  }
-}
-
-function scheduleRailLayout(): void {
-  if (railLayoutFrame) return
-  railLayoutFrame = requestAnimationFrame(() => {
-    railLayoutFrame = 0
-    layoutRailNotes()
-  })
-}
 
 function scheduleTocActive(): void {
   if (tocFrame) return
@@ -3446,9 +3759,9 @@ function scheduleTocActive(): void {
 }
 
 function onDocScroll(): void {
-  scheduleRailLayout()
   scheduleTocActive()
   scheduleFloatingAnchor()
+  if (viewerAnnotationId.value) refreshViewerAnchor()
 }
 
 const tocItems = computed(() =>
@@ -3507,30 +3820,37 @@ function scrollToSection(index: number): void {
   tocUnlockTimer = window.setTimeout(unlock, reduce ? 0 : 900)
 }
 
-function onRailWheel(event: WheelEvent): void {
-  if (railTab.value !== 'notes' || event.ctrlKey) return
-  if ((event.target as Element | null)?.closest('.rail-orphans')) return
-  event.preventDefault()
-  docScroll.value?.scrollBy({ top: event.deltaY })
-}
+watch(floatingEl, (el, previous) => {
+  if (previous && floatingObserver) floatingObserver.unobserve(previous)
+  if (!el) return
+  if (!floatingObserver) {
+    floatingObserver = new ResizeObserver(() => {
+      measureFloating()
+      scheduleFloatingAnchor()
+    })
+  }
+  floatingObserver.observe(el)
+  void nextTick(measureFloating)
+})
 
-let railObserver: ResizeObserver | null = null
+watch(viewerEl, (el) => {
+  if (!el) return
+  void nextTick(measureViewer)
+})
 
 function onViewportResize(): void {
   viewportWidth.value = window.innerWidth
   if (videoRect.value) videoRect.value = clampVideoRect(videoRect.value)
   void nextTick(() => {
-    layoutRailNotes()
     refreshFloatingAnchor()
+    if (viewerAnnotationId.value) {
+      measureViewer()
+      refreshViewerAnchor()
+    }
   })
 }
 
 onMounted(() => {
-  const body = railBody.value
-  if (body) {
-    railObserver = new ResizeObserver(() => scheduleRailLayout())
-    railObserver.observe(body)
-  }
   stopHtmlTheme = onThemeChange(() => {
     if (htmlNote.value) syncHtmlNoteTheme()
     if (layoutFrame.value) applyLayoutFrameTheme(layoutFrame.value)
@@ -3538,11 +3858,12 @@ onMounted(() => {
   void document.fonts?.ready.then(() => {
     if (!docScroll.value) return
     paintHighlights()
-    layoutRailNotes()
   })
   window.addEventListener('resize', onViewportResize)
   document.addEventListener('pointerdown', onFloatingPointerDown)
-  window.addEventListener('keydown', onFloatingKeydown)
+  // Capture phase so an annotation Escape settles before the shell's global
+  // Escape shortcut can collapse the whole rail.
+  window.addEventListener('keydown', onFloatingKeydown, true)
   window.addEventListener('yb-toggle-rail', toggleRail)
   window.addEventListener('yb-request-rail-state', broadcastRailState)
   window.addEventListener(PLUGIN_BROWSER_OPEN_EVENT, onPluginBrowserOpen)
@@ -3556,26 +3877,29 @@ onBeforeUnmount(() => {
   for (const resolve of waiters) resolve()
   stopHtmlTheme?.()
   clearMapTokens()
-  railObserver?.disconnect()
+  floatingObserver?.disconnect()
   citeOriginalObserver?.disconnect()
   window.clearTimeout(citeOriginalTimer)
-  if (railLayoutFrame) cancelAnimationFrame(railLayoutFrame)
   if (tocFrame) cancelAnimationFrame(tocFrame)
   if (floatingFrame) cancelAnimationFrame(floatingFrame)
   window.clearTimeout(tocUnlockTimer)
   window.clearTimeout(annotationSaveTimer)
+  window.clearTimeout(locatedAnnotationTimer)
+  window.clearTimeout(viewerConfirmTimer)
   window.clearTimeout(pathCopyTimer)
   window.clearTimeout(orphanDeleteTimer)
   window.clearTimeout(videoVolumeTimer)
   window.clearTimeout(railAnimTimer)
   railAnimToken += 1
   stopTracePoll()
+  document.removeEventListener('pointerdown', onFloatingPointerDown)
   window.removeEventListener('resize', onViewportResize)
   window.removeEventListener('pointermove', onRailMove)
   window.removeEventListener('pointercancel', onRailUp)
   window.removeEventListener('yb-toggle-rail', toggleRail)
   window.removeEventListener('yb-request-rail-state', broadcastRailState)
   window.removeEventListener(PLUGIN_BROWSER_OPEN_EVENT, onPluginBrowserOpen)
+  window.removeEventListener('keydown', onFloatingKeydown, true)
   document.body.classList.remove('is-resizing-panel')
 })
 </script>
@@ -3599,9 +3923,8 @@ onBeforeUnmount(() => {
       class="doc-scroll"
       @mousedown="onDocMouseDown"
       @mouseup="onDocMouseUp"
+      @dblclick="onDocDblClick"
       @click="onDocClick"
-      @mouseover="onDocMouseOver"
-      @mouseleave="setHoveredAnnotation('')"
       @scroll.passive="onDocScroll"
     >
       <div
@@ -3661,7 +3984,15 @@ onBeforeUnmount(() => {
         />
       </div>
 
-      <article v-else-if="!htmlNote && !showLayoutView && detail && displayParsed" class="doc" :class="{ 'is-version-preview': previewVersion, 'vf-study-note': isVibeFatherNote }">
+      <article
+        v-else-if="!htmlNote && !showLayoutView && detail && displayParsed"
+        class="doc"
+        :class="{
+          'is-version-preview': previewVersion,
+          'vf-study-note': isVibeFatherNote,
+          'native-markdown': isNativeMarkdown,
+        }"
+      >
         <div class="doc-main">
         <div v-if="previewVersion" class="version-preview-bar" role="status">
           <div class="version-preview-copy">
@@ -3787,12 +4118,14 @@ onBeforeUnmount(() => {
                 :href="`#/note/${card.id}`"
                 :aria-label="`打开概念笔记：${card.title}`"
               >
-                <span class="vf-concept-card-head">
-                  <b>{{ card.title }}</b>
-                  <span class="vf-concept-status" :class="`is-${card.status}`">{{ card.statusLabel }}</span>
+                <span class="vf-concept-card-main">
+                  <span class="vf-concept-card-head">
+                    <b>{{ card.title }}</b>
+                    <span v-if="card.status !== 'complete'" class="vf-concept-status" :class="`is-${card.status}`">{{ card.statusLabel }}</span>
+                  </span>
+                  <span class="vf-concept-card-meta">{{ card.category || '未分类' }} · {{ card.chars.toLocaleString('zh-CN') }} 字</span>
                 </span>
-                <span class="vf-concept-card-meta">{{ card.category || '未分类' }} · {{ card.chars.toLocaleString('zh-CN') }} 字</span>
-                <span class="vf-concept-card-foot">打开概念笔记 <ChevronRight :size="13" aria-hidden="true" /></span>
+                <span class="vf-concept-card-arrow" aria-hidden="true"><ChevronRight :size="15" /></span>
               </a>
             </div>
           </template>
@@ -3976,7 +4309,6 @@ onBeforeUnmount(() => {
         ref="railBody"
         class="rail-body"
         :class="{ 'is-anno-margin': railTab === 'notes', 'is-chat': railTab === 'chat', 'is-browser': railTab === 'browser' }"
-        @wheel="onRailWheel"
       >
         <BrowserPanel
           v-show="railTab === 'browser'"
@@ -4219,155 +4551,93 @@ onBeforeUnmount(() => {
         </section>
 
         <section v-else-if="railTab === 'notes'" class="rail-panel rail-anno-panel" role="tabpanel" aria-label="标注">
-          <div v-if="annotationIndexOpen" class="anno-index">
-            <div class="anno-index-head">
-              <b>全部标注</b>
-              <span>{{ annotations.length }} 处划线 · {{ noteCount }} 条批注</span>
-              <button type="button" @click="annotationIndexOpen = false">返回</button>
-            </div>
-            <div class="anno-index-body">
-              <div v-for="group in annotationGroups" :key="group.heading" class="anno-index-group">
-                <div class="anno-index-group-head">
-                  <span class="anno-index-group-n">{{ annotationGroupBadge(group.heading) }}</span>
-                  <span class="anno-index-group-title">{{ group.heading }}</span>
-                </div>
-                <button
-                  v-for="item in group.items"
-                  :key="item.annotation.id"
-                  type="button"
-                  class="anno-index-row"
-                  @click="openAnnotation(item.annotation)"
-                >
-                  <span class="anno-index-row-top">
-                    <span class="anno-index-n">{{ pad(item.index + 1) }}</span>
-                    <span class="anno-index-state" :class="{ 'has-note': item.annotation.body.trim() }">
-                      {{ item.annotation.body.trim() ? '有批注' : '仅划线' }}
-                    </span>
-                    <span class="anno-index-time">{{ formatTime(item.annotation.createdAt) }}</span>
-                  </span>
-                  <span class="anno-index-quote">{{ item.annotation.quote }}</span>
-                  <span v-if="item.annotation.body.trim()" class="anno-index-note">{{ item.annotation.body }}</span>
-                </button>
-              </div>
-              <p v-if="!annotations.length" class="anno-index-empty">这篇笔记还没有标注。</p>
-            </div>
+          <div class="rail-anno-head">
+            <b>标注</b>
+            <span>{{ validAnnotations.length }} 处</span>
           </div>
-
-          <template v-else>
-            <div v-if="annotations.length" class="anno-rail-summary">
-              <span>
-                <b>{{ annotations.length }} 处划线</b>
-                <template v-if="noteCount"> · {{ noteCount }} 条批注</template>
-              </span>
-              <button type="button" @click="openAnnotationIndex">全部标注</button>
-            </div>
-
-            <div ref="railAnnoLayer" class="rail-anno-layer">
-              <AnnotationComposer
-                v-if="pendingSegments.length && !floatingAnno"
-                :quote="pendingQuote"
-                :color="pendingColor"
-                :body="pendingBody"
-                :status="annotationSaveState"
-                :deletable="Boolean(pendingSavedId)"
-                @color="setPendingColor"
-                @body="setPendingBody"
-                @cancel="finishAnnotationComposer"
-                @delete="deleteComposerAnnotation"
-              />
-              <AnnotationComposer
-                v-else-if="editingAnnotationId && !floatingAnno"
-                label="编辑标注"
-                deletable
-                :quote="editingQuote"
-                :color="editingColor"
-                :body="editingBody"
-                :status="annotationSaveState"
-                @color="setEditingColor"
-                @body="setEditingBody"
-                @cancel="finishAnnotationComposer"
-                @delete="deleteEditingAnnotation"
-              />
-
-              <div v-if="!annotations.length && !pendingSegments.length" class="rail-anno-start">
-                <b>还没有标注</b>
-                <p>选中正文里的一句话。可以只划线，也可以继续写一句批注。</p>
+          <div class="rail-anno-filters" role="group" aria-label="筛选标注">
+            <button
+              v-for="filter in railAnnoFilters"
+              :key="filter.key"
+              type="button"
+              class="rail-anno-filter"
+              :aria-pressed="railAnnoFilter === filter.key"
+              @click="railAnnoFilter = filter.key"
+            >
+              {{ filter.label }} <span>{{ filter.count }}</span>
+            </button>
+          </div>
+          <div ref="railAnnoScroll" class="rail-anno-scroll">
+            <div class="anno-list">
+              <div v-if="pendingSegments.length && !floatingAnno" class="anno-rail-draft">
+                <AnnotationComposer
+                  :quote="pendingQuote"
+                  :color="pendingColor"
+                  :style="pendingStyle"
+                  :body="pendingBody"
+                  :status="annotationSaveState"
+                  :deletable="Boolean(pendingSavedId)"
+                  @color="setPendingColor"
+                  @style="setPendingStyle"
+                  @body="setPendingBody"
+                  @cancel="finishAnnotationComposer"
+                  @delete="deleteComposerAnnotation"
+                />
               </div>
-              <div
-                v-else-if="!noteCards.length && railHighlightItems.length && !pendingSegments.length && !editingAnnotationId"
-                class="rail-anno-outline"
-              >
-                <div class="rail-anno-outline-head">
-                  <span>划线索引</span>
-                  <span>{{ railHighlightItems.length }} 处 · 点选可补批注</span>
-                </div>
-                <button
-                  v-for="item in railHighlightItems"
-                  :key="item.annotation.id"
-                  type="button"
-                  class="rail-anno-outline-row"
-                  :class="`is-${item.annotation.color || 'gold'}`"
-                  @click="openAnnotation(item.annotation)"
-                  @keydown.enter.prevent="openAnnotation(item.annotation)"
-                  @keydown.space.prevent="openAnnotation(item.annotation)"
-                >
-                  <span class="rail-anno-outline-mark" aria-hidden="true"></span>
-                  <span class="rail-anno-outline-copy">
-                    <span class="rail-anno-outline-quote">{{ item.annotation.quote }}</span>
-                    <span class="rail-anno-outline-meta">
-                      <span>{{ pad(item.index + 1) }}</span>
-                      <time>{{ formatTime(item.annotation.createdAt) }}</time>
-                      <span>仅划线</span>
-                    </span>
-                  </span>
-                  <ChevronRight :size="13" class="rail-anno-outline-arrow" aria-hidden="true" />
-                </button>
-                <p class="rail-anno-outline-hint">点一条划线定位正文并打开批注编辑器。</p>
-              </div>
-
               <AnnotationCard
-                v-for="item in marginCards"
+                v-for="item in railAnnotations"
                 :key="item.annotation.id"
-                class="anno-rail-card"
                 :annotation="item.annotation"
                 :index="item.index"
                 :time="formatTime(item.annotation.createdAt)"
                 :active="activeAnnotationId === item.annotation.id"
-                :preview="hoverAnnotationId === item.annotation.id"
+                :editing="editingAnnotationId === item.annotation.id"
+                :draft-body="editingBody"
+                :draft-color="editingColor"
+                :draft-style="editingStyle"
+                :status="annotationSaveState"
                 @select="selectAnnotation(item.annotation)"
+                @locate="locateAnnotation(item.annotation)"
                 @edit="editAnnotation(item.annotation)"
                 @remove="removeAnnotation(item.annotation.id)"
-                @preview="setHoveredAnnotation(item.annotation.id)"
-                @unpreview="setHoveredAnnotation('')"
+                @body="setEditingBody"
+                @color="setEditingColor"
+                @style="setEditingStyle"
+                @finish="finishAnnotationComposer"
               />
-            </div>
-          </template>
-
-          <div v-if="!annotationIndexOpen && (orphans.length || relocateError || relocateNotice)" class="rail-orphans">
-            <div v-if="orphans.length" class="anno-orphan-head">
-              <span>锚点失效 {{ orphans.length }} 条</span>
-              <button type="button" :disabled="relocating" @click="relocateOrphans">{{ relocating ? '正在匹配' : '尝试重新定位' }}</button>
-            </div>
-            <p v-if="relocateError" class="anno-relocate-note is-error">{{ relocateError }}</p>
-            <p v-else-if="relocateNotice" class="anno-relocate-note">{{ relocateNotice }}</p>
-            <div v-for="anno in orphans" :key="anno.id" class="anno is-orphan" :data-anno="anno.id">
-              <div class="anno-top">
-                <span class="anno-kind">锚点失效</span>
-                <span class="anno-time">{{ formatTime(anno.createdAt) }}</span>
+              <div
+                v-if="!railAnnotations.length && !(pendingSegments.length && !floatingAnno)"
+                class="rail-empty"
+              >
+                {{ railAnnoFilter === 'all' ? '这篇笔记还没有标注。选中正文里的一句话开始。' : '这个筛选下还没有标注。' }}
               </div>
-              <div class="anno-q">{{ anno.quote }}</div>
-              <div v-if="anno.body" class="anno-b">{{ anno.body }}</div>
-              <div class="anno-foot">
-                <template v-if="orphanDeleteId === anno.id">
-                  <span class="anno-confirm-q">删除这条失效标注？</span>
-                  <span class="anno-actions" aria-live="polite">
-                    <button type="button" @click.stop="cancelOrphanDelete">取消</button>
-                    <button type="button" class="danger is-confirm" @click.stop="confirmOrphanDelete(anno.id)">确认删除</button>
+            </div>
+            <div v-if="orphans.length || relocateError || relocateNotice" class="rail-orphans">
+              <div v-if="orphans.length" class="anno-orphan-head">
+                <span>锚点失效 {{ orphans.length }} 条</span>
+                <button type="button" :disabled="relocating" @click="relocateOrphans">{{ relocating ? '正在匹配' : '尝试重新定位' }}</button>
+              </div>
+              <p v-if="relocateError" class="anno-relocate-note is-error">{{ relocateError }}</p>
+              <p v-else-if="relocateNotice" class="anno-relocate-note">{{ relocateNotice }}</p>
+              <div v-for="anno in orphans" :key="anno.id" class="anno is-orphan" :data-anno="anno.id">
+                <div class="anno-top">
+                  <span class="anno-kind">锚点失效</span>
+                  <span class="anno-time">{{ formatTime(anno.createdAt) }}</span>
+                </div>
+                <div class="anno-q">{{ anno.quote }}</div>
+                <div v-if="anno.body" class="anno-b">{{ anno.body }}</div>
+                <div class="anno-foot">
+                  <template v-if="orphanDeleteId === anno.id">
+                    <span class="anno-confirm-q">删除这条失效标注？</span>
+                    <span class="anno-actions" aria-live="polite">
+                      <button type="button" @click.stop="cancelOrphanDelete">取消</button>
+                      <button type="button" class="danger is-confirm" @click.stop="confirmOrphanDelete(anno.id)">确认删除</button>
+                    </span>
+                  </template>
+                  <span v-else class="anno-actions">
+                    <button type="button" class="danger" @click.stop="armOrphanDelete(anno.id)">删除</button>
                   </span>
-                </template>
-                <span v-else class="anno-actions">
-                  <button type="button" class="danger" @click.stop="armOrphanDelete(anno.id)">删除</button>
-                </span>
+                </div>
               </div>
             </div>
           </div>
@@ -4636,6 +4906,7 @@ onBeforeUnmount(() => {
 
     <div
       v-if="floatingAnno"
+      ref="floatingEl"
       :key="`${floatingStage}:${floatingAnnoId}:${pendingBlockId}`"
       class="anno-floating"
       :class="{ 'is-toolbar': floatingStage === 'toolbar' }"
@@ -4648,20 +4919,31 @@ onBeforeUnmount(() => {
         class="anno-selection-toolbar"
         @mousedown.prevent
       >
-        <span class="anno-selection-label">高亮</span>
-        <button
-          v-for="item in [{ value: 'gold', label: '赭石' }, { value: 'blue', label: '石青' }, { value: 'rose', label: '陶红' }]"
-          :key="item.value"
-          type="button"
-          class="anno-color anno-toolbar-color"
-          :class="`is-${item.value}`"
-          :aria-label="`高亮：${item.label}`"
-          :title="`高亮：${item.label}`"
-          @click="quickHighlight(item.value)"
-        />
+        <div class="anno-tool-split">
+          <button
+            type="button"
+            class="anno-tool-primary"
+            :title="`${annotationStyleLabel(pendingStyle)} · ${annotationColorLabel(pendingColor)}`"
+            :aria-label="`${annotationStyleLabel(pendingStyle)}，${annotationColorLabel(pendingColor)}`"
+            @click="quickHighlight(pendingColor, pendingStyle)"
+          >
+            <component :is="pendingStyle === 'highlighter' ? Highlighter : Underline" :size="13" :class="`is-${pendingColor}`" />
+            {{ annotationStyleLabel(pendingStyle) }}
+          </button>
+          <button
+            type="button"
+            class="anno-tool-caret"
+            aria-label="选择样式与颜色"
+            title="样式与颜色"
+            :aria-expanded="toolMenuOpen"
+            @click="toolMenuOpen = !toolMenuOpen"
+          >
+            <ChevronDown :size="12" />
+          </button>
+        </div>
         <span class="anno-selection-divider" aria-hidden="true"></span>
         <button type="button" class="anno-selection-note" title="写批注" @click="openFloatingComposer">
-          <MessageSquareText :size="12" />批注
+          <MessageSquareText :size="12" />写批注
         </button>
         <button type="button" class="anno-selection-note anno-selection-expand" title="就这段原文继续拓展" @click="branchFromSelection">
           <GitBranch :size="12" />拓展
@@ -4669,40 +4951,102 @@ onBeforeUnmount(() => {
         <button type="button" class="anno-selection-close" aria-label="取消标注" title="取消（Esc）" @click="closeFloating">
           <X :size="12" />
         </button>
+        <div v-if="toolMenuOpen" class="anno-tool-menu" :class="`is-${pendingColor}`" role="group" aria-label="样式与颜色">
+          <div class="anno-style-switch anno-tool-styles" role="group" aria-label="标注样式">
+            <button
+              v-for="item in ANNOTATION_STYLES"
+              :key="item.value"
+              type="button"
+              class="anno-style-option"
+              :class="{ 'is-picked': pendingStyle === item.value }"
+              :aria-pressed="pendingStyle === item.value"
+              @click="pickToolStyle(item.value)"
+            >
+              <component :is="item.value === 'highlighter' ? Highlighter : Underline" :size="13" />
+              {{ item.label }}
+            </button>
+          </div>
+          <div class="anno-color-row anno-tool-colors" role="group" aria-label="标注颜色">
+            <button
+              v-for="item in ANNOTATION_COLORS"
+              :key="item.value"
+              type="button"
+              class="anno-color"
+              :class="[`is-${item.value}`, { 'is-picked': pendingColor === item.value }]"
+              :aria-label="item.label"
+              :aria-pressed="pendingColor === item.value"
+              :title="item.label"
+              @click="pickToolColor(item.value)"
+            />
+          </div>
+          <button
+            type="button"
+            class="anno-tool-apply"
+            @click="quickHighlight(pendingColor, pendingStyle)"
+          >
+            <span class="anno-tool-apply-dot" aria-hidden="true" />
+            应用{{ annotationStyleLabel(pendingStyle) }}
+          </button>
+        </div>
       </div>
       <AnnotationComposer
         v-else-if="pendingSegments.length || editingAnnotationId"
         :quote="editingAnnotationId ? editingQuote : pendingQuote"
         :color="editingAnnotationId ? editingColor : pendingColor"
+        :style="editingAnnotationId ? editingStyle : pendingStyle"
         :body="editingAnnotationId ? editingBody : pendingBody"
         :label="editingAnnotationId ? '编辑标注' : '标注'"
         :deletable="Boolean(editingAnnotationId) || Boolean(pendingSavedId)"
         :status="annotationSaveState"
         @color="editingAnnotationId ? setEditingColor($event) : setPendingColor($event)"
+        @style="editingAnnotationId ? setEditingStyle($event) : setPendingStyle($event)"
         @body="editingAnnotationId ? setEditingBody($event) : setPendingBody($event)"
         @cancel="finishAnnotationComposer"
         @delete="deleteComposerAnnotation"
       />
-      <template v-else-if="floatingAnnotation">
-        <div class="anno-floating-head">
-          <span>页边批注</span>
-          <button type="button" aria-label="关闭批注" title="关闭批注" @click="closeFloating">
-            <X :size="13" />
-          </button>
-        </div>
-        <AnnotationCard
-          :annotation="floatingAnnotation"
-          :index="floatingIndex"
-          :time="formatTime(floatingAnnotation.createdAt)"
-          :active="true"
-          :preview="false"
-          @select="() => {}"
-          @edit="beginEditAnnotation(floatingAnnotation, true)"
-          @remove="removeAnnotation(floatingAnnotation.id)"
-          @preview="() => {}"
-          @unpreview="() => {}"
-        />
-      </template>
+    </div>
+
+    <div
+      v-if="viewerAnnotation && viewerAnnotationId"
+      ref="viewerEl"
+      class="anno-viewer-pop"
+      :class="[`is-${normalizeAnnotationColor(viewerAnnotation.color)}`, `is-style-${normalizeAnnotationStyle(viewerAnnotation.style)}`]"
+      :style="viewerStyle"
+      role="dialog"
+      aria-label="查看标注"
+      @pointerdown.stop
+      @click.stop
+    >
+      <div class="viewer-head">
+        <span class="viewer-kicker">
+          <MessageSquareText v-if="viewerAnnotation.body.trim()" :size="13" />
+          <Highlighter v-else-if="viewerAnnotation.style === 'highlighter'" :size="13" />
+          <Underline v-else :size="13" />
+          {{ annotationKindLabel(viewerAnnotation) }}
+          <span class="viewer-no">{{ pad(viewerIndex + 1) }}</span>
+        </span>
+        <button type="button" class="viewer-close" aria-label="关闭" title="关闭（Esc）" @click="closeViewer()">
+          <X :size="13" />
+        </button>
+      </div>
+      <AnnotationBody v-if="viewerAnnotation.body.trim()" :body="viewerAnnotation.body" class="viewer-body" />
+      <p v-else class="viewer-quote">“{{ viewerAnnotation.quote }}”</p>
+      <div class="viewer-foot">
+        <button type="button" class="viewer-primary" @click="editFromViewer(viewerAnnotation)">
+          <Pencil v-if="viewerAnnotation.body.trim()" :size="12" />
+          <MessageSquareText v-else :size="12" />
+          {{ viewerAnnotation.body.trim() ? '编辑' : '写批注' }}
+        </button>
+        <button
+          type="button"
+          class="viewer-danger"
+          :class="{ 'is-confirm': viewerConfirmDelete }"
+          @click="armViewerDelete"
+        >
+          <Trash2 :size="12" />
+          {{ viewerConfirmDelete ? '确认删除？' : '删除' }}
+        </button>
+      </div>
     </div>
 
     <ProductionConflictDialog

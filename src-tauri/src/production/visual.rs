@@ -230,16 +230,21 @@ pub async fn apply(
         }
     };
     let mut warning = String::new();
-    normalize_plan(&mut plan, max_visuals);
+    normalize_plan(&mut plan);
     let dropped_anchors = prune_unplaceable(&mut plan, &cleaned);
+    let dropped_occurrence = filter_plan_occurrence(&mut plan, &cleaned);
+    plan.visuals.truncate(max_visuals);
     if append_anchor_warning(&mut warning, &dropped_anchors) {
         log(&warning);
     }
+    if append_occurrence_warning(&mut warning, &dropped_occurrence) {
+        log(&warning);
+    }
     if plan.visuals.is_empty() {
-        let reason = if dropped_anchors.is_empty() {
+        let reason = if dropped_anchors.is_empty() && dropped_occurrence.is_empty() {
             "视觉导演判断这篇笔记不需要图"
         } else {
-            "视觉方案锚点不在正文中，已跳过"
+            "视觉方案锚点或位置不合格，已跳过"
         };
         return Ok(VisualOutcome::skipped(&cleaned, reason));
     }
@@ -281,11 +286,16 @@ pub async fn apply(
         .await?;
         let mut next = parse_plan(&repaired.content)
             .map_err(|error| format!("视觉修正 JSON 无法解析：{error}"))?;
-        normalize_plan(&mut next, max_visuals);
+        normalize_plan(&mut next);
         let dropped_anchors = prune_unplaceable(&mut next, &cleaned);
         if append_anchor_warning(&mut warning, &dropped_anchors) {
             log(&warning);
         }
+        let dropped_occurrence = filter_plan_occurrence(&mut next, &cleaned);
+        if append_occurrence_warning(&mut warning, &dropped_occurrence) {
+            log(&warning);
+        }
+        next.visuals.truncate(max_visuals);
         if next.visuals.is_empty() {
             break;
         }
@@ -401,11 +411,16 @@ pub async fn apply(
                         break;
                     }
                 };
-                normalize_plan(&mut next, max_visuals);
+                normalize_plan(&mut next);
                 let dropped_anchors = prune_unplaceable(&mut next, &cleaned);
                 if append_anchor_warning(&mut warning, &dropped_anchors) {
                     log(&warning);
                 }
+                let dropped_occurrence = filter_plan_occurrence(&mut next, &cleaned);
+                if append_occurrence_warning(&mut warning, &dropped_occurrence) {
+                    log(&warning);
+                }
+                next.visuals.truncate(max_visuals);
                 if next.visuals.is_empty() {
                     break;
                 }
@@ -581,6 +596,9 @@ fn director_system() -> &'static str {
 - 一张图只表达一个结构，不要把时间线、对照和指标混在一起。
 - anchor 必须逐字复制正文里的一个二级标题（含 ##）或一个完整段落。优先用二级标题，表示插在该节末尾。
 - anchor 必须是这张图所解释的论点所在小节，不要因为标题在文中出现过就复用它。图跨多个小节时，选论点真正落点的那一节；同一小节只放一张图。不要拿代码块里的标题当 anchor。
+- 文章有 4 个及以上小节时，两张图至少隔一个小节，不要把视觉块连续堆在相邻小节；优先让图分散在文章前后段。
+- 优先使用不同图型；相邻位置不要连续放同一种图型，`layers` / `compare` 尤其不要连排。
+- 不要给“相关笔记”“延伸阅读”“参考”“速查”这类工具小节配图。
 
 可用图型：
 1 timeline：时间/阶段变化。字段 title、subtitle?、eyebrow?、tone?、items[{label:时间,title,body,tone?,emphasis?}]、note?
@@ -721,7 +739,7 @@ fn extract_json(content: &str) -> Result<String, String> {
     Ok(trimmed[start..=end].to_string())
 }
 
-fn normalize_plan(plan: &mut VisualPlan, max_visuals: usize) {
+fn normalize_plan(plan: &mut VisualPlan) {
     let mut visuals = Vec::new();
     for placement in plan.visuals.drain(..) {
         if let Some(spec) = normalize_spec(placement.spec) {
@@ -731,18 +749,13 @@ fn normalize_plan(plan: &mut VisualPlan, max_visuals: usize) {
             });
         }
     }
-    visuals.truncate(max_visuals);
     plan.visuals = visuals;
 }
 
 fn normalize_spec(mut spec: VisualSpec) -> Option<VisualSpec> {
     let kind = canonical_kind(&spec.kind)?;
     spec.kind = kind.to_string();
-    spec.eyebrow = if spec.eyebrow.trim().is_empty() {
-        default_eyebrow(kind).to_string()
-    } else {
-        clip_plain(&spec.eyebrow, 28)
-    };
+    spec.eyebrow = clean_eyebrow(&spec.eyebrow, kind);
     spec.title = clip_plain(&spec.title, 42);
     spec.subtitle = clip_plain(&spec.subtitle, 72);
     spec.note = clip_plain(&spec.note, 140);
@@ -929,15 +942,28 @@ fn canonical_kind(value: &str) -> Option<&'static str> {
 
 fn default_eyebrow(kind: &str) -> &'static str {
     match kind {
-        "timeline" => "时间线 · TIMELINE",
-        "compare" => "对照 · COMPARE",
-        "process" => "流程 · PROCESS",
-        "layers" => "层级 · LAYERS",
-        "matrix" => "矩阵 · MATRIX",
-        "bars" => "排名 · BARS",
-        "metrics" => "指标 · METRICS",
-        "quote" => "引语 · QUOTE",
-        _ => "结构 · VISUAL",
+        "timeline" => "时间线",
+        "compare" => "对照",
+        "process" => "流程",
+        "layers" => "层级",
+        "matrix" => "矩阵",
+        "bars" => "排名",
+        "metrics" => "指标",
+        "quote" => "引语",
+        _ => "结构",
+    }
+}
+
+fn clean_eyebrow(value: &str, kind: &str) -> String {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return default_eyebrow(kind).to_string();
+    }
+    let base = trimmed.split('·').next().unwrap_or(trimmed).trim();
+    if base.is_empty() {
+        clip_plain(trimmed, 28)
+    } else {
+        clip_plain(base, 28)
     }
 }
 
@@ -1011,7 +1037,7 @@ pub(crate) fn strip_legacy_visuals(note: &str) -> String {
     text.trim().to_string()
 }
 
-fn looks_like_visual_html(body: &str) -> bool {
+pub(crate) fn looks_like_visual_html(body: &str) -> bool {
     // Only remove blocks carrying this app's visual signatures. A note about
     // HTML may legitimately contain a generic `<div>` example, and silently
     // deleting that would be data loss.
@@ -1171,6 +1197,246 @@ fn append_anchor_warning(warning: &mut String, dropped: &[String]) -> bool {
         "视觉锚点不在正文中，已跳过 {} 张：{}",
         dropped.len(),
         dropped.join("；")
+    );
+    if !warning.is_empty() {
+        warning.push_str("；");
+    }
+    warning.push_str(&message);
+    true
+}
+
+#[derive(Debug, Clone)]
+struct SectionRef {
+    heading: String,
+    start: usize,
+    content_index: Option<usize>,
+}
+
+#[derive(Debug, Clone)]
+enum PlacementSection {
+    Content(usize),
+    Utility(String),
+    Unsectioned,
+}
+
+const UTILITY_SECTIONS: &[&str] = &[
+    "速览",
+    "摘要",
+    "核心结论",
+    "速查",
+    "相关笔记",
+    "延伸阅读",
+    "参考",
+    "参考资料",
+];
+
+fn is_utility_section(heading: &str) -> bool {
+    let trimmed = heading.trim().trim_end_matches(['：', ':']);
+    UTILITY_SECTIONS.iter().any(|name| trimmed == *name)
+}
+
+fn collect_sections(note: &str) -> Vec<SectionRef> {
+    let mut sections = Vec::new();
+    let mut offset = 0usize;
+    let mut in_fence = false;
+    let mut content_index = 0usize;
+    for line in note.split_inclusive('\n') {
+        let trimmed = line.trim();
+        if trimmed.starts_with("```") {
+            in_fence = !in_fence;
+            offset += line.len();
+            continue;
+        }
+        if !in_fence {
+            let hashes = trimmed.chars().take_while(|ch| *ch == '#').count();
+            let separated = trimmed
+                .as_bytes()
+                .get(hashes)
+                .map(|byte| byte.is_ascii_whitespace())
+                .unwrap_or(false);
+            if hashes == 2 && separated {
+                let heading = trimmed[2..].trim().to_string();
+                let utility = is_utility_section(&heading);
+                let content_index = if utility {
+                    None
+                } else {
+                    let index = content_index;
+                    content_index += 1;
+                    Some(index)
+                };
+                sections.push(SectionRef {
+                    heading,
+                    start: offset,
+                    content_index,
+                });
+            }
+        }
+        offset += line.len();
+    }
+    sections
+}
+
+/// Locate the first Markdown heading that `find_anchor` would match for this
+/// anchor text, returning its level and line offset.
+fn find_heading_line(note: &str, anchor: &str) -> Option<(usize, usize)> {
+    let target = normalize_spaces(anchor.trim_start_matches('#').trim());
+    if target.is_empty() {
+        return None;
+    }
+    let mut offset = 0usize;
+    let mut in_fence = false;
+    for line in note.split_inclusive('\n') {
+        let trimmed = line.trim();
+        if trimmed.starts_with("```") {
+            in_fence = !in_fence;
+            offset += line.len();
+            continue;
+        }
+        if !in_fence && trimmed.starts_with('#') {
+            let level = trimmed.chars().take_while(|ch| *ch == '#').count();
+            let text = normalize_spaces(trimmed.trim_start_matches('#').trim());
+            if text == target {
+                return Some((level, offset));
+            }
+        }
+        offset += line.len();
+    }
+    None
+}
+
+fn section_for_offset(sections: &[SectionRef], offset: usize) -> PlacementSection {
+    match sections.iter().rev().find(|section| section.start < offset) {
+        Some(section) => match section.content_index {
+            Some(index) => PlacementSection::Content(index),
+            None => PlacementSection::Utility(section.heading.clone()),
+        },
+        None => PlacementSection::Unsectioned,
+    }
+}
+
+fn section_for_anchor(note: &str, sections: &[SectionRef], anchor: &str) -> PlacementSection {
+    if let Some((level, start)) = find_heading_line(note, anchor) {
+        if level == 2 {
+            if let Some(section) = sections.iter().find(|section| section.start == start) {
+                return match section.content_index {
+                    Some(index) => PlacementSection::Content(index),
+                    None => PlacementSection::Utility(section.heading.clone()),
+                };
+            }
+        }
+        return section_for_offset(sections, start + 1);
+    }
+    match find_anchor(note, anchor) {
+        Some(offset) => section_for_offset(sections, offset),
+        None => PlacementSection::Unsectioned,
+    }
+}
+
+/// Apply the editorial occurrence rules shared with the reader prototype:
+/// one visual per section, at least one section gap once a note has four or
+/// more content sections, distinct kinds preferred, and no utility sections.
+fn filter_plan_occurrence(plan: &mut VisualPlan, note: &str) -> Vec<String> {
+    let sections = collect_sections(note);
+    let content_sections = sections
+        .iter()
+        .filter(|section| section.content_index.is_some())
+        .count();
+
+    struct Candidate {
+        placement: VisualPlacement,
+        offset: usize,
+        section: PlacementSection,
+    }
+
+    let mut candidates: Vec<Candidate> = plan
+        .visuals
+        .drain(..)
+        .map(|placement| {
+            let offset = find_anchor(note, &placement.anchor).unwrap_or(usize::MAX);
+            let section = section_for_anchor(note, &sections, &placement.anchor);
+            Candidate {
+                placement,
+                offset,
+                section,
+            }
+        })
+        .collect();
+    candidates.sort_by_key(|candidate| candidate.offset);
+
+    let total = candidates.len();
+    let spacing = if total > 1 && content_sections >= 4 {
+        2
+    } else {
+        1
+    };
+    let mut kept: Vec<VisualPlacement> = Vec::new();
+    let mut kept_kinds: Vec<String> = Vec::new();
+    let mut last_section: Option<usize> = None;
+    let mut dropped: Vec<String> = Vec::new();
+
+    for index in 0..total {
+        let candidate = &candidates[index];
+        let kind = candidate.placement.spec.kind.as_str();
+        let mut reasons: Vec<String> = Vec::new();
+
+        match &candidate.section {
+            PlacementSection::Content(section) => {
+                if let Some(last) = last_section {
+                    if *section == last {
+                        reasons.push("同一小节已有视觉块".to_string());
+                    } else if *section > last && *section - last < spacing {
+                        reasons.push(format!("与上一张图仅隔 {} 个小节", *section - last));
+                    }
+                }
+            }
+            PlacementSection::Utility(heading) => {
+                reasons.push(format!("位于工具小节「{heading}」"));
+            }
+            PlacementSection::Unsectioned => {}
+        }
+
+        let duplicate_kept = kept_kinds.iter().any(|kept| kept == kind);
+        let later_same_kind = candidates[index + 1..]
+            .iter()
+            .any(|other| other.placement.spec.kind == kind);
+        let later_different_kind = candidates[index + 1..]
+            .iter()
+            .any(|other| other.placement.spec.kind != kind);
+        if duplicate_kept && later_different_kind {
+            reasons.push(format!("重复 {kind} 图型，后文还有不同图型可选"));
+        } else if !duplicate_kept && later_same_kind && !reasons.is_empty() {
+            reasons.push(format!("与后一张同为 {kind} 图型"));
+        }
+
+        if reasons.is_empty() {
+            if let PlacementSection::Content(section) = candidate.section {
+                last_section = Some(section);
+            }
+            kept_kinds.push(kind.to_string());
+            kept.push(candidate.placement.clone());
+        } else {
+            let label = match &candidate.section {
+                PlacementSection::Content(section) => {
+                    format!("第 {} 节的 {kind}", section + 1)
+                }
+                _ => kind.to_string(),
+            };
+            dropped.push(format!("{label}（{}）", reasons.join("；")));
+        }
+    }
+
+    plan.visuals = kept;
+    dropped
+}
+
+fn append_occurrence_warning(warning: &mut String, dropped: &[String]) -> bool {
+    if dropped.is_empty() {
+        return false;
+    }
+    let message = format!(
+        "视觉出现规则移除了 {} 张：{}",
+        dropped.len(),
+        dropped.join("，")
     );
     if !warning.is_empty() {
         warning.push_str("；");
@@ -1443,13 +1709,16 @@ mod tests {
     fn normalizes_aliases_and_rejects_short_structures() {
         let spec = VisualSpec {
             kind: "时间线".into(),
+            eyebrow: "时间线 · TIMELINE".into(),
             title: "标题".into(),
             items: vec![item("1901", "A", "a"), item("1905", "B", "b")],
             ..VisualSpec::default()
         };
         let spec = normalize_spec(spec).unwrap();
         assert_eq!(spec.kind, "timeline");
-        assert_eq!(spec.eyebrow, "时间线 · TIMELINE");
+        assert_eq!(spec.eyebrow, "时间线");
+        assert_eq!(clean_eyebrow("流程 · PROCESS", "process"), "流程");
+        assert_eq!(clean_eyebrow("", "layers"), "层级");
 
         let short = VisualSpec {
             kind: "process".into(),
@@ -1656,6 +1925,105 @@ mod tests {
         assert!(note[after_one..].starts_with("## 二"));
         let after_para = find_anchor(note, "正文一。").unwrap();
         assert!(note[after_para..].trim_start().starts_with("## 二"));
+    }
+
+    fn placement(anchor: &str, kind: &str) -> VisualPlacement {
+        VisualPlacement {
+            anchor: anchor.into(),
+            spec: VisualSpec {
+                kind: kind.into(),
+                ..VisualSpec::default()
+            },
+        }
+    }
+
+    #[test]
+    fn occurrence_drops_adjacent_duplicate_layers_like_the_prototype() {
+        let note = "# 标题\n\n## 一\n\n正文一。\n\n## 二\n\n正文二。\n\n## 三\n\n正文三。\n\n## 四\n\n正文四。\n\n## 五\n\n正文五。\n\n## 六\n\n正文六。\n\n## 七\n\n正文七。\n";
+        let mut plan = VisualPlan {
+            visuals: vec![
+                placement("## 二", "compare"),
+                placement("## 三", "layers"),
+                placement("## 四", "layers"),
+            ],
+        };
+        let dropped = filter_plan_occurrence(&mut plan, note);
+        assert_eq!(plan.visuals.len(), 2);
+        assert_eq!(plan.visuals[0].anchor, "## 二");
+        assert_eq!(plan.visuals[0].spec.kind, "compare");
+        assert_eq!(plan.visuals[1].anchor, "## 四");
+        assert_eq!(plan.visuals[1].spec.kind, "layers");
+        assert_eq!(dropped.len(), 1);
+        assert!(dropped[0].contains("第 3 节"));
+        assert!(dropped[0].contains("与后一张同为 layers 图型"));
+    }
+
+    #[test]
+    fn occurrence_keeps_spaced_distinct_visuals() {
+        let note = "# 标题\n\n## 一\n\n正文一。\n\n## 二\n\n正文二。\n\n## 三\n\n正文三。\n\n## 四\n\n正文四。\n";
+        let mut plan = VisualPlan {
+            visuals: vec![placement("## 一", "process"), placement("## 四", "compare")],
+        };
+        let dropped = filter_plan_occurrence(&mut plan, note);
+        assert!(dropped.is_empty());
+        assert_eq!(plan.visuals.len(), 2);
+    }
+
+    #[test]
+    fn occurrence_prefers_distinct_kind_when_a_later_option_exists() {
+        let note = "# 标题\n\n## 一\n\n正文一。\n\n## 二\n\n正文二。\n\n## 三\n\n正文三。\n\n## 四\n\n正文四。\n";
+        let mut plan = VisualPlan {
+            visuals: vec![
+                placement("## 一", "compare"),
+                placement("## 三", "compare"),
+                placement("## 四", "layers"),
+            ],
+        };
+        let dropped = filter_plan_occurrence(&mut plan, note);
+        assert_eq!(dropped.len(), 1);
+        assert!(dropped[0].contains("重复 compare 图型"));
+        assert_eq!(plan.visuals.len(), 2);
+        assert_eq!(plan.visuals[0].spec.kind, "compare");
+        assert_eq!(plan.visuals[1].spec.kind, "layers");
+        assert_eq!(plan.visuals[1].anchor, "## 四");
+    }
+
+    #[test]
+    fn occurrence_drops_same_section_duplicates() {
+        let note = "# 标题\n\n## 一\n\n正文一。\n\n## 二\n\n正文二。\n";
+        let mut plan = VisualPlan {
+            visuals: vec![
+                placement("正文一。", "compare"),
+                placement("## 一", "process"),
+            ],
+        };
+        let dropped = filter_plan_occurrence(&mut plan, note);
+        assert_eq!(dropped.len(), 1);
+        assert!(dropped[0].contains("同一小节已有视觉块"));
+        assert_eq!(plan.visuals.len(), 1);
+        assert_eq!(plan.visuals[0].anchor, "正文一。");
+    }
+
+    #[test]
+    fn occurrence_skips_utility_sections_and_does_not_count_them() {
+        let note = "# 标题\n\n## 一\n\n正文一。\n\n## 二\n\n正文二。\n\n## 速览\n\n三条判断。\n\n## 延伸阅读\n\n资料。\n\n## 三\n\n正文三。\n";
+        let mut utility = VisualPlan {
+            visuals: vec![
+                placement("## 速览", "compare"),
+                placement("## 延伸阅读", "layers"),
+            ],
+        };
+        let dropped = filter_plan_occurrence(&mut utility, note);
+        assert_eq!(dropped.len(), 2);
+        assert!(dropped[0].contains("工具小节「速览」"));
+        assert!(dropped[1].contains("工具小节「延伸阅读」"));
+
+        let mut adjacent = VisualPlan {
+            visuals: vec![placement("## 一", "compare"), placement("## 二", "layers")],
+        };
+        let dropped = filter_plan_occurrence(&mut adjacent, note);
+        assert!(dropped.is_empty());
+        assert_eq!(adjacent.visuals.len(), 2);
     }
 
     #[test]

@@ -4,6 +4,8 @@
 > P328 建了几何闭环；P329 补上独立视觉评审；P330 把版式、数据归一和评审回滚收紧到编辑级；P332 用真实旧稿复测修掉单位换行、时间线日期断行和窄栏安全区问题；P370 修复名单型 `compare` 在 575px 被误拆成卡片、长名单被截断的问题。真实数字见 `docs/experiment-log.txt`；复测入口见本文第 8 节。
 >
 > 可插拔的外部 / 自研视觉 Skill 见 [`VISUAL_SKILLS.md`](VISUAL_SKILLS.md)：它们拥有独立工作区与自由 HTML/SVG/位图输出，不强制套用本文的八种 `VisualSpec`；不选 Skill 时仍走本文默认导演。
+>
+> **2026-12-28 视觉块 V2 黑白灰重构**：8 种图型已全部换成黑白灰编辑部图表语言；样式在 `visual_style.rs` 的 `VISUAL_CSS` 末尾 V2 段，归档笔记见 [`sample-vault/开发测试/笔记视觉块 V2 黑白灰重构归档.md`](../sample-vault/开发测试/笔记视觉块%20V2%20黑白灰重构归档.md)，总览画廊为 `demo/visual-block-v2/index.html`。已迁移的 103 篇用 `production_refresh_visual_style` 原地刷新 CSS（不重新调用 AI）。修改嵌入 CSS 时注意：`visualBlock.ts::sanitizeCss()` 会删除 `<` 和 `>`，不要使用 `>` 子选择器。
 
 ## 1. 为什么重做
 

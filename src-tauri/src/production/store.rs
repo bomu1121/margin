@@ -418,6 +418,7 @@ impl ProductionStore {
         .map_err(db_err)?;
         migrate_ai_key(&conn)?;
         migrate_default_template(&conn)?;
+        migrate_visual_layout_default(&conn)?;
         migrate_subscription_chain(&conn)?;
         conn.execute(
             "INSERT INTO production_prompt_versions (prompt_id, version, name, description, system, created_at)
@@ -580,7 +581,7 @@ impl ProductionStore {
                     .is_empty()
             }),
             visual_skill: self.setting_or("production.visual.skill", ""),
-            visual_layout: self.setting_bool("production.visual.layout", true),
+            visual_layout: self.setting_bool("production.visual.layout", false),
             bili_logged_in: !cookies.is_empty(),
             bili_name: account
                 .as_ref()
@@ -3644,6 +3645,36 @@ fn migrate_default_template(conn: &Connection) -> Result<(), String> {
     Ok(())
 }
 
+/// The first whole-note layout release shipped `production.visual.layout`
+/// defaulting to on, and saving any settings persisted that default. Restore
+/// the Markdown/legacy visual default once for existing devices; a later
+/// deliberate opt-in is kept because the marker stops this from running again.
+fn migrate_visual_layout_default(conn: &Connection) -> Result<(), String> {
+    let migrated: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'production.visual.layout_default_v2'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(db_err)?;
+    if migrated.is_some() {
+        return Ok(());
+    }
+    conn.execute(
+        "DELETE FROM settings WHERE key = 'production.visual.layout'",
+        [],
+    )
+    .map_err(db_err)?;
+    conn.execute(
+        "INSERT INTO settings (key, value) VALUES ('production.visual.layout_default_v2', '1')
+         ON CONFLICT(key) DO UPDATE SET value = '1'",
+        [],
+    )
+    .map_err(db_err)?;
+    Ok(())
+}
+
 fn migrate_subscription_chain(conn: &Connection) -> Result<(), String> {
     let migrated: Option<String> = conn
         .query_row(
@@ -4070,14 +4101,14 @@ mod tests {
         assert_eq!(settings.ai_model, DEFAULT_AI_MODEL);
         assert_eq!(settings.default_fields, vec!["人物", "事件"]);
         assert!(settings.visual_enabled);
-        assert!(settings.visual_layout);
+        assert!(!settings.visual_layout);
         assert!(!settings.has_visual_key);
         store
             .save_settings(&SaveSettings {
                 ai_key: Some("sk-test".into()),
                 default_fields: Some(vec!["人物".into(), "公司".into()]),
                 visual_enabled: Some(false),
-                visual_layout: Some(false),
+                visual_layout: Some(true),
                 visual_base_url: Some("https://vision.example/v1".into()),
                 visual_model: Some("Qwen/Qwen3-VL-32B-Instruct".into()),
                 visual_key: Some("vk-test".into()),
@@ -4088,7 +4119,7 @@ mod tests {
         assert!(updated.has_ai_key);
         assert_eq!(updated.default_fields, vec!["人物", "公司"]);
         assert!(!updated.visual_enabled);
-        assert!(!updated.visual_layout);
+        assert!(updated.visual_layout);
         assert_eq!(updated.visual_base_url, "https://vision.example/v1");
         assert_eq!(updated.visual_model, "Qwen/Qwen3-VL-32B-Instruct");
         assert!(updated.has_visual_key);
@@ -5255,6 +5286,53 @@ mod tests {
                 )
                 .unwrap();
             assert_eq!(kept, "video-note");
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn visual_layout_migrates_old_factory_on_default_to_markdown_once() {
+        let (dir, store) = temp_db();
+        {
+            let conn = store.lock().unwrap();
+            conn.execute(
+                "DELETE FROM settings WHERE key = 'production.visual.layout_default_v2'",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES ('production.visual.layout', '1')
+                 ON CONFLICT(key) DO UPDATE SET value = '1'",
+                [],
+            )
+            .unwrap();
+            migrate_visual_layout_default(&conn).unwrap();
+            let value: Option<String> = conn
+                .query_row(
+                    "SELECT value FROM settings WHERE key = 'production.visual.layout'",
+                    [],
+                    |row| row.get(0),
+                )
+                .optional()
+                .unwrap();
+            assert_eq!(value, None);
+
+            // The marker makes this one-shot: a later explicit opt-in survives.
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES ('production.visual.layout', '1')
+                 ON CONFLICT(key) DO UPDATE SET value = '1'",
+                [],
+            )
+            .unwrap();
+            migrate_visual_layout_default(&conn).unwrap();
+            let kept: String = conn
+                .query_row(
+                    "SELECT value FROM settings WHERE key = 'production.visual.layout'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(kept, "1");
         }
         let _ = std::fs::remove_dir_all(dir);
     }

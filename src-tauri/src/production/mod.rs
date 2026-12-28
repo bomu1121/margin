@@ -1336,6 +1336,22 @@ impl ProductionService {
         Ok(result)
     }
 
+    /// Refresh embedded visual CSS without re-planning the note.
+    pub fn refresh_visual_style(
+        &self,
+        root: &Path,
+        input: VisualRerunInput,
+    ) -> Result<VisualRerunResult, String> {
+        let result = visual_rerun::refresh_style(root, &input)?;
+        if result.changed {
+            let target = root.join(&result.note_rel_path);
+            if let Err(error) = self.index.delta_wait(root, vec![target]) {
+                log::warn!("index after visual style refresh failed: {error}");
+            }
+        }
+        Ok(result)
+    }
+
     pub fn prompts(&self) -> Result<Vec<PromptEntry>, String> {
         let mut items = builtin_prompts();
         items.extend(self.store.list_prompts()?);

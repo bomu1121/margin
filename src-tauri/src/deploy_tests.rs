@@ -318,11 +318,33 @@ fn target_project_must_match_the_release() {
             .unwrap_err()
             .contains("不能用于管理端")
     );
+    assert!(validate_target_project("portal", Some("portal")).is_ok());
+    assert!(
+        validate_target_project("portal", None)
+            .unwrap_err()
+            .contains("未绑定门户端")
+    );
+    assert!(
+        validate_target_project("portal", Some("admin"))
+            .unwrap_err()
+            .contains("不能用于门户端")
+    );
+    assert!(
+        validate_target_project("admin", Some("portal"))
+            .unwrap_err()
+            .contains("不能用于管理端")
+    );
+    assert!(
+        validate_target_project("computing", Some("portal"))
+            .unwrap_err()
+            .contains("不能用于算力端")
+    );
 }
 
 #[test]
 fn computing_releases_ignore_a_legacy_admin_zip_prefix() {
     assert_eq!(requested_zip_prefix("computing", Some("dist/test")), None);
+    assert_eq!(requested_zip_prefix("portal", Some("dist/test")), None);
     assert_eq!(
         requested_zip_prefix("admin", Some("dist/test")),
         Some("dist/test")
@@ -358,6 +380,9 @@ fn target_input_parses_and_validates_project_binding() {
     let legacy = target_from_input(&make_input(None), true).unwrap();
     assert_eq!(legacy.project_id, None);
     assert_eq!(legacy.zip_prefix.as_deref(), Some("dist/test"));
+    let portal = target_from_input(&make_input(Some("portal")), true).unwrap();
+    assert_eq!(portal.project_id.as_deref(), Some("portal"));
+    assert_eq!(portal.zip_prefix, None);
     let error = target_from_input(&make_input(Some("other")), true).unwrap_err();
     assert!(error.contains("所属项目无效"));
     let _ = fs::remove_dir_all(root);
@@ -409,6 +434,28 @@ fn duplicate_target_copies_connection_and_secret_for_computing() {
         "projectId": "computing",
     }));
     assert!(missing_remote.unwrap_err().contains("必须填写新的远端目录"));
+
+    let portal_copy = service
+        .duplicate_target(&json!({
+            "sourceId": source_id,
+            "name": "193 测试（门户端）",
+            "projectId": "portal",
+            "remoteRoot": "/docker/site/portal",
+            "zipPrefix": "dist/test",
+        }))
+        .unwrap();
+    let portal_copy_id = portal_copy["id"].as_str().unwrap().to_string();
+    assert_eq!(portal_copy["projectId"], "portal");
+    assert_eq!(portal_copy["remoteRoot"], "/docker/site/portal");
+    assert_eq!(portal_copy["zipPrefix"], Value::Null);
+    assert_eq!(
+        service
+            .read_secret(&portal_copy_id)
+            .unwrap()
+            .password
+            .as_deref(),
+        Some("not-a-real-secret")
+    );
     let _ = fs::remove_dir_all(root);
 }
 
@@ -484,6 +531,25 @@ fn computing_target() -> DeployTarget {
         auth: "password".into(),
         private_key_path: None,
         remote_root: "/docker/site/model".into(),
+        zip_prefix: None,
+        post_deploy_script: None,
+        host_key_fingerprint: "SHA256:0123456789abcdef".into(),
+        created_ms: 1,
+        updated_ms: 1,
+    }
+}
+
+fn portal_target() -> DeployTarget {
+    DeployTarget {
+        id: "target-portal".into(),
+        name: "门户端 193".into(),
+        project_id: Some("portal".into()),
+        host: "10.10.48.193".into(),
+        port: 25222,
+        username: "root".into(),
+        auth: "password".into(),
+        private_key_path: None,
+        remote_root: "/docker/site/portal".into(),
         zip_prefix: None,
         post_deploy_script: None,
         host_key_fingerprint: "SHA256:0123456789abcdef".into(),
@@ -573,6 +639,64 @@ async fn deploy_requires_existing_target_directories() {
     assert!(error.contains("远端目录不存在"));
     assert!(!fake.has("/docker/site/model"));
     assert!(!fake.has("/docker/backups"));
+    let _ = fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn portal_deploy_strips_the_flat_dist_wrapper_and_commits_index_last() {
+    let root = temp_dir("sim-portal");
+    let service = DeployService::new(root.join("state"), root.join("packrunner"), None);
+    let target = portal_target();
+    let main_zip = root.join("dist.zip");
+    write_zip_files(
+        &main_zip,
+        &[
+            ("dist/index.html", b"new-portal"),
+            ("dist/assets/app-new.js", b"new-portal-js"),
+            ("dist/logo.png", b"new-portal-logo"),
+        ],
+    );
+    let plans = vec![ArtifactPlan::new(
+        "主站包",
+        &main_zip,
+        requested_zip_prefix("portal", target.zip_prefix.as_deref()),
+        vec!["index.html"],
+        RemotePlan::new(&target.remote_root).unwrap(),
+    )
+    .unwrap()];
+    let fake = FakeRemote::new();
+    fake.ensure_dir("/docker/site/portal");
+    fake.put_file("/docker/site/portal/index.html", b"old-portal");
+    let mut log = Vec::new();
+
+    let success = service
+        .deploy_remote(
+            &fake,
+            &target,
+            &plans,
+            "deploy-portal",
+            &CancellationToken::new(),
+            &mut log,
+        )
+        .await
+        .unwrap();
+    assert!(success.sdk.is_none());
+    assert_eq!(
+        fake.file("/docker/site/portal/index.html"),
+        Some(b"new-portal".to_vec())
+    );
+    assert_eq!(
+        fake.file("/docker/site/portal/assets/app-new.js"),
+        Some(b"new-portal-js".to_vec())
+    );
+    assert_eq!(
+        fake.file("/docker/site/portal/logo.png"),
+        Some(b"new-portal-logo".to_vec())
+    );
+    assert!(!fake.has("/docker/site/portal/dist"));
+    assert!(fake.paths_stay_under_roots(&["/docker/site/portal"]));
+    let uploaded = fake.uploaded.lock().unwrap().clone();
+    assert_eq!(uploaded.last().map(String::as_str), Some("/docker/site/portal/index.html"));
     let _ = fs::remove_dir_all(root);
 }
 

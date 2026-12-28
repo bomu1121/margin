@@ -1,0 +1,178 @@
+[
+  {
+    "id": "01-stripe-press",
+    "title": "Stripe Press",
+    "category": "出版 / 编辑",
+    "url": "https://stripe.press/",
+    "note": "书封面网格、黑白与米白大色块、出版级字体层级。",
+    "ok": true
+  },
+  {
+    "id": "02-stripe-press-book",
+    "title": "Working in Public — Stripe Press",
+    "category": "出版 / 编辑",
+    "url": "https://stripe.press/book/working-in-public",
+    "note": "单本书的编辑式页面：书名、引言、目录与购买区如何编排。",
+    "ok": true
+  },
+  {
+    "id": "03-tufte-css",
+    "title": "Tufte CSS",
+    "category": "长文阅读",
+    "url": "https://edwardtufte.github.io/tufte-css/",
+    "note": "经典长文版式：窄正文、右侧页边注、衬线字与极少装饰。",
+    "ok": true
+  },
+  {
+    "id": "04-steph-ango",
+    "title": "What can we remove? · Steph Ango",
+    "category": "长文 / 个人站点",
+    "url": "https://stephango.com/remove",
+    "note": "系统字体、克制的黑白灰表面、短行宽与干净的文章列表。",
+    "ok": true
+  },
+  {
+    "id": "05-works-in-progress",
+    "title": "Why does England have green belts? - Works in Progress Magazine",
+    "category": "杂志 / 长文",
+    "url": "https://www.worksinprogress.co/issue/why-does-england-have-green-belts/",
+    "note": "衬线大标题 + 无衬线正文 + 等宽标签，窄版心的现代杂志阅读。",
+    "ok": true
+  },
+  {
+    "id": "06-distill",
+    "title": "How to Use t-SNE Effectively",
+    "category": "图文 / 科研阅读",
+    "url": "https://distill.pub/2016/misread-tsne/",
+    "note": "图表、交互图块和正文共享一套网格，图注与正文同体。",
+    "ok": true
+  },
+  {
+    "id": "07-browser-company",
+    "title": "Notes on Roadtrips - The Browser Company",
+    "category": "编辑 / 品牌阅读",
+    "url": "https://www.thebrowser.company/values",
+    "note": "大字号衬线排版、强留白与连续的编辑式章节节奏。",
+    "ok": true
+  },
+  {
+    "id": "08-craig-mod",
+    "title": "A Swarm of Blood Robots — by Craig Mod",
+    "category": "长文 / 摄影",
+    "url": "https://craigmod.com/essays/robot_blood/",
+    "note": "文字、图片与留白交替形成的长文呼吸感。",
+    "ok": true
+  },
+  {
+    "id": "09-robin-sloan",
+    "title": "An app can be a home-cooked meal",
+    "category": "个人笔记 / 文章",
+    "url": "https://www.robinsloan.com/notes/home-cooked-app/",
+    "note": "短篇随笔的轻量页面：标题、正文、少量链接与页脚。",
+    "ok": true
+  },
+  {
+    "id": "10-maggie-appleton",
+    "title": "A Treatise on AI Chatbots Undermining the Enlightenment",
+    "category": "知识花园 / 长文",
+    "url": "https://maggieappleton.com/ai-enlightenment",
+    "note": "知识花园式长文：丰富的章节、图注、旁注与引用样式。",
+    "ok": true
+  },
+  {
+    "id": "11-ruanyifeng",
+    "title": "阮一峰的网络日志",
+    "category": "中文长文 / 博客",
+    "url": "https://www.ruanyifeng.com/blog/",
+    "note": "中文技术长文的极简阅读体验：稳定行宽、清晰章节、少装饰。",
+    "ok": true
+  },
+  {
+    "id": "12-liqi",
+    "title": "利器",
+    "category": "中文访谈 / 极简",
+    "url": "https://liqi.io/",
+    "note": "问答式访谈的黑白极简编排，适合看“问答节奏”怎么排。",
+    "ok": true
+  },
+  {
+    "id": "13-quartz",
+    "title": "Welcome to Quartz 5",
+    "category": "笔记 / 知识库",
+    "url": "https://quartz.jzhao.xyz/",
+    "note": "数字花园式文档：侧栏、正文、目录、笔记链接与组件语法。",
+    "ok": true
+  },
+  {
+    "id": "14-andy-matuschak",
+    "title": "About these notes",
+    "category": "笔记 / 常青笔记",
+    "url": "https://notes.andymatuschak.org/",
+    "note": "纯文本感很强的网络笔记：链接、堆叠段落与克制层级。",
+    "ok": true
+  },
+  {
+    "id": "15-are-na",
+    "title": "Are.na",
+    "category": "黑白灰 / 内容优先",
+    "url": "https://www.are.na/",
+    "note": "中性灰阶、细线栅格、内容优先的频道式布局。",
+    "ok": true
+  },
+  {
+    "id": "16-notion-help",
+    "title": "Intro to writing & editing in Notion | Notion Help",
+    "category": "文档 / 知识库",
+    "url": "https://www.notion.com/help/writing-and-editing-basics",
+    "note": "产品文档的干净层级：标题、正文、提示块和侧栏。",
+    "ok": true
+  },
+  {
+    "id": "17-linear-docs",
+    "title": "Issues – Linear Docs",
+    "category": "现代文档 / 产品",
+    "url": "https://linear.app/docs/creating-issues",
+    "note": "现代产品文档的低噪音材质、密度和导航。",
+    "ok": true
+  },
+  {
+    "id": "18-vercel-geist",
+    "title": "Geist Design System",
+    "category": "设计系统 / 黑白灰",
+    "url": "https://vercel.com/geist/introduction",
+    "note": "黑白灰设计系统、字号/间距 token 与极简组件示例。",
+    "ok": true
+  },
+  {
+    "id": "19-stripe-docs",
+    "title": "构建支付页面 | Stripe 文档",
+    "category": "文档 / 技术",
+    "url": "https://docs.stripe.com/payments/checkout",
+    "note": "高密度技术文档仍保持清晰层级，可看代码/表格/侧栏处理。",
+    "ok": true
+  },
+  {
+    "id": "20-readwise-reader",
+    "title": "Readwise Reader | The first read-it-later app built for power readers.",
+    "category": "阅读器 / 笔记产品",
+    "url": "https://readwise.io/reader",
+    "note": "阅读器产品的核心价值表达与界面展示方式。",
+    "ok": true
+  },
+  {
+    "id": "21-bear",
+    "title": "Bear: Markdown Notes App for Mac, iPhone & iPad",
+    "category": "笔记产品 / 黑白",
+    "url": "https://bear.app/",
+    "note": "黑白纸感的笔记产品页面，重点看 App 界面的留白与字体。",
+    "ok": true
+  },
+  {
+    "id": "22-ia-writer",
+    "title": "iA Writer：让你专心写作的 Markdown 编辑器",
+    "category": "写作产品 / 专注",
+    "url": "https://ia.net/writer",
+    "note": "专注写作工具的排版理念：字体、行宽、光标与留白。",
+    "ok": true
+  }
+]

@@ -67,6 +67,7 @@ export interface RawAnnotationRow {
   body: string
   kind: string
   color: string
+  style?: string
   created_at: number
 }
 

@@ -1,0 +1,452 @@
+/* Native Markdown reading styles.
+ *
+ * Generated visual notes have their own layout system (visual blocks and the
+ * VibeFather study theme). Ordinary Markdown only has heading/paragraph/list
+ * semantics, so this layer turns those semantics into the same calm edited
+ * page instead of leaving them at the browser defaults.
+ */
+
+/* Shared image/figure primitives for any rendered Markdown block. */
+.doc .prose .note-figure {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.doc .prose .note-figure-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  align-items: start;
+  margin: 0;
+}
+.doc .prose .note-figure img,
+.doc .prose img.note-image {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+}
+.doc .prose .note-figure figcaption {
+  max-width: 56ch;
+  color: var(--ink-3);
+  font-family: var(--sans);
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: center;
+}
+.doc.vf-study-note .prose .note-figure figcaption {
+  display: none;
+}
+
+/* Markdown structures that may also appear inside generated or study notes. */
+.doc-main .unit:has(> .prose > h4.note-h4),
+.doc-main .unit:has(> .prose > h5.note-h5),
+.doc-main .unit:has(> .prose > h6.note-h6) {
+  margin-top: 24px;
+  margin-bottom: 8px;
+}
+.doc-main .prose h4.note-h4,
+.doc-main .prose h5.note-h5,
+.doc-main .prose h6.note-h6 {
+  margin: 0;
+  font-family: var(--sans);
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: 0;
+}
+.doc .prose hr.note-rule {
+  height: 1px;
+  margin: 22px 0;
+  border: 0;
+  background: linear-gradient(90deg, var(--line-2), transparent 72%);
+}
+
+.doc .prose .task-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin: 0 8px 0 0;
+  border: 1.5px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--surface);
+  vertical-align: -2px;
+}
+.doc .prose .task-box.is-checked {
+  border-color: var(--green);
+  background: color-mix(in srgb, var(--green) 14%, var(--surface));
+}
+.doc .prose .task-box.is-checked::after {
+  content: "";
+  width: 8px;
+  height: 4px;
+  border-left: 1.8px solid var(--green);
+  border-bottom: 1.8px solid var(--green);
+  transform: rotate(-45deg) translate(1px, -1px);
+}
+
+/* A plain Markdown note: title -> byline -> opening text -> sections. */
+.doc.native-markdown .doc-main {
+  display: flex;
+  flex-direction: column;
+}
+.doc.native-markdown .doc-main > .version-preview-bar { order: 0; }
+.doc.native-markdown .doc-main > .note-title-row {
+  order: 1;
+  margin-bottom: 0;
+}
+.doc.native-markdown .note-title-row > h1.note-title {
+  margin-bottom: 0;
+}
+.doc.native-markdown .doc-main > .note-meta {
+  order: 2;
+  margin: 8px 0 26px;
+}
+.doc.native-markdown .doc-main > .lead-zone {
+  order: 3;
+  margin: 0 0 26px;
+}
+.doc.native-markdown .doc-main > .takes { order: 4; }
+.doc.native-markdown .doc-main > .sec { order: 5; }
+.doc.native-markdown .doc-main > .gloss { order: 6; }
+.doc.native-markdown .doc-main > .empty { order: 9; }
+
+.doc.native-markdown .lead-zone .prose {
+  color: var(--ink-2);
+}
+
+/* Section headings get a quiet editorial rule, not a card. */
+.doc.native-markdown .sec {
+  margin-top: 40px;
+}
+.doc.native-markdown .sec:not(:has(> h2)) {
+  margin-top: 2px;
+}
+.doc.native-markdown .sec > h2 {
+  position: relative;
+  margin: 0 0 18px;
+  padding-top: 14px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+  font-family: var(--serif);
+  font-size: 26px;
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: 0;
+  text-wrap: balance;
+}
+.doc.native-markdown .sec > h2::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 0;
+  width: 38px;
+  height: 2px;
+  background: var(--gold);
+  opacity: 0.82;
+}
+
+/* Paragraph rhythm and indented lists. */
+.doc.native-markdown .sec > .unit,
+.doc.native-markdown .lead-zone > .unit {
+  margin-bottom: 18px;
+}
+.doc.native-markdown .sec > .unit:last-child {
+  margin-bottom: 0;
+}
+.doc.native-markdown .unit:has(> .prose > .li-mark) {
+  margin-bottom: 9px;
+}
+.doc.native-markdown .prose p + p {
+  margin-top: 16px;
+}
+
+.doc.native-markdown .prose strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.doc.native-markdown .prose a {
+  color: var(--blue);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--blue) 38%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.doc.native-markdown .prose a:hover {
+  text-decoration-color: currentColor;
+}
+
+/* Subheadings keep their real level instead of flattening to h3. */
+.doc.native-markdown .unit:has(> .prose > h3.note-h3),
+.doc.native-markdown .unit:has(> .prose > h4.note-h4),
+.doc.native-markdown .unit:has(> .prose > h5.note-h5),
+.doc.native-markdown .unit:has(> .prose > h6.note-h6) {
+  margin-top: 28px;
+  margin-bottom: 10px;
+}
+.doc.native-markdown .sec > h2 + .unit:has(> .prose > h3.note-h3),
+.doc.native-markdown .sec > h2 + .unit:has(> .prose > h4.note-h4),
+.doc.native-markdown .sec > h2 + .unit:has(> .prose > h5.note-h5),
+.doc.native-markdown .sec > h2 + .unit:has(> .prose > h6.note-h6) {
+  margin-top: 0;
+}
+.doc.native-markdown .prose h3.note-h3,
+.doc.native-markdown .prose h4.note-h4,
+.doc.native-markdown .prose h5.note-h5,
+.doc.native-markdown .prose h6.note-h6 {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: 0;
+  text-wrap: balance;
+}
+.doc.native-markdown .prose h3.note-h3 { font-size: 19px; }
+.doc.native-markdown .prose h4.note-h4 {
+  color: var(--ink-2);
+  font-size: 16.5px;
+}
+.doc.native-markdown .prose h5.note-h5,
+.doc.native-markdown .prose h6.note-h6 {
+  color: var(--ink-3);
+  font-size: 15px;
+}
+
+/* Blockquotes read as a quiet margin note. */
+.doc.native-markdown .unit:has(> .prose.quote) {
+  margin: 24px 0;
+}
+.doc.native-markdown .prose.quote {
+  margin: 0;
+  padding: 14px 18px;
+  border: 1px solid color-mix(in srgb, var(--blue-line) 54%, var(--line));
+  border-left: 3px solid var(--blue);
+  border-radius: 0 8px 8px 0;
+  background: color-mix(in srgb, var(--blue-soft) 58%, var(--surface));
+  color: var(--ink-2);
+  line-height: var(--reading-leading, 1.95);
+}
+.doc.native-markdown .prose blockquote {
+  margin: 22px 0;
+  padding: 14px 18px;
+  border: 1px solid color-mix(in srgb, var(--blue-line) 54%, var(--line));
+  border-left: 3px solid var(--blue);
+  border-radius: 0 8px 8px 0;
+  background: color-mix(in srgb, var(--blue-soft) 58%, var(--surface));
+  color: var(--ink-2);
+  font-size: 0.94em;
+  line-height: inherit;
+}
+.doc.native-markdown .prose.quote blockquote {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.doc.native-markdown .prose.quote > :first-child,
+.doc.native-markdown .prose blockquote > :first-child {
+  margin-top: 0;
+}
+.doc.native-markdown .prose.quote > :last-child,
+.doc.native-markdown .prose blockquote > :last-child {
+  margin-bottom: 0;
+}
+.doc.native-markdown .prose.quote p + p {
+  margin-top: 10px;
+}
+.doc.native-markdown .prose.quote ul,
+.doc.native-markdown .prose.quote ol {
+  margin: 10px 0 0;
+  padding-left: 20px;
+}
+
+/* Tables stay readable: a framed scroll viewport, header tint and room for
+ * wide tables instead of squeezing eight columns into the reading column. */
+.doc.native-markdown .unit:has(> .prose > table) {
+  margin: 24px 0 28px;
+}
+.doc.native-markdown .unit > .prose:has(> table) {
+  max-width: 100%;
+  padding: 0;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  scrollbar-width: thin;
+}
+.doc.native-markdown .prose table {
+  width: 100%;
+  min-width: 420px;
+  margin: 0;
+  border-collapse: collapse;
+  color: var(--ink-2);
+  font-family: var(--sans);
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+.doc.native-markdown .prose table:has(th:nth-child(5)) {
+  min-width: 720px;
+}
+.doc.native-markdown .prose table:has(th:nth-child(7)) {
+  min-width: 860px;
+}
+.doc.native-markdown .prose th,
+.doc.native-markdown .prose td {
+  padding: 10px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.doc.native-markdown .prose th {
+  background: color-mix(in srgb, var(--paper) 68%, transparent);
+  color: var(--ink-2);
+  font-weight: 600;
+  line-height: 1.45;
+}
+.doc.native-markdown .prose tbody tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--paper) 28%, transparent);
+}
+.doc.native-markdown .prose td:first-child {
+  color: var(--ink);
+  font-weight: 500;
+}
+.doc.native-markdown .prose tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+/* Code stays code: one compact framed block with a quieter inline style. */
+.doc.native-markdown .unit:has(> .prose > pre) {
+  margin: 22px 0 24px;
+}
+.doc.native-markdown .unit > .prose:has(> pre) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.doc.native-markdown .prose pre {
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--paper) 74%, var(--surface));
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-x: auto;
+  tab-size: 2;
+}
+.doc.native-markdown .prose :not(pre) > code {
+  padding: 2px 5px;
+  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--paper) 82%, var(--surface));
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 0.86em;
+}
+.doc.native-markdown .prose pre code {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+}
+
+/* Images are figures with captions, with a calm loading and missing state. */
+.doc.native-markdown .unit:has(.note-figure) {
+  margin: 24px 0 26px;
+}
+.doc.native-markdown .prose .note-figure img {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+}
+.doc.native-markdown .prose .note-figure-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+.doc.native-markdown .prose .note-figure.is-loading img:not([src]) {
+  width: min(100%, 720px);
+  height: 180px;
+  border-style: dashed;
+  background:
+    linear-gradient(
+      100deg,
+      transparent 22%,
+      color-mix(in srgb, var(--line) 46%, transparent) 50%,
+      transparent 78%
+    )
+    var(--paper);
+  background-size: 220% 100%;
+  animation: note-image-shimmer 1.5s linear infinite;
+}
+@keyframes note-image-shimmer {
+  to { background-position: -220% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .doc.native-markdown .prose .note-figure.is-loading img:not([src]) {
+    animation: none;
+  }
+}
+.doc .prose .note-image-missing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 92px;
+  padding: 14px 16px;
+  border: 1px dashed var(--line-2);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--paper) 64%, transparent);
+  color: var(--ink-3);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.6;
+  text-align: center;
+}
+.doc .prose .note-image-missing.is-inline {
+  display: inline-flex;
+  width: auto;
+  min-height: 0;
+  margin: 0 2px;
+  padding: 2px 8px;
+  vertical-align: baseline;
+}
+
+/* Horizontal rules are real section breaks, not swallowed tokens. */
+.doc.native-markdown .unit:has(> .prose > hr.note-rule) {
+  margin: 28px 0;
+}
+.doc.native-markdown .prose hr.note-rule {
+  margin: 0;
+}
+
+.doc.native-markdown .empty {
+  margin-top: 18px;
+}
+
+@container note-doc (max-width: 680px) {
+  .doc.native-markdown .sec > h2 {
+    font-size: 23px;
+  }
+  .doc.native-markdown .prose.quote {
+    padding: 12px 14px;
+  }
+  .doc.native-markdown .prose table {
+    font-size: 13px;
+  }
+  .doc.native-markdown .prose .note-figure-grid {
+    grid-template-columns: 1fr;
+  }
+}

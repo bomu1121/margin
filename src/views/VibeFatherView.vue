@@ -90,7 +90,14 @@ watch(
 )
 
 onMounted(() => {
-  void loadPlugins()
+  void (async () => {
+    try {
+      // Sync bundled plugin files so updates to the workbench site reach existing installs.
+      await installExamplePlugins()
+    } catch {
+      await loadPlugins()
+    }
+  })()
 })
 
 onBeforeUnmount(() => {

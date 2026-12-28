@@ -1809,6 +1809,89 @@ textarea:focus-visible {
   line-height: 1.65;
 }
 
+.mobile-prose h4.note-h4,
+.mobile-prose h5.note-h5,
+.mobile-prose h6.note-h6 {
+  margin: 20px 0 8px;
+  color: var(--ink-2);
+  font-family: var(--mobile-sans);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.55;
+}
+
+.mobile-prose .note-figure {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.mobile-prose .note-figure-grid {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+
+.mobile-prose .note-figure img,
+.mobile-prose img.note-image {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+.mobile-prose .note-figure.is-loading img:not([src]) {
+  display: none;
+}
+
+.mobile-prose .note-figure.is-loading:not(:has(figcaption)) {
+  display: none;
+}
+
+.mobile-prose .note-figure figcaption {
+  color: var(--ink-3);
+  font-family: var(--mobile-sans);
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.mobile-prose hr.note-rule {
+  height: 1px;
+  margin: 20px 0;
+  border: 0;
+  background: linear-gradient(90deg, var(--line-2), transparent 72%);
+}
+
+.mobile-prose .task-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  margin: 0 7px 0 0;
+  border: 1.5px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--surface);
+  vertical-align: -2px;
+}
+
+.mobile-prose .task-box.is-checked {
+  border-color: var(--green);
+  background: color-mix(in srgb, var(--green) 14%, var(--surface));
+}
+
+.mobile-prose .task-box.is-checked::after {
+  content: "";
+  width: 7px;
+  height: 4px;
+  border-left: 1.7px solid var(--green);
+  border-bottom: 1.7px solid var(--green);
+  transform: rotate(-45deg) translate(1px, -1px);
+}
+
 .mobile-prose a {
   color: var(--blue);
   text-decoration: underline;
@@ -1896,33 +1979,43 @@ textarea:focus-visible {
 
 .mobile-highlight,
 .mobile-pending-highlight {
+  --anno-accent: var(--gold);
   border-radius: 2px;
   color: inherit;
-  padding: 0.03em 0;
+  padding: 0.18em 0.04em;
+  margin: -0.18em -0.04em;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
 
 .mobile-highlight.is-gold,
-.mobile-pending-highlight.is-gold {
-  background: color-mix(in srgb, var(--gold) 24%, transparent);
-  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--gold) 45%, transparent);
-}
-
+.mobile-pending-highlight.is-gold { --anno-accent: var(--anno-gold); }
 .mobile-highlight.is-blue,
-.mobile-pending-highlight.is-blue {
-  background: color-mix(in srgb, var(--blue) 18%, transparent);
-  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--blue) 36%, transparent);
-}
-
+.mobile-pending-highlight.is-blue { --anno-accent: var(--anno-blue); }
 .mobile-highlight.is-rose,
-.mobile-pending-highlight.is-rose {
-  background: color-mix(in srgb, var(--red) 17%, transparent);
-  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--red) 35%, transparent);
+.mobile-pending-highlight.is-rose { --anno-accent: var(--anno-rose); }
+.mobile-highlight.is-green,
+.mobile-pending-highlight.is-green { --anno-accent: var(--anno-green); }
+.mobile-highlight.is-violet,
+.mobile-pending-highlight.is-violet { --anno-accent: var(--anno-violet); }
+.mobile-highlight.is-teal,
+.mobile-pending-highlight.is-teal { --anno-accent: var(--anno-teal); }
+
+.mobile-highlight.is-style-underline,
+.mobile-pending-highlight.is-style-underline {
+  background: transparent;
+  box-shadow: none;
+  text-decoration-line: underline;
+  text-decoration-style: solid;
+  text-decoration-thickness: 1.5px;
+  text-decoration-color: color-mix(in srgb, var(--anno-accent) 56%, transparent);
+  text-underline-offset: 4px;
 }
 
-.mobile-highlight:active {
-  background: color-mix(in srgb, var(--gold) 38%, transparent);
+.mobile-highlight.is-style-highlighter,
+.mobile-pending-highlight.is-style-highlighter {
+  background: color-mix(in srgb, var(--anno-accent) 22%, transparent);
+  box-shadow: none;
 }
 
 .reader-glossary {
@@ -2015,7 +2108,7 @@ textarea:focus-visible {
   display: flex;
   height: 44px;
   align-items: center;
-  gap: 7px;
+  gap: 4px;
   border: 1px solid color-mix(in srgb, var(--ink) 24%, transparent);
   border-radius: 11px;
   background: color-mix(in srgb, var(--ink) 94%, transparent);
@@ -2023,6 +2116,25 @@ textarea:focus-visible {
   padding: 0 8px 0 10px;
   box-shadow: 0 18px 50px color-mix(in srgb, var(--ink) 36%, transparent);
   animation: mobile-toolbar-in 120ms ease-out;
+}
+
+.selection-style {
+  display: inline-flex;
+  height: 28px;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--paper) 11%, transparent);
+  color: var(--paper);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.selection-style.is-highlighter {
+  background: color-mix(in srgb, var(--gold) 34%, transparent);
+  color: var(--ink);
 }
 
 .selection-color {
@@ -2034,15 +2146,27 @@ textarea:focus-visible {
 }
 
 .selection-color.is-gold {
-  background: var(--gold);
+  background: var(--anno-gold);
 }
 
 .selection-color.is-blue {
-  background: var(--blue);
+  background: var(--anno-blue);
 }
 
 .selection-color.is-rose {
-  background: var(--red);
+  background: var(--anno-rose);
+}
+
+.selection-color.is-green {
+  background: var(--anno-green);
+}
+
+.selection-color.is-violet {
+  background: var(--anno-violet);
+}
+
+.selection-color.is-teal {
+  background: var(--anno-teal);
 }
 
 .selection-divider {
@@ -2270,6 +2394,7 @@ textarea:focus-visible {
 .annotation-color-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 7px;
   margin-top: 14px;
 }
@@ -2300,15 +2425,43 @@ textarea:focus-visible {
 }
 
 .annotation-color-choice.is-gold i {
-  background: var(--gold);
+  background: var(--anno-gold);
 }
 
 .annotation-color-choice.is-blue i {
-  background: var(--blue);
+  background: var(--anno-blue);
 }
 
 .annotation-color-choice.is-rose i {
-  background: var(--red);
+  background: var(--anno-rose);
+}
+
+.annotation-color-choice.is-green i {
+  background: var(--anno-green);
+}
+
+.annotation-color-choice.is-violet i {
+  background: var(--anno-violet);
+}
+
+.annotation-color-choice.is-teal i {
+  background: var(--anno-teal);
+}
+
+.annotation-style-choice {
+  height: 32px;
+  padding: 0 13px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 11px;
+}
+
+.annotation-style-choice.is-active {
+  border-color: color-mix(in srgb, var(--gold) 55%, var(--line));
+  background: color-mix(in srgb, var(--gold) 10%, transparent);
+  color: var(--ink);
 }
 
 .annotation-color-choice.is-active {

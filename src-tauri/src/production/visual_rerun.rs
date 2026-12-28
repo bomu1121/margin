@@ -69,7 +69,7 @@ pub fn resolve_mode(
         .ok()
         .flatten()
         .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
-        .unwrap_or(true);
+        .unwrap_or(false);
     let default_skill = store
         .get_setting("production.visual.skill")
         .ok()
@@ -553,59 +553,6 @@ pub async fn run(
         });
     }
 
-    let revision = publish::next_revision(root, &stable_id);
-    let generated_at = Utc::now().to_rfc3339();
-    let mut file = build_artifact_file(
-        root,
-        &stable_id,
-        &rel_path,
-        &current_raw,
-        &artifact,
-        revision,
-        &run_id,
-        &skill_name,
-        &ai.model,
-        &usage,
-        &generated_at,
-    );
-    file.note_rel_path = rel_path.clone();
-    file.layout = None;
-
-    outbox::snapshot_note_labeled(root, &target, &stable_id, "visual")?;
-    let package = outbox::write_acked_revision(
-        root,
-        &stable_id,
-        revision,
-        &file,
-        &outcome.body,
-        &rel_path,
-    )?;
-    if let Err(error) = vault::write_atomic(&target, &new_raw) {
-        let _ = std::fs::remove_dir_all(&package);
-        return Err(format!("写入更新后的笔记失败：{error}"));
-    }
-    let mut updated = artifact.clone();
-    updated.artifact_id = if updated.artifact_id.trim().is_empty() {
-        stable_id.clone()
-    } else {
-        updated.artifact_id
-    };
-    updated.note_id = stable_id.clone();
-    updated.note_rel_path = rel_path.clone();
-    updated.status = "published".into();
-    updated.revision = revision;
-    updated.generated_at = generated_at;
-    updated.run = file.run.clone();
-    updated.usage = file.usage.clone();
-    updated.note_exists = true;
-    updated.error = None;
-    updated.layout = None;
-    if let Err(error) = outbox::write_registry(root, &updated) {
-        let _ = vault::write_atomic(&target, &current_raw);
-        let _ = std::fs::remove_dir_all(&package);
-        return Err(format!("更新生成记录失败，已恢复原笔记：{error}"));
-    }
-
     let count = outcome.plan.visuals.len();
     let detail = if count == 0 {
         let reason = outcome.skipped_reason.trim();
@@ -617,17 +564,210 @@ pub async fn run(
     } else {
         format!("配图已更新：{count} 张 · {skill_name}")
     };
-    Ok(VisualRerunResult {
-        note_rel_path: rel_path,
-        note_id: stable_id,
+    let mut result = commit_visual_body(
+        root,
+        &target,
+        &rel_path,
+        &stable_id,
+        &current_raw,
+        &outcome.body,
+        &artifact,
+        &run_id,
+        &skill_name,
+        &ai.model,
+        &usage,
+        &skill_id,
+        &skill_name,
+        count,
+        &detail,
+    )?;
+    result.warning = outcome.warning;
+    Ok(result)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn commit_visual_body(
+    root: &Path,
+    target: &Path,
+    rel_path: &str,
+    stable_id: &str,
+    current_raw: &str,
+    new_body: &str,
+    artifact: &crate::artifact::StudioArtifact,
+    run_id: &str,
+    label: &str,
+    model: &str,
+    usage: &Usage,
+    skill_id: &str,
+    skill_name: &str,
+    visual_count: usize,
+    detail: &str,
+) -> Result<VisualRerunResult, String> {
+    let new_raw = replace_body_preserving_frontmatter(current_raw, new_body);
+    let revision = publish::next_revision(root, stable_id);
+    let generated_at = Utc::now().to_rfc3339();
+    let mut file = build_artifact_file(
+        root,
+        stable_id,
+        rel_path,
+        current_raw,
+        artifact,
         revision,
-        visual_count: count,
-        visual_skill: skill_id,
-        visual_skill_name: skill_name,
+        run_id,
+        label,
+        model,
+        usage,
+        &generated_at,
+    );
+    file.note_rel_path = rel_path.to_string();
+    file.layout = None;
+
+    outbox::snapshot_note_labeled(root, target, stable_id, "visual")?;
+    let package = outbox::write_acked_revision(
+        root, stable_id, revision, &file, new_body, rel_path,
+    )?;
+    if let Err(error) = vault::write_atomic(target, &new_raw) {
+        let _ = std::fs::remove_dir_all(&package);
+        return Err(format!("写入更新后的笔记失败：{error}"));
+    }
+    let mut updated = artifact.clone();
+    updated.artifact_id = if updated.artifact_id.trim().is_empty() {
+        stable_id.to_string()
+    } else {
+        updated.artifact_id
+    };
+    updated.note_id = stable_id.to_string();
+    updated.note_rel_path = rel_path.to_string();
+    updated.status = "published".into();
+    updated.revision = revision;
+    updated.generated_at = generated_at;
+    updated.run = file.run.clone();
+    updated.usage = file.usage.clone();
+    updated.note_exists = true;
+    updated.error = None;
+    updated.layout = None;
+    if let Err(error) = outbox::write_registry(root, &updated) {
+        let _ = vault::write_atomic(target, current_raw);
+        let _ = std::fs::remove_dir_all(&package);
+        return Err(format!("更新生成记录失败，已恢复原笔记：{error}"));
+    }
+    Ok(VisualRerunResult {
+        note_rel_path: rel_path.to_string(),
+        note_id: stable_id.to_string(),
+        revision,
+        visual_count,
+        visual_skill: skill_id.to_string(),
+        visual_skill_name: skill_name.to_string(),
         changed: true,
-        detail,
-        warning: outcome.warning,
+        detail: detail.to_string(),
+        warning: String::new(),
     })
+}
+
+/// Refresh only the embedded CSS of existing visual blocks, preserving every
+/// visual's HTML content, prose and front matter. Used when the visual skin
+/// changes but the note does not need to be re-planned by a model.
+pub fn refresh_style(
+    root: &Path,
+    input: &VisualRerunInput,
+) -> Result<VisualRerunResult, String> {
+    let (rel_path, stable_id) = resolve_target(root, input)?;
+    let target = root.join(&rel_path);
+    let current_raw = std::fs::read_to_string(&target).map_err(|error| error.to_string())?;
+    let current_body = outbox::body_only(&current_raw).to_string();
+    let artifact = super::ensure_legacy_artifact(root, &stable_id, Some(&rel_path))?;
+    let (new_body, count, changed) = refresh_visual_style_blocks(&current_body);
+    if count == 0 || !changed {
+        return Ok(VisualRerunResult {
+            note_rel_path: rel_path,
+            note_id: stable_id,
+            revision: artifact.revision,
+            visual_count: count,
+            visual_skill: String::new(),
+            visual_skill_name: "视觉样式刷新".into(),
+            changed: false,
+            detail: if count == 0 {
+                "没有可刷新的视觉块".into()
+            } else {
+                "视觉样式已是最新".into()
+            },
+            warning: String::new(),
+        });
+    }
+    let run_id = format!("visual-style-{}", uuid::Uuid::new_v4().simple());
+    let usage = Usage::default();
+    let detail = format!("视觉样式已刷新：{count} 张");
+    commit_visual_body(
+        root,
+        &target,
+        &rel_path,
+        &stable_id,
+        &current_raw,
+        &new_body,
+        &artifact,
+        &run_id,
+        "视觉样式刷新",
+        "style-refresh",
+        &usage,
+        "",
+        "视觉样式刷新",
+        count,
+        &detail,
+    )
+}
+
+fn refresh_visual_style_blocks(note: &str) -> (String, usize, bool) {
+    let lines: Vec<&str> = note.lines().collect();
+    let mut out: Vec<String> = Vec::with_capacity(lines.len());
+    let mut index = 0usize;
+    let mut count = 0usize;
+    let mut changed = false;
+    while index < lines.len() {
+        if lines[index].trim().eq_ignore_ascii_case("```html") {
+            let mut end = index + 1;
+            while end < lines.len() && lines[end].trim() != "```" {
+                end += 1;
+            }
+            if end < lines.len() {
+                let body = lines[index + 1..end].join("\n");
+                if visual::looks_like_visual_html(&body) {
+                    if let Some((updated, did_change)) = rewrite_style_tag(&body) {
+                        count += 1;
+                        changed |= did_change;
+                        out.push("```html".into());
+                        out.push(updated);
+                        out.push("```".into());
+                        index = end + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+        out.push(lines[index].to_string());
+        index += 1;
+    }
+    (out.join("\n"), count, changed)
+}
+
+fn rewrite_style_tag(body: &str) -> Option<(String, bool)> {
+    let open = body.find("<style>")?;
+    let css_start = open + "<style>".len();
+    let close_rel = body[css_start..].find("</style>")?;
+    let css_end = css_start + close_rel;
+    let css = &body[css_start..css_end];
+    if !css.contains(".ybv") && !css.contains(".ybw") {
+        return None;
+    }
+    let replacement = format!("<style>{}</style>", super::visual_style::VISUAL_CSS);
+    let end = css_end + "</style>".len();
+    if body[open..end] == replacement {
+        return Some((body.to_string(), false));
+    }
+    let mut updated = String::with_capacity(body.len() + replacement.len());
+    updated.push_str(&body[..open]);
+    updated.push_str(&replacement);
+    updated.push_str(&body[end..]);
+    Some((updated, true))
 }
 
 #[cfg(test)]
@@ -767,6 +907,56 @@ fs.writeFileSync('result.json', JSON.stringify({
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    #[test]
+    fn style_refresh_rewrites_only_embedded_css_and_versions_the_change() {
+        let root = temp_root("style-refresh");
+        let rel = "notes/样式.md";
+        let note_path = root.join(rel);
+        std::fs::create_dir_all(note_path.parent().unwrap()).unwrap();
+        let original = "---\nid: \"note-style\"\n标题: \"样式\"\n---\n\n# 样式\n\n## 一节\n\n正文不变。\n\n```html\n<style>\n.ybv{color:red}\n</style><div class=\"ybw\"><div class=\"ybv is-kind-process\">OLD_BODY</div></div>\n```\n\n```html\n<div class=\"demo\">普通示例</div>\n```\n";
+        std::fs::write(&note_path, original).unwrap();
+        let input = VisualRerunInput {
+            note_id: "note-style".into(),
+            note_path: rel.into(),
+            visual_skill: String::new(),
+            visual_mode: "legacy".into(),
+        };
+
+        let first = refresh_style(&root, &input).expect("refresh style");
+        assert!(first.changed);
+        assert_eq!(first.visual_count, 1);
+        assert_eq!(first.revision, 1);
+        let updated = std::fs::read_to_string(&note_path).unwrap();
+        assert!(updated.starts_with("---\nid: \"note-style\"\n标题: \"样式\"\n---\n"));
+        assert!(updated.contains("正文不变。"));
+        assert!(updated.contains("OLD_BODY"));
+        assert!(updated.contains("V2 process:"));
+        assert!(!updated.contains(".ybv{color:red}"));
+        assert!(updated.contains("普通示例"));
+
+        let backups = root.join(".yebian/versions/note-style");
+        let visual_backup = std::fs::read_dir(&backups)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .find(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .map(|name| name.starts_with("visual-") && name.ends_with(".md"))
+                    .unwrap_or(false)
+            })
+            .expect("visual backup");
+        assert!(std::fs::read_to_string(visual_backup)
+            .unwrap()
+            .contains("OLD_BODY"));
+
+        let second = refresh_style(&root, &input).expect("second refresh");
+        assert!(!second.changed);
+        assert_eq!(second.visual_count, 1);
+        assert_eq!(second.revision, 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[tokio::test]
     async fn failed_visual_rerun_leaves_live_note_and_version_history_untouched() {
         if std::process::Command::new("node")
@@ -818,10 +1008,10 @@ fs.writeFileSync('result.json', JSON.stringify({
             visual_skill: skill.into(),
             visual_mode: mode.into(),
         };
-        // Defaults: layout on, no default legacy skill.
+        // Defaults: Markdown/legacy visual, layout only when explicitly chosen.
         assert_eq!(
             resolve_mode(&store, &input("", "")).unwrap(),
-            VisualMode::Layout
+            VisualMode::Legacy
         );
         assert_eq!(
             resolve_mode(&store, &input("", "layout")).unwrap(),
@@ -851,12 +1041,12 @@ fs.writeFileSync('result.json', JSON.stringify({
             resolve_mode(&store, &input("", "layout")).unwrap(),
             VisualMode::Layout
         );
-        // Turning the workspace layout switch off also defaults to legacy.
+        // Turning the workspace layout switch on opts into whole-note layout.
         store.set_setting("production.visual.skill", "").unwrap();
-        store.set_setting("production.visual.layout", "0").unwrap();
+        store.set_setting("production.visual.layout", "1").unwrap();
         assert_eq!(
             resolve_mode(&store, &input("", "")).unwrap(),
-            VisualMode::Legacy
+            VisualMode::Layout
         );
         assert_eq!(
             resolve_mode(&store, &input("", "layout")).unwrap(),

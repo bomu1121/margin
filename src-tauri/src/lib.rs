@@ -12,6 +12,7 @@ mod links;
 mod map_context;
 mod mcp;
 mod metrics;
+mod note_asset;
 mod ops;
 mod outbox;
 mod packrunner;
@@ -718,6 +719,16 @@ fn get_note(state: State<'_, AppState>, id: String) -> Result<Option<NoteDetail>
 }
 
 #[tauri::command(async)]
+fn note_asset_data(
+    state: State<'_, AppState>,
+    note_rel_path: String,
+    src: String,
+) -> Result<String, String> {
+    let root = vault_root(&state)?;
+    note_asset::note_asset_data(Path::new(&root), &note_rel_path, &src)
+}
+
+#[tauri::command(async)]
 fn list_artifacts(state: State<'_, AppState>) -> Result<Vec<artifact::StudioArtifact>, String> {
     let root = vault_root(&state)?;
     let notes = state.store.list_notes()?;
@@ -855,6 +866,7 @@ fn add_annotation(
     kind: String,
     segments: Option<Vec<AnnotationSegment>>,
     color: Option<String>,
+    style: Option<String>,
 ) -> Result<Annotation, String> {
     match segments.filter(|items| !items.is_empty()) {
         Some(items) => state.store.add_annotation_with_segments(
@@ -865,6 +877,7 @@ fn add_annotation(
             &kind,
             items,
             color.as_deref().unwrap_or("gold"),
+            style.as_deref().unwrap_or("underline"),
         ),
         None => state
             .store
@@ -878,8 +891,11 @@ fn update_annotation(
     id: String,
     body: String,
     color: String,
+    style: Option<String>,
 ) -> Result<Annotation, String> {
-    state.store.update_annotation(&id, &body, &color)
+    state
+        .store
+        .update_annotation(&id, &body, &color, style.as_deref())
 }
 
 #[tauri::command(async)]
@@ -1987,6 +2003,15 @@ async fn production_rerun_visual(
 ) -> Result<production::VisualRerunResult, String> {
     let root = vault_root(&state)?;
     state.production.rerun_visual(&root, input).await
+}
+
+#[tauri::command]
+fn production_refresh_visual_style(
+    state: State<'_, AppState>,
+    input: production::VisualRerunInput,
+) -> Result<production::VisualRerunResult, String> {
+    let root = vault_root(&state)?;
+    state.production.refresh_visual_style(&root, input)
 }
 
 #[tauri::command(async)]
@@ -3518,6 +3543,7 @@ pub fn run() {
             common_page_delete,
             common_page_touch,
             get_note,
+            note_asset_data,
             list_artifacts,
             get_note_layout,
             drain_outbox,
@@ -3589,6 +3615,7 @@ pub fn run() {
             production_import_visual_skill,
             production_open_visual_skills_dir,
             production_rerun_visual,
+            production_refresh_visual_style,
             production_save_settings,
             production_screen_ocr,
             production_list,

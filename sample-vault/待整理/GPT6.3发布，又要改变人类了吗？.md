@@ -323,7 +323,904 @@ tags:
 }
 
 @media print{.ybw{break-inside:avoid}}
-</style><div class="ybw"><div class="ybv is-kind-timeline"><div class="ybv-mast"><span class="ybv-fig">FIG. 01</span><span class="ybv-kicker">时间线 · TIMELINE</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">融资一路退让：估值降、规模缩，钱仍没凑齐</h3><p class="ybv-sub">素材中 OpenAI 融资计划的三次退让</p></div><div class="ybv-body ybv-timeline"><div class="ybv-tl-item" style="--ybv-item-accent:var(--ybv-blue)"><div class="ybv-tl-date">最初计划</div><div class="ybv-tl-content"><span class="ybv-tl-dot"></span><div class="ybv-tl-title">按 1.4 万亿美元估值融资 300 亿</div><div class="ybv-tl-text">市场反应冷淡，原计划未能推进</div></div></div><div class="ybv-tl-item" style="--ybv-item-accent:var(--ybv-blue)"><div class="ybv-tl-date">被迫下调</div><div class="ybv-tl-content"><span class="ybv-tl-dot"></span><div class="ybv-tl-title">估值降到 1.25 万亿美元、规模减到 200 亿</div><div class="ybv-tl-text">市场反应冷淡后下调，目标缩水一半</div></div></div><div class="ybv-tl-item is-key" style="--ybv-item-accent:var(--ybv-blue)"><div class="ybv-tl-date">12 月</div><div class="ybv-tl-content"><span class="ybv-tl-dot"></span><div class="ybv-tl-title">200 亿依然凑不齐，认购期限被延长</div><div class="ybv-tl-text">作者把这版 6.3 放在这个关口，称其出来救火</div></div></div></div><div class="ybv-foot">数字为作者转述，素材未交代原始出处。</div></div></div>
+
+/* V2: black / white / grey editorial skin + aligned compare + pillar layers. */
+.ybv,
+.ybv.is-gold,
+.ybv.is-green,
+.ybv.is-red,
+.ybv.is-ink{
+  --ybv-surface:#ffffff;
+  --ybv-paper:#f5f5f5;
+  --ybv-ink:#1a1a1a;
+  --ybv-ink-2:#4a4a4a;
+  --ybv-ink-3:#707070;
+  --ybv-line:#e3e3e3;
+  --ybv-line-2:#cacaca;
+  --ybv-blue:#1a1a1a;
+  --ybv-gold:#1a1a1a;
+  --ybv-green:#1a1a1a;
+  --ybv-red:#1a1a1a;
+  --ybv-accent:#1a1a1a;
+  --ybv-accent-soft:rgb(26 26 26 / .07);
+  --ybv-accent-text:#1a1a1a;
+  --ybv-hair:#e3e3e3;
+}
+
+html[data-mode="dark"] .ybv,
+html[data-mode="dark"] .ybv.is-gold,
+html[data-mode="dark"] .ybv.is-green,
+html[data-mode="dark"] .ybv.is-red,
+html[data-mode="dark"] .ybv.is-ink{
+  --ybv-surface:#161616;
+  --ybv-paper:#1d1d1d;
+  --ybv-ink:#ededed;
+  --ybv-ink-2:#b8b8b8;
+  --ybv-ink-3:#878787;
+  --ybv-line:#2a2a2a;
+  --ybv-line-2:#444444;
+  --ybv-blue:#ededed;
+  --ybv-gold:#ededed;
+  --ybv-green:#ededed;
+  --ybv-red:#ededed;
+  --ybv-accent:#ededed;
+  --ybv-accent-soft:rgb(237 237 237 / .08);
+  --ybv-accent-text:#ededed;
+  --ybv-hair:#2a2a2a;
+}
+
+.ybv .ybv-fig,
+.ybv .ybv-kicker{
+  color:var(--ybv-ink-2);
+  font:600 12px/1.2 var(--ybv-sans);
+  letter-spacing:.04em;
+}
+
+.ybv .ybv-kicker{color:var(--ybv-accent-text)}
+
+.ybv .ybv-title{
+  font-size:clamp(20px,2.3cqw,26px);
+  line-height:1.34;
+  letter-spacing:0;
+}
+
+.ybv .ybv-tl-date,
+.ybv .ybv-tl-meta,
+.ybv .ybv-step-num,
+.ybv .ybv-layer-label,
+.ybv .ybv-cmp-corner span,
+.ybv .ybv-cmp-label,
+.ybv .ybv-cmp-dim,
+.ybv .ybv-cmp-pair b,
+.ybv .ybv-mx-axis-y,
+.ybv .ybv-mx-label,
+.ybv .ybv-mx-axis-x,
+.ybv .ybv-bar-scale-track,
+.ybv .ybv-metric-label,
+.ybv .ybv-quote-attr{
+  font-size:12px;
+  letter-spacing:.02em;
+}
+
+/* Layers: three parallel pillars resting on one shared baseline. */
+.ybv .ybv-layers{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:0 28px;
+  padding-bottom:16px;
+  border-bottom:1px solid var(--ybv-line-2);
+  counter-reset:ybv-pillar;
+}
+
+.ybv .ybv-layer{
+  display:block;
+  min-width:0;
+  margin-left:0;
+  padding:14px 0 0;
+  border:0;
+  border-top:2px solid var(--ybv-ink);
+  border-radius:0;
+  background:transparent;
+  counter-increment:ybv-pillar;
+}
+
+.ybv .ybv-layer::before{
+  content:counter(ybv-pillar,decimal-leading-zero);
+  position:static;
+  display:block;
+  margin-bottom:8px;
+  color:var(--ybv-ink-3);
+  font:600 12px/1.2 var(--ybv-mono);
+  letter-spacing:.06em;
+}
+
+.ybv .ybv-layer-label{
+  display:block;
+  margin:0 0 6px;
+  color:var(--ybv-ink-2);
+  font:600 13px/1.4 var(--ybv-sans);
+  letter-spacing:.04em;
+}
+
+.ybv .ybv-layer-title{
+  margin:0 0 8px;
+  padding:0;
+  color:var(--ybv-ink);
+  font-family:var(--ybv-serif);
+  font-size:21px;
+  font-weight:600;
+  line-height:1.35;
+  letter-spacing:0;
+}
+
+.ybv .ybv-layer-text{
+  margin:0;
+  padding:0;
+  max-width:none;
+  color:var(--ybv-ink-2);
+  font-size:14px;
+  line-height:1.72;
+}
+
+.ybv .ybv-layer.is-key{border-top-color:var(--ybv-ink)}
+
+/* Compare: one shared rail + two aligned lanes + a continuous centre rule. */
+.ybv .ybv-cmp-head{
+  grid-template-columns:96px repeat(var(--cols,2),minmax(0,1fr));
+  gap:0 22px;
+  border-top:1px solid var(--ybv-ink);
+  background:transparent;
+}
+
+.ybv .ybv-cmp-corner{
+  display:flex;
+  align-items:flex-end;
+  border-top:0;
+}
+
+.ybv .ybv-cmp-corner span{
+  position:static;
+  padding-bottom:2px;
+  color:var(--ybv-ink-3);
+  font:600 12px/1.2 var(--ybv-sans);
+  letter-spacing:.04em;
+}
+
+.ybv .ybv-cmp-col{
+  padding:16px 0 18px;
+  border-top:0;
+  background:transparent;
+}
+
+.ybv .ybv-cmp-col:nth-child(2){padding-right:22px}
+
+.ybv .ybv-cmp-col:nth-child(3){
+  padding-left:22px;
+  border-left:1px solid var(--ybv-line);
+}
+
+.ybv .ybv-cmp-label{
+  color:var(--ybv-ink-2);
+  font:600 12px/1.4 var(--ybv-sans);
+  letter-spacing:.04em;
+  text-transform:none;
+}
+
+.ybv .ybv-cmp-title{
+  margin-top:8px;
+  font-family:var(--ybv-serif);
+  font-size:24px;
+  font-weight:600;
+  line-height:1.32;
+  letter-spacing:0;
+}
+
+.ybv .ybv-cmp-text{
+  margin-top:8px;
+  max-width:none;
+  color:var(--ybv-ink-2);
+  font-size:14px;
+  line-height:1.65;
+}
+
+.ybv .ybv-cmp-rows{border-top:1px solid var(--ybv-ink-2)}
+
+.ybv .ybv-cmp-row{
+  grid-template-columns:96px repeat(var(--cols,2),minmax(0,1fr));
+  gap:0 22px;
+  align-items:start;
+  padding:13px 0;
+  border-bottom:1px solid var(--ybv-line);
+  background:transparent;
+}
+
+.ybv .ybv-cmp-row:nth-child(even){background:transparent}
+.ybv .ybv-cmp-row:last-child{border-bottom:0}
+.ybv .ybv-cmp-row > .ybv-cmp-val:nth-child(2){padding-right:22px}
+
+.ybv .ybv-cmp-row > .ybv-cmp-val:nth-child(3){
+  padding-left:22px;
+  border-left:1px solid var(--ybv-line);
+}
+
+.ybv .ybv-cmp-dim{
+  padding-left:0;
+  color:var(--ybv-ink-3);
+  font:500 12px/1.7 var(--ybv-sans);
+  letter-spacing:.02em;
+}
+
+.ybv .ybv-cmp-val{
+  color:var(--ybv-ink);
+  font-size:15px;
+  line-height:1.65;
+}
+
+@container (max-width:719px){
+  .ybv .ybv-layers{
+    grid-template-columns:1fr;
+    gap:0;
+    padding-bottom:0;
+    border-bottom:0;
+  }
+
+  .ybv .ybv-layer{
+    padding:14px 0 16px;
+    border-top:1px solid var(--ybv-line-2);
+  }
+
+  .ybv .ybv-layer:first-child{border-top:2px solid var(--ybv-ink)}
+}
+
+/* V2 process: sequential stage ledger rows, distinct from parallel layer pillars. */
+.ybv .ybv-process{
+  display:grid;
+  grid-auto-flow:row;
+  grid-auto-columns:auto;
+  gap:0;
+  border:0;
+}
+
+.ybv .ybv-step,
+.ybv .ybv-step:last-child{
+  position:relative;
+  display:grid;
+  grid-template-columns:128px minmax(0,1fr);
+  column-gap:clamp(18px,2.4cqw,28px);
+  align-items:start;
+  padding:14px 0;
+  border:0;
+  border-left:0;
+}
+
+.ybv .ybv-step:first-child{padding-top:2px}
+.ybv .ybv-step:last-child{padding-bottom:2px}
+.ybv .ybv-step.is-key{padding-top:14px}
+.ybv .ybv-step::before,
+.ybv .ybv-step::after{display:none}
+
+.ybv .ybv-step-num + div{
+  display:grid;
+  grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);
+  column-gap:clamp(20px,3.2cqw,44px);
+  align-items:start;
+  min-width:0;
+}
+
+.ybv .ybv-step-num,
+.ybv .ybv-step.is-key .ybv-step-num{
+  position:relative;
+  z-index:auto;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  width:auto;
+  height:auto;
+  margin:0;
+  padding:2px 0 0;
+  background:transparent;
+  color:var(--ybv-ink-3);
+  font:600 12px/1.3 var(--ybv-sans);
+  letter-spacing:.04em;
+  text-align:left;
+  box-shadow:none;
+}
+
+.ybv .ybv-step.is-key .ybv-step-num{color:var(--ybv-ink)}
+
+.ybv .ybv-step-num::before{
+  content:"";
+  flex:none;
+  width:6px;
+  height:6px;
+  border:1px solid var(--ybv-line-2);
+  background:transparent;
+}
+
+.ybv .ybv-step.is-key .ybv-step-num::before{
+  border-color:var(--ybv-ink);
+  background:var(--ybv-ink);
+}
+
+.ybv .ybv-step-num::after{display:none}
+
+.ybv .ybv-step-title{
+  margin:0;
+  padding:0;
+  color:var(--ybv-ink-2);
+  font-family:var(--ybv-serif);
+  font-size:clamp(19px,1.95cqw,21px);
+  font-weight:600;
+  line-height:1.38;
+  letter-spacing:0;
+}
+
+.ybv .ybv-step.is-key .ybv-step-title{color:var(--ybv-ink)}
+
+.ybv .ybv-step-text{
+  margin:0;
+  padding:2px 0 0;
+  max-width:none;
+  color:var(--ybv-ink-2);
+  font-size:14px;
+  line-height:1.72;
+}
+
+@container (max-width:719px){
+  .ybv .ybv-step,
+  .ybv .ybv-step:last-child{
+    grid-template-columns:88px minmax(0,1fr);
+    column-gap:14px;
+    padding:12px 0;
+  }
+
+  .ybv .ybv-step:first-child{padding-top:2px}
+  .ybv .ybv-step:last-child{padding-bottom:2px}
+  .ybv .ybv-step.is-key{padding-top:12px}
+  .ybv .ybv-step-num + div{display:block}
+  .ybv .ybv-step-num,
+  .ybv .ybv-step.is-key .ybv-step-num{padding-top:3px}
+  .ybv .ybv-step-title{margin-bottom:6px}
+}
+
+/* V2 metrics: one figure per ledger row, aligned like an editorial stat sheet. */
+.ybv .ybv-metrics,
+.ybv .ybv-metrics.is-count-2,
+.ybv .ybv-metrics.is-count-3,
+.ybv .ybv-metrics.is-count-4{
+  display:block;
+  border-top:1px solid var(--ybv-ink);
+  border-bottom:1px solid var(--ybv-line-2);
+}
+
+.ybv .ybv-metrics .ybv-metric,
+.ybv .ybv-metrics .ybv-metric:first-child,
+.ybv .ybv-metrics .ybv-metric:last-child,
+.ybv .ybv-metrics .ybv-metric:not(:first-child){
+  display:grid;
+  grid-template-columns:minmax(0,46fr) minmax(0,54fr);
+  grid-template-areas:"value label" "value text";
+  grid-template-rows:auto auto;
+  align-items:center;
+  column-gap:clamp(24px,3.8cqw,52px);
+  row-gap:0;
+  padding:16px 0;
+  border:0;
+  border-top:1px solid var(--ybv-line);
+  background:transparent;
+}
+
+.ybv .ybv-metrics .ybv-metric:first-child{
+  grid-column:auto;
+  grid-row:auto;
+  padding-top:20px;
+  padding-bottom:20px;
+  border-top:0;
+}
+
+.ybv .ybv-metrics .ybv-metric:last-child{padding-bottom:20px}
+
+.ybv .ybv-metrics .ybv-metric .ybv-metric-value,
+.ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-value,
+.ybv .ybv-metrics .ybv-metric:last-child .ybv-metric-value,
+.ybv .ybv-metrics .ybv-metric:not(:first-child) .ybv-metric-value{
+  grid-area:value;
+  align-self:center;
+  justify-self:start;
+  color:var(--ybv-ink);
+  font-family:var(--ybv-serif);
+  font-size:clamp(26px,3.3cqw,42px);
+  font-weight:600;
+  line-height:1.04;
+  letter-spacing:-.02em;
+  white-space:nowrap;
+}
+
+.ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-value{
+  font-size:clamp(36px,4.8cqw,56px);
+}
+
+.ybv .ybv-metrics .ybv-metric .ybv-metric-unit{
+  margin-left:.16em;
+  color:var(--ybv-ink-2);
+  font-family:var(--ybv-mono);
+  font-size:clamp(12px,.34em,18px);
+  font-weight:600;
+  line-height:1;
+  letter-spacing:.03em;
+}
+
+.ybv .ybv-metrics .ybv-metric .ybv-metric-label,
+.ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-label,
+.ybv .ybv-metrics .ybv-metric:last-child .ybv-metric-label,
+.ybv .ybv-metrics .ybv-metric:not(:first-child) .ybv-metric-label{
+  grid-area:label;
+  margin:0 0 5px;
+  color:var(--ybv-ink-2);
+  font:600 12px/1.45 var(--ybv-sans);
+  letter-spacing:.04em;
+  text-align:left;
+  text-transform:none;
+}
+
+.ybv .ybv-metrics .ybv-metric .ybv-metric-text,
+.ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-text,
+.ybv .ybv-metrics .ybv-metric:last-child .ybv-metric-text,
+.ybv .ybv-metrics .ybv-metric:not(:first-child) .ybv-metric-text{
+  grid-area:text;
+  margin:0;
+  max-width:46ch;
+  color:var(--ybv-ink-2);
+  font-size:14px;
+  line-height:1.68;
+}
+
+@container (max-width:719px){
+  .ybv .ybv-metrics .ybv-metric,
+  .ybv .ybv-metrics .ybv-metric:first-child,
+  .ybv .ybv-metrics .ybv-metric:last-child,
+  .ybv .ybv-metrics .ybv-metric:not(:first-child){
+    grid-template-columns:minmax(0,1fr);
+    grid-template-areas:"value" "label" "text";
+    grid-template-rows:auto;
+    align-items:start;
+    column-gap:0;
+    padding:14px 0;
+  }
+
+  .ybv .ybv-metrics .ybv-metric:first-child{padding-top:16px;padding-bottom:16px}
+  .ybv .ybv-metrics .ybv-metric:last-child{padding-bottom:18px}
+
+  .ybv .ybv-metrics .ybv-metric .ybv-metric-value,
+  .ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-value,
+  .ybv .ybv-metrics .ybv-metric:last-child .ybv-metric-value,
+  .ybv .ybv-metrics .ybv-metric:not(:first-child) .ybv-metric-value{
+    align-self:start;
+    margin-bottom:8px;
+    font-size:clamp(26px,7cqw,38px);
+  }
+
+  .ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-value{
+    font-size:clamp(36px,10cqw,52px);
+  }
+
+  .ybv .ybv-metrics .ybv-metric .ybv-metric-label,
+  .ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-label,
+  .ybv .ybv-metrics .ybv-metric:last-child .ybv-metric-label,
+  .ybv .ybv-metrics .ybv-metric:not(:first-child) .ybv-metric-label{
+    margin-bottom:4px;
+  }
+
+  .ybv .ybv-metrics .ybv-metric .ybv-metric-text,
+  .ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-text,
+  .ybv .ybv-metrics .ybv-metric:last-child .ybv-metric-text,
+  .ybv .ybv-metrics .ybv-metric:not(:first-child) .ybv-metric-text{
+    max-width:none;
+  }
+}
+
+/* V2 timeline: one continuous axis with square nodes, no column dividers. */
+.ybv .ybv-timeline{
+  display:grid;
+  grid-auto-flow:row;
+  grid-auto-columns:auto;
+  gap:0;
+  position:relative;
+}
+
+.ybv .ybv-tl-item,
+.ybv .ybv-tl-item:last-child{
+  display:grid;
+  grid-template-columns:max-content minmax(0,1fr);
+  gap:16px;
+  padding:0 0 22px;
+  border-left:0;
+}
+
+.ybv .ybv-tl-item:last-child{padding-bottom:0}
+
+.ybv .ybv-tl-date{
+  padding-top:3px;
+  text-align:right;
+  font:600 12px/1.45 var(--ybv-mono);
+  letter-spacing:.04em;
+  color:var(--ybv-ink-3);
+  white-space:nowrap;
+}
+
+.ybv .ybv-tl-item.is-key .ybv-tl-date{color:var(--ybv-ink)}
+
+.ybv .ybv-tl-content{
+  position:relative;
+  padding-left:18px;
+}
+
+.ybv .ybv-tl-content::before{
+  content:"";
+  position:absolute;
+  left:-1px;
+  top:2px;
+  bottom:-22px;
+  width:1px;
+  background:var(--ybv-line);
+}
+
+.ybv .ybv-tl-item:last-child .ybv-tl-content::before{bottom:0}
+
+.ybv .ybv-tl-dot{
+  position:absolute;
+  left:-4px;
+  top:6px;
+  width:7px;
+  height:7px;
+  border-radius:0;
+  background:var(--ybv-surface);
+  border:1px solid var(--ybv-line-2);
+  box-shadow:none;
+}
+
+.ybv .ybv-tl-item.is-key .ybv-tl-dot{
+  left:-5px;
+  top:5px;
+  width:9px;
+  height:9px;
+  background:var(--ybv-ink);
+  border-color:var(--ybv-ink);
+  box-shadow:none;
+}
+
+.ybv .ybv-tl-title{
+  margin-top:0;
+  font-family:var(--ybv-serif);
+  font-size:19px;
+  font-weight:600;
+  line-height:1.38;
+  letter-spacing:0;
+  color:var(--ybv-ink-2);
+}
+
+.ybv .ybv-tl-item.is-key .ybv-tl-title{color:var(--ybv-ink)}
+
+.ybv .ybv-tl-text{
+  margin-top:5px;
+  max-width:none;
+  font-size:14px;
+  line-height:1.7;
+  color:var(--ybv-ink-2);
+}
+
+.ybv .ybv-tl-meta{
+  margin-top:6px;
+  font:600 12px/1.45 var(--ybv-sans);
+  letter-spacing:.04em;
+  color:var(--ybv-ink-3);
+}
+
+@container (min-width:720px){
+  .ybv .ybv-timeline{
+    grid-auto-flow:column;
+    grid-auto-columns:minmax(0,1fr);
+    column-gap:26px;
+  }
+
+  .ybv .ybv-timeline::before{
+    content:"";
+    position:absolute;
+    left:0;
+    right:0;
+    top:39px;
+    height:1px;
+    background:var(--ybv-line-2);
+  }
+
+  .ybv .ybv-tl-item,
+  .ybv .ybv-tl-item:last-child{
+    display:block;
+    padding:0;
+    border-left:0;
+  }
+
+  .ybv .ybv-tl-date{
+    margin:0 0 22px;
+    padding:0;
+    text-align:left;
+    font-size:12px;
+  }
+
+  .ybv .ybv-tl-content{padding:18px 0 0}
+  .ybv .ybv-tl-content::before{display:none}
+
+  .ybv .ybv-tl-dot{
+    left:0;
+    top:-4px;
+    width:7px;
+    height:7px;
+  }
+
+  .ybv .ybv-tl-item.is-key .ybv-tl-dot{
+    left:-1px;
+    top:-5px;
+    width:9px;
+    height:9px;
+  }
+
+  .ybv .ybv-tl-title{
+    margin-top:10px;
+    font-size:clamp(19px,2cqw,21px);
+  }
+}
+
+/* V2 bars: clean solid bars, no grid stripes or row rules. */
+.ybv .ybv-bars{display:grid}
+
+.ybv .ybv-bar-scale{
+  display:grid;
+  grid-template-columns:104px minmax(0,1fr) 78px;
+  gap:10px;
+  align-items:end;
+  padding:0 0 8px;
+  border:0;
+}
+
+.ybv .ybv-bar-scale-track{
+  padding-right:0;
+  font:500 12px/1.3 var(--ybv-mono);
+  letter-spacing:.02em;
+  color:var(--ybv-ink-3);
+}
+
+.ybv .ybv-bar-row{
+  display:grid;
+  grid-template-columns:104px minmax(0,1fr) 78px;
+  gap:10px;
+  align-items:center;
+  padding:11px 0;
+  border:0;
+  background:transparent;
+}
+
+.ybv .ybv-bar-label{
+  font-size:14px;
+  line-height:1.45;
+  font-weight:500;
+  color:var(--ybv-ink);
+}
+
+.ybv .ybv-bar-row.is-key .ybv-bar-label{
+  color:var(--ybv-ink);
+  font-weight:600;
+}
+
+.ybv .ybv-bar-track{
+  height:10px;
+  border:0;
+  background:transparent;
+  overflow:hidden;
+}
+
+.ybv .ybv-bar-fill{
+  height:100%;
+  background:var(--ybv-ink-2);
+  box-shadow:none;
+}
+
+.ybv .ybv-bar-row.is-key .ybv-bar-fill{background:var(--ybv-ink)}
+
+.ybv .ybv-bar-value{
+  padding-right:0;
+  text-align:right;
+  font:600 12.5px/1.4 var(--ybv-mono);
+  color:var(--ybv-ink);
+  font-variant-numeric:tabular-nums;
+}
+
+.ybv .ybv-bar-note{
+  margin:-2px 0 12px 114px;
+  font-size:12.5px;
+  line-height:1.55;
+  color:var(--ybv-ink-3);
+}
+
+@container (min-width:720px){
+  .ybv .ybv-bar-scale,
+  .ybv .ybv-bar-row{
+    grid-template-columns:140px minmax(0,1fr) 84px;
+    gap:18px;
+  }
+
+  .ybv .ybv-bar-scale{padding-bottom:10px}
+  .ybv .ybv-bar-row{padding:13px 0}
+  .ybv .ybv-bar-track{height:11px}
+  .ybv .ybv-bar-label{font-size:15px}
+  .ybv .ybv-bar-value{font-size:13px}
+  .ybv .ybv-bar-note{margin-left:158px;font-size:13px}
+}
+
+@container (max-width:430px){
+  .ybv .ybv-bar-scale,
+  .ybv .ybv-bar-row{
+    grid-template-columns:86px minmax(0,1fr) 72px;
+    gap:8px;
+  }
+
+  .ybv .ybv-bar-note{margin-left:94px}
+}
+
+/* V2 matrix: bare crosshair board with square markers, no outer box. */
+.ybv .ybv-mx-axis-y{
+  grid-row:1;
+  grid-column:1;
+  padding:0 0 10px;
+  text-align:left;
+  font:600 12px/1.4 var(--ybv-sans);
+  letter-spacing:.04em;
+  color:var(--ybv-ink-3);
+}
+
+.ybv .ybv-mx-axis-x{
+  grid-row:3;
+  grid-column:1;
+  padding:10px 0 0;
+  text-align:right;
+  font:600 12px/1.4 var(--ybv-sans);
+  letter-spacing:.04em;
+  color:var(--ybv-ink-3);
+}
+
+.ybv .ybv-mx-grid{
+  grid-row:2;
+  grid-column:1;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  gap:1px;
+  border:0;
+  background:var(--ybv-line);
+}
+
+.ybv .ybv-mx-grid .ybv-mx-cell{
+  min-height:146px;
+  padding:16px 20px 18px;
+  background:var(--ybv-surface);
+  border:0;
+  box-shadow:none;
+}
+
+.ybv .ybv-mx-grid .ybv-mx-cell:nth-child(odd){padding-left:0}
+.ybv .ybv-mx-grid .ybv-mx-cell:nth-child(even){padding-right:0}
+.ybv .ybv-mx-grid .ybv-mx-cell.is-key{box-shadow:none}
+
+.ybv .ybv-mx-label{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font:600 12px/1.4 var(--ybv-sans);
+  letter-spacing:.04em;
+  color:var(--ybv-ink-3);
+  text-transform:none;
+}
+
+.ybv .ybv-mx-label::before{
+  content:"";
+  flex:none;
+  width:6px;
+  height:6px;
+  border:1px solid var(--ybv-line-2);
+  background:transparent;
+}
+
+.ybv .ybv-mx-cell.is-key .ybv-mx-label{color:var(--ybv-ink)}
+
+.ybv .ybv-mx-cell.is-key .ybv-mx-label::before{
+  border-color:var(--ybv-ink);
+  background:var(--ybv-ink);
+}
+
+.ybv .ybv-mx-title{
+  margin-top:8px;
+  font-family:var(--ybv-serif);
+  font-size:20px;
+  line-height:1.38;
+  font-weight:600;
+  letter-spacing:0;
+  color:var(--ybv-ink-2);
+}
+
+.ybv .ybv-mx-cell.is-key .ybv-mx-title{color:var(--ybv-ink)}
+
+.ybv .ybv-mx-text{
+  margin-top:6px;
+  max-width:34ch;
+  font-size:14px;
+  line-height:1.68;
+  color:var(--ybv-ink-2);
+}
+
+@container (max-width:719px){
+  .ybv .ybv-mx-grid .ybv-mx-cell{
+    min-height:0;
+    padding:12px 14px 14px;
+  }
+
+  .ybv .ybv-mx-grid .ybv-mx-cell:nth-child(odd){padding-left:0}
+  .ybv .ybv-mx-grid .ybv-mx-cell:nth-child(even){padding-right:0}
+  .ybv .ybv-mx-title{font-size:18px}
+}
+
+/* V2 quote: epigraph hanging from a vertical rule, no oversized quote glyph. */
+.ybv .ybv-quote{
+  position:relative;
+  padding:8px 0 6px 26px;
+  border-left:2px solid var(--ybv-ink);
+}
+
+.ybv .ybv-quote::before{display:none}
+
+.ybv .ybv-quote blockquote{
+  position:relative;
+  margin:0;
+  max-width:24em;
+  font-family:var(--ybv-serif);
+  font-size:clamp(24px,3.3cqw,36px);
+  line-height:1.48;
+  font-weight:500;
+  letter-spacing:0;
+  color:var(--ybv-ink);
+}
+
+.ybv .ybv-quote-attr{
+  margin-top:16px;
+  font:600 12px/1.5 var(--ybv-sans);
+  letter-spacing:.04em;
+  color:var(--ybv-ink-3);
+}
+
+.ybv .ybv-quote-text{
+  margin:10px 0 0;
+  max-width:56ch;
+  font-size:14px;
+  line-height:1.7;
+  color:var(--ybv-ink-2);
+}
+
+.ybv.is-kind-quote .ybv-head{padding-top:clamp(14px,2cqw,24px)}
+
+.ybv.is-kind-quote .ybv-title{
+  max-width:32em;
+  padding-left:0;
+  font-family:var(--ybv-serif);
+  font-size:clamp(19px,2cqw,22px);
+  font-weight:600;
+  line-height:1.38;
+  letter-spacing:0;
+  color:var(--ybv-ink-2);
+}
+
+.ybv.is-kind-quote .ybv-body{margin-top:clamp(12px,1.6cqw,20px)}
+
+@container (max-width:430px){
+  .ybv .ybv-quote{padding-left:18px}
+}
+</style><div class="ybw"><div class="ybv is-kind-bars"><div class="ybv-mast"><span class="ybv-fig">图 01</span><span class="ybv-kicker">排名</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">每百万 token 定价：垄断参照价远高于低价方案</h3><p class="ybv-sub">单位：美元/百万 token；两项均为素材引用的报价</p></div><div class="ybv-body ybv-bars"><div class="ybv-bar-scale" aria-hidden="true"><span></span><div class="ybv-bar-scale-track"><span>0</span><span>30美元</span><span>60美元</span></div><span></span></div><div class="ybv-bar-row" style="--ybv-accent:var(--ybv-blue)"><div class="ybv-bar-label">GPT-4 时代</div><div class="ybv-bar-track"><div class="ybv-bar-fill" style="width:100.0%"></div></div><div class="ybv-bar-value">60 美元</div></div><div class="ybv-bar-note">作者据此推算垄断后的收租空间，用作垄断前参照价</div><div class="ybv-bar-row" style="--ybv-accent:var(--ybv-blue)"><div class="ybv-bar-label">DeepSeek</div><div class="ybv-bar-track"><div class="ybv-bar-fill" style="width:4.0%"></div></div><div class="ybv-bar-value">2.2 美元</div></div><div class="ybv-bar-note">几乎对普通用户全面放开，价格被打到同一单位下的低位</div></div><div class="ybv-foot">垄断之后的定价与收益数字，素材并未给出，相关收益属作者推断。</div></div></div>
 ```
 
 ## 借不到钱的模型公司，把风险推给了上游供应商
@@ -331,6 +1228,12 @@ tags:
 作者说，大模型公司借不到钱还好说，坑最大的还得是上游的供应链公司，甲骨文是最典型的样本：它既是 OpenAI 最主要的算力供应商之一，自己又被债务压住。
 
 截至 2026 年 5 月，甲骨文总负债已飙升到 2192 亿美元，标普给出的评级是 BBB-，距垃圾级仅一步之遥；作者对其业务的评价是一塌糊涂。他顺手做了个对照：马斯克能建算力中心，是因为背后有特斯拉和 SpaceX，而甲骨文没有这样的现金来源。负债数字和评级都出自作者引用的时点，素材没有交代这些数据的原始出处，也没有说明评级的发布时间。
+
+## 真正锁住美国 AI 的是电力，不是芯片
+
+作者的链条很短：算力的基础是电力，电力的基础是能源，所以美国 AI 的未来被能源长期锁住。这也是他解释马斯克一再夸中国、羡慕中国的原因。
+
+他的说法是，电力上“和咱们根本就不是一个量级的”，局面已经是打明牌——美国缺电力，东大缺算力。在这个前提下突然放大量用户进来充卡，平台接不住，所以低价和高分配额只能是阶段性的。这一节作者没有给出任何发电量、电价或数据中心功耗的数字，靠的是定性判断。
 
 ```html
 <style>
@@ -622,14 +1525,905 @@ tags:
 }
 
 @media print{.ybw{break-inside:avoid}}
-</style><div class="ybw"><div class="ybv is-kind-compare"><div class="ybv-mast"><span class="ybv-fig">FIG. 02</span><span class="ybv-kicker">对照 · COMPARE</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">甲骨文被债务压住，马斯克背后有特斯拉和 SpaceX</h3><p class="ybv-sub">作者对照两者的算力与现金来源</p></div><div class="ybv-body ybv-compare" style="--cols:2"><div class="ybv-cmp-head"><div class="ybv-cmp-corner"><span>对照</span></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-red)"><div class="ybv-cmp-label">甲骨文</div><div class="ybv-cmp-title">OpenAI 主要算力供应商之一</div><div class="ybv-cmp-text">自身被债务压住，没有同类现金来源</div></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-blue)"><div class="ybv-cmp-label">马斯克旗下</div><div class="ybv-cmp-title">自建数据中心与自家大模型</div><div class="ybv-cmp-text">背后有特斯拉和 SpaceX 供血</div></div></div><div class="ybv-cmp-rows"><div class="ybv-cmp-row"><div class="ybv-cmp-dim">算力角色</div><div class="ybv-cmp-val">OpenAI 主要供应商之一</div><div class="ybv-cmp-val">自建算力中心</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">现金来源</div><div class="ybv-cmp-val">素材未给出同类来源</div><div class="ybv-cmp-val">特斯拉、SpaceX</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">债务与评级</div><div class="ybv-cmp-val">总负债 2192 亿美元，BBB-</div><div class="ybv-cmp-val">原文未说明</div></div></div><div class="ybv-cmp-narrow"><div class="ybv-cmp-card" style="--col-accent:var(--ybv-red)"><div class="ybv-cmp-label">甲骨文</div><div class="ybv-cmp-title">OpenAI 主要算力供应商之一</div><div class="ybv-cmp-text">自身被债务压住，没有同类现金来源</div><div class="ybv-cmp-pair"><b>算力角色</b><span>OpenAI 主要供应商之一</span></div><div class="ybv-cmp-pair"><b>现金来源</b><span>素材未给出同类来源</span></div><div class="ybv-cmp-pair"><b>债务与评级</b><span>总负债 2192 亿美元，BBB-</span></div></div><div class="ybv-cmp-card" style="--col-accent:var(--ybv-blue)"><div class="ybv-cmp-label">马斯克旗下</div><div class="ybv-cmp-title">自建数据中心与自家大模型</div><div class="ybv-cmp-text">背后有特斯拉和 SpaceX 供血</div><div class="ybv-cmp-pair"><b>算力角色</b><span>自建算力中心</span></div><div class="ybv-cmp-pair"><b>现金来源</b><span>特斯拉、SpaceX</span></div><div class="ybv-cmp-pair"><b>债务与评级</b><span>原文未说明</span></div></div></div></div><div class="ybv-foot">负债与评级是作者引用时点的数据，素材未交代发布时间与出处。</div></div></div>
+
+/* V2: black / white / grey editorial skin + aligned compare + pillar layers. */
+.ybv,
+.ybv.is-gold,
+.ybv.is-green,
+.ybv.is-red,
+.ybv.is-ink{
+  --ybv-surface:#ffffff;
+  --ybv-paper:#f5f5f5;
+  --ybv-ink:#1a1a1a;
+  --ybv-ink-2:#4a4a4a;
+  --ybv-ink-3:#707070;
+  --ybv-line:#e3e3e3;
+  --ybv-line-2:#cacaca;
+  --ybv-blue:#1a1a1a;
+  --ybv-gold:#1a1a1a;
+  --ybv-green:#1a1a1a;
+  --ybv-red:#1a1a1a;
+  --ybv-accent:#1a1a1a;
+  --ybv-accent-soft:rgb(26 26 26 / .07);
+  --ybv-accent-text:#1a1a1a;
+  --ybv-hair:#e3e3e3;
+}
+
+html[data-mode="dark"] .ybv,
+html[data-mode="dark"] .ybv.is-gold,
+html[data-mode="dark"] .ybv.is-green,
+html[data-mode="dark"] .ybv.is-red,
+html[data-mode="dark"] .ybv.is-ink{
+  --ybv-surface:#161616;
+  --ybv-paper:#1d1d1d;
+  --ybv-ink:#ededed;
+  --ybv-ink-2:#b8b8b8;
+  --ybv-ink-3:#878787;
+  --ybv-line:#2a2a2a;
+  --ybv-line-2:#444444;
+  --ybv-blue:#ededed;
+  --ybv-gold:#ededed;
+  --ybv-green:#ededed;
+  --ybv-red:#ededed;
+  --ybv-accent:#ededed;
+  --ybv-accent-soft:rgb(237 237 237 / .08);
+  --ybv-accent-text:#ededed;
+  --ybv-hair:#2a2a2a;
+}
+
+.ybv .ybv-fig,
+.ybv .ybv-kicker{
+  color:var(--ybv-ink-2);
+  font:600 12px/1.2 var(--ybv-sans);
+  letter-spacing:.04em;
+}
+
+.ybv .ybv-kicker{color:var(--ybv-accent-text)}
+
+.ybv .ybv-title{
+  font-size:clamp(20px,2.3cqw,26px);
+  line-height:1.34;
+  letter-spacing:0;
+}
+
+.ybv .ybv-tl-date,
+.ybv .ybv-tl-meta,
+.ybv .ybv-step-num,
+.ybv .ybv-layer-label,
+.ybv .ybv-cmp-corner span,
+.ybv .ybv-cmp-label,
+.ybv .ybv-cmp-dim,
+.ybv .ybv-cmp-pair b,
+.ybv .ybv-mx-axis-y,
+.ybv .ybv-mx-label,
+.ybv .ybv-mx-axis-x,
+.ybv .ybv-bar-scale-track,
+.ybv .ybv-metric-label,
+.ybv .ybv-quote-attr{
+  font-size:12px;
+  letter-spacing:.02em;
+}
+
+/* Layers: three parallel pillars resting on one shared baseline. */
+.ybv .ybv-layers{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:0 28px;
+  padding-bottom:16px;
+  border-bottom:1px solid var(--ybv-line-2);
+  counter-reset:ybv-pillar;
+}
+
+.ybv .ybv-layer{
+  display:block;
+  min-width:0;
+  margin-left:0;
+  padding:14px 0 0;
+  border:0;
+  border-top:2px solid var(--ybv-ink);
+  border-radius:0;
+  background:transparent;
+  counter-increment:ybv-pillar;
+}
+
+.ybv .ybv-layer::before{
+  content:counter(ybv-pillar,decimal-leading-zero);
+  position:static;
+  display:block;
+  margin-bottom:8px;
+  color:var(--ybv-ink-3);
+  font:600 12px/1.2 var(--ybv-mono);
+  letter-spacing:.06em;
+}
+
+.ybv .ybv-layer-label{
+  display:block;
+  margin:0 0 6px;
+  color:var(--ybv-ink-2);
+  font:600 13px/1.4 var(--ybv-sans);
+  letter-spacing:.04em;
+}
+
+.ybv .ybv-layer-title{
+  margin:0 0 8px;
+  padding:0;
+  color:var(--ybv-ink);
+  font-family:var(--ybv-serif);
+  font-size:21px;
+  font-weight:600;
+  line-height:1.35;
+  letter-spacing:0;
+}
+
+.ybv .ybv-layer-text{
+  margin:0;
+  padding:0;
+  max-width:none;
+  color:var(--ybv-ink-2);
+  font-size:14px;
+  line-height:1.72;
+}
+
+.ybv .ybv-layer.is-key{border-top-color:var(--ybv-ink)}
+
+/* Compare: one shared rail + two aligned lanes + a continuous centre rule. */
+.ybv .ybv-cmp-head{
+  grid-template-columns:96px repeat(var(--cols,2),minmax(0,1fr));
+  gap:0 22px;
+  border-top:1px solid var(--ybv-ink);
+  background:transparent;
+}
+
+.ybv .ybv-cmp-corner{
+  display:flex;
+  align-items:flex-end;
+  border-top:0;
+}
+
+.ybv .ybv-cmp-corner span{
+  position:static;
+  padding-bottom:2px;
+  color:var(--ybv-ink-3);
+  font:600 12px/1.2 var(--ybv-sans);
+  letter-spacing:.04em;
+}
+
+.ybv .ybv-cmp-col{
+  padding:16px 0 18px;
+  border-top:0;
+  background:transparent;
+}
+
+.ybv .ybv-cmp-col:nth-child(2){padding-right:22px}
+
+.ybv .ybv-cmp-col:nth-child(3){
+  padding-left:22px;
+  border-left:1px solid var(--ybv-line);
+}
+
+.ybv .ybv-cmp-label{
+  color:var(--ybv-ink-2);
+  font:600 12px/1.4 var(--ybv-sans);
+  letter-spacing:.04em;
+  text-transform:none;
+}
+
+.ybv .ybv-cmp-title{
+  margin-top:8px;
+  font-family:var(--ybv-serif);
+  font-size:24px;
+  font-weight:600;
+  line-height:1.32;
+  letter-spacing:0;
+}
+
+.ybv .ybv-cmp-text{
+  margin-top:8px;
+  max-width:none;
+  color:var(--ybv-ink-2);
+  font-size:14px;
+  line-height:1.65;
+}
+
+.ybv .ybv-cmp-rows{border-top:1px solid var(--ybv-ink-2)}
+
+.ybv .ybv-cmp-row{
+  grid-template-columns:96px repeat(var(--cols,2),minmax(0,1fr));
+  gap:0 22px;
+  align-items:start;
+  padding:13px 0;
+  border-bottom:1px solid var(--ybv-line);
+  background:transparent;
+}
+
+.ybv .ybv-cmp-row:nth-child(even){background:transparent}
+.ybv .ybv-cmp-row:last-child{border-bottom:0}
+.ybv .ybv-cmp-row > .ybv-cmp-val:nth-child(2){padding-right:22px}
+
+.ybv .ybv-cmp-row > .ybv-cmp-val:nth-child(3){
+  padding-left:22px;
+  border-left:1px solid var(--ybv-line);
+}
+
+.ybv .ybv-cmp-dim{
+  padding-left:0;
+  color:var(--ybv-ink-3);
+  font:500 12px/1.7 var(--ybv-sans);
+  letter-spacing:.02em;
+}
+
+.ybv .ybv-cmp-val{
+  color:var(--ybv-ink);
+  font-size:15px;
+  line-height:1.65;
+}
+
+@container (max-width:719px){
+  .ybv .ybv-layers{
+    grid-template-columns:1fr;
+    gap:0;
+    padding-bottom:0;
+    border-bottom:0;
+  }
+
+  .ybv .ybv-layer{
+    padding:14px 0 16px;
+    border-top:1px solid var(--ybv-line-2);
+  }
+
+  .ybv .ybv-layer:first-child{border-top:2px solid var(--ybv-ink)}
+}
+
+/* V2 process: sequential stage ledger rows, distinct from parallel layer pillars. */
+.ybv .ybv-process{
+  display:grid;
+  grid-auto-flow:row;
+  grid-auto-columns:auto;
+  gap:0;
+  border:0;
+}
+
+.ybv .ybv-step,
+.ybv .ybv-step:last-child{
+  position:relative;
+  display:grid;
+  grid-template-columns:128px minmax(0,1fr);
+  column-gap:clamp(18px,2.4cqw,28px);
+  align-items:start;
+  padding:14px 0;
+  border:0;
+  border-left:0;
+}
+
+.ybv .ybv-step:first-child{padding-top:2px}
+.ybv .ybv-step:last-child{padding-bottom:2px}
+.ybv .ybv-step.is-key{padding-top:14px}
+.ybv .ybv-step::before,
+.ybv .ybv-step::after{display:none}
+
+.ybv .ybv-step-num + div{
+  display:grid;
+  grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);
+  column-gap:clamp(20px,3.2cqw,44px);
+  align-items:start;
+  min-width:0;
+}
+
+.ybv .ybv-step-num,
+.ybv .ybv-step.is-key .ybv-step-num{
+  position:relative;
+  z-index:auto;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  width:auto;
+  height:auto;
+  margin:0;
+  padding:2px 0 0;
+  background:transparent;
+  color:var(--ybv-ink-3);
+  font:600 12px/1.3 var(--ybv-sans);
+  letter-spacing:.04em;
+  text-align:left;
+  box-shadow:none;
+}
+
+.ybv .ybv-step.is-key .ybv-step-num{color:var(--ybv-ink)}
+
+.ybv .ybv-step-num::before{
+  content:"";
+  flex:none;
+  width:6px;
+  height:6px;
+  border:1px solid var(--ybv-line-2);
+  background:transparent;
+}
+
+.ybv .ybv-step.is-key .ybv-step-num::before{
+  border-color:var(--ybv-ink);
+  background:var(--ybv-ink);
+}
+
+.ybv .ybv-step-num::after{display:none}
+
+.ybv .ybv-step-title{
+  margin:0;
+  padding:0;
+  color:var(--ybv-ink-2);
+  font-family:var(--ybv-serif);
+  font-size:clamp(19px,1.95cqw,21px);
+  font-weight:600;
+  line-height:1.38;
+  letter-spacing:0;
+}
+
+.ybv .ybv-step.is-key .ybv-step-title{color:var(--ybv-ink)}
+
+.ybv .ybv-step-text{
+  margin:0;
+  padding:2px 0 0;
+  max-width:none;
+  color:var(--ybv-ink-2);
+  font-size:14px;
+  line-height:1.72;
+}
+
+@container (max-width:719px){
+  .ybv .ybv-step,
+  .ybv .ybv-step:last-child{
+    grid-template-columns:88px minmax(0,1fr);
+    column-gap:14px;
+    padding:12px 0;
+  }
+
+  .ybv .ybv-step:first-child{padding-top:2px}
+  .ybv .ybv-step:last-child{padding-bottom:2px}
+  .ybv .ybv-step.is-key{padding-top:12px}
+  .ybv .ybv-step-num + div{display:block}
+  .ybv .ybv-step-num,
+  .ybv .ybv-step.is-key .ybv-step-num{padding-top:3px}
+  .ybv .ybv-step-title{margin-bottom:6px}
+}
+
+/* V2 metrics: one figure per ledger row, aligned like an editorial stat sheet. */
+.ybv .ybv-metrics,
+.ybv .ybv-metrics.is-count-2,
+.ybv .ybv-metrics.is-count-3,
+.ybv .ybv-metrics.is-count-4{
+  display:block;
+  border-top:1px solid var(--ybv-ink);
+  border-bottom:1px solid var(--ybv-line-2);
+}
+
+.ybv .ybv-metrics .ybv-metric,
+.ybv .ybv-metrics .ybv-metric:first-child,
+.ybv .ybv-metrics .ybv-metric:last-child,
+.ybv .ybv-metrics .ybv-metric:not(:first-child){
+  display:grid;
+  grid-template-columns:minmax(0,46fr) minmax(0,54fr);
+  grid-template-areas:"value label" "value text";
+  grid-template-rows:auto auto;
+  align-items:center;
+  column-gap:clamp(24px,3.8cqw,52px);
+  row-gap:0;
+  padding:16px 0;
+  border:0;
+  border-top:1px solid var(--ybv-line);
+  background:transparent;
+}
+
+.ybv .ybv-metrics .ybv-metric:first-child{
+  grid-column:auto;
+  grid-row:auto;
+  padding-top:20px;
+  padding-bottom:20px;
+  border-top:0;
+}
+
+.ybv .ybv-metrics .ybv-metric:last-child{padding-bottom:20px}
+
+.ybv .ybv-metrics .ybv-metric .ybv-metric-value,
+.ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-value,
+.ybv .ybv-metrics .ybv-metric:last-child .ybv-metric-value,
+.ybv .ybv-metrics .ybv-metric:not(:first-child) .ybv-metric-value{
+  grid-area:value;
+  align-self:center;
+  justify-self:start;
+  color:var(--ybv-ink);
+  font-family:var(--ybv-serif);
+  font-size:clamp(26px,3.3cqw,42px);
+  font-weight:600;
+  line-height:1.04;
+  letter-spacing:-.02em;
+  white-space:nowrap;
+}
+
+.ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-value{
+  font-size:clamp(36px,4.8cqw,56px);
+}
+
+.ybv .ybv-metrics .ybv-metric .ybv-metric-unit{
+  margin-left:.16em;
+  color:var(--ybv-ink-2);
+  font-family:var(--ybv-mono);
+  font-size:clamp(12px,.34em,18px);
+  font-weight:600;
+  line-height:1;
+  letter-spacing:.03em;
+}
+
+.ybv .ybv-metrics .ybv-metric .ybv-metric-label,
+.ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-label,
+.ybv .ybv-metrics .ybv-metric:last-child .ybv-metric-label,
+.ybv .ybv-metrics .ybv-metric:not(:first-child) .ybv-metric-label{
+  grid-area:label;
+  margin:0 0 5px;
+  color:var(--ybv-ink-2);
+  font:600 12px/1.45 var(--ybv-sans);
+  letter-spacing:.04em;
+  text-align:left;
+  text-transform:none;
+}
+
+.ybv .ybv-metrics .ybv-metric .ybv-metric-text,
+.ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-text,
+.ybv .ybv-metrics .ybv-metric:last-child .ybv-metric-text,
+.ybv .ybv-metrics .ybv-metric:not(:first-child) .ybv-metric-text{
+  grid-area:text;
+  margin:0;
+  max-width:46ch;
+  color:var(--ybv-ink-2);
+  font-size:14px;
+  line-height:1.68;
+}
+
+@container (max-width:719px){
+  .ybv .ybv-metrics .ybv-metric,
+  .ybv .ybv-metrics .ybv-metric:first-child,
+  .ybv .ybv-metrics .ybv-metric:last-child,
+  .ybv .ybv-metrics .ybv-metric:not(:first-child){
+    grid-template-columns:minmax(0,1fr);
+    grid-template-areas:"value" "label" "text";
+    grid-template-rows:auto;
+    align-items:start;
+    column-gap:0;
+    padding:14px 0;
+  }
+
+  .ybv .ybv-metrics .ybv-metric:first-child{padding-top:16px;padding-bottom:16px}
+  .ybv .ybv-metrics .ybv-metric:last-child{padding-bottom:18px}
+
+  .ybv .ybv-metrics .ybv-metric .ybv-metric-value,
+  .ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-value,
+  .ybv .ybv-metrics .ybv-metric:last-child .ybv-metric-value,
+  .ybv .ybv-metrics .ybv-metric:not(:first-child) .ybv-metric-value{
+    align-self:start;
+    margin-bottom:8px;
+    font-size:clamp(26px,7cqw,38px);
+  }
+
+  .ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-value{
+    font-size:clamp(36px,10cqw,52px);
+  }
+
+  .ybv .ybv-metrics .ybv-metric .ybv-metric-label,
+  .ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-label,
+  .ybv .ybv-metrics .ybv-metric:last-child .ybv-metric-label,
+  .ybv .ybv-metrics .ybv-metric:not(:first-child) .ybv-metric-label{
+    margin-bottom:4px;
+  }
+
+  .ybv .ybv-metrics .ybv-metric .ybv-metric-text,
+  .ybv .ybv-metrics .ybv-metric:first-child .ybv-metric-text,
+  .ybv .ybv-metrics .ybv-metric:last-child .ybv-metric-text,
+  .ybv .ybv-metrics .ybv-metric:not(:first-child) .ybv-metric-text{
+    max-width:none;
+  }
+}
+
+/* V2 timeline: one continuous axis with square nodes, no column dividers. */
+.ybv .ybv-timeline{
+  display:grid;
+  grid-auto-flow:row;
+  grid-auto-columns:auto;
+  gap:0;
+  position:relative;
+}
+
+.ybv .ybv-tl-item,
+.ybv .ybv-tl-item:last-child{
+  display:grid;
+  grid-template-columns:max-content minmax(0,1fr);
+  gap:16px;
+  padding:0 0 22px;
+  border-left:0;
+}
+
+.ybv .ybv-tl-item:last-child{padding-bottom:0}
+
+.ybv .ybv-tl-date{
+  padding-top:3px;
+  text-align:right;
+  font:600 12px/1.45 var(--ybv-mono);
+  letter-spacing:.04em;
+  color:var(--ybv-ink-3);
+  white-space:nowrap;
+}
+
+.ybv .ybv-tl-item.is-key .ybv-tl-date{color:var(--ybv-ink)}
+
+.ybv .ybv-tl-content{
+  position:relative;
+  padding-left:18px;
+}
+
+.ybv .ybv-tl-content::before{
+  content:"";
+  position:absolute;
+  left:-1px;
+  top:2px;
+  bottom:-22px;
+  width:1px;
+  background:var(--ybv-line);
+}
+
+.ybv .ybv-tl-item:last-child .ybv-tl-content::before{bottom:0}
+
+.ybv .ybv-tl-dot{
+  position:absolute;
+  left:-4px;
+  top:6px;
+  width:7px;
+  height:7px;
+  border-radius:0;
+  background:var(--ybv-surface);
+  border:1px solid var(--ybv-line-2);
+  box-shadow:none;
+}
+
+.ybv .ybv-tl-item.is-key .ybv-tl-dot{
+  left:-5px;
+  top:5px;
+  width:9px;
+  height:9px;
+  background:var(--ybv-ink);
+  border-color:var(--ybv-ink);
+  box-shadow:none;
+}
+
+.ybv .ybv-tl-title{
+  margin-top:0;
+  font-family:var(--ybv-serif);
+  font-size:19px;
+  font-weight:600;
+  line-height:1.38;
+  letter-spacing:0;
+  color:var(--ybv-ink-2);
+}
+
+.ybv .ybv-tl-item.is-key .ybv-tl-title{color:var(--ybv-ink)}
+
+.ybv .ybv-tl-text{
+  margin-top:5px;
+  max-width:none;
+  font-size:14px;
+  line-height:1.7;
+  color:var(--ybv-ink-2);
+}
+
+.ybv .ybv-tl-meta{
+  margin-top:6px;
+  font:600 12px/1.45 var(--ybv-sans);
+  letter-spacing:.04em;
+  color:var(--ybv-ink-3);
+}
+
+@container (min-width:720px){
+  .ybv .ybv-timeline{
+    grid-auto-flow:column;
+    grid-auto-columns:minmax(0,1fr);
+    column-gap:26px;
+  }
+
+  .ybv .ybv-timeline::before{
+    content:"";
+    position:absolute;
+    left:0;
+    right:0;
+    top:39px;
+    height:1px;
+    background:var(--ybv-line-2);
+  }
+
+  .ybv .ybv-tl-item,
+  .ybv .ybv-tl-item:last-child{
+    display:block;
+    padding:0;
+    border-left:0;
+  }
+
+  .ybv .ybv-tl-date{
+    margin:0 0 22px;
+    padding:0;
+    text-align:left;
+    font-size:12px;
+  }
+
+  .ybv .ybv-tl-content{padding:18px 0 0}
+  .ybv .ybv-tl-content::before{display:none}
+
+  .ybv .ybv-tl-dot{
+    left:0;
+    top:-4px;
+    width:7px;
+    height:7px;
+  }
+
+  .ybv .ybv-tl-item.is-key .ybv-tl-dot{
+    left:-1px;
+    top:-5px;
+    width:9px;
+    height:9px;
+  }
+
+  .ybv .ybv-tl-title{
+    margin-top:10px;
+    font-size:clamp(19px,2cqw,21px);
+  }
+}
+
+/* V2 bars: clean solid bars, no grid stripes or row rules. */
+.ybv .ybv-bars{display:grid}
+
+.ybv .ybv-bar-scale{
+  display:grid;
+  grid-template-columns:104px minmax(0,1fr) 78px;
+  gap:10px;
+  align-items:end;
+  padding:0 0 8px;
+  border:0;
+}
+
+.ybv .ybv-bar-scale-track{
+  padding-right:0;
+  font:500 12px/1.3 var(--ybv-mono);
+  letter-spacing:.02em;
+  color:var(--ybv-ink-3);
+}
+
+.ybv .ybv-bar-row{
+  display:grid;
+  grid-template-columns:104px minmax(0,1fr) 78px;
+  gap:10px;
+  align-items:center;
+  padding:11px 0;
+  border:0;
+  background:transparent;
+}
+
+.ybv .ybv-bar-label{
+  font-size:14px;
+  line-height:1.45;
+  font-weight:500;
+  color:var(--ybv-ink);
+}
+
+.ybv .ybv-bar-row.is-key .ybv-bar-label{
+  color:var(--ybv-ink);
+  font-weight:600;
+}
+
+.ybv .ybv-bar-track{
+  height:10px;
+  border:0;
+  background:transparent;
+  overflow:hidden;
+}
+
+.ybv .ybv-bar-fill{
+  height:100%;
+  background:var(--ybv-ink-2);
+  box-shadow:none;
+}
+
+.ybv .ybv-bar-row.is-key .ybv-bar-fill{background:var(--ybv-ink)}
+
+.ybv .ybv-bar-value{
+  padding-right:0;
+  text-align:right;
+  font:600 12.5px/1.4 var(--ybv-mono);
+  color:var(--ybv-ink);
+  font-variant-numeric:tabular-nums;
+}
+
+.ybv .ybv-bar-note{
+  margin:-2px 0 12px 114px;
+  font-size:12.5px;
+  line-height:1.55;
+  color:var(--ybv-ink-3);
+}
+
+@container (min-width:720px){
+  .ybv .ybv-bar-scale,
+  .ybv .ybv-bar-row{
+    grid-template-columns:140px minmax(0,1fr) 84px;
+    gap:18px;
+  }
+
+  .ybv .ybv-bar-scale{padding-bottom:10px}
+  .ybv .ybv-bar-row{padding:13px 0}
+  .ybv .ybv-bar-track{height:11px}
+  .ybv .ybv-bar-label{font-size:15px}
+  .ybv .ybv-bar-value{font-size:13px}
+  .ybv .ybv-bar-note{margin-left:158px;font-size:13px}
+}
+
+@container (max-width:430px){
+  .ybv .ybv-bar-scale,
+  .ybv .ybv-bar-row{
+    grid-template-columns:86px minmax(0,1fr) 72px;
+    gap:8px;
+  }
+
+  .ybv .ybv-bar-note{margin-left:94px}
+}
+
+/* V2 matrix: bare crosshair board with square markers, no outer box. */
+.ybv .ybv-mx-axis-y{
+  grid-row:1;
+  grid-column:1;
+  padding:0 0 10px;
+  text-align:left;
+  font:600 12px/1.4 var(--ybv-sans);
+  letter-spacing:.04em;
+  color:var(--ybv-ink-3);
+}
+
+.ybv .ybv-mx-axis-x{
+  grid-row:3;
+  grid-column:1;
+  padding:10px 0 0;
+  text-align:right;
+  font:600 12px/1.4 var(--ybv-sans);
+  letter-spacing:.04em;
+  color:var(--ybv-ink-3);
+}
+
+.ybv .ybv-mx-grid{
+  grid-row:2;
+  grid-column:1;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  gap:1px;
+  border:0;
+  background:var(--ybv-line);
+}
+
+.ybv .ybv-mx-grid .ybv-mx-cell{
+  min-height:146px;
+  padding:16px 20px 18px;
+  background:var(--ybv-surface);
+  border:0;
+  box-shadow:none;
+}
+
+.ybv .ybv-mx-grid .ybv-mx-cell:nth-child(odd){padding-left:0}
+.ybv .ybv-mx-grid .ybv-mx-cell:nth-child(even){padding-right:0}
+.ybv .ybv-mx-grid .ybv-mx-cell.is-key{box-shadow:none}
+
+.ybv .ybv-mx-label{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font:600 12px/1.4 var(--ybv-sans);
+  letter-spacing:.04em;
+  color:var(--ybv-ink-3);
+  text-transform:none;
+}
+
+.ybv .ybv-mx-label::before{
+  content:"";
+  flex:none;
+  width:6px;
+  height:6px;
+  border:1px solid var(--ybv-line-2);
+  background:transparent;
+}
+
+.ybv .ybv-mx-cell.is-key .ybv-mx-label{color:var(--ybv-ink)}
+
+.ybv .ybv-mx-cell.is-key .ybv-mx-label::before{
+  border-color:var(--ybv-ink);
+  background:var(--ybv-ink);
+}
+
+.ybv .ybv-mx-title{
+  margin-top:8px;
+  font-family:var(--ybv-serif);
+  font-size:20px;
+  line-height:1.38;
+  font-weight:600;
+  letter-spacing:0;
+  color:var(--ybv-ink-2);
+}
+
+.ybv .ybv-mx-cell.is-key .ybv-mx-title{color:var(--ybv-ink)}
+
+.ybv .ybv-mx-text{
+  margin-top:6px;
+  max-width:34ch;
+  font-size:14px;
+  line-height:1.68;
+  color:var(--ybv-ink-2);
+}
+
+@container (max-width:719px){
+  .ybv .ybv-mx-grid .ybv-mx-cell{
+    min-height:0;
+    padding:12px 14px 14px;
+  }
+
+  .ybv .ybv-mx-grid .ybv-mx-cell:nth-child(odd){padding-left:0}
+  .ybv .ybv-mx-grid .ybv-mx-cell:nth-child(even){padding-right:0}
+  .ybv .ybv-mx-title{font-size:18px}
+}
+
+/* V2 quote: epigraph hanging from a vertical rule, no oversized quote glyph. */
+.ybv .ybv-quote{
+  position:relative;
+  padding:8px 0 6px 26px;
+  border-left:2px solid var(--ybv-ink);
+}
+
+.ybv .ybv-quote::before{display:none}
+
+.ybv .ybv-quote blockquote{
+  position:relative;
+  margin:0;
+  max-width:24em;
+  font-family:var(--ybv-serif);
+  font-size:clamp(24px,3.3cqw,36px);
+  line-height:1.48;
+  font-weight:500;
+  letter-spacing:0;
+  color:var(--ybv-ink);
+}
+
+.ybv .ybv-quote-attr{
+  margin-top:16px;
+  font:600 12px/1.5 var(--ybv-sans);
+  letter-spacing:.04em;
+  color:var(--ybv-ink-3);
+}
+
+.ybv .ybv-quote-text{
+  margin:10px 0 0;
+  max-width:56ch;
+  font-size:14px;
+  line-height:1.7;
+  color:var(--ybv-ink-2);
+}
+
+.ybv.is-kind-quote .ybv-head{padding-top:clamp(14px,2cqw,24px)}
+
+.ybv.is-kind-quote .ybv-title{
+  max-width:32em;
+  padding-left:0;
+  font-family:var(--ybv-serif);
+  font-size:clamp(19px,2cqw,22px);
+  font-weight:600;
+  line-height:1.38;
+  letter-spacing:0;
+  color:var(--ybv-ink-2);
+}
+
+.ybv.is-kind-quote .ybv-body{margin-top:clamp(12px,1.6cqw,20px)}
+
+@container (max-width:430px){
+  .ybv .ybv-quote{padding-left:18px}
+}
+</style><div class="ybw"><div class="ybv is-kind-layers"><div class="ybv-mast"><span class="ybv-fig">图 02</span><span class="ybv-kicker">层级</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">算力的地基是电力，电力的地基是能源</h3><p class="ybv-sub">作者用三层关系，定位美国 AI 被长期锁住的位置</p></div><div class="ybv-body ybv-layers"><div class="ybv-layer" data-layer="03" style="--ybv-item-accent:var(--ybv-blue)"><div class="ybv-layer-label">算力</div><div><div class="ybv-layer-title">需求端，不是美国的卡点</div><div class="ybv-layer-text">作者的对照是美国缺电力、中国缺算力，算力这一层不在美方。</div></div></div><div class="ybv-layer is-key" data-layer="02" style="--ybv-item-accent:var(--ybv-blue)"><div class="ybv-layer-label">电力</div><div><div class="ybv-layer-title">美国真正短缺的一层</div><div class="ybv-layer-text">作者说与中国「根本就不是一个量级的」，但没有给出任何发电量或电价数字。</div></div></div><div class="ybv-layer" data-layer="01" style="--ybv-item-accent:var(--ybv-blue)"><div class="ybv-layer-label">能源</div><div><div class="ybv-layer-title">链条最底层，决定长期上限</div><div class="ybv-layer-text">电力的基础是能源，所以美国 AI 的未来被能源长期锁住。</div></div></div></div><div class="ybv-foot">本节全靠定性判断，素材未提供发电量、电价或数据中心功耗数据。</div></div></div>
 ```
-
-## 真正锁住美国 AI 的是电力，不是芯片
-
-作者的链条很短：算力的基础是电力，电力的基础是能源，所以美国 AI 的未来被能源长期锁住。这也是他解释马斯克一再夸中国、羡慕中国的原因。
-
-他的说法是，电力上“和咱们根本就不是一个量级的”，局面已经是打明牌——美国缺电力，东大缺算力。在这个前提下突然放大量用户进来充卡，平台接不住，所以低价和高分配额只能是阶段性的。这一节作者没有给出任何发电量、电价或数据中心功耗的数字，靠的是定性判断。
 
 ## 便宜套餐是试吃引流款，封号才是收网的阀门
 

@@ -1616,7 +1616,7 @@ pub async fn run(
         .ok()
         .flatten()
         .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
-        .unwrap_or(true);
+        .unwrap_or(false);
     let default_skill = store
         .get_setting("production.visual.skill")
         .ok()

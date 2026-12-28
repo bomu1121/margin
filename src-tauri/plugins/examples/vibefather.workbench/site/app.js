@@ -72,6 +72,7 @@ const state = {
 let requestSeq = 0
 let importKeySeq = 0
 let polling = false
+let tutorialsSyncedAt = 0
 let noticeTimer = 0
 const rpcPending = new Map()
 const hostPending = new Map()
@@ -96,6 +97,7 @@ function emptyForm() {
     id: '',
     name: '',
     description: '',
+    intro: '',
     noteId: '',
     noteTitle: '',
     sourceUrl: '',
@@ -795,10 +797,57 @@ function renderEmptyProjects() {
   `
 }
 
+function renderProjectIntro(text) {
+  const lines = String(text || '')
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+  if (!lines.length) return ''
+  const chunks = []
+  let bullets = []
+  const flushBullets = () => {
+    if (!bullets.length) return
+    chunks.push(`<ul class="vf-intro-list">${bullets.map((item) => `<li>${esc(item)}</li>`).join('')}</ul>`)
+    bullets = []
+  }
+  for (const line of lines) {
+    const bullet = line.match(/^[-*•]\s+(.+)$/)
+    if (bullet) {
+      bullets.push(bullet[1])
+      continue
+    }
+    flushBullets()
+    chunks.push(`<p>${esc(line)}</p>`)
+  }
+  flushBullets()
+  return chunks.join('')
+}
+
 function renderDetail(project) {
   const run = projectState(project.id)
   const status = statusMeta(run.status)
   const note = findNote(project.noteId)
+  const introHtml = renderProjectIntro(project.intro)
+  const introTags = [...new Set((Array.isArray(note?.tags) ? note.tags : [])
+    .map((tag) => {
+      if (tag.startsWith('技术栈/')) return tag.slice('技术栈/'.length)
+      if (tag.startsWith('实战分类/')) return tag.slice('实战分类/'.length)
+      return ''
+    })
+    .filter(Boolean))]
+  const introSection = introHtml || note
+    ? `
+      <section class="vf-project-intro" aria-label="项目介绍">
+        <div class="vf-intro-head">
+          <span class="vf-intro-label">项目介绍</span>
+          ${introTags.length ? `<div class="vf-intro-tags">${introTags.map((tag) => `<span class="vf-intro-tag">${esc(tag)}</span>`).join('')}</div>` : ''}
+        </div>
+        ${introHtml ? `<div class="vf-intro-body">${introHtml}</div>` : '<p class="vf-intro-empty">这个项目还没有填写详细介绍，可以在「编辑」里补充。</p>'}
+        ${note ? `<div class="vf-intro-foot"><button type="button" class="vf-intro-note-link" data-action="open-note" data-note-id="${esc(note.id)}">${icon('bookOpen', 13)}完整笔记与提示词${icon('chevronRight', 13)}</button></div>` : ''}
+      </section>
+    `
+    : ''
   const active = isActiveStatus(run.status)
   const busy = Boolean(state.busy)
   const canPreview = run.status === 'running' && (project.recipe?.kind === 'static' || Boolean(run.url))
@@ -840,7 +889,6 @@ function renderDetail(project) {
         </div>
         <div class="vf-detail-actions">
           <button type="button" class="vf-btn is-small" data-action="open-folder" data-id="${esc(project.id)}">${icon('folderOpen', 13)}打开目录</button>
-          ${note ? `<button type="button" class="vf-btn is-small" data-action="open-note" data-note-id="${esc(note.id)}">${icon('fileText', 13)}打开笔记</button>` : ''}
           <button type="button" class="vf-btn is-small" data-action="edit-project" data-id="${esc(project.id)}" ${busy || active ? 'disabled' : ''} title="${active ? '先停止项目再编辑' : ''}">${icon('pencil', 13)}编辑</button>
           ${deleteActions}
         </div>
@@ -854,6 +902,8 @@ function renderDetail(project) {
 
       ${warnings.map((warning) => `<div class="vf-warning ${warning.error ? 'is-error' : ''}">${icon(warning.error ? 'alert' : 'circle', 15)}<span>${esc(warning.text)}</span></div>`).join('')}
 
+      ${introSection}
+
       <dl class="vf-meta-grid">
         <div class="vf-meta-item">
           <dt>启动方式</dt>
@@ -863,7 +913,7 @@ function renderDetail(project) {
           </dd>
         </div>
         <div class="vf-meta-item">
-          <dt>关联笔记</dt>
+          <dt>完整笔记</dt>
           <dd>
             ${note
               ? `<button type="button" class="vf-meta-link" data-action="open-note" data-note-id="${esc(note.id)}">${icon('bookOpen', 13)}${esc(note.title)}</button>`
@@ -916,30 +966,80 @@ function renderTutorialsView() {
   const percent = concepts.length ? Math.round((complete / concepts.length) * 100) : 0
   const entryLinks = entryNotes().map((note) => `
     <button type="button" class="vf-entry-link" data-action="open-note" data-note-id="${esc(note.id)}">
-      <span class="vf-entry-link-icon">${icon(note.kind === 'entry' ? 'graduation' : note.kind === 'map' ? 'map' : 'bookOpen', 16)}</span>
-      <span class="vf-entry-link-copy">
-        <b>${esc(note.title)}</b>
-        <small>${esc(noteKindLabel(note.kind))}</small>
-      </span>
-      ${icon('chevronRight', 14)}
+      <span class="vf-entry-link-icon">${icon(note.kind === 'entry' ? 'graduation' : note.kind === 'map' ? 'map' : 'bookOpen', 14)}</span>
+      <b>${esc(note.title)}</b>
+      ${icon('chevronRight', 13)}
     </button>
   `).join('')
+  const practiceProjects = state.projects.filter((project) => project && project.id)
+  const practiceHtml = practiceProjects.length
+    ? `
+      <section class="vf-practice-section" aria-label="实战项目">
+        <div class="vf-practice-head">
+          <div>
+            <span class="vf-concept-index">LAB</span>
+            <h3>实战项目</h3>
+          </div>
+          <span>${practiceProjects.length} 个本地项目</span>
+        </div>
+        <div class="vf-practice-grid">
+          ${practiceProjects.map((project) => {
+            const run = projectState(project.id)
+            const status = statusMeta(run.status)
+            const active = isActiveStatus(run.status)
+            const note = project.noteId ? findNote(project.noteId) : null
+            const canPreview = run.status === 'running' && (project.recipe?.kind === 'static' || Boolean(run.url))
+            const busy = Boolean(state.busy)
+            const launch = active
+              ? `<button type="button" class="vf-btn is-small" data-action="stop-project" data-id="${esc(project.id)}" ${busy ? 'disabled' : ''}>${icon('square', 12)}停止</button>`
+              : `<button type="button" class="vf-btn is-primary is-small" data-action="start-project" data-id="${esc(project.id)}" ${busy || project.exists === false || project.recipeReady === false ? 'disabled' : ''}>${icon(state.busy === 'start' ? 'loader' : 'play', 12, state.busy === 'start' ? 'vf-spin' : '')}${state.busy === 'start' ? '启动中…' : '一键启动'}</button>`
+            return `
+              <article class="vf-practice-card">
+                <div class="vf-practice-title">
+                  <b>${esc(project.name)}</b>
+                  <span class="vf-practice-status ${status.cls}">${icon(status.icon, 11, status.spin ? 'vf-spin' : '')}${esc(status.label)}</span>
+                </div>
+                ${project.description ? `<p class="vf-practice-desc">${esc(project.description)}</p>` : ''}
+                ${run.status === 'failed' && run.error ? `<p class="vf-practice-error">${icon('alert', 12)}${esc(run.error)}</p>` : ''}
+                <div class="vf-practice-actions">
+                  ${note ? `<button type="button" class="vf-btn is-small" data-action="open-note" data-note-id="${esc(note.id)}">${icon('bookOpen', 12)}打开笔记</button>` : ''}
+                  ${canPreview ? `<button type="button" class="vf-btn is-small" data-action="open-preview" data-id="${esc(project.id)}">${icon('external', 12)}打开本地预览</button>` : ''}
+                  ${launch}
+                  <button type="button" class="vf-practice-more" data-action="open-project" data-id="${esc(project.id)}">查看项目${icon('chevronRight', 12)}</button>
+                </div>
+              </article>
+            `
+          }).join('')}
+        </div>
+      </section>
+    `
+    : ''
   const chips = [
     `<button type="button" class="vf-chip ${state.tutorialCategory === 'all' ? 'is-active' : ''}" data-action="tutorial-category" data-category="all">全部<span>${concepts.length}</span></button>`,
     ...categories.map((category) => `<button type="button" class="vf-chip ${state.tutorialCategory === category.name ? 'is-active' : ''}" data-action="tutorial-category" data-category="${esc(category.name)}">${esc(category.name)}<span>${category.count}</span></button>`),
   ].join('')
   const groupHtml = groups.map((group) => {
     const completeInGroup = group.items.filter((note) => note.status === 'complete').length
-    const cards = group.items.map((note) => `
-      <button type="button" class="vf-concept-card" data-action="open-note" data-note-id="${esc(note.id)}">
-        <span class="vf-concept-card-head">
-          <b>${esc(note.title)}</b>
-          <span class="vf-concept-status is-${esc(note.status || 'pending')}">${esc(conceptStatusLabel(note.status))}</span>
-        </span>
-        <span class="vf-concept-card-meta">${esc(note.category || '未分类')} · ${Number(note.chars || 0).toLocaleString('zh-CN')} 字</span>
-        <span class="vf-concept-card-foot">打开概念笔记${icon('chevronRight', 13)}</span>
-      </button>
-    `).join('')
+    const groupSummary = completeInGroup === group.items.length
+      ? `${group.items.length} 篇`
+      : `${completeInGroup} / ${group.items.length} 已补全`
+    const cards = group.items.map((note) => {
+      const badge = note.status === 'complete'
+        ? ''
+        : `<span class="vf-concept-status is-${esc(note.status || 'pending')}">${esc(conceptStatusLabel(note.status))}</span>`
+      return `
+        <button type="button" class="vf-concept-card" data-action="open-note" data-note-id="${esc(note.id)}" aria-label="打开概念笔记：${esc(note.title)}">
+          <span class="vf-concept-card-main">
+            <span class="vf-concept-card-head">
+              <b>${esc(note.title)}</b>
+              ${badge}
+            </span>
+            <span class="vf-concept-card-meta">${Number(note.chars || 0).toLocaleString('zh-CN')} 字</span>
+          </span>
+          <span class="vf-concept-card-arrow" aria-hidden="true">${icon('chevronRight', 15)}</span>
+        </button>
+      `
+    }).join('')
     return `
       <section class="vf-concept-group">
         <div class="vf-concept-group-head">
@@ -947,7 +1047,7 @@ function renderTutorialsView() {
             <span class="vf-concept-index">${String(group.order).padStart(2, '0')}</span>
             <h3>${esc(group.name)}</h3>
           </div>
-          <span>${group.items.length} 项 · ${completeInGroup} 已补全</span>
+          <span>${groupSummary}</span>
         </div>
         <div class="vf-concept-grid">${cards}</div>
       </section>
@@ -981,19 +1081,20 @@ function renderTutorialsView() {
   return `
     <div class="vf-tutorials">
       <div class="vf-tutorials-inner">
-        <div class="vf-section-head">
-          <div>
-            <span class="vf-kicker">TUTORIAL ENTRY</span>
+        <div class="vf-library-head">
+          <div class="vf-library-title">
             <h2 class="vf-title-lg">教程入口</h2>
+            <p>${categories.length} 个分区 · ${concepts.length} 篇概念笔记</p>
           </div>
           <div class="vf-progress-box" aria-label="概念补全进度">
             <div class="vf-progress-copy"><b>${complete}</b> / ${concepts.length} 已补全</div>
             <div class="vf-progress-track"><i style="width:${percent}%"></i></div>
-            <small>${pending} 个概念待补全</small>
+            <small>${pending > 0 ? `${pending} 篇待补全` : '全部已补全'}</small>
           </div>
         </div>
         ${entryLinks ? `<div class="vf-entry-links">${entryLinks}</div>` : ''}
-        <div class="vf-warning">${icon('bookOpen', 15)}<span>每个概念对应一篇独立笔记：截图摘要已导入，后续补全时直接更新对应笔记，并把标签状态改为「已补全」。</span></div>
+        ${practiceHtml}
+        ${pending > 0 ? `<div class="vf-warning">${icon('circle', 15)}<span>还有 ${pending} 篇概念待补全，其余笔记已可直接打开。</span></div>` : ''}
         <div class="vf-category-bar" role="tablist" aria-label="教程分类">${chips}</div>
         ${body}
       </div>
@@ -1233,6 +1334,11 @@ function renderModal() {
             <textarea id="vf-project-desc" data-form-field="description" maxlength="400" placeholder="一句话说明它能做什么">${esc(form.description)}</textarea>
           </div>
           <div class="vf-field">
+            <label for="vf-project-intro">项目介绍</label>
+            <textarea id="vf-project-intro" data-form-field="intro" rows="6" maxlength="4000" placeholder="详细说明项目是什么、能做什么、有哪些亮点与适用场景；会直接显示在项目页上。">${esc(form.intro)}</textarea>
+            <small>直接显示在项目页上；支持普通段落，每行以「- 」开头的内容会显示为亮点列表。</small>
+          </div>
+          <div class="vf-field">
             <label for="vf-project-folder">本地源码目录</label>
             <div class="vf-inline-row">
               <input id="vf-project-folder" data-form-field="folder" value="${esc(form.folder)}" placeholder="选择已经下载到本机的项目目录" />
@@ -1385,6 +1491,7 @@ async function loadData() {
     ])
     applySnapshot(snapshot)
     state.tutorials = Array.isArray(tutorials) ? tutorials : []
+    tutorialsSyncedAt = Date.now()
     state.imports = Array.isArray(imports) ? imports : []
     ensureTutorialCategory()
     state.error = ''
@@ -1406,6 +1513,19 @@ async function pollSnapshotOnce(preferId = '') {
   }
 }
 
+async function pollTutorialsIfNeeded(force = false) {
+  if (!embedded || state.tab !== 'tutorials') return false
+  const now = Date.now()
+  if (!force && now - tutorialsSyncedAt < 3000) return false
+  tutorialsSyncedAt = now
+  const tutorials = await rpc('tutorials', {})
+  const next = Array.isArray(tutorials) ? tutorials : []
+  if (JSON.stringify(next) === JSON.stringify(state.tutorials)) return false
+  state.tutorials = next
+  ensureTutorialCategory()
+  return true
+}
+
 async function pollTick() {
   if (polling || !state.booted || !state.active || document.hidden || !embedded) return
   polling = true
@@ -1418,7 +1538,15 @@ async function pollTick() {
     if (previousSelected !== state.selectedId) {
       state.logs = { projectId: '', runId: 0, nextSeq: 0, lines: [] }
     }
-    if (changed && !state.modal && !state.importPreview) renderWithFocus()
+    let tutorialsChanged = false
+    if (state.tab === 'tutorials') {
+      try {
+        tutorialsChanged = await pollTutorialsIfNeeded()
+      } catch {
+        // Keep the current tutorial index visible when a background refresh fails.
+      }
+    }
+    if ((changed || tutorialsChanged) && !state.modal && !state.importPreview) renderWithFocus()
     if (state.selectedId && !state.modal && !state.importPreview) await loadLogs(state.selectedId, previousSelected !== state.selectedId)
   } catch (cause) {
     if (!state.error && !state.modal) {
@@ -1438,6 +1566,7 @@ function openModal(mode, project = null) {
       id: project.id,
       name: project.name || '',
       description: project.description || '',
+      intro: project.intro || '',
       noteId: project.noteId || '',
       noteTitle: project.noteTitle || '',
       sourceUrl: project.sourceUrl || '',
@@ -1584,6 +1713,7 @@ async function saveModal() {
       id: modal.id || '',
       name: form.name.trim(),
       description: form.description.trim(),
+      intro: form.intro.trim(),
       noteId: form.noteId || '',
       noteTitle: note?.title || form.noteTitle || '',
       sourceUrl: form.sourceUrl.trim(),
@@ -1836,6 +1966,13 @@ async function handleAction(action, element) {
     state.tab = nextTab === 'tutorials' || nextTab === 'imports' ? nextTab : 'projects'
     state.confirmImportDeleteId = ''
     renderWithFocus()
+    if (state.tab === 'tutorials') {
+      try {
+        if (await pollTutorialsIfNeeded(true)) renderWithFocus()
+      } catch {
+        // The initial load already populated the tutorial index; keep it usable if a refresh fails.
+      }
+    }
     return
   }
   if (action === 'clear-import-queue') {
@@ -1891,6 +2028,17 @@ async function handleAction(action, element) {
   }
   if (action === 'select-project') {
     if (!id || state.selectedId === id) return
+    state.selectedId = id
+    state.confirmDeleteId = ''
+    state.logs = { projectId: id, runId: 0, nextSeq: 0, lines: [] }
+    render()
+    await loadLogs(id, true)
+    return
+  }
+  if (action === 'open-project') {
+    const project = state.projects.find((item) => item.id === id)
+    if (!project) return
+    state.tab = 'projects'
     state.selectedId = id
     state.confirmDeleteId = ''
     state.logs = { projectId: id, runId: 0, nextSeq: 0, lines: [] }

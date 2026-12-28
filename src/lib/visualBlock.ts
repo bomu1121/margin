@@ -84,6 +84,13 @@ function themeBlock(vars: Record<string, string>): string {
     .join(';')}}`
 }
 
+function themeAttributes(): string {
+  const root = document.documentElement
+  const theme = (root.dataset.theme || 'neutral').replace(/[^a-z0-9_-]/gi, '')
+  const mode = (root.dataset.mode || 'light').replace(/[^a-z0-9_-]/gi, '')
+  return ` data-theme="${theme}" data-mode="${mode}"`
+}
+
 function sanitizeFragment(raw: string): string {
   return DOMPurify.sanitize(raw, {
     USE_PROFILES: { html: true, svg: true, svgFilters: true },
@@ -200,7 +207,7 @@ export function renderVisualBlock(raw: string): string {
   if (!fragment) return ''
   const id = nextId()
   const vars = readThemeVars()
-  const doc = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'self' data:; script-src 'none'"><style>${fontFaceCss()}${themeBlock(vars)}${split.css}
+  const doc = `<!doctype html><html lang="zh-CN"${themeAttributes()}><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'self' data:; script-src 'none'"><style>${fontFaceCss()}${themeBlock(vars)}${split.css}
 *,*::before,*::after{box-sizing:border-box}
 html,body{margin:0;padding:0;background:transparent;color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.65;overflow:hidden}
 body{padding:0}
@@ -293,10 +300,15 @@ function installBridge(): void {
 
   onThemeChange(() => {
     const vars = readThemeVars()
+    const rootHost = document.documentElement
+    const theme = (rootHost.dataset.theme || 'neutral').replace(/[^a-z0-9_-]/gi, '')
+    const mode = (rootHost.dataset.mode || 'light').replace(/[^a-z0-9_-]/gi, '')
     document.querySelectorAll<HTMLIFrameElement>('iframe[data-yb-visual]').forEach((frame) => {
       try {
         const root = frame.contentDocument?.documentElement
         if (!root) return
+        root.dataset.theme = theme
+        root.dataset.mode = mode
         for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value)
         measure(frame)
       } catch {

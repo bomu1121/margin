@@ -35,7 +35,7 @@ const harness = `<!doctype html>
 <body><iframe id="pane"></iframe><script>
 const iframe = document.getElementById('pane')
 const projects = [
-  { id: 'p1', name: 'AI 对话工作台', description: '本地运行的 AI 对话示例项目', noteId: 'note-t1', noteTitle: '从零搭建 AI 对话工作台', sourceUrl: 'https://example.com/demo', folder: 'D:/sandbox/ai-chat', recipe: { kind: 'package-script', runner: 'npm', script: 'dev', entry: '' }, createdAt: 1, updatedAt: 2, exists: true, needsInstall: false, recipeReady: true },
+  { id: 'p1', name: 'AI 对话工作台', description: '本地运行的 AI 对话示例项目', intro: '一个用来演示项目介绍直接显示在项目页的示例。\\n\\n- 支持流式对话\\n- 本地保存会话', noteId: 'note-t1', noteTitle: '从零搭建 AI 对话工作台', sourceUrl: 'https://example.com/demo', folder: 'D:/sandbox/ai-chat', recipe: { kind: 'package-script', runner: 'npm', script: 'dev', entry: '' }, createdAt: 1, updatedAt: 2, exists: true, needsInstall: false, recipeReady: true },
   { id: 'p2', name: '静态落地页', description: '单文件 HTML 项目', noteId: 'note-t2', noteTitle: 'AI 内容页教程', sourceUrl: '', folder: 'D:/sandbox/landing', recipe: { kind: 'static', entry: 'index.html' }, createdAt: 1, updatedAt: 1, exists: true, needsInstall: false, recipeReady: true },
 ]
 const tutorials = [
@@ -292,6 +292,10 @@ async function main() {
         tabs: [...d.querySelectorAll('.vf-tab')].map((e) => e.textContent.replace(/\\s+/g, ' ').trim()),
         status: d.querySelector('.vf-status-pill')?.textContent.replace(/\\s+/g, ' ').trim() || '',
         actions: [...d.querySelectorAll('.vf-detail-actions button, .vf-launch-bar button')].map((e) => e.textContent.replace(/\\s+/g, ' ').trim()),
+        intro: d.querySelector('.vf-project-intro')?.textContent.replace(/\\s+/g, ' ').trim() || '',
+        introBullets: d.querySelectorAll('.vf-project-intro .vf-intro-list li').length,
+        introNoteLink: d.querySelector('.vf-project-intro .vf-intro-note-link')?.textContent.replace(/\\s+/g, ' ').trim() || '',
+        detailNoteLink: d.querySelector('.vf-meta-link')?.textContent.replace(/\\s+/g, ' ').trim() || '',
         error: d.querySelector('.vf-global-error')?.textContent.trim() || '',
         overflowX: d.documentElement.scrollWidth > d.documentElement.clientWidth,
         workspace: box('.vf-workspace'),
@@ -303,6 +307,11 @@ async function main() {
     assert(initial.tabs.some((text) => text.includes('教程入口') && text.includes('3')), `tutorial entry tab should show concept count: ${initial.tabs}`)
     assert(initial.status.includes('未启动'), `initial status was ${initial.status}`)
     assert(initial.actions.includes('一键启动'), 'start action should exist')
+    assert(!initial.actions.includes('打开笔记'), `note entry should not sit in the top action bar: ${initial.actions}`)
+    assert(initial.intro.includes('一个用来演示项目介绍直接显示在项目页的示例'), `project intro missing from detail page: ${initial.intro}`)
+    assert(initial.introBullets === 2, `expected 2 intro bullets, got ${initial.introBullets}`)
+    assert(initial.introNoteLink.includes('完整笔记与提示词'), `intro should keep complete-note link as supplement: ${initial.introNoteLink}`)
+    assert(initial.detailNoteLink.includes('从零搭建 AI 对话工作台'), `meta grid should keep note link: ${initial.detailNoteLink}`)
     assert(!initial.overflowX, 'desktop panel has horizontal overflow')
     assert(initial.workspace?.w > 1200 && initial.detail?.w > 600, 'desktop layout should keep list and detail columns')
 
@@ -471,8 +480,11 @@ async function main() {
       const d = document.querySelector('#pane').contentDocument
       const name = d.querySelector('#vf-project-name')
       const folder = d.querySelector('#vf-project-folder')
+      const intro = d.querySelector('#vf-project-intro')
       name.value = '新项目'
       name.dispatchEvent(new Event('input', { bubbles: true }))
+      intro.value = '新项目的介绍\\n- 第一条要点'
+      intro.dispatchEvent(new Event('input', { bubbles: true }))
       folder.value = 'D:/sandbox/ai-chat'
       folder.dispatchEvent(new Event('input', { bubbles: true }))
       folder.dispatchEvent(new Event('change', { bubbles: true }))
@@ -505,6 +517,7 @@ async function main() {
     assert(!saved.modal, 'modal should close after save')
     assert(saved.projects === 3, `expected project list to grow to 3, got ${saved.projects}`)
     assert(saved.savePayload?.recipe?.script === 'dev', 'saved recipe should come from the detected selection')
+    assert(saved.savePayload?.intro === '新项目的介绍\n- 第一条要点', `saved intro mismatch: ${saved.savePayload?.intro}`)
 
     const responsive = {}
     for (const [name, width, height] of [['w720', 720, 860], ['w420', 420, 860]]) {

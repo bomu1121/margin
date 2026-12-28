@@ -783,9 +783,11 @@ body.is-resizing-panel .note-layout { transition: none; }
   --anno-ink: color-mix(in srgb, var(--red) 52%, transparent);
   --anno-wash: color-mix(in srgb, var(--red) 16%, transparent);
 }
-/* Hover keeps the saved wash; only a click deepens the segment. */
+/* Hover keeps the saved wash; a click/tap adds a quiet ink underline instead
+ * of flooding the whole sentence with a heavy 36% fill. */
 .anno-hl.is-active {
-  background: color-mix(in srgb, var(--anno-accent) 36%, transparent);
+  background: color-mix(in srgb, var(--anno-accent) 27%, transparent);
+  box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--anno-accent) 62%, transparent);
 }
 .anno-hl.has-note::after {
   content: "";
@@ -830,8 +832,7 @@ body.is-resizing-panel .note-layout { transition: none; }
 .anno-margin-note.is-gold { --anno-accent: var(--gold); }
 .anno-margin-note.is-blue { --anno-accent: color-mix(in srgb, var(--ink-2) 72%, var(--blue) 28%); }
 .anno-margin-note.is-rose { --anno-accent: var(--red); }
-.anno-margin-note:hover,
-.anno-margin-note.is-hover { border-left-color: var(--anno-accent); }
+.anno-margin-note:hover { border-left-color: var(--anno-accent); }
 .anno-margin-note.is-active { border-left-color: var(--anno-accent); }
 .anno-margin-note.is-active .anno-b { color: var(--ink); }
 .anno-margin-head {
@@ -846,6 +847,22 @@ body.is-resizing-panel .note-layout { transition: none; }
   color: var(--ink-2);
   font-size: 13.5px;
   line-height: 1.8;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.anno-margin-note .anno-b .anno-link {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.anno-margin-note .anno-b .anno-link:hover {
+  color: color-mix(in srgb, var(--blue) 76%, var(--ink));
+}
+.anno-margin-note .anno-b .wiki-missing {
+  color: var(--ink-3);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
 }
 .anno-margin-note .anno-q {
   display: -webkit-box;
@@ -1248,7 +1265,6 @@ button.curation-review,
   transition: border-color .14s ease, background .14s ease;
 }
 .anno-margin-note:hover,
-.anno-margin-note.is-hover,
 .anno-margin-note.is-active {
   border-left-color: var(--anno-accent);
   background: color-mix(in srgb, var(--anno-accent) 4%, transparent);
@@ -2440,8 +2456,7 @@ body.is-video-resizing * { cursor: nwse-resize !important; }
   content: "";
   opacity: .62;
 }
-.rail-anno-layer .anno-margin-note:hover,
-.rail-anno-layer .anno-margin-note.is-hover {
+.rail-anno-layer .anno-margin-note:hover {
   border-color: color-mix(in srgb, var(--anno-accent) 34%, var(--line));
   background: color-mix(in srgb, var(--anno-accent) 2%, var(--surface));
   box-shadow: 0 2px 9px color-mix(in srgb, var(--ink) 5%, transparent);
@@ -2454,7 +2469,6 @@ body.is-video-resizing * { cursor: nwse-resize !important; }
     0 3px 12px color-mix(in srgb, var(--ink) 6%, transparent);
 }
 .anno-margin-note::before,
-.rail-anno-layer .anno-margin-note.is-hover::before,
 .rail-anno-layer .anno-margin-note.is-active::before { opacity: 1; }
 .anno-margin-note:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--anno-accent) 42%, transparent);

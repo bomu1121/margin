@@ -1,0 +1,2477 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>文溯 · 视觉块对比原型</title>
+<style>
+@font-face {
+  font-family: "Newsreader";
+  src: url("../../src/assets/fonts/newsreader-400.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Noto Serif SC";
+  src: url("../../src/assets/fonts/noto-serif-sc-400.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Noto Serif SC";
+  src: url("../../src/assets/fonts/noto-serif-sc-600.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Bricolage Grotesque";
+  src: url("../../src/assets/fonts/bricolage-400.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+:root {
+  --sans: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --serif: "Newsreader", "Noto Serif SC", "Songti SC", "SimSun", serif;
+  --mono: "Bricolage Grotesque", "Cascadia Code", Consolas, monospace;
+  --proto-sans: var(--sans);
+  --proto-mono: var(--mono);
+  --proposal-measure: 760px;
+}
+
+body[data-theme="light"] {
+  --paper: #f6f8fa;
+  --surface: #ffffff;
+  --rail: #eef1f4;
+  --ink: #1f2328;
+  --ink-2: #57606a;
+  --ink-3: #5f6b76;
+  --line: #d8dee4;
+  --line-2: #afb8c1;
+  --blue: #0969da;
+  --blue-soft: #eef2f6;
+  --blue-line: #b6c9dc;
+  --gold: #9a6700;
+  --shell-hover: rgb(31 35 40 / 0.055);
+  --proto-bg: #eef1f4;
+  --proto-panel: #ffffff;
+  --proto-panel-2: #f7f8fa;
+  --proto-line: #d4dae0;
+  --proto-ink: #1f2328;
+  --proto-ink-2: #57606a;
+  --proto-ink-3: #6b7681;
+  --proto-active: rgb(31 35 40 / 0.09);
+  --proto-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 12px 32px rgb(0 0 0 / 0.08);
+  --pin: #0969da;
+  --pin-soft: #e7f1ff;
+}
+
+body[data-theme="dark"] {
+  --paper: #0d1117;
+  --surface: #161b22;
+  --rail: #10151c;
+  --ink: #e6edf3;
+  --ink-2: #b1bac4;
+  --ink-3: #8b949e;
+  --line: #30363d;
+  --line-2: #484f58;
+  --blue: #4493f8;
+  --blue-soft: #1c232d;
+  --blue-line: #2f5f8f;
+  --gold: #d29922;
+  --shell-hover: rgb(255 255 255 / 0.06);
+  --proto-bg: #080b0f;
+  --proto-panel: #11161d;
+  --proto-panel-2: #151c25;
+  --proto-line: #29303a;
+  --proto-ink: #e6edf3;
+  --proto-ink-2: #b1bac4;
+  --proto-ink-3: #8b949e;
+  --proto-active: rgb(255 255 255 / 0.1);
+  --proto-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 16px 42px rgb(0 0 0 / 0.4);
+  --pin: #4493f8;
+  --pin-soft: #13263f;
+}
+
+body[data-measure="680"] { --proposal-measure: 680px; }
+body[data-measure="760"] { --proposal-measure: 760px; }
+body[data-measure="840"] { --proposal-measure: 840px; }
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--proto-bg);
+  color: var(--proto-ink);
+  font-family: var(--proto-sans);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button {
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+a {
+  color: inherit;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* Prototype chrome */
+
+.proto-bar {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  min-height: 56px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--proto-line);
+  background: var(--proto-panel);
+}
+
+.proto-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: max-content;
+  margin-right: auto;
+}
+
+.proto-title b {
+  color: var(--proto-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.proto-title span {
+  color: var(--proto-ink-3);
+  font-size: 11.5px;
+}
+
+.proto-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.control-label {
+  color: var(--proto-ink-3);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.seg {
+  display: inline-flex;
+  gap: 1px;
+  padding: 2px;
+  border: 1px solid var(--proto-line);
+  border-radius: 6px;
+  background: var(--proto-bg);
+}
+
+.seg button {
+  height: 25px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--proto-ink-2);
+  font-size: 11.5px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.seg button:hover {
+  color: var(--proto-ink);
+}
+
+.seg button.is-active {
+  background: var(--proto-panel);
+  color: var(--proto-ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+}
+
+.proto-action {
+  height: 29px;
+  padding: 0 10px;
+  border: 1px solid var(--proto-line);
+  border-radius: 6px;
+  background: var(--proto-panel);
+  color: var(--proto-ink-2);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.proto-action:hover {
+  background: var(--proto-bg);
+  color: var(--proto-ink);
+}
+
+.stage {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  padding: 10px 14px 14px;
+}
+
+.compare-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  width: 100%;
+  max-width: 1680px;
+  height: 100%;
+  min-height: 0;
+  margin: 0 auto;
+}
+
+body[data-mode="compare"] .pane,
+body[data-mode="annotated"] .pane--proposal {
+  display: flex;
+}
+
+.annotation-panel {
+  display: none;
+}
+
+body[data-mode="current"] .compare-grid,
+body[data-mode="proposal"] .compare-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+body[data-mode="current"] .pane--proposal,
+body[data-mode="current"] .annotation-panel,
+body[data-mode="proposal"] .pane--current,
+body[data-mode="proposal"] .annotation-panel {
+  display: none !important;
+}
+
+body[data-mode="annotated"] .compare-grid {
+  grid-template-columns: minmax(0, 1fr) 292px;
+}
+
+body[data-mode="annotated"] .pane--current {
+  display: none !important;
+}
+
+body[data-mode="annotated"] .annotation-panel {
+  display: flex;
+}
+
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--proto-line);
+  border-radius: 8px;
+  background: var(--proto-panel);
+  box-shadow: var(--proto-shadow);
+}
+
+.pane-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  min-height: 44px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--proto-line);
+  background: var(--proto-panel);
+}
+
+.pane-tag {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: var(--proto-active);
+  color: var(--proto-ink-2);
+  font: 600 11px/1 var(--proto-sans);
+  white-space: nowrap;
+}
+
+.pane--proposal .pane-tag {
+  background: var(--pin-soft);
+  color: var(--pin);
+}
+
+.pane-head-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.pane-head b {
+  display: block;
+  overflow: hidden;
+  color: var(--proto-ink);
+  font: 600 12px/1.3 var(--proto-sans);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pane-head small {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--proto-ink-3);
+  font: 400 11px/1.35 var(--proto-sans);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pane-metric {
+  flex: none;
+  padding: 5px 7px;
+  border: 1px solid var(--proto-line);
+  border-radius: 5px;
+  background: var(--proto-bg);
+  color: var(--proto-ink-2);
+  font: 500 11px/1.15 var(--proto-mono);
+  white-space: nowrap;
+}
+
+.pane-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--surface);
+  scrollbar-color: color-mix(in srgb, var(--ink-3) 24%, transparent) transparent;
+  scrollbar-width: thin;
+}
+
+.pane-fit {
+  position: relative;
+  min-height: 1px;
+  margin: 0 auto;
+}
+
+.pane-doc {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1280px;
+  min-height: 1px;
+  transform-origin: top left;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+/* Shared sheet primitives */
+
+.pane-doc h1,
+.pane-doc h2,
+.pane-doc h3,
+.pane-doc p,
+.pane-doc ol,
+.pane-doc ul,
+.pane-doc blockquote,
+.pane-doc figure {
+  margin: 0;
+  padding: 0;
+}
+
+.pane-doc button {
+  border: 0;
+  background: transparent;
+}
+
+.pane-doc .prose {
+  overflow-wrap: break-word;
+  text-wrap: pretty;
+}
+
+.pane-doc .prose strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.pane-doc .prose a {
+  color: var(--blue);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--blue) 38%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.pane-doc .prose a:hover {
+  text-decoration-color: currentColor;
+}
+
+.pane-doc .prose ul,
+.pane-doc .prose ol {
+  margin-top: 10px;
+  padding-left: 1.35em;
+}
+
+.pane-doc .prose li + li {
+  margin-top: 5px;
+}
+
+.pane-doc .prose blockquote {
+  padding: 10px 0 10px 16px;
+  border-left: 2px solid var(--line-2);
+  color: var(--ink-2);
+}
+
+.pane-doc .prose pre {
+  margin-top: 14px;
+  padding: 12px 14px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.pane-doc .prose code {
+  font-family: var(--mono);
+  font-size: 0.9em;
+}
+
+.pane-doc .prose table {
+  width: 100%;
+  margin-top: 14px;
+  border-collapse: collapse;
+  font-family: var(--sans);
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+
+.pane-doc .takes ol {
+  display: block;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pane-doc .yb-visual-frame {
+  position: relative;
+  display: block;
+  width: 100%;
+  margin: 28px 0 32px;
+}
+
+.pane-doc .prose th,
+.pane-doc .prose td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.pane-doc .prose th {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+/* Byline shared by both sides */
+
+.pane-doc .note-byline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0;
+  color: var(--ink-2);
+  font-family: var(--sans);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.pane-doc .note-byline > span {
+  white-space: nowrap;
+}
+
+.pane-doc .note-byline > span + span::before {
+  content: "·";
+  margin: 0 8px;
+  color: var(--ink-3);
+}
+
+.pane-doc .byline-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  margin-left: 3px;
+  padding: 0 6px;
+  border-radius: 5px;
+  color: var(--ink-2);
+  font: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.pane-doc .byline-link:hover {
+  background: var(--shell-hover);
+  color: var(--ink);
+}
+
+.pane-doc .byline-link svg {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  fill: currentColor;
+  stroke: none;
+}
+
+/* Tag row primitive */
+
+.pane-doc .tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0;
+  font-family: var(--sans);
+  font-size: 12px;
+}
+
+.pane-doc .tag {
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+
+.pane-doc .tag:hover {
+  color: var(--blue);
+}
+
+.pane-doc .tag--domain:first-child::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--blue);
+  vertical-align: 2px;
+}
+
+.pane-doc .tag + .tag::before {
+  content: "·";
+  margin: 0 8px;
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1;
+}
+
+/* Quiet action buttons */
+
+.pane-doc .note-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--ink-3);
+  font-family: var(--sans);
+  font-size: 11.5px;
+  line-height: 1;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.pane-doc .note-action-btn:hover {
+  background: var(--shell-hover);
+  color: var(--ink);
+}
+
+.pane-doc .note-action-btn svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.82;
+}
+
+/* ============================================================
+   Current: mirror of NoteView + panels.css / settings.css
+   ============================================================ */
+
+.current-doc .doc {
+  width: 100%;
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 36px 56px 120px;
+  background: var(--surface);
+}
+
+.current-doc .doc-main {
+  display: block;
+}
+
+.current-doc .note-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.current-doc h1.note-title {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  max-width: 24em;
+  margin-bottom: 15px;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 39px;
+  font-weight: 400;
+  line-height: 1.3;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+}
+
+.current-doc .lead-zone {
+  margin-bottom: 8px;
+}
+
+.current-doc .lead-zone > .unit {
+  margin-bottom: 16px;
+}
+
+.current-doc .lead-zone .prose {
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 18px;
+  line-height: 1.95;
+}
+
+.current-doc .note-meta {
+  margin-top: 14px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+
+.current-doc .note-meta .note-byline {
+  margin: 0;
+}
+
+.current-doc .note-meta-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 0;
+  margin-top: 7px;
+}
+
+.current-doc .note-meta-foot .tags {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+
+.current-doc .byline-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.current-doc .tags + .byline-actions:not(:empty) {
+  margin-left: 12px;
+}
+
+.current-doc .tags + .byline-actions:not(:empty)::before {
+  content: "";
+  width: 1px;
+  height: 12px;
+  margin-right: 12px;
+  background: var(--line);
+}
+
+.current-doc .takes {
+  margin: 28px 0 34px;
+  padding: 3px 0;
+  border-top: 1px solid var(--line-2);
+  border-bottom: 1px solid var(--line-2);
+}
+
+.current-doc .takes-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 7px 0;
+  color: var(--ink-3);
+  font-family: var(--sans);
+  font-size: 12px;
+}
+
+.current-doc .takes-head b {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
+.current-doc .take {
+  display: flex;
+  gap: 9px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.current-doc .take-n {
+  flex: none;
+  padding-top: 3px;
+  color: var(--ink-3);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.current-doc .take .unit {
+  flex: 1;
+  min-width: 0;
+}
+
+.current-doc .take .prose {
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 14px;
+  line-height: 1.95;
+}
+
+.current-doc .sec {
+  margin-top: 38px;
+  margin-bottom: 30px;
+}
+
+.current-doc .sec h2 {
+  margin-bottom: 12px;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 26px;
+  font-weight: 400;
+  line-height: 1.45;
+  text-wrap: balance;
+}
+
+.current-doc .sec > .unit,
+.current-doc .lead-zone > .unit {
+  margin-bottom: 16px;
+}
+
+.current-doc .doc-main .prose {
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 18px;
+  line-height: 1.95;
+}
+
+.current-doc .doc-main .prose p + p {
+  margin-top: 16px;
+}
+
+.current-doc .gloss {
+  margin-top: 34px;
+  padding-top: 17px;
+  border-top: 1px solid var(--line-2);
+}
+
+.current-doc .gloss-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.current-doc .gloss-head h2 {
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.current-doc .gloss-head span {
+  color: var(--ink-3);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.current-doc .gloss-cat {
+  margin: 15px 0 4px;
+  color: var(--blue);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.current-doc .gloss-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 28px;
+  margin: 0;
+}
+
+.current-doc .gloss-item {
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+
+.current-doc .gloss-item .prose {
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 14px;
+  line-height: 1.95;
+}
+
+.current-doc .gloss-term {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* ============================================================
+   Proposal: one canonical reader skeleton
+   ============================================================ */
+
+.proposal-doc .doc {
+  width: 100%;
+  padding: 56px 56px 120px;
+  background: var(--surface);
+}
+
+.proposal-doc .doc-main {
+  position: relative;
+  width: 100%;
+  max-width: var(--proposal-measure);
+  margin: 0 auto;
+  container-type: inline-size;
+  container-name: note-proposal;
+}
+
+.proposal-doc .note-title-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.proposal-doc h1.note-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 38px;
+  font-weight: 600;
+  line-height: 1.28;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+}
+
+.proposal-doc .note-actions {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  padding-top: 6px;
+}
+
+.proposal-doc .note-action-btn {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+
+.proposal-doc .note-action-btn::after {
+  content: attr(data-tip);
+  position: absolute;
+  z-index: 8;
+  top: calc(100% + 5px);
+  right: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font: 400 11px/1.2 var(--sans);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.12);
+  transform: translateY(-2px);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+}
+
+.proposal-doc .note-action-btn:hover::after,
+.proposal-doc .note-action-btn:focus-visible::after {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.proposal-doc .note-byline {
+  position: relative;
+  margin-top: 12px;
+}
+
+.proposal-doc .lead-zone {
+  position: relative;
+  margin: 28px 0 0;
+  padding: 18px 0 0;
+  border-top: 1px solid var(--line);
+}
+
+.proposal-doc .lead-zone > .unit + .unit {
+  margin-top: 14px;
+}
+
+.proposal-doc .lead-zone .prose {
+  color: var(--ink-2);
+  font-family: var(--serif);
+  font-size: 20px;
+  line-height: 1.74;
+}
+
+.proposal-doc .takes {
+  position: relative;
+  margin: 32px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--line-2);
+  border-bottom: 1px solid var(--line);
+}
+
+.proposal-doc .takes-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 10px 0;
+  color: var(--ink-3);
+  font-family: var(--sans);
+  font-size: 12px;
+}
+
+.proposal-doc .takes-head b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.proposal-doc .take {
+  display: flex;
+  gap: 12px;
+  padding: 11px 0;
+  border-top: 1px solid var(--line);
+}
+
+.proposal-doc .take-n {
+  flex: none;
+  padding-top: 4px;
+  color: var(--ink-3);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.proposal-doc .take .unit {
+  flex: 1;
+  min-width: 0;
+}
+
+.proposal-doc .take .prose {
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 15.5px;
+  line-height: 1.72;
+}
+
+.proposal-doc .sec {
+  position: relative;
+  margin-top: 56px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.proposal-doc .sec::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 0;
+  width: 42px;
+  height: 2px;
+  background: var(--gold);
+}
+
+.proposal-doc .sec h2 {
+  margin-bottom: 16px;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 25px;
+  font-weight: 600;
+  line-height: 1.36;
+  text-wrap: balance;
+}
+
+.proposal-doc .sec > .unit {
+  margin-bottom: 18px;
+}
+
+.proposal-doc .sec > .unit:last-child {
+  margin-bottom: 0;
+}
+
+.proposal-doc .yb-visual-frame {
+  width: min(860px, calc(100% + 100px));
+  margin-right: 0;
+  margin-left: calc((100% - min(860px, calc(100% + 100px))) / 2);
+}
+
+.proposal-doc .doc-main .prose {
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 18px;
+  line-height: 1.85;
+}
+
+.proposal-doc .doc-main .prose p + p {
+  margin-top: 18px;
+}
+
+.proposal-doc .gloss {
+  margin-top: 56px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+}
+
+.proposal-doc .gloss-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+
+.proposal-doc .gloss-head h2 {
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.proposal-doc .gloss-head span {
+  color: var(--ink-3);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.proposal-doc .gloss-cat {
+  margin: 18px 0 6px;
+  color: var(--ink-3);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.proposal-doc .gloss-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 32px;
+  margin: 0;
+}
+
+.proposal-doc .gloss-item {
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+
+.proposal-doc .gloss-item .prose {
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.proposal-doc .gloss-term {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.proposal-doc .note-footer {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 56px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.proposal-doc .note-footer-label {
+  margin-right: 2px;
+  color: var(--ink-3);
+  font-family: var(--sans);
+  font-size: 11px;
+}
+
+/* Diff pins */
+
+.diff-pin,
+.measure-flag {
+  display: none;
+}
+
+body[data-mode="annotated"] .diff-pin,
+body[data-mode="annotated"] .measure-flag {
+  display: inline-grid;
+}
+
+.diff-pin {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  left: -34px;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--pin);
+  color: #ffffff;
+  font: 600 10px/1 var(--proto-mono);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.16);
+  pointer-events: none;
+}
+
+.measure-flag {
+  position: absolute;
+  z-index: 5;
+  top: -30px;
+  left: 0;
+  place-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid color-mix(in srgb, var(--pin) 36%, transparent);
+  border-radius: 4px;
+  background: var(--pin-soft);
+  color: var(--pin);
+  font: 600 10px/1 var(--proto-mono);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.annotation-panel {
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--proto-line);
+  border-radius: 8px;
+  background: var(--proto-panel);
+  box-shadow: var(--proto-shadow);
+}
+
+.ann-head {
+  flex: none;
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--proto-line);
+}
+
+.ann-head b {
+  display: block;
+  color: var(--proto-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.ann-head span {
+  display: block;
+  margin-top: 3px;
+  color: var(--proto-ink-3);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.ann-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 6px 0;
+  overflow: auto;
+  list-style: none;
+  scrollbar-width: thin;
+}
+
+.ann-item {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 9px;
+  padding: 9px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--proto-line) 62%, transparent);
+}
+
+.ann-item:last-child {
+  border-bottom: 0;
+}
+
+.ann-n {
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: var(--pin);
+  color: #ffffff;
+  font: 600 10px/1 var(--proto-mono);
+}
+
+.ann-copy b {
+  display: block;
+  color: var(--proto-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.ann-copy p {
+  margin: 3px 0 0;
+  color: var(--proto-ink-2);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.ann-copy em {
+  display: block;
+  margin-top: 4px;
+  color: var(--proto-ink-3);
+  font-size: 11px;
+  font-style: normal;
+  line-height: 1.5;
+}
+
+.ann-foot {
+  flex: none;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--proto-line);
+  color: var(--proto-ink-3);
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+/* Visual-block proposal: page skeleton unchanged; style variants A/B/C. */
+
+.visual-proposal .ybv {
+  --figure-accent: var(--ybv-accent);
+}
+
+/* Black / white / grey palette for every proposal visual block. */
+.visual-proposal .ybv,
+.visual-proposal .ybv.is-gold,
+.visual-proposal .ybv.is-green,
+.visual-proposal .ybv.is-red,
+.visual-proposal .ybv.is-ink {
+  --ybv-surface: #ffffff;
+  --ybv-paper: #f5f5f5;
+  --ybv-ink: #1a1a1a;
+  --ybv-ink-2: #4a4a4a;
+  --ybv-ink-3: #707070;
+  --ybv-line: #e3e3e3;
+  --ybv-line-2: #cacaca;
+  --ybv-blue: #1a1a1a;
+  --ybv-gold: #1a1a1a;
+  --ybv-green: #1a1a1a;
+  --ybv-red: #1a1a1a;
+  --ybv-accent: #1a1a1a;
+  --ybv-accent-soft: rgb(26 26 26 / 0.07);
+  --ybv-accent-text: #1a1a1a;
+  --ybv-hair: #e3e3e3;
+}
+
+body[data-theme="dark"] .visual-proposal .ybv,
+body[data-theme="dark"] .visual-proposal .ybv.is-gold,
+body[data-theme="dark"] .visual-proposal .ybv.is-green,
+body[data-theme="dark"] .visual-proposal .ybv.is-red,
+body[data-theme="dark"] .visual-proposal .ybv.is-ink {
+  --ybv-surface: #161616;
+  --ybv-paper: #1d1d1d;
+  --ybv-ink: #ededed;
+  --ybv-ink-2: #b8b8b8;
+  --ybv-ink-3: #878787;
+  --ybv-line: #2a2a2a;
+  --ybv-line-2: #444444;
+  --ybv-blue: #ededed;
+  --ybv-gold: #ededed;
+  --ybv-green: #ededed;
+  --ybv-red: #ededed;
+  --ybv-accent: #ededed;
+  --ybv-accent-soft: rgb(237 237 237 / 0.08);
+  --ybv-accent-text: #ededed;
+  --ybv-hair: #2a2a2a;
+}
+
+/* Shared across A/B/C: title hierarchy, 12px labels, pin anchors. */
+.visual-proposal .ybv .ybv-mast,
+.visual-proposal .ybv .ybv-title,
+.visual-proposal .ybv .ybv-body {
+  position: relative;
+}
+
+.visual-proposal .ybv > .diff-pin.pin-layout {
+  top: auto;
+  bottom: 0;
+}
+
+.visual-proposal .ybv .ybv-fig,
+.visual-proposal .ybv .ybv-kicker {
+  color: var(--ybv-ink-2);
+  font: 600 12px/1.2 var(--ybv-sans);
+  letter-spacing: 0.04em;
+}
+
+.visual-proposal .ybv .ybv-kicker {
+  color: var(--ybv-accent-text);
+}
+
+.visual-proposal .ybv .ybv-title {
+  font-size: clamp(20px, 2.3cqw, 26px);
+  line-height: 1.34;
+  letter-spacing: 0;
+}
+
+.visual-proposal .ybv .ybv-fig,
+.visual-proposal .ybv .ybv-kicker,
+.visual-proposal .ybv .ybv-tl-date,
+.visual-proposal .ybv .ybv-tl-meta,
+.visual-proposal .ybv .ybv-step-num,
+.visual-proposal .ybv .ybv-layer-label,
+.visual-proposal .ybv .ybv-cmp-corner span,
+.visual-proposal .ybv .ybv-cmp-label,
+.visual-proposal .ybv .ybv-cmp-dim,
+.visual-proposal .ybv .ybv-cmp-pair b,
+.visual-proposal .ybv .ybv-mx-axis-y,
+.visual-proposal .ybv .ybv-mx-label,
+.visual-proposal .ybv .ybv-mx-axis-x,
+.visual-proposal .ybv .ybv-bar-scale-track,
+.visual-proposal .ybv .ybv-metric-label,
+.visual-proposal .ybv .ybv-quote-attr {
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+/* Layer-block variants. The rest of the visual language stays grayscale. */
+
+/* rows: one aligned row per layer. */
+body[data-layers="rows"] .visual-proposal .ybv .ybv-layer {
+  margin-left: 0;
+}
+
+/* tri (default): three parallel pillars resting on one shared baseline. */
+body[data-layers="tri"] .visual-proposal .ybv .ybv-layers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 28px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--ybv-line-2);
+  counter-reset: ybv-pillar;
+}
+
+body[data-layers="tri"] .visual-proposal .ybv .ybv-layer {
+  display: block;
+  min-width: 0;
+  margin-left: 0;
+  padding: 14px 0 0;
+  border: 0;
+  border-top: 2px solid var(--ybv-ink);
+  border-radius: 0;
+  background: transparent;
+  counter-increment: ybv-pillar;
+}
+
+body[data-layers="tri"] .visual-proposal .ybv .ybv-layer::before {
+  position: static;
+  display: block;
+  margin-bottom: 8px;
+  color: var(--ybv-ink-3);
+  font: 600 12px/1.2 var(--ybv-mono);
+  letter-spacing: 0.06em;
+  content: counter(ybv-pillar, decimal-leading-zero);
+}
+
+body[data-layers="tri"] .visual-proposal .ybv .ybv-layer-label {
+  display: block;
+  margin: 0 0 6px;
+  color: var(--ybv-ink-2);
+  font: 600 13px/1.4 var(--ybv-sans);
+  letter-spacing: 0.04em;
+}
+
+body[data-layers="tri"] .visual-proposal .ybv .ybv-layer-title {
+  margin: 0 0 8px;
+  padding: 0;
+  color: var(--ybv-ink);
+  font-family: var(--ybv-serif);
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0;
+}
+
+body[data-layers="tri"] .visual-proposal .ybv .ybv-layer-text {
+  margin: 0;
+  padding: 0;
+  max-width: none;
+  color: var(--ybv-ink-2);
+  font-size: 14px;
+  line-height: 1.72;
+}
+
+body[data-layers="tri"] .visual-proposal .ybv .ybv-layer.is-key {
+  border-top-color: var(--ybv-ink);
+}
+
+@container (max-width: 719px) {
+  body[data-layers="tri"] .visual-proposal .ybv .ybv-layers {
+    grid-template-columns: 1fr;
+    gap: 0;
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  body[data-layers="tri"] .visual-proposal .ybv .ybv-layer {
+    padding: 14px 0 16px;
+    border-top: 1px solid var(--ybv-line-2);
+  }
+
+  body[data-layers="tri"] .visual-proposal .ybv .ybv-layer:first-child {
+    border-top: 2px solid var(--ybv-ink);
+  }
+}
+
+/* compare variants: matrix (default) is a two-lane editorial comparison. */
+body[data-compare="matrix"] .visual-proposal .ybv .ybv-cmp-head {
+  grid-template-columns: 96px repeat(var(--cols, 2), minmax(0, 1fr));
+  gap: 0 22px;
+  border-top: 1px solid var(--ybv-ink);
+  background: transparent;
+}
+
+body[data-compare="matrix"] .visual-proposal .ybv .ybv-cmp-corner {
+  display: flex;
+  align-items: flex-end;
+  border-top: 0;
+}
+
+body[data-compare="matrix"] .visual-proposal .ybv .ybv-cmp-corner span {
+  position: static;
+  padding-bottom: 2px;
+  color: var(--ybv-ink-3);
+  font: 600 12px/1.2 var(--ybv-sans);
+  letter-spacing: 0.04em;
+}
+
+body[data-compare="matrix"] .visual-proposal .ybv .ybv-cmp-col {
+  padding: 16px 0 18px;
+  border-top: 0;
+  background: transparent;
+}
+
+body[data-compare="matrix"] .visual-proposal .ybv .ybv-cmp-col:nth-child(2) {
+  padding-right: 22px;
+}
+
+body[data-compare="matrix"] .visual-proposal .ybv .ybv-cmp-col:nth-child(3) {
+  padding-left: 22px;
+  border-left: 1px solid var(--ybv-line);
+}
+
+body[data-compare="matrix"] .visual-proposal .ybv .ybv-cmp-label {
+  color: var(--ybv-ink-2);
+  font: 600 12px/1.4 var(--ybv-sans);
+  letter-spacing: 0.04em;
+  text-transform: none;
+}
+
+body[data-compare="matrix"] .visual-proposal .ybv .ybv-cmp-title {
+  margin-top: 8px;
+  font-family: var(--ybv-serif);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.32;
+  letter-spacing: 0;
+}
+
+body[data-compare="matrix"] .visual-proposal .ybv .ybv-cmp-text {
+  margin-top: 8px;
+  max-width: none;
+  color: var(--ybv-ink-2);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+body[data-compare="matrix"] .visual-proposal .ybv .ybv-cmp-rows {
+  border-top: 1px solid var(--ybv-ink-2);
+}
+
+body[data-compare="matrix"] .visual-proposal .ybv .ybv-cmp-row {
+  grid-template-columns: 96px repeat(var(--cols, 2), minmax(0, 1fr));
+  gap: 0 22px;
+  align-items: start;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--ybv-line);
+  background: transparent;
+}
+
+body[data-compare="matrix"] .visual-proposal .ybv .ybv-cmp-row:nth-child(even) {
+  background: transparent;
+}
+
+body[data-compare="matrix"] .visual-proposal .ybv .ybv-cmp-row:last-child {
+  border-bottom: 0;
+}
+
+body[data-compare="matrix"] .visual-proposal .ybv .ybv-cmp-row > .ybv-cmp-val:nth-child(2) {
+  padding-right: 22px;
+}
+
+body[data-compare="matrix"] .visual-proposal .ybv .ybv-cmp-row > .ybv-cmp-val:nth-child(3) {
+  padding-left: 22px;
+  border-left: 1px solid var(--ybv-line);
+}
+
+body[data-compare="matrix"] .visual-proposal .ybv .ybv-cmp-dim {
+  padding-left: 0;
+  color: var(--ybv-ink-3);
+  font: 500 12px/1.7 var(--ybv-sans);
+  letter-spacing: 0.02em;
+}
+
+body[data-compare="matrix"] .visual-proposal .ybv .ybv-cmp-val {
+  color: var(--ybv-ink);
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.visual-rule-note {
+  position: relative;
+  display: none;
+  align-items: baseline;
+  gap: 8px;
+  margin: 18px 0 24px;
+  padding: 10px 12px;
+  border: 1px dashed var(--line-2);
+  border-radius: 4px;
+  color: var(--ink-3);
+  font-family: var(--sans);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+body[data-mode="annotated"] .visual-rule-note {
+  display: flex;
+}
+
+.visual-rule-note b {
+  flex: none;
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+@container note-proposal (max-width: 700px) {
+  .proposal-doc .note-title-row {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .proposal-doc .note-title-row > h1 {
+    flex-basis: 100%;
+  }
+
+  .proposal-doc .note-actions {
+    width: 100%;
+    padding-top: 0;
+  }
+
+  .proposal-doc .gloss-grid {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
+@media (max-width: 1080px) {
+  body[data-mode="annotated"] .compare-grid {
+    grid-template-columns: minmax(0, 1fr) 260px;
+  }
+}
+
+@media (max-width: 900px) {
+  html,
+  body {
+    height: auto;
+    min-height: 100%;
+  }
+
+  body {
+    overflow: auto;
+  }
+
+  .proto-bar {
+    align-items: flex-start;
+    padding: 8px 10px 10px;
+  }
+
+  .proto-title {
+    flex-wrap: wrap;
+    min-width: 0;
+    margin-right: 0;
+  }
+
+  .proto-title span {
+    line-height: 1.35;
+    white-space: normal;
+  }
+
+  .proto-controls {
+    width: 100%;
+    min-width: 0;
+    gap: 6px 8px;
+  }
+
+  .control {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .seg {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .stage {
+    flex: none;
+    height: auto;
+    min-height: 0;
+    padding: 8px 10px 12px;
+  }
+
+  .compare-grid,
+  body[data-mode="compare"] .compare-grid,
+  body[data-mode="current"] .compare-grid,
+  body[data-mode="proposal"] .compare-grid,
+  body[data-mode="annotated"] .compare-grid {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+
+  .pane {
+    display: flex !important;
+    height: 78dvh;
+    min-height: 520px;
+  }
+
+  body[data-mode="current"] .pane--proposal,
+  body[data-mode="proposal"] .pane--current,
+  body[data-mode="annotated"] .pane--current {
+    display: none !important;
+  }
+
+  body[data-mode="compare"] .annotation-panel,
+  body[data-mode="current"] .annotation-panel,
+  body[data-mode="proposal"] .annotation-panel {
+    display: none !important;
+  }
+
+  body[data-mode="annotated"] .annotation-panel {
+    display: flex;
+    max-height: 62dvh;
+  }
+
+  .pane-metric {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+.ybw{container-type:inline-size;margin:0}
+.ybv{
+  --ybv-surface:var(--surface,#fff);
+  --ybv-paper:var(--paper,#f6f8fa);
+  --ybv-ink:var(--ink,#1f2328);
+  --ybv-ink-2:var(--ink-2,#57606a);
+  --ybv-ink-3:var(--ink-3,#5f6b76);
+  --ybv-line:var(--line,#d8dee4);
+  --ybv-line-2:var(--line-2,#afb8c1);
+  --ybv-blue:var(--blue,#0969da);
+  --ybv-gold:var(--gold,#9a6700);
+  --ybv-green:var(--green,#1a7f37);
+  --ybv-red:var(--red,#cf222e);
+  --ybv-accent:var(--ybv-blue);
+  --ybv-accent-soft:color-mix(in srgb,var(--ybv-accent) 8%,transparent);
+  --ybv-accent-text:color-mix(in srgb,var(--ybv-accent) 70%,var(--ybv-ink));
+  --ybv-hair:color-mix(in srgb,var(--ybv-line) 88%,transparent);
+  --ybv-sans:"Sora","Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  --ybv-serif:"Newsreader","Noto Serif SC","Songti SC","SimSun",serif;
+  --ybv-mono:"Bricolage Grotesque","Cascadia Code",Consolas,"SFMono-Regular",monospace;
+  position:relative;
+  padding:clamp(16px,2.4cqw,30px) 4px 0;
+  border-top:1px solid var(--ybv-ink);
+  color:var(--ybv-ink);
+  font-family:var(--ybv-sans);
+  font-size:15px;
+  line-height:1.65;
+  text-align:left;
+  -webkit-print-color-adjust:exact;
+  print-color-adjust:exact;
+}
+.ybv::before{content:"";position:absolute;left:0;top:-1px;width:clamp(64px,8cqw,104px);height:3px;background:var(--ybv-accent)}
+.ybv.is-gold{--ybv-accent:var(--ybv-gold)}
+.ybv.is-green{--ybv-accent:var(--ybv-green)}
+.ybv.is-red{--ybv-accent:var(--ybv-red)}
+.ybv.is-ink{--ybv-accent:var(--ybv-ink-2)}
+
+.ybv-mast{display:grid;grid-template-columns:auto auto minmax(24px,1fr);align-items:center;gap:10px;padding:10px 0 11px;border-bottom:1px solid var(--ybv-hair)}
+.ybv-fig{font:600 10.5px/1 var(--ybv-mono);letter-spacing:.16em;color:var(--ybv-ink-3);text-transform:uppercase;white-space:nowrap}
+.ybv-kicker{font:600 10.5px/1 var(--ybv-mono);letter-spacing:.16em;color:var(--ybv-accent-text);text-transform:uppercase;white-space:nowrap}
+.ybv-mast-rule{height:1px;background:linear-gradient(90deg,color-mix(in srgb,var(--ybv-accent) 38%,transparent),transparent)}
+
+.ybv-head{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(180px,.8fr);gap:clamp(18px,3.2cqw,44px);align-items:end;padding:clamp(18px,2.6cqw,30px) 0 0}
+.ybv-head.is-short{grid-template-columns:minmax(0,1fr)}
+.ybv-title{margin:0;max-width:23em;font-family:var(--ybv-serif);font-size:clamp(25px,3.1cqw,38px);font-weight:600;line-height:1.32;letter-spacing:-.012em;line-break:strict;word-break:keep-all;overflow-wrap:anywhere;text-wrap:balance}
+.ybv-sub{margin:0;padding:10px 0 0;border-top:1px solid var(--ybv-hair);font-size:clamp(13.5px,1.25cqw,15px);line-height:1.68;color:var(--ybv-ink-2);max-width:38ch}
+.ybv-sub,.ybv-tl-text,.ybv-step-text,.ybv-layer-text,.ybv-cmp-text,.ybv-cmp-val,.ybv-mx-text,.ybv-bar-label,.ybv-metric-text,.ybv-quote-text{line-break:strict;word-break:normal;word-break:auto-phrase;text-wrap:pretty}
+.ybv-title,.ybv-sub{text-wrap:balance}
+.ybv-body{margin-top:clamp(20px,2.6cqw,32px)}
+.ybv-foot{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;margin-top:clamp(16px,2.2cqw,26px);padding:10px 0 0;border-top:1px solid var(--ybv-hair);font-size:12.5px;line-height:1.6;color:var(--ybv-ink-3)}
+.ybv-foot::before{content:"注";padding-top:1px;font:600 10.5px/1.4 var(--ybv-mono);letter-spacing:.12em;color:var(--ybv-accent-text)}
+
+.ybv-timeline{display:grid}
+.ybv-tl-item{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:16px;padding-bottom:20px;--ybv-dot:var(--ybv-item-accent,var(--ybv-accent))}
+.ybv-tl-item:last-child{padding-bottom:0}
+.ybv-tl-date{padding-top:2px;text-align:right;font:600 11px/1.45 var(--ybv-mono);letter-spacing:.05em;color:var(--ybv-ink-3);white-space:nowrap}
+.ybv-tl-content{position:relative;padding-left:18px}
+.ybv-tl-content::before{content:"";position:absolute;left:-1px;top:1px;bottom:-20px;width:1px;background:var(--ybv-hair)}
+.ybv-tl-item:last-child .ybv-tl-content::before{bottom:0}
+.ybv-tl-dot{position:absolute;left:-5px;top:4px;width:9px;height:9px;border-radius:50%;background:var(--ybv-surface);border:2px solid var(--ybv-dot);box-shadow:0 0 0 3px var(--ybv-accent-soft)}
+.ybv-tl-item.is-key .ybv-tl-dot{background:var(--ybv-dot);box-shadow:0 0 0 4px var(--ybv-accent-soft)}
+.ybv-tl-item.is-key .ybv-tl-title{color:color-mix(in srgb,var(--ybv-dot) 70%,var(--ybv-ink))}
+.ybv-tl-title{font-size:15px;line-height:1.45;font-weight:600;letter-spacing:-.005em}
+.ybv-tl-text{margin-top:4px;font-size:14px;line-height:1.68;color:var(--ybv-ink-2)}
+.ybv-tl-meta{margin-top:5px;font:600 11px/1.45 var(--ybv-mono);color:var(--ybv-ink-3);letter-spacing:.05em}
+
+.ybv-process{display:grid}
+.ybv-step{display:grid;grid-template-columns:30px minmax(0,1fr);gap:14px;position:relative;padding-bottom:18px}
+.ybv-step:last-child{padding-bottom:0}
+.ybv-step::before{content:"";position:absolute;left:14px;top:30px;bottom:0;width:1px;background:var(--ybv-hair)}
+.ybv-step:last-child::before{display:none}
+.ybv-step-num{position:relative;z-index:1;width:30px;height:30px;border-radius:2px;background:var(--ybv-accent-soft);color:var(--ybv-accent-text);font:600 11px/30px var(--ybv-mono);text-align:center}
+.ybv-step.is-key .ybv-step-num{background:var(--ybv-accent);color:var(--ybv-surface);box-shadow:0 0 0 4px var(--ybv-accent-soft)}
+.ybv-step.is-key .ybv-step-title{color:var(--ybv-accent-text)}
+.ybv-step-title{font-size:15px;line-height:1.45;font-weight:600;padding-top:4px}
+.ybv-step-text{margin-top:6px;font-size:14px;line-height:1.68;color:var(--ybv-ink-2);max-width:38ch}
+
+.ybv-layers{display:grid;gap:0}
+.ybv-layer{position:relative;display:grid;grid-template-columns:118px minmax(0,1fr);gap:18px;padding:14px 18px;border-top:1px solid var(--ybv-hair);border-left:3px solid var(--ybv-item-accent,var(--ybv-accent));background:linear-gradient(90deg,color-mix(in srgb,var(--ybv-item-accent,var(--ybv-accent)) 7%,transparent),transparent 58%)}
+.ybv-layer:last-child{border-bottom:1px solid var(--ybv-hair)}
+.ybv-layer::before{content:attr(data-layer);position:absolute;right:10px;top:8px;font:600 30px/1 var(--ybv-mono);color:color-mix(in srgb,var(--ybv-item-accent,var(--ybv-accent)) 14%,transparent);pointer-events:none}
+.ybv-layer-label{padding-top:3px;font:600 11px/1.45 var(--ybv-mono);letter-spacing:.06em;color:color-mix(in srgb,var(--ybv-item-accent,var(--ybv-accent)) 70%,var(--ybv-ink))}
+.ybv-layer-title{position:relative;font-size:16px;line-height:1.45;font-weight:600}
+.ybv-layer-text{position:relative;margin-top:3px;font-size:14px;line-height:1.68;color:var(--ybv-ink-2);max-width:60ch}
+
+.ybv-compare{display:grid;gap:0}
+.ybv-cmp-head{display:grid;grid-template-columns:110px repeat(var(--cols,2),minmax(0,1fr));gap:14px;border-top:2px solid var(--ybv-ink);background:transparent}
+.ybv-cmp-corner{position:relative;border-top:2px solid transparent}
+.ybv-cmp-corner span{position:absolute;left:2px;top:19px;font:600 10.5px/1.4 var(--ybv-mono);letter-spacing:.12em;color:var(--ybv-ink-3)}
+.ybv-cmp-col{--ybv-col-strong:color-mix(in srgb,var(--col-accent,var(--ybv-accent)) 72%,var(--ybv-ink));padding:17px 19px 19px;border-top:2px solid var(--ybv-col-strong);background:linear-gradient(180deg,color-mix(in srgb,var(--col-accent,var(--ybv-accent)) 8%,var(--ybv-surface)),var(--ybv-surface) 78%)}
+.ybv-cmp-label{font:600 10.5px/1.4 var(--ybv-mono);letter-spacing:.1em;color:color-mix(in srgb,var(--col-accent,var(--ybv-accent)) 70%,var(--ybv-ink));text-transform:uppercase}
+.ybv-cmp-title{margin-top:7px;font-family:var(--ybv-serif);font-size:20px;line-height:1.35;font-weight:600;letter-spacing:-.01em}
+.ybv-cmp-text{margin-top:6px;font-size:13.5px;line-height:1.62;color:var(--ybv-ink-2)}
+.ybv-cmp-rows{border-top:1px solid var(--ybv-hair)}
+.ybv-cmp-row{display:grid;grid-template-columns:110px repeat(var(--cols,2),minmax(0,1fr));gap:14px;align-items:start;padding:10px 0;border-bottom:1px solid var(--ybv-hair)}
+.ybv-cmp-row:nth-child(even){background:color-mix(in srgb,var(--ybv-paper) 46%,transparent)}
+.ybv-cmp-row:last-child{border-bottom:0}
+.ybv-cmp-dim{padding-left:2px;font:600 11px/1.55 var(--ybv-mono);letter-spacing:.04em;color:var(--ybv-ink-3)}
+.ybv-cmp-val{font-size:13.5px;line-height:1.6;color:var(--ybv-ink-2);overflow-wrap:anywhere}
+.ybv-cmp-narrow{display:none}
+.ybv-cmp-card{--ybv-col-strong:color-mix(in srgb,var(--col-accent,var(--ybv-accent)) 72%,var(--ybv-ink));padding:13px 14px;border-left:3px solid var(--ybv-col-strong);background:linear-gradient(90deg,color-mix(in srgb,var(--col-accent,var(--ybv-accent)) 7%,transparent),transparent 72%)}
+.ybv-cmp-pair{display:grid;grid-template-columns:82px minmax(0,1fr);gap:8px;padding:5px 0;border-top:1px solid var(--ybv-hair);font-size:13px;line-height:1.55}
+.ybv-cmp-pair b{font:600 10.5px/1.55 var(--ybv-mono);color:var(--ybv-ink-3);letter-spacing:.03em}
+.ybv-cmp-pair span{color:var(--ybv-ink-2);overflow-wrap:anywhere}
+
+.ybv-matrix{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto 24px;gap:0}
+.ybv-mx-axis-y{grid-row:1;grid-column:1;padding:0 0 8px 3px;text-align:left;font:600 10.5px/1.4 var(--ybv-mono);letter-spacing:.08em;color:var(--ybv-ink-3)}
+.ybv-mx-grid{grid-row:2;grid-column:1;display:grid;grid-template-columns:1fr 1fr;gap:1px;border:1px solid var(--ybv-hair);background:var(--ybv-hair)}
+.ybv-mx-cell{position:relative;min-height:146px;padding:17px 19px;background:var(--ybv-surface);--cell-accent:var(--ybv-accent)}
+.ybv-mx-cell:nth-child(1){background:linear-gradient(135deg,color-mix(in srgb,var(--cell-accent) 7%,var(--ybv-surface)),var(--ybv-surface) 72%)}
+.ybv-mx-cell:nth-child(2){background:linear-gradient(225deg,color-mix(in srgb,var(--ybv-paper) 64%,var(--ybv-surface)),var(--ybv-surface) 72%)}
+.ybv-mx-cell:nth-child(3){background:linear-gradient(45deg,color-mix(in srgb,var(--ybv-paper) 64%,var(--ybv-surface)),var(--ybv-surface) 72%)}
+.ybv-mx-cell:nth-child(4){background:linear-gradient(315deg,color-mix(in srgb,var(--cell-accent) 5%,var(--ybv-surface)),var(--ybv-surface) 72%)}
+.ybv-mx-cell.is-key{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--cell-accent) 60%,transparent)}
+.ybv-mx-label{font:600 10.5px/1.4 var(--ybv-mono);letter-spacing:.09em;color:color-mix(in srgb,var(--cell-accent) 70%,var(--ybv-ink));text-transform:uppercase}
+.ybv-mx-title{margin-top:7px;font-size:16px;line-height:1.42;font-weight:600}
+.ybv-mx-text{margin-top:5px;font-size:13.5px;line-height:1.62;color:var(--ybv-ink-2)}
+.ybv-mx-axis-x{grid-row:3;grid-column:1;padding-top:8px;text-align:right;font:600 10.5px/1.4 var(--ybv-mono);letter-spacing:.08em;color:var(--ybv-ink-3)}
+
+.ybv-bars{display:grid}
+.ybv-bar-scale{display:grid;grid-template-columns:140px minmax(0,1fr) 82px;gap:16px;align-items:end;padding-bottom:4px}
+.ybv-bar-scale-track{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding-right:10px;font:500 10.5px/1.3 var(--ybv-mono);letter-spacing:.04em;color:var(--ybv-ink-3);font-variant-numeric:tabular-nums}
+.ybv-bar-scale-track span:nth-child(2){text-align:center}
+.ybv-bar-scale-track span:last-child{text-align:right}
+.ybv-bar-row{display:grid;grid-template-columns:140px minmax(0,1fr) 82px;gap:16px;align-items:center;padding:12px 0;border-top:1px solid var(--ybv-hair)}
+.ybv-bar-row:first-child{border-top:0}
+.ybv-bar-label{font-size:14.5px;line-height:1.45;font-weight:500}
+.ybv-bar-row.is-key .ybv-bar-label{color:var(--ybv-accent-text);font-weight:600}
+.ybv-bar-track{height:12px;border-left:1px solid var(--ybv-line-2);background:repeating-linear-gradient(90deg,color-mix(in srgb,var(--ybv-line) 82%,transparent) 0 1px,transparent 1px 25%);overflow:hidden}
+.ybv-bar-fill{height:100%;background:linear-gradient(90deg,var(--ybv-accent),color-mix(in srgb,var(--ybv-accent) 60%,var(--ybv-gold)));box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 20%,transparent)}
+.ybv-bar-row.is-key .ybv-bar-fill{background:linear-gradient(90deg,var(--ybv-accent),color-mix(in srgb,var(--ybv-accent) 66%,var(--ybv-ink)))}
+.ybv-bar-value{text-align:right;white-space:nowrap;padding-right:10px;font:600 12px/1.4 var(--ybv-mono);color:var(--ybv-ink);font-variant-numeric:tabular-nums}
+.ybv-bar-note{margin:-2px 0 10px 156px;font-size:12.5px;line-height:1.55;color:var(--ybv-ink-3)}
+
+.ybv-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));border-top:1px solid var(--ybv-hair)}
+.ybv-metrics.is-count-3{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ybv-metrics.is-count-4{grid-template-columns:repeat(3,minmax(0,1fr))}
+.ybv-metric{padding:17px 19px;border-bottom:1px solid var(--ybv-hair);border-right:1px solid var(--ybv-hair)}
+.ybv-metric:last-child{border-right:0}
+.ybv-metric:first-child{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);grid-template-areas:"value label" "value text";column-gap:22px;align-items:end;padding:22px 19px;border-right:0}
+.ybv-metric-value{display:flex;align-items:baseline;flex-wrap:nowrap;min-width:0;font-family:var(--ybv-serif);font-size:clamp(28px,2.9cqw,36px);font-weight:600;line-height:1.05;letter-spacing:-.04em;color:var(--ybv-ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ybv-metric-number{min-width:0;overflow-wrap:anywhere}
+.ybv-metric-unit{flex:none;margin-left:.16em;font-family:var(--ybv-mono);font-size:clamp(12px,.28em,20px);font-weight:600;line-height:1;letter-spacing:.04em;color:var(--ybv-ink-2);white-space:nowrap}
+.ybv-metric:first-child .ybv-metric-value{grid-area:value;font-size:clamp(38px,5.2cqw,64px);line-height:.98;color:var(--ybv-accent-text)}
+.ybv-metric-label{margin-top:7px;font:600 11px/1.45 var(--ybv-mono);letter-spacing:.04em;color:color-mix(in srgb,var(--ybv-ink-3) 78%,var(--ybv-ink));text-transform:uppercase;text-wrap:pretty}
+.ybv-metric:first-child .ybv-metric-label{grid-area:label;margin-top:0}
+.ybv-metric-text{margin-top:4px;font-size:13px;line-height:1.58;color:var(--ybv-ink-2);max-width:30ch}
+.ybv-metric:first-child .ybv-metric-text{grid-area:text;margin-top:4px;max-width:36ch}
+.ybv-metrics.is-count-2{grid-template-columns:minmax(0,1.18fr) minmax(0,.82fr)}
+.ybv-metrics.is-count-2 .ybv-metric:first-child{grid-column:auto;grid-template-columns:minmax(0,1fr);grid-template-areas:"value" "label" "text";align-items:start;padding:24px 22px;border-right:1px solid var(--ybv-hair)}
+.ybv-metrics.is-count-2 .ybv-metric:first-child .ybv-metric-value{font-size:clamp(52px,7cqw,86px)}
+.ybv-metrics.is-count-2 .ybv-metric:first-child .ybv-metric-label{margin-top:9px}
+.ybv-metrics.is-count-2 .ybv-metric:last-child{display:flex;flex-direction:column;justify-content:flex-end;padding:24px 22px}
+.ybv-metrics.is-count-2 .ybv-metric:last-child .ybv-metric-value{font-size:clamp(32px,4.2cqw,48px)}
+.ybv-metrics.is-count-3{grid-template-columns:minmax(0,1.24fr) minmax(0,.76fr);grid-template-rows:repeat(2,minmax(0,1fr))}
+.ybv-metrics.is-count-4{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);grid-template-rows:repeat(3,minmax(0,1fr))}
+.ybv-metrics.is-count-3 .ybv-metric:first-child,.ybv-metrics.is-count-4 .ybv-metric:first-child{grid-column:1;grid-row:1/-1;grid-template-columns:minmax(0,1fr);grid-template-areas:"value" "label" "text";grid-template-rows:minmax(0,1fr) auto auto;align-content:stretch;align-items:start;padding:24px 24px 22px;border-right:1px solid var(--ybv-hair)}
+.ybv-metrics.is-count-3 .ybv-metric:first-child .ybv-metric-value,.ybv-metrics.is-count-4 .ybv-metric:first-child .ybv-metric-value{align-self:center;font-size:clamp(54px,8.8cqw,112px)}
+.ybv-metrics.is-count-3 .ybv-metric:first-child .ybv-metric-label,.ybv-metrics.is-count-4 .ybv-metric:first-child .ybv-metric-label{margin-top:8px}
+.ybv-metrics.is-count-3 .ybv-metric:first-child .ybv-metric-text,.ybv-metrics.is-count-4 .ybv-metric:first-child .ybv-metric-text{max-width:34ch}
+.ybv-metrics.is-count-3 .ybv-metric:not(:first-child),.ybv-metrics.is-count-4 .ybv-metric:not(:first-child){display:flex;flex-direction:column;justify-content:center;padding:15px 22px;border-right:0}
+.ybv-metrics.is-count-3 .ybv-metric:not(:first-child) .ybv-metric-value,.ybv-metrics.is-count-4 .ybv-metric:not(:first-child) .ybv-metric-value{font-size:clamp(28px,3.4cqw,42px)}
+
+.ybv-quote{position:relative;padding:10px 0 4px}
+.ybv-quote::before{content:"“";position:absolute;right:10px;top:-54px;font:700 clamp(110px,13cqw,190px)/1 var(--ybv-serif);color:color-mix(in srgb,var(--ybv-accent) 11%,transparent);pointer-events:none}
+.ybv-quote blockquote{position:relative;margin:0;max-width:24em;font-family:var(--ybv-serif);font-size:clamp(25px,3.1cqw,40px);line-height:1.52;font-weight:500;letter-spacing:-.01em;color:var(--ybv-ink);line-break:strict;word-break:keep-all;overflow-wrap:anywhere;text-wrap:pretty}
+.ybv-quote-attr{margin-top:14px;font:600 11px/1.5 var(--ybv-mono);letter-spacing:.08em;color:var(--ybv-ink-3)}
+.ybv-quote-text{margin:13px 0 0;max-width:60ch;font-size:13.5px;line-height:1.7;color:var(--ybv-ink-2)}
+
+.ybv.is-kind-quote .ybv-head{padding-top:clamp(14px,2cqw,24px)}
+.ybv.is-kind-quote .ybv-title{max-width:34em;padding-left:0;font-family:var(--ybv-sans);font-size:clamp(17px,1.55cqw,19px);font-weight:500;line-height:1.55;letter-spacing:0;color:var(--ybv-ink-2)}
+.ybv.is-kind-quote .ybv-body{margin-top:clamp(10px,1.4cqw,18px)}
+
+@container (min-width:720px){
+  .ybv-timeline{grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);position:relative}
+  .ybv-timeline::before{content:"";position:absolute;left:0;right:0;top:35px;height:1px;background:var(--ybv-hair)}
+  .ybv-tl-item{grid-template-columns:minmax(0,1fr);gap:0;padding:0 24px 0 0}
+  .ybv-tl-item+.ybv-tl-item{padding-left:24px;border-left:1px solid var(--ybv-hair)}
+  .ybv-tl-date{margin-bottom:18px;padding-top:0;text-align:left;font-size:12px}
+  .ybv-tl-content{padding-left:0;padding-top:18px}
+  .ybv-tl-content::before{display:none}
+  .ybv-tl-dot{left:0;top:0;width:10px;height:10px}
+  .ybv-tl-title{margin-top:20px;font-size:16px}
+  .ybv-tl-text{font-size:14px;max-width:27ch}
+  .ybv-tl-meta{font-size:11px}
+  .ybv-tl-item.is-key .ybv-tl-dot{box-shadow:0 0 0 5px var(--ybv-accent-soft)}
+
+  .ybv-process{grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:0}
+  .ybv-step{grid-template-columns:minmax(0,1fr);gap:0;padding:0 26px 0 0}
+  .ybv-step::before{left:34px;right:0;top:15px;bottom:auto;width:auto;height:1px}
+  .ybv-step::after{content:"";position:absolute;right:9px;top:11px;width:6px;height:6px;border-top:1px solid var(--ybv-line-2);border-right:1px solid var(--ybv-line-2);transform:rotate(45deg)}
+  .ybv-step:last-child::after{display:none}
+  .ybv-step-num{width:32px;height:32px;line-height:32px;font-size:11px}
+  .ybv-step-title{margin-top:20px;padding-top:0;font-size:16px}
+  .ybv-step-text{font-size:14px;max-width:27ch}
+
+  .ybv-layer{grid-template-columns:132px minmax(0,1fr);padding:15px 19px}
+  .ybv-layer:nth-child(2){margin-left:14px}
+  .ybv-layer:nth-child(3){margin-left:28px}
+  .ybv-layer:nth-child(4){margin-left:42px}
+  .ybv-layer:nth-child(5){margin-left:56px}
+  .ybv-layer-title{font-size:17px}
+  .ybv-layer-text{font-size:14px;max-width:56ch}
+
+  .ybv-cmp-head{gap:1px}
+  .ybv-cmp-col{padding:19px 21px 21px}
+  .ybv-cmp-title{font-size:22px}
+  .ybv-cmp-text{font-size:14px;max-width:38ch}
+  .ybv-cmp-row{grid-template-columns:120px repeat(var(--cols,2),minmax(0,1fr));gap:16px;padding:11px 0}
+  .ybv-cmp-dim{font-size:11.5px}
+  .ybv-cmp-val{font-size:14px}
+
+  .ybv-mx-cell{min-height:156px;padding:18px 20px}
+  .ybv-mx-title{font-size:17px}
+  .ybv-mx-text{font-size:14px;margin-top:5px}
+
+  .ybv-bar-row{grid-template-columns:150px minmax(0,1fr) 88px;gap:18px;padding:13px 0}
+  .ybv-bar-scale{grid-template-columns:150px minmax(0,1fr) 88px;gap:18px}
+  .ybv-bar-track{height:14px}
+  .ybv-bar-label{font-size:15px}
+  .ybv-bar-value{font-size:13px}
+  .ybv-bar-note{margin-left:168px;font-size:13px}
+}
+
+@container (max-width:719px){
+  .ybv-head{grid-template-columns:minmax(0,1fr);gap:12px}
+  .ybv-title{font-size:clamp(23px,6.2cqw,30px)}
+  .ybv-sub{padding-top:0;border-top:0;max-width:100%}
+  .ybv-layer{grid-template-columns:96px minmax(0,1fr);gap:12px;padding:12px 14px}
+  .ybv-layer-title,.ybv-layer-text{padding-right:44px}
+  .ybv-mx-grid{grid-template-columns:1fr 1fr}
+  .ybv-mx-cell{min-height:124px;padding:12px 13px}
+  .ybv-mx-title{font-size:15px}
+  .ybv-mx-text{font-size:13px}
+  .ybv-metric:first-child{grid-template-columns:minmax(0,auto) minmax(0,1fr);column-gap:14px;padding:18px 14px}
+  .ybv-metric:first-child .ybv-metric-value{font-size:clamp(32px,8cqw,46px)}
+  .ybv-metric{padding:14px}
+  .ybv-metrics.is-count-3{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto}
+  .ybv-metrics.is-count-4{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto}
+  .ybv-metrics.is-count-3 .ybv-metric:first-child,.ybv-metrics.is-count-4 .ybv-metric:first-child{grid-column:1/-1;grid-row:auto;grid-template-columns:minmax(0,auto) minmax(0,1fr);grid-template-areas:"value label" "value text";grid-template-rows:auto;align-items:end;padding:18px 14px;border-right:0}
+  .ybv-metrics.is-count-3 .ybv-metric:first-child .ybv-metric-value,.ybv-metrics.is-count-4 .ybv-metric:first-child .ybv-metric-value{align-self:end;font-size:clamp(32px,8cqw,46px)}
+  .ybv-metrics.is-count-3 .ybv-metric:not(:first-child),.ybv-metrics.is-count-4 .ybv-metric:not(:first-child){display:block;padding:14px;border-right:1px solid var(--ybv-hair)}
+  .ybv-metrics.is-count-3 .ybv-metric:not(:first-child) .ybv-metric-value,.ybv-metrics.is-count-4 .ybv-metric:not(:first-child) .ybv-metric-value{font-size:clamp(26px,4.6cqw,34px)}
+  .ybv-metrics.is-count-3 .ybv-metric:last-child,.ybv-metrics.is-count-4 .ybv-metric:last-child{border-right:0}
+  .ybv-bar-row{grid-template-columns:104px minmax(0,1fr) 78px;gap:10px}
+  .ybv-bar-scale{grid-template-columns:104px minmax(0,1fr) 78px;gap:10px}
+  .ybv-bar-note{margin-left:114px}
+}
+
+@container (max-width:479px){
+  .ybv-cmp-head,.ybv-cmp-rows{display:none}
+  .ybv-cmp-narrow{display:grid;gap:10px}
+}
+
+@container (max-width:430px){
+  .ybv{padding-top:14px}
+  .ybv-mast{grid-template-columns:auto auto minmax(8px,1fr);gap:7px}
+  .ybv-fig,.ybv-kicker{font-size:10.5px;letter-spacing:.08em}
+  .ybv-title{font-size:22px}
+  .ybv-tl-item{grid-template-columns:max-content minmax(0,1fr);gap:10px}
+  .ybv-tl-content{padding-left:16px}
+  .ybv-layer{grid-template-columns:78px minmax(0,1fr);gap:9px;padding:10px 11px}
+  .ybv-layer-label{font-size:10.5px}
+  .ybv-cmp-card{padding:11px}
+  .ybv-mx-axis-y{font-size:10.5px}
+  .ybv-mx-cell{padding:9px;min-height:112px}
+  .ybv-mx-label{font-size:10.5px}
+  .ybv-mx-title{font-size:14px}
+  .ybv-mx-text{font-size:12.5px}
+  .ybv-bar-row{grid-template-columns:82px minmax(0,1fr) 62px;gap:8px}
+  .ybv-bar-scale{grid-template-columns:82px minmax(0,1fr) 62px;gap:8px}
+  .ybv-bar-label{font-size:13px}
+  .ybv-bar-value{font-size:11px}
+  .ybv-bar-note{margin-left:90px;font-size:12px}
+  .ybv-metrics{grid-template-columns:1fr}
+  .ybv-metrics.is-count-2{grid-template-columns:1fr}
+  .ybv-metrics.is-count-3,.ybv-metrics.is-count-4{grid-template-columns:1fr}
+  .ybv-metrics.is-count-3 .ybv-metric:first-child,.ybv-metrics.is-count-4 .ybv-metric:first-child{grid-column:auto;grid-row:auto}
+  .ybv-metrics.is-count-3 .ybv-metric:not(:first-child),.ybv-metrics.is-count-4 .ybv-metric:not(:first-child){display:block;padding:14px;border-right:0}
+  .ybv-metrics.is-count-2 .ybv-metric:first-child{border-right:0}
+  .ybv-metrics.is-count-2 .ybv-metric:first-child .ybv-metric-value{font-size:38px}
+  .ybv-metric{border-right:0}
+  .ybv-metric:first-child{grid-template-columns:minmax(0,1fr);grid-template-areas:"value" "label" "text";gap:0}
+  .ybv-metric:first-child .ybv-metric-value{font-size:38px}
+  .ybv-quote blockquote{font-size:22px}
+}
+
+@media print{.ybw{break-inside:avoid}}
+</style>
+</head>
+<body data-theme="light" data-mode="compare" data-note="orca" data-layers="tri" data-compare="matrix">
+<header class="proto-bar">
+  <div class="proto-title" title="页面骨架保持原样，只改视觉块：黑白灰、出现逻辑与局部图型">
+    <b>视觉块对比</b>
+  </div>
+  <div class="proto-controls">
+    <div class="control">
+      <span class="control-label">看</span>
+      <div class="seg" data-control="mode" role="group" aria-label="对比模式">
+        <button type="button" data-value="compare" aria-pressed="true">并排</button>
+        <button type="button" data-value="current" aria-pressed="false">现状</button>
+        <button type="button" data-value="proposal" aria-pressed="false">提案</button>
+        <button type="button" data-value="annotated" aria-pressed="false">差异标注</button>
+      </div>
+    </div>
+    <div class="control">
+      <span class="control-label">内容</span>
+      <div class="seg" data-control="note" role="group" aria-label="笔记内容">
+        <button type="button" data-value="orca" aria-pressed="true">Orca · 3 图连排</button><button type="button" data-value="caocao" aria-pressed="false">曹操·赤壁 · 2 图</button>
+      </div>
+    </div>
+    <div class="control">
+      <span class="control-label">分层图</span>
+      <div class="seg" data-control="layers" role="group" aria-label="层级图布局">
+        <button type="button" data-value="tri" aria-pressed="true">三栏承重</button>
+        <button type="button" data-value="rows" aria-pressed="false">横排</button>
+        <button type="button" data-value="stack" aria-pressed="false">原版阶梯</button>
+      </div>
+    </div>
+    <div class="control">
+      <span class="control-label">对照图</span>
+      <div class="seg" data-control="compare" role="group" aria-label="对照图布局">
+        <button type="button" data-value="matrix" aria-pressed="true">双栏</button>
+        <button type="button" data-value="original" aria-pressed="false">原版</button>
+      </div>
+    </div>
+    <div class="seg" data-control="theme" role="group" aria-label="主题">
+      <button type="button" data-value="light" aria-pressed="true">浅色</button>
+      <button type="button" data-value="dark" aria-pressed="false">深色</button>
+    </div>
+    <button type="button" class="proto-action" id="jumpVisual" title="两侧同时滚动到第一张视觉块">定位首图</button>
+  </div>
+</header>
+
+<main class="stage">
+  <div class="compare-grid">
+    <section class="pane pane--current" aria-label="现状">
+      <header class="pane-head">
+        <span class="pane-tag">现状</span>
+        <div class="pane-head-copy">
+          <b>生产笔记原样</b>
+          <small>页面标题、正文列、信息条、章节全部不动 · 视觉块按当前生成结果渲染</small>
+        </div>
+        <span class="pane-metric js-current-count">3 张视觉块</span>
+      </header>
+      <div class="pane-canvas">
+        <div class="pane-fit"><article class="pane-doc note-content sheet-doc current-doc" data-note="orca">
+      <div class="doc">
+        <div class="doc-main">
+          <header class="note-title-row"><h1 class="note-title">4人团队怎么管上千个 bot？Orca 创始人梁津晶直播回放</h1></header>
+          <div class="lead-zone"><div class="unit"><div class="prose"><p>这场直播真正要回答的问题，是一个四个人的团队怎么日常驱动上百个 bot 一起干活。Orca 创始人的答案不是“换更强的模型”，而是把并行度、任务分层和审查方式一起改掉：bot 承接简单到中等难度的活，人只留在必须反复思索、需要和 AI 互动迭代的环节，质量由多个 agent 互相 review 加一层“人拍一下”的界面来兜。限定同样清楚——这些经验长在一个还很年轻的项目上，作者自己承认 bot 的指挥体验、团队权限、跨机器迁移和官方教程都还没做够。</p></div></div></div>
+          <div class="note-meta">
+            <div class="note-byline"><span class="byline-count">7,412 字</span><span class="byline-date">视频 2026-12-20</span><span class="byline-prov"><button type="button" class="byline-link" title="在应用内看原视频"><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>原视频</button></span></div>
+            <div class="note-meta-foot"><div class="tags"><a class="tag tag--domain" href="#" title="领域/技术">技术</a><a class="tag" href="#" title="主题/多 Agent 协作">多 Agent 协作</a><a class="tag" href="#" title="主题/Orca">Orca</a></div><span class="byline-actions"><button type="button" class="note-action-btn" title="问笔记库"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg><span>问笔记</span></button><button type="button" class="note-action-btn" title="插件命令"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg><span>更多</span></button></span></div>
+          </div>
+          
+          <section class="sec"><h2>Orca 最早成型的不是聊天窗口，而是每个 PR 一个独立工作区</h2><div class="unit"><div class="prose"><p>多 agent 协作平台的形态差别，决定了 bot 能不能真的同时干活。作者介绍的 Orca 不是从对话窗口长出来的，最早几个月的主体功能是围绕 git work tree 的一套并行 agent 工作流：屏幕上左边每一个分区都是一个工作区，点进任何一行，里面有很多 agent 在同一时间并排跑，一个工作区里还可以有不同的线程，工作区下面还能再挂子工作区。一个工作区本质上是某个 GitHub repo 或某个文件夹的一份复制，agent 在里面跑不会影响到其他副本，所以对工程师来说“每一个 PR 就是一个工作区”，里面可以容纳多个 agent 协作。这也是它的用户最早非常面向工程师的原因。</p></div></div>
+<div class="unit"><div class="prose"><p>Bot 是后来叠加的一层，同样有自己的记忆、自己的目标，会替你管理一个区域的任务。作者团队的共享 bot 里，有 PM 和 UI/UX Designer 这样的角色组，也有负责分析全部性能问题的 DevX、Performance；她个人有一个相当于“主管”的 chief of staff bot，还有若干个人助理 bot。第三个功能是多 agent 的 orchestration：她能在 Opus 里干活时因为“今天 Codex 有个 token reset”而瞬间把任务切到 Codex；主 agent 管理子 agent，bot 和 bot 交流时往往不自己动手，而是把活交给合适的 agent——她的主管 bot 就按任务难度、是 UI 还是 UX，分派给事先定义好的下层 agent。更零碎的部分还包括 GitHub Review、自带的一个简单浏览器、插件系统，以及远程机器：bot 和工作区都可以是远程或本地。</p></div></div>
+<div class="unit"><div class="prose"><p>插件是他们把零碎能力交给社区的一层：插件市场现在有一千三百多个插件，主要来自社区贡献，列表上就是每个贡献者的 GitHub 账号名；提交要走文档里的流程，把封面、使用方法写好，团队内部目前只审核安全性——功能全的插件权限很大，主题类只需改颜色、权限小，Excalidraw 那样的面板和指令权限就多，所以安全审核比较严格，发布通常有一段延迟（延迟时长在录音里没说清，待核实）。作者自己常用的是 Fleet Monitor，用来盯她连的远程机器（那台跑着 Bots Manager 的机器）的 CPU 和内存压力，她说这本该是官方功能；此外还推荐了近期涌现的视频编辑类插件、PPT 与 Word、spreadsheet 这套办公组合。</p></div></div>
+<div class="unit"><div class="prose"><p>这里要留一个限定：作者说 bot 的 system prompt 做得很薄，上下文管理主要看底下选的 harness，比如用 codex 这类 harness 时，每次任务看的是整个对话的上下文。</p></div></div></section>
+<section class="sec"><h2>内部的分工原则只有一条：中等难度的活交给 bot，需要思索的留给人</h2><div class="unit"><div class="prose"><p>把哪一段交给 bot，是这套系统里最难复制的部分。作者说 Orca 组内的做法是尽量用 bot 把简单到中等难度的任务接过去，人专注在特别需要思索、需要和 AI 互动来推进的那些功能迭代上，bot 和直接的 workspace 两条路都保留。这不是“全自动”，而是按任务性质分流。团队里那个 Team Triage Bot 每天定时从 GitHub、Slack、Twitter、Discord 和微信把反馈集中起来，告诉团队当天最重要的事情是什么；它同时常驻在各个 Slack channel，只要监测到某个组员说一句“这个用得不太顺手”，就会主动收集这些 feedback 并路由给合适的组员。被派活的组员也有自己的 bot 在听：作者主力干工程的那个 bot 会在 Slack 里有人 @ 她、且判断这活能马上干的时候直接开工。</p></div></div>
+<div class="unit"><div class="prose"><p>被问到什么场景用 bot 群组、什么场景和单个 bot 单聊，作者的答案有点反直觉：她承认自己很少把两个 bot 拉一个群，更常做的是一个 bot 把活交给另一个 bot，或者让主管 bot 统一协调各有目标、各管一摊的 bot。她把 PM 和 UX Designer 拉过群，能看到两个 bot 互相头脑风暴、一起推项目，但她一般还是少用这种方式。多数时候她更愿意在某个 bot 的聊天里直接下指令，比如要发新版本，就告诉负责监工的那个 bot 去盯发布，几点之前完成。至于 bot 和 work tree 怎么联动，她说给 bot 设一个项目，它更容易找到对应的 folder 和 repo 并在里面创建 work tree；不连项目也行，只要告诉它管哪个 repo，因为 bot 的薄 system prompt 里就写了要用 work tree，所以她看到的那些 work tree 都是 bot 自己建的。</p></div></div>
+<div class="unit"><div class="prose"><p>反过来，什么时候该绕过 bot 亲自上，作者也给了判断标准：如果是一个非常明确的功能、时间线又紧，她就不交给 bot，而是自己点开一个 work tree，亲自跑 dev server，盯得很严，监督着这个 PR 推上去。她的理由是一个类比——bot 比较擅长自主推动，但把活交给一个对业务没有你熟悉的小伙伴，推动速度就是比不上你自己。</p></div></div>
+<div class="unit unit--visual"><div class="prose"><div class="yb-visual-frame"><div class="yb-visual"><div class="ybw"><div class="ybv is-kind-compare"><div class="ybv-mast"><span class="ybv-fig">FIG. 01</span><span class="ybv-kicker">对照 · COMPARE</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">中等难度交给 bot，需要思索的留给人</h3><p class="ybv-sub">作者团队的日常分流原则，两条路都保留</p></div><div class="ybv-body ybv-compare" style="--cols:2"><div class="ybv-cmp-head"><div class="ybv-cmp-corner"><span>对照</span></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-blue)"><div class="ybv-cmp-label">bot 承接</div><div class="ybv-cmp-title">自主推动、批量接活</div><div class="ybv-cmp-text">简单到中等难度任务，bot 自己找 folder 和 repo 建 work tree。</div></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-gold)"><div class="ybv-cmp-label">人亲自上</div><div class="ybv-cmp-title">时间紧、要求明确时</div><div class="ybv-cmp-text">自己开 work tree 跑 dev server，盯着 PR 推上去。</div></div></div><div class="ybv-cmp-rows"><div class="ybv-cmp-row"><div class="ybv-cmp-dim">任务性质</div><div class="ybv-cmp-val">简单到中等难度</div><div class="ybv-cmp-val">需反复思索迭代</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">典型触发</div><div class="ybv-cmp-val">Team Triage Bot 派活</div><div class="ybv-cmp-val">功能明确、时间线紧</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">监督方式</div><div class="ybv-cmp-val">bot 之间交接、可移交组员</div><div class="ybv-cmp-val">亲自盯 PR、盯得很严</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">理由</div><div class="ybv-cmp-val">更擅长自主推动</div><div class="ybv-cmp-val">小伙伴不如你懂业务</div></div></div><div class="ybv-cmp-narrow"><div class="ybv-cmp-card" style="--col-accent:var(--ybv-blue)"><div class="ybv-cmp-label">bot 承接</div><div class="ybv-cmp-title">自主推动、批量接活</div><div class="ybv-cmp-text">简单到中等难度任务，bot 自己找 folder 和 repo 建 work tree。</div><div class="ybv-cmp-pair"><b>任务性质</b><span>简单到中等难度</span></div><div class="ybv-cmp-pair"><b>典型触发</b><span>Team Triage Bot 派活</span></div><div class="ybv-cmp-pair"><b>监督方式</b><span>bot 之间交接、可移交组员</span></div><div class="ybv-cmp-pair"><b>理由</b><span>更擅长自主推动</span></div></div><div class="ybv-cmp-card" style="--col-accent:var(--ybv-gold)"><div class="ybv-cmp-label">人亲自上</div><div class="ybv-cmp-title">时间紧、要求明确时</div><div class="ybv-cmp-text">自己开 work tree 跑 dev server，盯着 PR 推上去。</div><div class="ybv-cmp-pair"><b>任务性质</b><span>需反复思索迭代</span></div><div class="ybv-cmp-pair"><b>典型触发</b><span>功能明确、时间线紧</span></div><div class="ybv-cmp-pair"><b>监督方式</b><span>亲自盯 PR、盯得很严</span></div><div class="ybv-cmp-pair"><b>理由</b><span>小伙伴不如你懂业务</span></div></div></div></div><div class="ybv-foot">作者强调这不是全自动，而是按任务性质分流。</div></div></div></div></div></div></div></section>
+<section class="sec"><h2>质量靠三层把关，最后一下判断仍然留在人手上</h2><div class="unit"><div class="prose"><p>让 bot 自主跑，前提是有一套能让人放心的检查方式。作者说团队的做法分三层：AI 互相 review、人工 review、全组一起 review，前两层把量筛掉，人只做最后那一下判断。她的原话逻辑是“这样三个不同 agent 互相 review 之后，我就会觉得比较放心”。</p></div></div>
+<div class="unit"><div class="prose"><p>第一层是让 AI 审。干活强的 agent 干完之后，她会再开三个不同的 agent 来 review 同一个结果。第二层是人工 review，但她不愿在 chat 里逐条读，认为那样效率太低，于是让 bot 把关内容做成对自己最省力的界面：给 bot 的初始 prompt 是“我们 bot 有很多 UI 做得不够精致，你能不能过一遍所有 UI，告诉我应不应该修复以及怎么修复”，输出成一个面板，可以前后左看右看，也可以来回翻转对照，觉得可以就点 Take；面板上有 review progress，第一次做时有五百多个，现在还剩三十多个；最后把决定一次性导出成 JSON 或给 AI 的 instruction，让 AI 统一按 approve 的改。另一个入口是“活动中心”，所有 bot 的汇报集中在那里逐条看，她要求 bot 每次向她汇报都尽量做成 HTML 解说版，好用可视化快速决定 merge 还是 hold。典型例子是 force push 的确认弹窗——她认为这个弹窗完全没有必要，让 bot 删掉，bot 就把删掉之后的样子发回来问她这样 OK 吗；如果还是看不清楚，她就说一句“make it more clear”。活动中心最近也上了 mobile，不用再一个一个 bot 点进去看。</p></div></div>
+<div class="unit"><div class="prose"><p>第三层是把 bot 放到组里共享的机器上，让全组帮忙审。好处很具体：她在开会而事情又要推进时，bot 可以移交到别的组员手里；如果 bot 只挂在她自己名下，即使能在 Slack 发消息，组员也没办法直接和它沟通。Team Triage Bot 就成了大家一起 train 的对象——被 @ 错了人会被告知“现在不是我管”，优先级排得不对会被当场纠正，慢慢变成一个有用的“AI 组员”。</p></div></div>
+<div class="unit unit--visual"><div class="prose"><div class="yb-visual-frame"><div class="yb-visual"><div class="ybw"><div class="ybv is-kind-layers"><div class="ybv-mast"><span class="ybv-fig">FIG. 02</span><span class="ybv-kicker">层级 · LAYERS</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">三层把关把量筛掉，最后一下判断留给人</h3><p class="ybv-sub">作者团队 review 分工：前两层筛量，第三层补人</p></div><div class="ybv-body ybv-layers"><div class="ybv-layer" data-layer="03" style="--ybv-item-accent:var(--ybv-blue)"><div class="ybv-layer-label">第一层</div><div><div class="ybv-layer-title">AI 互相 review</div><div class="ybv-layer-text">干活 agent 完成后再开三个不同 agent 审同一结果。</div></div></div><div class="ybv-layer" data-layer="02" style="--ybv-item-accent:var(--ybv-gold)"><div class="ybv-layer-label">第二层</div><div><div class="ybv-layer-title">人工 review 做成面板</div><div class="ybv-layer-text">bot 把内容做成可对照界面，人点 Take，决定导出成 JSON。</div></div></div><div class="ybv-layer is-key" data-layer="01" style="--ybv-item-accent:var(--ybv-green)"><div class="ybv-layer-label">第三层</div><div><div class="ybv-layer-title">全组共享机器复审</div><div class="ybv-layer-text">bot 放到组里共享，开会时可移交给组员，被 @ 错人会被纠正。</div></div></div></div><div class="ybv-foot">前两层把量筛掉，第三层靠共享机器补上人和时间的缺口。</div></div></div></div></div></div></div></section>
+<section class="sec"><h2>敢让 bot 放手跑，靠的是多份订阅、多台机器和一套隔离</h2><div class="unit"><div class="prose"><p>作者认为卡住大多数人的不是钱，而是“敢不敢多做”的心理门槛，所以她花了不少篇幅讲三样基建。第一样是多份订阅：具体 token 数字她明确说不方便分享，但团队买了非常多不同厂商的 subscription，还打算继续买；一部分原因是要每家都测一遍好提升体验，另一部分原因是她判断“subscription 基本上是我们普通人最好的杠杆”——这些用量如果按 API cost 折算，每个月要好几万美元。她的用法是 Claude 用完就用 antigravity，antigravity 用完再用 Codex，按每个模型独特的性能和 reset 时间分配，Orca 本身也有自动切换订阅的功能；她说自从用上多订阅加自动切换，有一种“实现了 token 自由的感觉”，而 token 自由让人敢于创新、敢于听社区要什么然后尽快推出。黄叔补了同一件事的另一半：他用 Orca 之前 token 消耗长期停在每天 5 到 8 亿，用上之后把任务在 bot 群组里分派下去就拉起来了，为此他买了三个 200 美金的会员，加起来大约 4000 元人民币，比他此前请一个实习生的 8000 元还便宜。</p></div></div>
+<div class="unit"><div class="prose"><p>第二样是多台机器和仓库侧的减法。远程机器一直在，人带电脑出门网络可能不稳定，让远程机器持续跑自动化更稳——作者用的类比是“就像大家之前养小龙虾一样”。工程上的理由更硬：work tree 一多，就要跑 Next.js server、跑 Docker，非常吃 CPU 和内存，她强调这不是 Orca 本身的问题，而是跑这么多 agent 本身就吃内存，上百个 agent 加几十个 dev server 一台机器根本 handle 不了，所以组里每人都有多台机器，有条件再接云上的 VM。有用户一次性开了好几百个 VM，因为每个 PR 都要跑一轮测试，在云上没有 CPU 和内存压力。企业客户多是用自己的 VM，在插件里填好 recipe，点一下就能把本地要带过去的内容 snapshot 之后在云上建起机器。仓库侧他们删掉了大量测试：AI 有一个倾向就是特别喜欢加测试，即使在 Agent MD 里写了“不要加测试”，它还是会加；测试多了既吃机器的 CPU 和 RAM，agent 等测试跑完也消耗 token，而且没有那么耐心地等。作者说把测试多删一些，对 agent 和机器的效率都会提高。她顺手提到社区里有同学专门写过 Orca 测试的分析。</p></div></div>
+<div class="unit"><div class="prose"><p>第三样是隔离和权限。作者说 Orca Bot 不是自己的 harness，底下可以用 Claude Code 或 Codex，所以安全性跟你直接跑 agent 是一样的，常规措施要自己守住：如果 bot 要读外部环境、要操作敏感项目或拿到很 sensitive 的 API key，就放在单独的沙箱里——用 VM、单独一台机器或者一个 Docker container，确保它读不到你的 environment variable，密码最好用 1Password 这类工具管理，并且限制它可用的 tool。bot 属性里能选 permission level，但她判断大概 99.5% 的人是 full access，因为否则每跑一个 bash 脚本都要问你一次，无论手机、电脑还是 Slack 里都在问，“使用感基本上就没有 bot 那种很神奇的感觉”。另外她用弱语气提醒了模型侧的防护：Codex、Claude 这类模型本身带 prompt injection 防护，Codex 发布的高端模型能做到接近百分之百——她记不清具体数字，让大家自己去查——但用 computer use 时防护达不到这个水平；还有一种做法是在 AI 上面再套一层像 Jav（转写如此）这样的快速小模型，它的 API 套餐一个月大概一到两美元，把网页内容先过一遍再让它干活，Orca 自己的 GitHub 也会先让 Jeff Ding（转写如此）这个 bot 拦截一次。</p></div></div>
+<div class="unit unit--visual"><div class="prose"><div class="yb-visual-frame"><div class="yb-visual"><div class="ybw"><div class="ybv is-kind-layers"><div class="ybv-mast"><span class="ybv-fig">FIG. 03</span><span class="ybv-kicker">层级 · LAYERS</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">敢放手跑，靠订阅、机器、隔离三层基建</h3><p class="ybv-sub">作者认为卡住多数人的不是钱，而是敢不敢多做</p></div><div class="ybv-body ybv-layers"><div class="ybv-layer" data-layer="03" style="--ybv-item-accent:var(--ybv-blue)"><div class="ybv-layer-label">订阅</div><div><div class="ybv-layer-title">多厂商多份订阅叠加</div><div class="ybv-layer-text">Claude 用完切 antigravity 再切 Codex，按 reset 时间分配用量。</div></div></div><div class="ybv-layer" data-layer="02" style="--ybv-item-accent:var(--ybv-gold)"><div class="ybv-layer-label">机器</div><div><div class="ybv-layer-title">远程机器与仓库减法</div><div class="ybv-layer-text">上百 agent 加几十个 dev server 一台机器扛不住，同时删掉多余测试。</div></div></div><div class="ybv-layer" data-layer="01" style="--ybv-item-accent:var(--ybv-green)"><div class="ybv-layer-label">隔离</div><div><div class="ybv-layer-title">沙箱与权限边界</div><div class="ybv-layer-text">敏感任务进 VM 或 Docker，限制 tool，模型侧防护仍有缺口。</div></div></div></div><div class="ybv-foot">订阅、机器、隔离三样同时到位，bot 才敢放手跑。</div></div></div></div></div></div></div></section>
+<section class="sec"><h2>社区实践已经溢出研发，bot 之间还能互相继承经验</h2><div class="unit"><div class="prose"><p>社区案例比作者本人的讲述更有说服力，因为它们指向同一个判断：可复用的不是代码能力，而是能被 bot 继承的经验。Way to Bot 社区联合发起人杨文把 X 上的讨论和教程按场景归成了八类——入门安装与启动、把 git work tree 的能力展现出来、开发之后的审查与合并（个人和团队都是重场景）、前端 UI、用主控或命令行编排派活、Orca bot 与自动化、与工作流的打通、不涉及写代码的自媒体或非研发场景，再加上 Orca 的设计思路；覆盖的角色也从独立开发者和全栈 builder，扩到研发团队的项目管理、设计师与内容创作者（OPC），以及运营和个人效率类。他举的三个案例分别是有商业闭环的长链路、研发交付和个人 OS 沉淀，其中第一个是用 bot 模式自主完成一个小游戏从制作到推广裂变，单日 UV 超过 6 万，相当于一个人跑出一个小型工作室；第三个是社区成员木子川把 Orca 和自己原本的 Obsidian 个人内核接起来，搭了一套 AI 视频工作流（还在打磨，计划发在 X）。杨文顺带补上了这条链路的隐含成本：很多研发团队目前还停在 Copilot 式的辅助，要走到 bot 主导、端到端负责，中间需要不断积累对 agent 的信任，也要构建足够多的验证环节，让它符合你的预期和品味。</p></div></div>
+<div class="unit"><div class="prose"><p>同样的判断可以用内容流水线来验证。十多年产品经理出身、自称 OPC 的黄叔有三种用法：简单任务开一个 session，复杂任务开专门的 bot，再把 bot 拉成群组；他还自写了一个“bot 指挥台”插件，替换掉左侧原生的位置，上面列群组、下面列单个 bot。他做栏目的实践最能说明经验如何被搬运——“黄叔精读”这个 bot 全自动跑完选题、制作、分发，还会自己分析数据，甚至告诉他今天为什么不要再做新内容；后来另一个栏目的 bot 没在抓数据，他只是说了一句“参考一下黄叔精读的策略”，对方就自己去翻那个 bot 的做法，开一个 worker 把任务跑完，还反问要不要把对应要求写进自己的 skill。他的对比是：过去是把要素放在 skill 里、在 CLI 里跑，很费劲；现在是 bot 里可以直接用嘴说。配合这一点的还有内容侧的“审美（后来改名视觉）总监”bot，它的 soul 很简单，就是不断看外部高质量视频、把好的动效喂进来、沉淀进记忆，于是水平越用越高；为了让喂得更准，他又做了 Web DNA 工具，把爆款片段的镜头动作和转场拆出来一键复制。多 bot 的例子更极端：他做 3D 版《三国志刘备传》棋盘游戏时拉了三个 bot——总策划、产品负责人、美术总监（模型分别用 Dreamlike 的 Neo 和 GPT-6.3，此处模型名按录音转写，待核实），只交代一句“给你最高权限，无限资源，我只要结果”，第一个版本当晚就可玩了，后来还打包成安卓 APK，他在去上海一场大会的飞机上一直在玩。他的“AI 爆款工厂”两个月拿到约八百万流量，做法是用 Orca 自带浏览器做视觉审查：成片前逐段播放，发现哪一幕难看就在那一处标记，播完一键复制一百条问题丢给 bot 改，改完再让 bot 调 skill 经 Eagle Light 自动发到小红书、视频号等渠道，最后由 bot 自己回收数据。</p></div></div>
+<div class="unit"><div class="prose"><p>浏览器这一侧的经验来自 Eagle Light 的周坤：它给人和 agent 共用，基于完整 Chrome 内核并打包了一个 Node.js 运行环境，agent 靠写代码去操作真实网站（开发者用来做端到端验证，运营用来在多个平台发内容），给 agent 单独建一个 space 并带上真实登录态与 cookie，还支持多个 agent 用多个 profile 并行跑，人自己在另一个 space 里正常浏览互不干扰。它宣称自己现阶段不做自己的 agent layer，专注服务外部 agent。这和 Orca 有一处共同的判断：用户对模型公司并没有那么忠诚，今天用 Codex、明天用 Claude，但没人愿意在 agent 之间频繁搬运上下文，所以需要在一个场域里保持完整连续的上下文。</p></div></div></section>
+<section class="sec"><h2>官方把“可选”写进路线图，也在其中放进一门生意</h2><div class="unit"><div class="prose"><p>作者反复讲的宗旨是让人以十倍、某些场景下百倍的方式和 agent 沟通协作，并且不被模型厂商锁定，所以接下来的功能几乎都围绕“可选”和“可迁移”。短期四条加一个试验功能：支持自带 harness，并且插件化，理由是社区里有人自己做了 harness，企业客户也有自己的 harness；bot 的团队协作权限，计划下周推出，让人就算没有那台机器的管理权限、甚至不能改 bot 的 memory 或 soul，也仍然能用这个 bot，还要处理 bot 主理人的移交（比如招来的人试用两周不合适）和 connector 共享（现在每加一个 bot 都要重连很多连接器，有 CTO 想一次配好全员可用）；把 bot 和工作区跨机器、跨云端地同步与迁移，因为换机器重设环境、把 AI 账号带过去都很麻烦，机器满了想把某个 bot 的全部逻辑搬到另一台也不行——worker 可以跨机器，bot 本身不行。UI 是收到反馈最多的地方，作者说他们选的是每天一个版本的 continuous development，让每个版本都有优化，而不是某个大版本突然变好，最近的一个例子是给 bot 加分组。Threads 仍是试验功能，它是一个小 workspace，可以在里面开几个 agent，给的是“突然有想法、又没想到该放进哪个 project”的人一个默认的 home 入口，体验更接近 Codex 或 Claude Code desktop，新用户更容易上手。</p></div></div>
+<div class="unit"><div class="prose"><p>商业化上她给的三条里，主要收入是企业版按人头收费：企业版与社区版大部分功能一样，多出来的是管理能力，比如所有员工必须登录（社区版通常可以不登录，除非用 Relay），走 SSO、SAML，或者限制下载移动端、更新版本要走 Microsoft Intune 这类设备策略；这些企业客户基本都是主动找上门，团队是 PLG 打法，暂时没有专门的 enterprise sales。第二条是下周推出的 Orca Cloud，定位像 Vercel 一样的中立选项，理由是有些企业不想把全部 Claude 都放在 Anthropic 一边，但它完全 optional，自己有机器的人不必用。第三条 token plan 只是考虑中的一个方向，虽然确实有模型厂商给了很低的价格；她说不管以什么方式盈利，哲学都是一样的——“你应该感觉不到我们在盈利的方式”，功能开源，用户都可以用。</p></div></div>
+<div class="unit"><div class="prose"><p>坦白的部分也在同一段里：官方教程做得不够好，团队每天大约 90% 的精力在开发、10% 在社区互动，所以打算把社区里好的教程按分类汇总成一个网页，挂在官网或群公告；用户入口暂时是 GitHub 上的微信群和 Discord，另有小红书账号和两个 X 账号。被问到群组里把被封号的 bot 换成另一个模型后群组仍然报错，作者承认这是体验上的漏洞，说群主以外的人本来可以用 Orca CLI 直接改 bot 的 model（她自己常一次指令把全部 bot 切换过去），但群组这个场景他们测得不够，会马上修。</p></div></div>
+<div class="unit"><div class="prose"><p>这场分享最后落回的还是同一个意思：给社区留下尽可能薄的底层组件，让大家自由发挥，而社区的玩法又反过来改变底层组件的设计；作者说每天在社群里学到很多，期待后面多多交流。</p></div></div></section>
+          
+        </div>
+      </div>
+    </article>
+<article class="pane-doc note-content sheet-doc current-doc" data-note="caocao" hidden>
+      <div class="doc">
+        <div class="doc-main">
+          <header class="note-title-row"><h1 class="note-title">曹操明明可以走陆路，为什么非要打赤壁之战渡江？</h1></header>
+          <div class="lead-zone"><div class="unit"><div class="prose"><p>曹操在赤壁之战前已占据长江以南的荆州江陵，却仍要渡江打东吴；作者认为，历史上北方几次占据荆州也没人改走陆路，卡住进攻的是长江以南的地形，不是主帅偏好。最硬的理由是：不渡江就等于承认水军劣势、放弃制江权，而沿江陆路只能贴着长江走，补给线会被对手从江面随时登陆截断。这一判断限于陆路打不开局面的情形，北方若已有强大水师，也能从长江中上游顺江而下。</p></div></div></div>
+          <div class="note-meta">
+            <div class="note-byline"><span class="byline-count">1,308 字</span><span class="byline-date">视频 2026-12-28</span><span class="byline-prov"><button type="button" class="byline-link" title="在应用内看原视频"><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>原视频</button></span></div>
+            <div class="note-meta-foot"><div class="tags"><a class="tag tag--domain" href="#" title="领域/历史">历史</a><a class="tag" href="#" title="主题/渡江作战">渡江作战</a><a class="tag" href="#" title="主题/长江以南地形">长江以南地形</a></div><span class="byline-actions"><button type="button" class="note-action-btn" title="问笔记库"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg><span>问笔记</span></button><button type="button" class="note-action-btn" title="插件命令"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg><span>更多</span></button></span></div>
+          </div>
+          
+          <section class="sec"><h2>放弃渡江就等于把长江交给对手，沿江陆路必败</h2><div class="unit"><div class="prose"><p>作者认为，走陆路不是避开水战，而是把一条没有制江权保护的补给线直接暴露给对手船队：不选择渡江，本身就等于承认水军是劣势。</p></div></div>
+<div class="unit"><div class="prose"><p>只看平面地图，曹军可以从长江南岸一路向东，但这条路线并不宽敞，东吴或者说孙刘联盟能在各个据点堵住曹军。更要命的是曹军的后勤补给也只能沿着长江在陆地上运输，东吴凭水军优势可以随时在长江沿岸登陆、打击截断补给线，甚至直接派大部队在曹军后方登陆两面夹击；而吴军自己的要塞都在江边，还能靠船队轻松得到补给。作者的说法是，这种情况下沿江进攻不但必败，而且是必然大败。</p></div></div>
+<div class="unit unit--visual"><div class="prose"><div class="yb-visual-frame"><div class="yb-visual"><div class="ybw"><div class="ybv is-kind-process"><div class="ybv-mast"><span class="ybv-fig">FIG. 01</span><span class="ybv-kicker">流程 · PROCESS</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">不渡江的陆路不是绕开水战，而是暴露补给线</h3><p class="ybv-sub">作者认为沿江进攻必败的因果链</p></div><div class="ybv-body ybv-process"><div class="ybv-step"><div class="ybv-step-num">01</div><div><div class="ybv-step-title">放弃渡江等于承认水军劣势</div><div class="ybv-step-text">作者认为，走陆路并非避开水战，而是承认自己的水军处于劣势。</div></div></div><div class="ybv-step"><div class="ybv-step-num">02</div><div><div class="ybv-step-title">沿江陆路缺少制江权保护</div><div class="ybv-step-text">曹军只能贴着长江在陆地行军，后勤补给也沿江展开，没有船队掩护。</div></div></div><div class="ybv-step"><div class="ybv-step-num">03</div><div><div class="ybv-step-title">吴军能随时登陆截断补给</div><div class="ybv-step-text">东吴凭水军优势堵住据点，还可登陆打击补给线，甚至从后方两面夹击。</div></div></div><div class="ybv-step is-key"><div class="ybv-step-num">04</div><div><div class="ybv-step-title">沿江进攻必败</div><div class="ybv-step-text">吴军要塞在江边，船队补给轻松；曹军补给暴露，作者判断这是必然大败。</div></div></div></div><div class="ybv-foot">限定：北方若已有强大水师，可改走长江中上游顺江而下。</div></div></div></div></div></div></div></section>
+<section class="sec"><h2>绕开长江就要横穿未开发的南方山地，后勤先撑不住</h2><div class="unit"><div class="prose"><p>第二条线路是与长江隔开一段距离，作者认为这条线的难点不在打仗，而在长途跋涉的补给。</p></div></div>
+<div class="unit"><div class="prose"><p>可选的走法只能是荆州南下、尽量在平坦地区行军，先到长沙，向东辗转打到南昌，再经上饶、金华等地拿下杭州，最后北上进攻南京（建康）。作者说从地图上就看得出来这条路太难，不要说军队折腾不起，后勤更是支撑不住。</p></div></div></section>
+<section class="sec"><h2>逐城蚕食同样走不通，战线一长就会被拦腰切断</h2><div class="unit"><div class="prose"><p>有人会提出一块一块打过去、逐步蚕食、稳扎稳打，作者认为这种打法依赖就地资源与可控战线，而这条线上两样都没有。</p></div></div>
+<div class="unit"><div class="prose"><p>沿线地区地形复杂、易守难攻，在三国那个时期开发程度还很低，没有什么人口，也很难就地得到粮食，投放大量部队仍要靠后方输送补给；更何况战线如此漫长，东吴方面还可以从长江沿岸登陆、兵分南下，将冒进的曹军一刀两断。</p></div></div></section>
+<section class="sec"><h2>历史上北方破南方只有两种方案，渡江点都选在南京附近</h2><div class="unit"><div class="prose"><p>作者把历朝历代的方案归为两类：一是自己已经有了强大的水师，可以从长江中上游顺江而下，同时陆军在江北配合作战；二是仍然得渡江作战，而且渡江地点不能离南京太远，否则上述问题会重现。</p></div></div>
+<div class="unit"><div class="prose"><p>他说第一种“比如后来西晋灭吴就是这样的”。第二种，北方通常选择的渡江点有两个：</p></div></div>
+<div class="unit"><div class="prose"><ul>
+<li>南京西边的采石矶，也就是现在的马鞍山，“比如北宋灭南唐就是在这里渡江”；</li>
+<li>长江东边的京口，也就是现在的镇江；隋朝灭南陈，是从这两个地点同时渡江。</li>
+</ul></div></div>
+<div class="unit"><div class="prose"><p>作者的提醒收在地形上：“地形的重要性不只体现在战场上，在战略上更是不可忽视的。”</p></div></div>
+<div class="unit unit--visual"><div class="prose"><div class="yb-visual-frame"><div class="yb-visual"><div class="ybw"><div class="ybv is-kind-compare"><div class="ybv-mast"><span class="ybv-fig">FIG. 02</span><span class="ybv-kicker">对照 · COMPARE</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">北方破南方只有两种方案，渡江点都在南京附近</h3><p class="ybv-sub">作者对历朝方案的归纳</p></div><div class="ybv-body ybv-compare" style="--cols:2"><div class="ybv-cmp-head"><div class="ybv-cmp-corner"><span>对照</span></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-blue)"><div class="ybv-cmp-label">水师顺江</div><div class="ybv-cmp-title">先有强大水师，从中上游顺江而下</div><div class="ybv-cmp-text">陆军在江北配合，不必临江强渡。</div></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-gold)"><div class="ybv-cmp-label">渡江作战</div><div class="ybv-cmp-title">仍须渡江，且渡江点靠近南京</div><div class="ybv-cmp-text">渡江点离南京不能太远，否则前述问题会重现。</div></div></div><div class="ybv-cmp-rows"><div class="ybv-cmp-row"><div class="ybv-cmp-dim">前提</div><div class="ybv-cmp-val">已有强大水师</div><div class="ybv-cmp-val">仍需渡江作战</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">路线</div><div class="ybv-cmp-val">中上游顺江而下，陆军江北配合</div><div class="ybv-cmp-val">渡江点靠近南京</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">渡江点</div><div class="ybv-cmp-val">无需渡江</div><div class="ybv-cmp-val">采石矶、京口</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">战例</div><div class="ybv-cmp-val">西晋灭吴</div><div class="ybv-cmp-val">北宋灭南唐、隋灭南陈</div></div></div><div class="ybv-cmp-narrow"><div class="ybv-cmp-card" style="--col-accent:var(--ybv-blue)"><div class="ybv-cmp-label">水师顺江</div><div class="ybv-cmp-title">先有强大水师，从中上游顺江而下</div><div class="ybv-cmp-text">陆军在江北配合，不必临江强渡。</div><div class="ybv-cmp-pair"><b>前提</b><span>已有强大水师</span></div><div class="ybv-cmp-pair"><b>路线</b><span>中上游顺江而下，陆军江北配合</span></div><div class="ybv-cmp-pair"><b>渡江点</b><span>无需渡江</span></div><div class="ybv-cmp-pair"><b>战例</b><span>西晋灭吴</span></div></div><div class="ybv-cmp-card" style="--col-accent:var(--ybv-gold)"><div class="ybv-cmp-label">渡江作战</div><div class="ybv-cmp-title">仍须渡江，且渡江点靠近南京</div><div class="ybv-cmp-text">渡江点离南京不能太远，否则前述问题会重现。</div><div class="ybv-cmp-pair"><b>前提</b><span>仍需渡江作战</span></div><div class="ybv-cmp-pair"><b>路线</b><span>渡江点靠近南京</span></div><div class="ybv-cmp-pair"><b>渡江点</b><span>采石矶、京口</span></div><div class="ybv-cmp-pair"><b>战例</b><span>北宋灭南唐、隋灭南陈</span></div></div></div></div><div class="ybv-foot">采石矶在今马鞍山，京口在今镇江。</div></div></div></div></div></div></div>
+<div class="unit"><div class="prose"><!-- yebian-claims
+[{"quote":"比如后来西晋灭吴就是这样的","kind":"待查","work":"","section":"","original":"","url":""},{"quote":"比如北宋灭南唐就是在这里渡江","kind":"待查","work":"","section":"","original":"","url":""},{"quote":"隋朝灭南陈，是从这两个地点同时渡江","kind":"待查","work":"","section":"","original":"","url":""}]
+--></div></div></section>
+          
+        </div>
+      </div>
+    </article></div>
+      </div>
+    </section>
+
+    <section class="pane pane--proposal" aria-label="提案">
+      <header class="pane-head">
+        <span class="pane-tag">提案</span>
+        <div class="pane-head-copy">
+          <b>只改视觉块</b>
+          <small>黑白灰视觉块 · 出现逻辑防连排与重复 · 对照图默认双栏 · 层级图默认三栏承重，均可切回原版</small>
+        </div>
+        <span class="pane-metric js-proposal-count">2 张视觉块</span>
+      </header>
+      <div class="pane-canvas">
+        <div class="pane-fit"><article class="pane-doc note-content sheet-doc current-doc visual-proposal" data-note="orca">
+      <div class="doc">
+        <div class="doc-main">
+          <header class="note-title-row"><h1 class="note-title">4人团队怎么管上千个 bot？Orca 创始人梁津晶直播回放</h1></header>
+          <div class="lead-zone"><div class="unit"><div class="prose"><p>这场直播真正要回答的问题，是一个四个人的团队怎么日常驱动上百个 bot 一起干活。Orca 创始人的答案不是“换更强的模型”，而是把并行度、任务分层和审查方式一起改掉：bot 承接简单到中等难度的活，人只留在必须反复思索、需要和 AI 互动迭代的环节，质量由多个 agent 互相 review 加一层“人拍一下”的界面来兜。限定同样清楚——这些经验长在一个还很年轻的项目上，作者自己承认 bot 的指挥体验、团队权限、跨机器迁移和官方教程都还没做够。</p></div></div></div>
+          <div class="note-meta">
+            <div class="note-byline"><span class="byline-count">7,412 字</span><span class="byline-date">视频 2026-12-20</span><span class="byline-prov"><button type="button" class="byline-link" title="在应用内看原视频"><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>原视频</button></span></div>
+            <div class="note-meta-foot"><div class="tags"><a class="tag tag--domain" href="#" title="领域/技术">技术</a><a class="tag" href="#" title="主题/多 Agent 协作">多 Agent 协作</a><a class="tag" href="#" title="主题/Orca">Orca</a></div><span class="byline-actions"><button type="button" class="note-action-btn" title="问笔记库"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg><span>问笔记</span></button><button type="button" class="note-action-btn" title="插件命令"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg><span>更多</span></button></span></div>
+          </div>
+          
+          <section class="sec"><h2>Orca 最早成型的不是聊天窗口，而是每个 PR 一个独立工作区</h2><div class="unit"><div class="prose"><p>多 agent 协作平台的形态差别，决定了 bot 能不能真的同时干活。作者介绍的 Orca 不是从对话窗口长出来的，最早几个月的主体功能是围绕 git work tree 的一套并行 agent 工作流：屏幕上左边每一个分区都是一个工作区，点进任何一行，里面有很多 agent 在同一时间并排跑，一个工作区里还可以有不同的线程，工作区下面还能再挂子工作区。一个工作区本质上是某个 GitHub repo 或某个文件夹的一份复制，agent 在里面跑不会影响到其他副本，所以对工程师来说“每一个 PR 就是一个工作区”，里面可以容纳多个 agent 协作。这也是它的用户最早非常面向工程师的原因。</p></div></div>
+<div class="unit"><div class="prose"><p>Bot 是后来叠加的一层，同样有自己的记忆、自己的目标，会替你管理一个区域的任务。作者团队的共享 bot 里，有 PM 和 UI/UX Designer 这样的角色组，也有负责分析全部性能问题的 DevX、Performance；她个人有一个相当于“主管”的 chief of staff bot，还有若干个人助理 bot。第三个功能是多 agent 的 orchestration：她能在 Opus 里干活时因为“今天 Codex 有个 token reset”而瞬间把任务切到 Codex；主 agent 管理子 agent，bot 和 bot 交流时往往不自己动手，而是把活交给合适的 agent——她的主管 bot 就按任务难度、是 UI 还是 UX，分派给事先定义好的下层 agent。更零碎的部分还包括 GitHub Review、自带的一个简单浏览器、插件系统，以及远程机器：bot 和工作区都可以是远程或本地。</p></div></div>
+<div class="unit"><div class="prose"><p>插件是他们把零碎能力交给社区的一层：插件市场现在有一千三百多个插件，主要来自社区贡献，列表上就是每个贡献者的 GitHub 账号名；提交要走文档里的流程，把封面、使用方法写好，团队内部目前只审核安全性——功能全的插件权限很大，主题类只需改颜色、权限小，Excalidraw 那样的面板和指令权限就多，所以安全审核比较严格，发布通常有一段延迟（延迟时长在录音里没说清，待核实）。作者自己常用的是 Fleet Monitor，用来盯她连的远程机器（那台跑着 Bots Manager 的机器）的 CPU 和内存压力，她说这本该是官方功能；此外还推荐了近期涌现的视频编辑类插件、PPT 与 Word、spreadsheet 这套办公组合。</p></div></div>
+<div class="unit"><div class="prose"><p>这里要留一个限定：作者说 bot 的 system prompt 做得很薄，上下文管理主要看底下选的 harness，比如用 codex 这类 harness 时，每次任务看的是整个对话的上下文。</p></div></div></section>
+<section class="sec"><h2>内部的分工原则只有一条：中等难度的活交给 bot，需要思索的留给人</h2><div class="unit"><div class="prose"><p>把哪一段交给 bot，是这套系统里最难复制的部分。作者说 Orca 组内的做法是尽量用 bot 把简单到中等难度的任务接过去，人专注在特别需要思索、需要和 AI 互动来推进的那些功能迭代上，bot 和直接的 workspace 两条路都保留。这不是“全自动”，而是按任务性质分流。团队里那个 Team Triage Bot 每天定时从 GitHub、Slack、Twitter、Discord 和微信把反馈集中起来，告诉团队当天最重要的事情是什么；它同时常驻在各个 Slack channel，只要监测到某个组员说一句“这个用得不太顺手”，就会主动收集这些 feedback 并路由给合适的组员。被派活的组员也有自己的 bot 在听：作者主力干工程的那个 bot 会在 Slack 里有人 @ 她、且判断这活能马上干的时候直接开工。</p></div></div>
+<div class="unit"><div class="prose"><p>被问到什么场景用 bot 群组、什么场景和单个 bot 单聊，作者的答案有点反直觉：她承认自己很少把两个 bot 拉一个群，更常做的是一个 bot 把活交给另一个 bot，或者让主管 bot 统一协调各有目标、各管一摊的 bot。她把 PM 和 UX Designer 拉过群，能看到两个 bot 互相头脑风暴、一起推项目，但她一般还是少用这种方式。多数时候她更愿意在某个 bot 的聊天里直接下指令，比如要发新版本，就告诉负责监工的那个 bot 去盯发布，几点之前完成。至于 bot 和 work tree 怎么联动，她说给 bot 设一个项目，它更容易找到对应的 folder 和 repo 并在里面创建 work tree；不连项目也行，只要告诉它管哪个 repo，因为 bot 的薄 system prompt 里就写了要用 work tree，所以她看到的那些 work tree 都是 bot 自己建的。</p></div></div>
+<div class="unit"><div class="prose"><p>反过来，什么时候该绕过 bot 亲自上，作者也给了判断标准：如果是一个非常明确的功能、时间线又紧，她就不交给 bot，而是自己点开一个 work tree，亲自跑 dev server，盯得很严，监督着这个 PR 推上去。她的理由是一个类比——bot 比较擅长自主推动，但把活交给一个对业务没有你熟悉的小伙伴，推动速度就是比不上你自己。</p></div></div>
+<div class="unit unit--visual"><div class="prose"><div class="yb-visual-frame"><div class="yb-visual"><div class="ybw"><div class="ybv is-kind-compare"><div class="ybv-mast"><span class="diff-pin">2</span><span class="ybv-fig">图 01</span><span class="ybv-kicker">对照</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title"><span class="diff-pin">3</span>中等难度交给 bot，需要思索的留给人</h3><p class="ybv-sub">作者团队的日常分流原则，两条路都保留</p></div><div class="ybv-body ybv-compare" style="--cols:2"><span class="diff-pin">4</span><div class="ybv-cmp-head"><div class="ybv-cmp-corner"><span>对照</span></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-blue)"><div class="ybv-cmp-label">bot 承接</div><div class="ybv-cmp-title">自主推动、批量接活</div><div class="ybv-cmp-text">简单到中等难度任务，bot 自己找 folder 和 repo 建 work tree。</div></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-gold)"><div class="ybv-cmp-label">人亲自上</div><div class="ybv-cmp-title">时间紧、要求明确时</div><div class="ybv-cmp-text">自己开 work tree 跑 dev server，盯着 PR 推上去。</div></div></div><div class="ybv-cmp-rows"><div class="ybv-cmp-row"><div class="ybv-cmp-dim">任务性质</div><div class="ybv-cmp-val">简单到中等难度</div><div class="ybv-cmp-val">需反复思索迭代</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">典型触发</div><div class="ybv-cmp-val">Team Triage Bot 派活</div><div class="ybv-cmp-val">功能明确、时间线紧</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">监督方式</div><div class="ybv-cmp-val">bot 之间交接、可移交组员</div><div class="ybv-cmp-val">亲自盯 PR、盯得很严</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">理由</div><div class="ybv-cmp-val">更擅长自主推动</div><div class="ybv-cmp-val">小伙伴不如你懂业务</div></div></div><div class="ybv-cmp-narrow"><div class="ybv-cmp-card" style="--col-accent:var(--ybv-blue)"><div class="ybv-cmp-label">bot 承接</div><div class="ybv-cmp-title">自主推动、批量接活</div><div class="ybv-cmp-text">简单到中等难度任务，bot 自己找 folder 和 repo 建 work tree。</div><div class="ybv-cmp-pair"><b>任务性质</b><span>简单到中等难度</span></div><div class="ybv-cmp-pair"><b>典型触发</b><span>Team Triage Bot 派活</span></div><div class="ybv-cmp-pair"><b>监督方式</b><span>bot 之间交接、可移交组员</span></div><div class="ybv-cmp-pair"><b>理由</b><span>更擅长自主推动</span></div></div><div class="ybv-cmp-card" style="--col-accent:var(--ybv-gold)"><div class="ybv-cmp-label">人亲自上</div><div class="ybv-cmp-title">时间紧、要求明确时</div><div class="ybv-cmp-text">自己开 work tree 跑 dev server，盯着 PR 推上去。</div><div class="ybv-cmp-pair"><b>任务性质</b><span>需反复思索迭代</span></div><div class="ybv-cmp-pair"><b>典型触发</b><span>功能明确、时间线紧</span></div><div class="ybv-cmp-pair"><b>监督方式</b><span>亲自盯 PR、盯得很严</span></div><div class="ybv-cmp-pair"><b>理由</b><span>小伙伴不如你懂业务</span></div></div></div></div><div class="ybv-foot">作者强调这不是全自动，而是按任务性质分流。</div><span class="diff-pin pin-layout">5</span></div></div></div></div></div></div></section>
+<section class="sec"><h2>质量靠三层把关，最后一下判断仍然留在人手上</h2><div class="unit"><div class="prose"><p>让 bot 自主跑，前提是有一套能让人放心的检查方式。作者说团队的做法分三层：AI 互相 review、人工 review、全组一起 review，前两层把量筛掉，人只做最后那一下判断。她的原话逻辑是“这样三个不同 agent 互相 review 之后，我就会觉得比较放心”。</p></div></div>
+<div class="unit"><div class="prose"><p>第一层是让 AI 审。干活强的 agent 干完之后，她会再开三个不同的 agent 来 review 同一个结果。第二层是人工 review，但她不愿在 chat 里逐条读，认为那样效率太低，于是让 bot 把关内容做成对自己最省力的界面：给 bot 的初始 prompt 是“我们 bot 有很多 UI 做得不够精致，你能不能过一遍所有 UI，告诉我应不应该修复以及怎么修复”，输出成一个面板，可以前后左看右看，也可以来回翻转对照，觉得可以就点 Take；面板上有 review progress，第一次做时有五百多个，现在还剩三十多个；最后把决定一次性导出成 JSON 或给 AI 的 instruction，让 AI 统一按 approve 的改。另一个入口是“活动中心”，所有 bot 的汇报集中在那里逐条看，她要求 bot 每次向她汇报都尽量做成 HTML 解说版，好用可视化快速决定 merge 还是 hold。典型例子是 force push 的确认弹窗——她认为这个弹窗完全没有必要，让 bot 删掉，bot 就把删掉之后的样子发回来问她这样 OK 吗；如果还是看不清楚，她就说一句“make it more clear”。活动中心最近也上了 mobile，不用再一个一个 bot 点进去看。</p></div></div>
+<div class="unit"><div class="prose"><p>第三层是把 bot 放到组里共享的机器上，让全组帮忙审。好处很具体：她在开会而事情又要推进时，bot 可以移交到别的组员手里；如果 bot 只挂在她自己名下，即使能在 Slack 发消息，组员也没办法直接和它沟通。Team Triage Bot 就成了大家一起 train 的对象——被 @ 错了人会被告知“现在不是我管”，优先级排得不对会被当场纠正，慢慢变成一个有用的“AI 组员”。</p></div></div>
+<div class="visual-rule-note is-drop"><span class="diff-pin">1</span><b>出图规则拦截</b><span>第 3 节 layers：与上一张图仅隔 1 个小节；与后一张同为 layers 图型</span></div></section>
+<section class="sec"><h2>敢让 bot 放手跑，靠的是多份订阅、多台机器和一套隔离</h2><div class="unit"><div class="prose"><p>作者认为卡住大多数人的不是钱，而是“敢不敢多做”的心理门槛，所以她花了不少篇幅讲三样基建。第一样是多份订阅：具体 token 数字她明确说不方便分享，但团队买了非常多不同厂商的 subscription，还打算继续买；一部分原因是要每家都测一遍好提升体验，另一部分原因是她判断“subscription 基本上是我们普通人最好的杠杆”——这些用量如果按 API cost 折算，每个月要好几万美元。她的用法是 Claude 用完就用 antigravity，antigravity 用完再用 Codex，按每个模型独特的性能和 reset 时间分配，Orca 本身也有自动切换订阅的功能；她说自从用上多订阅加自动切换，有一种“实现了 token 自由的感觉”，而 token 自由让人敢于创新、敢于听社区要什么然后尽快推出。黄叔补了同一件事的另一半：他用 Orca 之前 token 消耗长期停在每天 5 到 8 亿，用上之后把任务在 bot 群组里分派下去就拉起来了，为此他买了三个 200 美金的会员，加起来大约 4000 元人民币，比他此前请一个实习生的 8000 元还便宜。</p></div></div>
+<div class="unit"><div class="prose"><p>第二样是多台机器和仓库侧的减法。远程机器一直在，人带电脑出门网络可能不稳定，让远程机器持续跑自动化更稳——作者用的类比是“就像大家之前养小龙虾一样”。工程上的理由更硬：work tree 一多，就要跑 Next.js server、跑 Docker，非常吃 CPU 和内存，她强调这不是 Orca 本身的问题，而是跑这么多 agent 本身就吃内存，上百个 agent 加几十个 dev server 一台机器根本 handle 不了，所以组里每人都有多台机器，有条件再接云上的 VM。有用户一次性开了好几百个 VM，因为每个 PR 都要跑一轮测试，在云上没有 CPU 和内存压力。企业客户多是用自己的 VM，在插件里填好 recipe，点一下就能把本地要带过去的内容 snapshot 之后在云上建起机器。仓库侧他们删掉了大量测试：AI 有一个倾向就是特别喜欢加测试，即使在 Agent MD 里写了“不要加测试”，它还是会加；测试多了既吃机器的 CPU 和 RAM，agent 等测试跑完也消耗 token，而且没有那么耐心地等。作者说把测试多删一些，对 agent 和机器的效率都会提高。她顺手提到社区里有同学专门写过 Orca 测试的分析。</p></div></div>
+<div class="unit"><div class="prose"><p>第三样是隔离和权限。作者说 Orca Bot 不是自己的 harness，底下可以用 Claude Code 或 Codex，所以安全性跟你直接跑 agent 是一样的，常规措施要自己守住：如果 bot 要读外部环境、要操作敏感项目或拿到很 sensitive 的 API key，就放在单独的沙箱里——用 VM、单独一台机器或者一个 Docker container，确保它读不到你的 environment variable，密码最好用 1Password 这类工具管理，并且限制它可用的 tool。bot 属性里能选 permission level，但她判断大概 99.5% 的人是 full access，因为否则每跑一个 bash 脚本都要问你一次，无论手机、电脑还是 Slack 里都在问，“使用感基本上就没有 bot 那种很神奇的感觉”。另外她用弱语气提醒了模型侧的防护：Codex、Claude 这类模型本身带 prompt injection 防护，Codex 发布的高端模型能做到接近百分之百——她记不清具体数字，让大家自己去查——但用 computer use 时防护达不到这个水平；还有一种做法是在 AI 上面再套一层像 Jav（转写如此）这样的快速小模型，它的 API 套餐一个月大概一到两美元，把网页内容先过一遍再让它干活，Orca 自己的 GitHub 也会先让 Jeff Ding（转写如此）这个 bot 拦截一次。</p></div></div>
+<div class="unit unit--visual"><div class="prose"><div class="yb-visual-frame"><div class="yb-visual"><div class="ybw"><div class="ybv is-kind-layers"><div class="ybv-mast"><span class="ybv-fig">图 03</span><span class="ybv-kicker">层级</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">敢放手跑，靠订阅、机器、隔离三层基建</h3><p class="ybv-sub">作者认为卡住多数人的不是钱，而是敢不敢多做</p></div><div class="ybv-body ybv-layers"><div class="ybv-layer" data-layer="03" style="--ybv-item-accent:var(--ybv-blue)"><div class="ybv-layer-label">订阅</div><div><div class="ybv-layer-title">多厂商多份订阅叠加</div><div class="ybv-layer-text">Claude 用完切 antigravity 再切 Codex，按 reset 时间分配用量。</div></div></div><div class="ybv-layer" data-layer="02" style="--ybv-item-accent:var(--ybv-gold)"><div class="ybv-layer-label">机器</div><div><div class="ybv-layer-title">远程机器与仓库减法</div><div class="ybv-layer-text">上百 agent 加几十个 dev server 一台机器扛不住，同时删掉多余测试。</div></div></div><div class="ybv-layer" data-layer="01" style="--ybv-item-accent:var(--ybv-green)"><div class="ybv-layer-label">隔离</div><div><div class="ybv-layer-title">沙箱与权限边界</div><div class="ybv-layer-text">敏感任务进 VM 或 Docker，限制 tool，模型侧防护仍有缺口。</div></div></div></div><div class="ybv-foot">订阅、机器、隔离三样同时到位，bot 才敢放手跑。</div></div></div></div></div></div></div></section>
+<section class="sec"><h2>社区实践已经溢出研发，bot 之间还能互相继承经验</h2><div class="unit"><div class="prose"><p>社区案例比作者本人的讲述更有说服力，因为它们指向同一个判断：可复用的不是代码能力，而是能被 bot 继承的经验。Way to Bot 社区联合发起人杨文把 X 上的讨论和教程按场景归成了八类——入门安装与启动、把 git work tree 的能力展现出来、开发之后的审查与合并（个人和团队都是重场景）、前端 UI、用主控或命令行编排派活、Orca bot 与自动化、与工作流的打通、不涉及写代码的自媒体或非研发场景，再加上 Orca 的设计思路；覆盖的角色也从独立开发者和全栈 builder，扩到研发团队的项目管理、设计师与内容创作者（OPC），以及运营和个人效率类。他举的三个案例分别是有商业闭环的长链路、研发交付和个人 OS 沉淀，其中第一个是用 bot 模式自主完成一个小游戏从制作到推广裂变，单日 UV 超过 6 万，相当于一个人跑出一个小型工作室；第三个是社区成员木子川把 Orca 和自己原本的 Obsidian 个人内核接起来，搭了一套 AI 视频工作流（还在打磨，计划发在 X）。杨文顺带补上了这条链路的隐含成本：很多研发团队目前还停在 Copilot 式的辅助，要走到 bot 主导、端到端负责，中间需要不断积累对 agent 的信任，也要构建足够多的验证环节，让它符合你的预期和品味。</p></div></div>
+<div class="unit"><div class="prose"><p>同样的判断可以用内容流水线来验证。十多年产品经理出身、自称 OPC 的黄叔有三种用法：简单任务开一个 session，复杂任务开专门的 bot，再把 bot 拉成群组；他还自写了一个“bot 指挥台”插件，替换掉左侧原生的位置，上面列群组、下面列单个 bot。他做栏目的实践最能说明经验如何被搬运——“黄叔精读”这个 bot 全自动跑完选题、制作、分发，还会自己分析数据，甚至告诉他今天为什么不要再做新内容；后来另一个栏目的 bot 没在抓数据，他只是说了一句“参考一下黄叔精读的策略”，对方就自己去翻那个 bot 的做法，开一个 worker 把任务跑完，还反问要不要把对应要求写进自己的 skill。他的对比是：过去是把要素放在 skill 里、在 CLI 里跑，很费劲；现在是 bot 里可以直接用嘴说。配合这一点的还有内容侧的“审美（后来改名视觉）总监”bot，它的 soul 很简单，就是不断看外部高质量视频、把好的动效喂进来、沉淀进记忆，于是水平越用越高；为了让喂得更准，他又做了 Web DNA 工具，把爆款片段的镜头动作和转场拆出来一键复制。多 bot 的例子更极端：他做 3D 版《三国志刘备传》棋盘游戏时拉了三个 bot——总策划、产品负责人、美术总监（模型分别用 Dreamlike 的 Neo 和 GPT-6.3，此处模型名按录音转写，待核实），只交代一句“给你最高权限，无限资源，我只要结果”，第一个版本当晚就可玩了，后来还打包成安卓 APK，他在去上海一场大会的飞机上一直在玩。他的“AI 爆款工厂”两个月拿到约八百万流量，做法是用 Orca 自带浏览器做视觉审查：成片前逐段播放，发现哪一幕难看就在那一处标记，播完一键复制一百条问题丢给 bot 改，改完再让 bot 调 skill 经 Eagle Light 自动发到小红书、视频号等渠道，最后由 bot 自己回收数据。</p></div></div>
+<div class="unit"><div class="prose"><p>浏览器这一侧的经验来自 Eagle Light 的周坤：它给人和 agent 共用，基于完整 Chrome 内核并打包了一个 Node.js 运行环境，agent 靠写代码去操作真实网站（开发者用来做端到端验证，运营用来在多个平台发内容），给 agent 单独建一个 space 并带上真实登录态与 cookie，还支持多个 agent 用多个 profile 并行跑，人自己在另一个 space 里正常浏览互不干扰。它宣称自己现阶段不做自己的 agent layer，专注服务外部 agent。这和 Orca 有一处共同的判断：用户对模型公司并没有那么忠诚，今天用 Codex、明天用 Claude，但没人愿意在 agent 之间频繁搬运上下文，所以需要在一个场域里保持完整连续的上下文。</p></div></div></section>
+<section class="sec"><h2>官方把“可选”写进路线图，也在其中放进一门生意</h2><div class="unit"><div class="prose"><p>作者反复讲的宗旨是让人以十倍、某些场景下百倍的方式和 agent 沟通协作，并且不被模型厂商锁定，所以接下来的功能几乎都围绕“可选”和“可迁移”。短期四条加一个试验功能：支持自带 harness，并且插件化，理由是社区里有人自己做了 harness，企业客户也有自己的 harness；bot 的团队协作权限，计划下周推出，让人就算没有那台机器的管理权限、甚至不能改 bot 的 memory 或 soul，也仍然能用这个 bot，还要处理 bot 主理人的移交（比如招来的人试用两周不合适）和 connector 共享（现在每加一个 bot 都要重连很多连接器，有 CTO 想一次配好全员可用）；把 bot 和工作区跨机器、跨云端地同步与迁移，因为换机器重设环境、把 AI 账号带过去都很麻烦，机器满了想把某个 bot 的全部逻辑搬到另一台也不行——worker 可以跨机器，bot 本身不行。UI 是收到反馈最多的地方，作者说他们选的是每天一个版本的 continuous development，让每个版本都有优化，而不是某个大版本突然变好，最近的一个例子是给 bot 加分组。Threads 仍是试验功能，它是一个小 workspace，可以在里面开几个 agent，给的是“突然有想法、又没想到该放进哪个 project”的人一个默认的 home 入口，体验更接近 Codex 或 Claude Code desktop，新用户更容易上手。</p></div></div>
+<div class="unit"><div class="prose"><p>商业化上她给的三条里，主要收入是企业版按人头收费：企业版与社区版大部分功能一样，多出来的是管理能力，比如所有员工必须登录（社区版通常可以不登录，除非用 Relay），走 SSO、SAML，或者限制下载移动端、更新版本要走 Microsoft Intune 这类设备策略；这些企业客户基本都是主动找上门，团队是 PLG 打法，暂时没有专门的 enterprise sales。第二条是下周推出的 Orca Cloud，定位像 Vercel 一样的中立选项，理由是有些企业不想把全部 Claude 都放在 Anthropic 一边，但它完全 optional，自己有机器的人不必用。第三条 token plan 只是考虑中的一个方向，虽然确实有模型厂商给了很低的价格；她说不管以什么方式盈利，哲学都是一样的——“你应该感觉不到我们在盈利的方式”，功能开源，用户都可以用。</p></div></div>
+<div class="unit"><div class="prose"><p>坦白的部分也在同一段里：官方教程做得不够好，团队每天大约 90% 的精力在开发、10% 在社区互动，所以打算把社区里好的教程按分类汇总成一个网页，挂在官网或群公告；用户入口暂时是 GitHub 上的微信群和 Discord，另有小红书账号和两个 X 账号。被问到群组里把被封号的 bot 换成另一个模型后群组仍然报错，作者承认这是体验上的漏洞，说群主以外的人本来可以用 Orca CLI 直接改 bot 的 model（她自己常一次指令把全部 bot 切换过去），但群组这个场景他们测得不够，会马上修。</p></div></div>
+<div class="unit"><div class="prose"><p>这场分享最后落回的还是同一个意思：给社区留下尽可能薄的底层组件，让大家自由发挥，而社区的玩法又反过来改变底层组件的设计；作者说每天在社群里学到很多，期待后面多多交流。</p></div></div></section>
+          
+        </div>
+      </div>
+    </article>
+<article class="pane-doc note-content sheet-doc current-doc visual-proposal" data-note="caocao" hidden>
+      <div class="doc">
+        <div class="doc-main">
+          <header class="note-title-row"><h1 class="note-title">曹操明明可以走陆路，为什么非要打赤壁之战渡江？</h1></header>
+          <div class="lead-zone"><div class="unit"><div class="prose"><p>曹操在赤壁之战前已占据长江以南的荆州江陵，却仍要渡江打东吴；作者认为，历史上北方几次占据荆州也没人改走陆路，卡住进攻的是长江以南的地形，不是主帅偏好。最硬的理由是：不渡江就等于承认水军劣势、放弃制江权，而沿江陆路只能贴着长江走，补给线会被对手从江面随时登陆截断。这一判断限于陆路打不开局面的情形，北方若已有强大水师，也能从长江中上游顺江而下。</p></div></div></div>
+          <div class="note-meta">
+            <div class="note-byline"><span class="byline-count">1,308 字</span><span class="byline-date">视频 2026-12-28</span><span class="byline-prov"><button type="button" class="byline-link" title="在应用内看原视频"><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>原视频</button></span></div>
+            <div class="note-meta-foot"><div class="tags"><a class="tag tag--domain" href="#" title="领域/历史">历史</a><a class="tag" href="#" title="主题/渡江作战">渡江作战</a><a class="tag" href="#" title="主题/长江以南地形">长江以南地形</a></div><span class="byline-actions"><button type="button" class="note-action-btn" title="问笔记库"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg><span>问笔记</span></button><button type="button" class="note-action-btn" title="插件命令"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg><span>更多</span></button></span></div>
+          </div>
+          
+          <section class="sec"><h2>放弃渡江就等于把长江交给对手，沿江陆路必败</h2><div class="unit"><div class="prose"><p>作者认为，走陆路不是避开水战，而是把一条没有制江权保护的补给线直接暴露给对手船队：不选择渡江，本身就等于承认水军是劣势。</p></div></div>
+<div class="unit"><div class="prose"><p>只看平面地图，曹军可以从长江南岸一路向东，但这条路线并不宽敞，东吴或者说孙刘联盟能在各个据点堵住曹军。更要命的是曹军的后勤补给也只能沿着长江在陆地上运输，东吴凭水军优势可以随时在长江沿岸登陆、打击截断补给线，甚至直接派大部队在曹军后方登陆两面夹击；而吴军自己的要塞都在江边，还能靠船队轻松得到补给。作者的说法是，这种情况下沿江进攻不但必败，而且是必然大败。</p></div></div>
+<div class="unit unit--visual"><div class="prose"><div class="yb-visual-frame"><div class="yb-visual"><div class="ybw"><div class="ybv is-kind-process"><div class="ybv-mast"><span class="diff-pin">2</span><span class="ybv-fig">图 01</span><span class="ybv-kicker">流程</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title"><span class="diff-pin">3</span>不渡江的陆路不是绕开水战，而是暴露补给线</h3><p class="ybv-sub">作者认为沿江进攻必败的因果链</p></div><div class="ybv-body ybv-process"><span class="diff-pin">4</span><div class="ybv-step"><div class="ybv-step-num">01</div><div><div class="ybv-step-title">放弃渡江等于承认水军劣势</div><div class="ybv-step-text">作者认为，走陆路并非避开水战，而是承认自己的水军处于劣势。</div></div></div><div class="ybv-step"><div class="ybv-step-num">02</div><div><div class="ybv-step-title">沿江陆路缺少制江权保护</div><div class="ybv-step-text">曹军只能贴着长江在陆地行军，后勤补给也沿江展开，没有船队掩护。</div></div></div><div class="ybv-step"><div class="ybv-step-num">03</div><div><div class="ybv-step-title">吴军能随时登陆截断补给</div><div class="ybv-step-text">东吴凭水军优势堵住据点，还可登陆打击补给线，甚至从后方两面夹击。</div></div></div><div class="ybv-step is-key"><div class="ybv-step-num">04</div><div><div class="ybv-step-title">沿江进攻必败</div><div class="ybv-step-text">吴军要塞在江边，船队补给轻松；曹军补给暴露，作者判断这是必然大败。</div></div></div></div><div class="ybv-foot">限定：北方若已有强大水师，可改走长江中上游顺江而下。</div><span class="diff-pin pin-layout">5</span></div></div></div></div></div></div>
+<div class="visual-rule-note is-keep"><span class="diff-pin">1</span><b>出图规则通过</b><span>2 张保持；位于第 1、4 节，最小间隔 3 节，图型不重复。</span></div></section>
+<section class="sec"><h2>绕开长江就要横穿未开发的南方山地，后勤先撑不住</h2><div class="unit"><div class="prose"><p>第二条线路是与长江隔开一段距离，作者认为这条线的难点不在打仗，而在长途跋涉的补给。</p></div></div>
+<div class="unit"><div class="prose"><p>可选的走法只能是荆州南下、尽量在平坦地区行军，先到长沙，向东辗转打到南昌，再经上饶、金华等地拿下杭州，最后北上进攻南京（建康）。作者说从地图上就看得出来这条路太难，不要说军队折腾不起，后勤更是支撑不住。</p></div></div></section>
+<section class="sec"><h2>逐城蚕食同样走不通，战线一长就会被拦腰切断</h2><div class="unit"><div class="prose"><p>有人会提出一块一块打过去、逐步蚕食、稳扎稳打，作者认为这种打法依赖就地资源与可控战线，而这条线上两样都没有。</p></div></div>
+<div class="unit"><div class="prose"><p>沿线地区地形复杂、易守难攻，在三国那个时期开发程度还很低，没有什么人口，也很难就地得到粮食，投放大量部队仍要靠后方输送补给；更何况战线如此漫长，东吴方面还可以从长江沿岸登陆、兵分南下，将冒进的曹军一刀两断。</p></div></div></section>
+<section class="sec"><h2>历史上北方破南方只有两种方案，渡江点都选在南京附近</h2><div class="unit"><div class="prose"><p>作者把历朝历代的方案归为两类：一是自己已经有了强大的水师，可以从长江中上游顺江而下，同时陆军在江北配合作战；二是仍然得渡江作战，而且渡江地点不能离南京太远，否则上述问题会重现。</p></div></div>
+<div class="unit"><div class="prose"><p>他说第一种“比如后来西晋灭吴就是这样的”。第二种，北方通常选择的渡江点有两个：</p></div></div>
+<div class="unit"><div class="prose"><ul>
+<li>南京西边的采石矶，也就是现在的马鞍山，“比如北宋灭南唐就是在这里渡江”；</li>
+<li>长江东边的京口，也就是现在的镇江；隋朝灭南陈，是从这两个地点同时渡江。</li>
+</ul></div></div>
+<div class="unit"><div class="prose"><p>作者的提醒收在地形上：“地形的重要性不只体现在战场上，在战略上更是不可忽视的。”</p></div></div>
+<div class="unit unit--visual"><div class="prose"><div class="yb-visual-frame"><div class="yb-visual"><div class="ybw"><div class="ybv is-kind-compare"><div class="ybv-mast"><span class="ybv-fig">图 02</span><span class="ybv-kicker">对照</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">北方破南方只有两种方案，渡江点都在南京附近</h3><p class="ybv-sub">作者对历朝方案的归纳</p></div><div class="ybv-body ybv-compare" style="--cols:2"><div class="ybv-cmp-head"><div class="ybv-cmp-corner"><span>对照</span></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-blue)"><div class="ybv-cmp-label">水师顺江</div><div class="ybv-cmp-title">先有强大水师，从中上游顺江而下</div><div class="ybv-cmp-text">陆军在江北配合，不必临江强渡。</div></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-gold)"><div class="ybv-cmp-label">渡江作战</div><div class="ybv-cmp-title">仍须渡江，且渡江点靠近南京</div><div class="ybv-cmp-text">渡江点离南京不能太远，否则前述问题会重现。</div></div></div><div class="ybv-cmp-rows"><div class="ybv-cmp-row"><div class="ybv-cmp-dim">前提</div><div class="ybv-cmp-val">已有强大水师</div><div class="ybv-cmp-val">仍需渡江作战</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">路线</div><div class="ybv-cmp-val">中上游顺江而下，陆军江北配合</div><div class="ybv-cmp-val">渡江点靠近南京</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">渡江点</div><div class="ybv-cmp-val">无需渡江</div><div class="ybv-cmp-val">采石矶、京口</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">战例</div><div class="ybv-cmp-val">西晋灭吴</div><div class="ybv-cmp-val">北宋灭南唐、隋灭南陈</div></div></div><div class="ybv-cmp-narrow"><div class="ybv-cmp-card" style="--col-accent:var(--ybv-blue)"><div class="ybv-cmp-label">水师顺江</div><div class="ybv-cmp-title">先有强大水师，从中上游顺江而下</div><div class="ybv-cmp-text">陆军在江北配合，不必临江强渡。</div><div class="ybv-cmp-pair"><b>前提</b><span>已有强大水师</span></div><div class="ybv-cmp-pair"><b>路线</b><span>中上游顺江而下，陆军江北配合</span></div><div class="ybv-cmp-pair"><b>渡江点</b><span>无需渡江</span></div><div class="ybv-cmp-pair"><b>战例</b><span>西晋灭吴</span></div></div><div class="ybv-cmp-card" style="--col-accent:var(--ybv-gold)"><div class="ybv-cmp-label">渡江作战</div><div class="ybv-cmp-title">仍须渡江，且渡江点靠近南京</div><div class="ybv-cmp-text">渡江点离南京不能太远，否则前述问题会重现。</div><div class="ybv-cmp-pair"><b>前提</b><span>仍需渡江作战</span></div><div class="ybv-cmp-pair"><b>路线</b><span>渡江点靠近南京</span></div><div class="ybv-cmp-pair"><b>渡江点</b><span>采石矶、京口</span></div><div class="ybv-cmp-pair"><b>战例</b><span>北宋灭南唐、隋灭南陈</span></div></div></div></div><div class="ybv-foot">采石矶在今马鞍山，京口在今镇江。</div></div></div></div></div></div></div>
+<div class="unit"><div class="prose"><!-- yebian-claims
+[{"quote":"比如后来西晋灭吴就是这样的","kind":"待查","work":"","section":"","original":"","url":""},{"quote":"比如北宋灭南唐就是在这里渡江","kind":"待查","work":"","section":"","original":"","url":""},{"quote":"隋朝灭南陈，是从这两个地点同时渡江","kind":"待查","work":"","section":"","original":"","url":""}]
+--></div></div></section>
+          
+        </div>
+      </div>
+    </article></div>
+      </div>
+    </section>
+
+    <aside class="annotation-panel" aria-label="视觉块改动说明">
+      <header class="ann-head">
+        <b>视觉块改了什么</b>
+        <span>编号对应页面上的蓝点，切到“差异标注”查看</span>
+      </header>
+      <ol class="ann-list">
+        <li class="ann-item">
+          <span class="ann-n">1</span>
+          <div class="ann-copy">
+            <b>出图位置与密度</b>
+            <p class="js-occurrence-summary">3 张 → 2 张；移除 第 3 节的 layers（与上一张图仅隔 1 个小节；与后一张同为 layers 图型）；保留第 2、4 节。</p>
+            <em>规则：同一小节最多 1 张；≥4 个小节时相邻小节不连出；优先保留不同图型。仓库 225 篇带视觉块笔记中，188 篇多图，106 篇存在相邻小节连出，34 篇有重复图型。</em>
+          </div>
+        </li>
+        <li class="ann-item">
+          <span class="ann-n">2</span>
+          <div class="ann-copy">
+            <b>编号与眉题</b>
+            <p>把 <code>FIG. 01</code> 改成 <code>图 01</code>，默认眉题去掉大写英文后缀，只保留“流程 / 对照 / 层级”等中文。</p>
+            <em>旧：英文编号和“流程 · PROCESS”重复表达同一信息，顶部还有渐变横线。</em>
+          </div>
+        </li>
+        <li class="ann-item">
+          <span class="ann-n">3</span>
+          <div class="ann-copy">
+            <b>标题层级</b>
+            <p>图内标题从约 32px / 600 收敛到约 24px / 600，明确低于文章小节标题 26px。</p>
+            <em>旧：ybv-title 最大 38px，实际约 32px，比正文 H2 还大，视觉块抢正文层级。</em>
+          </div>
+        </li>
+        <li class="ann-item">
+          <span class="ann-n">4</span>
+          <div class="ann-copy">
+            <b>对照图设计（顶部可切）</b>
+            <p class="js-compare-summary">双栏对照（默认）：表头和数据行共用同一套 96px 维度栏 + 两列栅格，共用一条中轴线和行分隔，去掉卡片头、渐变和斑马纹。</p>
+            <em class="js-compare-detail">为什么这样改：原版在宽容器下表头是 110px 栏、数据行却是 120px 栏，列本来就没对齐；这是“两条路线 × 同一组维度”的对照，不是数据表。统一栅格后用衬线判断句和留白建立主次。</em>
+          </div>
+        </li>
+        <li class="ann-item">
+          <span class="ann-n">5</span>
+          <div class="ann-copy">
+            <b>小字与留白</b>
+            <p>图号、眉题、时间、行列头、图注统一到 12px。</p>
+            <em>旧：图号、轴标、列头等大量 10.5–11px 小字。</em>
+          </div>
+        </li>
+        <li class="ann-item">
+          <span class="ann-n">6</span>
+          <div class="ann-copy">
+            <b>层级图设计（顶部可切）</b>
+            <p class="js-layer-summary">三栏承重（默认）：把并列的订阅 / 机器 / 隔离做成三根等宽立柱，共用一条底线；每栏按“序号 → 类别 → 判断 → 解释”分层。</p>
+            <em class="js-layer-detail">为什么这样改：三项是同时成立的三个前提，不是上下级依赖；三栏 + 共用底线比三行列表更准确。依据视觉层级（尺度 / 对比 / 分组）和数据墨水比，去掉无意义的渐变、竖线和装饰大号。</em>
+          </div>
+        </li>
+      </ol>
+      <div class="ann-foot">页面骨架、正文列宽、标题、信息条、标签和按钮完全没动。视觉块统一黑白灰；对照图默认改为双栏，层级图默认改为三栏承重，顶部都可切回原版。依据：NN/g 视觉层级（对比 / 尺度 / 分组）与 Tufte 数据墨水比。</div>
+    </aside>
+  </div>
+</main>
+
+<script id="prototype-data" type="application/json">{"occurrence":{"orca":"3 张 → 2 张；移除 第 3 节的 layers（与上一张图仅隔 1 个小节；与后一张同为 layers 图型）；保留第 2、4 节。","caocao":"2 张保持；位于第 1、4 节，最小间隔 3 节，图型不重复。"},"counts":{"orca":{"current":3,"proposal":2},"caocao":{"current":2,"proposal":2}},"layers":{"tri":{"summary":"三栏承重（默认）：把并列的订阅 / 机器 / 隔离做成三根等宽立柱，共用一条底线；每栏按“序号 → 类别 → 判断 → 解释”分层。","detail":"为什么这样改：三项是同时成立的三个前提，不是上下级依赖；三栏 + 共用底线比三行列表更准确。依据视觉层级（尺度 / 对比 / 分组）和数据墨水比，去掉无意义的渐变、竖线和装饰大号。"},"rows":{"summary":"横排：保留三行结构，去掉逐层右移，保留灰阶渐变和装饰序号。","detail":"适合比较三行的信息密度，但仍然是列表语法，结构表达弱于三栏承重。"},"stack":{"summary":"原版阶梯：保留原始的逐层右移、灰阶渐变和装饰序号，只做黑白灰与字号修正。","detail":"变化最小，但阶梯缩进容易被误读为层级从属关系。"}},"compare":{"matrix":{"summary":"双栏对照（默认）：表头和数据行共用同一套 96px 维度栏 + 两列栅格，共用一条中轴线和行分隔，去掉卡片头、渐变和斑马纹。","detail":"为什么这样改：原版在宽容器下表头是 110px 栏、数据行却是 120px 栏，列本来就没对齐；这是“两条路线 × 同一组维度”的对照，不是数据表。统一栅格后用衬线判断句和留白建立主次。"},"original":{"summary":"原版：保留两列渐变卡片头、交替行底纹和左侧维度栏，只做黑白灰与字号修正。","detail":"变化最小，但卡片列头和斑马纹仍然更像后台表格。"}}}</script>
+<script>
+(function () {
+  const DOC_WIDTH = 1280;
+  const body = document.body;
+  const panes = Array.from(document.querySelectorAll('.pane'));
+  const dataNode = document.getElementById('prototype-data');
+  const prototypeData = dataNode
+    ? JSON.parse(dataNode.textContent || '{}')
+    : { occurrence: {}, counts: {}, layers: {} };
+  let layoutFrame = 0;
+
+  function syncSegment(control, value) {
+    document.querySelectorAll('.seg[data-control="' + control + '"] button').forEach(function (button) {
+      const active = button.dataset.value === value;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+  }
+
+  function setMode(mode) {
+    body.dataset.mode = mode;
+    syncSegment('mode', mode);
+    scheduleLayout(true);
+  }
+
+  function setTheme(theme) {
+    body.dataset.theme = theme;
+    syncSegment('theme', theme);
+  }
+
+  function setLayers(layout) {
+    body.dataset.layers = layout;
+    syncSegment('layers', layout);
+    const copy = prototypeData.layers[layout] || {};
+    const summary = document.querySelector('.js-layer-summary');
+    const detail = document.querySelector('.js-layer-detail');
+    if (summary) summary.textContent = copy.summary || '';
+    if (detail) detail.textContent = copy.detail || '';
+    scheduleLayout(false);
+  }
+
+  function setCompare(layout) {
+    body.dataset.compare = layout;
+    syncSegment('compare', layout);
+    const copy = prototypeData.compare[layout] || {};
+    const summary = document.querySelector('.js-compare-summary');
+    const detail = document.querySelector('.js-compare-detail');
+    if (summary) summary.textContent = copy.summary || '';
+    if (detail) detail.textContent = copy.detail || '';
+    scheduleLayout(false);
+  }
+
+  function syncCopy(note) {
+    const summary = document.querySelector('.js-occurrence-summary');
+    if (summary) summary.textContent = prototypeData.occurrence[note] || '';
+
+    const counts = prototypeData.counts[note] || { current: 0, proposal: 0 };
+    document.querySelectorAll('.js-current-count').forEach(function (node) {
+      node.textContent = counts.current + ' 张视觉块';
+    });
+    document.querySelectorAll('.js-proposal-count').forEach(function (node) {
+      node.textContent = counts.proposal + ' 张视觉块';
+    });
+  }
+
+  function setNote(note) {
+    body.dataset.note = note;
+    document.querySelectorAll('.note-content').forEach(function (doc) {
+      doc.hidden = doc.dataset.note !== note;
+    });
+    syncSegment('note', note);
+    syncCopy(note);
+    scheduleLayout(true);
+  }
+
+  function layoutPane(pane, resetScroll) {
+    const canvas = pane.querySelector('.pane-canvas');
+    const fit = pane.querySelector('.pane-fit');
+    if (!canvas || !fit) return;
+
+    const available = Math.max(1, canvas.clientWidth);
+    const scale = Math.min(1, Math.max(0.2, available / DOC_WIDTH));
+    const docs = Array.from(pane.querySelectorAll('.pane-doc'));
+    let activeHeight = 1;
+
+    docs.forEach(function (doc) {
+      doc.style.transform = 'scale(' + scale + ')';
+      if (!doc.hidden) activeHeight = Math.max(activeHeight, doc.offsetHeight);
+    });
+
+    fit.style.width = Math.floor(DOC_WIDTH * scale) + 'px';
+    fit.style.height = Math.max(1, Math.ceil(activeHeight * scale)) + 'px';
+
+    if (resetScroll) canvas.scrollTop = 0;
+  }
+
+  function layoutAll(resetScroll) {
+    panes.forEach(function (pane) {
+      const visible =
+        body.dataset.mode === 'compare' ||
+        (body.dataset.mode === 'current' && pane.classList.contains('pane--current')) ||
+        ((body.dataset.mode === 'proposal' || body.dataset.mode === 'annotated') &&
+          pane.classList.contains('pane--proposal'));
+      if (!visible) return;
+      layoutPane(pane, Boolean(resetScroll));
+    });
+  }
+
+  function scheduleLayout(resetScroll) {
+    window.cancelAnimationFrame(layoutFrame);
+    layoutFrame = window.requestAnimationFrame(function () {
+      layoutAll(resetScroll);
+    });
+  }
+
+  function jumpToFirstVisual() {
+    layoutAll(false);
+    panes.forEach(function (pane) {
+      const visible =
+        body.dataset.mode === 'compare' ||
+        (body.dataset.mode === 'current' && pane.classList.contains('pane--current')) ||
+        ((body.dataset.mode === 'proposal' || body.dataset.mode === 'annotated') &&
+          pane.classList.contains('pane--proposal'));
+      if (!visible) return;
+      const canvas = pane.querySelector('.pane-canvas');
+      const doc = pane.querySelector('.pane-doc:not([hidden])');
+      const target = doc && doc.querySelector('.yb-visual-frame');
+      if (!canvas || !target) return;
+      const top = target.getBoundingClientRect().top - canvas.getBoundingClientRect().top + canvas.scrollTop;
+      canvas.scrollTop = Math.max(0, top - 18);
+    });
+  }
+
+  document.querySelectorAll('.seg[data-control]').forEach(function (seg) {
+    seg.addEventListener('click', function (event) {
+      const button = event.target.closest('button[data-value]');
+      if (!button) return;
+      const control = seg.dataset.control;
+      const value = button.dataset.value;
+      if (control === 'mode') setMode(value);
+      else if (control === 'note') setNote(value);
+      else if (control === 'layers') setLayers(value);
+      else if (control === 'compare') setCompare(value);
+      else if (control === 'theme') setTheme(value);
+    });
+  });
+
+  const resizeObserver = new ResizeObserver(function () {
+    scheduleLayout(false);
+  });
+  panes.forEach(function (pane) {
+    const canvas = pane.querySelector('.pane-canvas');
+    if (canvas) resizeObserver.observe(canvas);
+    pane.querySelectorAll('.pane-doc').forEach(function (doc) {
+      resizeObserver.observe(doc);
+    });
+  });
+
+  setTheme(body.dataset.theme || 'light');
+  setLayers(body.dataset.layers || 'tri');
+  setCompare(body.dataset.compare || 'matrix');
+  setNote(body.dataset.note || 'orca');
+  setMode(body.dataset.mode || 'compare');
+
+  const jumpButton = document.getElementById('jumpVisual');
+  if (jumpButton) jumpButton.addEventListener('click', jumpToFirstVisual);
+
+  document.fonts.ready.then(function () {
+    scheduleLayout(true);
+  });
+})();
+
+</script>
+</body>
+</html>

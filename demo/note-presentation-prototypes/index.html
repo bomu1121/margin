@@ -1,0 +1,965 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>文溯 · 文档式黑白阅读模板</title>
+<style>
+@font-face {
+  font-family: "Inter";
+  src: url("../../src/assets/fonts/inter-latin-var.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../../src/assets/fonts/jetbrains-mono-latin-var.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+}
+
+:root {
+  --sans: "Inter", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  /* Type scale: 12 / 14 / 16 / 20 / 24 / 32. */
+}
+
+body[data-theme="light"] {
+  --canvas: #eeeeee;
+  --surface: #ffffff;
+  --sidebar: #fafafa;
+  --paper: #f5f5f5;
+  --rail: #fafafa;
+  --ink: #1a1a1a;
+  --ink-2: #4a4a4a;
+  --ink-3: #707070;
+  --line: #e3e3e3;
+  --line-2: #cacaca;
+  --hover: rgba(17, 24, 39, 0.045);
+  --selected: rgba(17, 24, 39, 0.07);
+  --frame-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 14px 36px rgb(0 0 0 / 0.08);
+  --proto-bg: #e6e8eb;
+  --anno-gold: #a47a22;
+  --anno-blue: #3f7ea3;
+  --anno-rose: #b45f59;
+  --anno-green: #4f8a64;
+  --anno-violet: #8468ad;
+  --anno-teal: #3f858c;
+}
+
+body[data-theme="dark"] {
+  --canvas: #090909;
+  --surface: #111111;
+  --sidebar: #0c0c0c;
+  --paper: #1d1d1d;
+  --rail: #0c0c0c;
+  --ink: #ededed;
+  --ink-2: #b8b8b8;
+  --ink-3: #878787;
+  --line: #2a2a2a;
+  --line-2: #444444;
+  --hover: rgba(255, 255, 255, 0.06);
+  --selected: rgba(255, 255, 255, 0.09);
+  --frame-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 18px 48px rgb(0 0 0 / 0.4);
+  --proto-bg: #050505;
+  --anno-gold: #d9b166;
+  --anno-blue: #84b3d6;
+  --anno-rose: #e0958f;
+  --anno-green: #86bd9c;
+  --anno-violet: #b49bd8;
+  --anno-teal: #7fb9bf;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  background: var(--proto-bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+button { font: inherit; color: inherit; cursor: pointer; }
+::selection { background: var(--selected); color: var(--ink); }
+[hidden] { display: none !important; }
+
+/* Prototype chrome outside the app frame. */
+.proto-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: min(1520px, 100%);
+  min-height: 48px;
+  margin: 0 auto;
+  padding: 8px 16px;
+  color: var(--ink-2);
+}
+.proto-heading { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin-right: auto; }
+.proto-heading b { color: var(--ink); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.proto-heading span { color: var(--ink-3); font-size: 12px; white-space: nowrap; }
+.proto-seg {
+  display: inline-flex;
+  padding: 2px;
+  gap: 1px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+}
+.proto-seg button {
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.proto-seg button:hover { color: var(--ink); }
+.proto-seg button.is-active { background: var(--selected); color: var(--ink); font-weight: 500; }
+.proto-theme {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.proto-theme:hover { background: var(--hover); color: var(--ink); }
+
+.stage { padding: 0 16px 16px; }
+.app-frame {
+  display: flex;
+  flex-direction: column;
+  width: min(1520px, 100%);
+  height: calc(100vh - 64px);
+  min-height: 620px;
+  margin: 0 auto;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--frame-shadow);
+}
+
+/* Host shell: 46 / 274 / 370, matching the product. */
+.app-titlebar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  height: 46px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--sidebar);
+}
+.brand { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 7px 0 5px; color: var(--ink); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.brand-mark { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: var(--ink); color: var(--surface); font-size: 12px; font-weight: 600; }
+.shell-divider { width: 1px; height: 16px; background: var(--line); }
+.crumbs { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--ink-3); font-size: 12px; }
+.crumbs span, .crumbs b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crumbs b { color: var(--ink-2); font-weight: 400; }
+.crumbs svg { flex: none; width: 11px; height: 11px; opacity: 0.55; }
+.titlebar-spacer { flex: 1; }
+.titlebar-actions { display: flex; align-items: center; gap: 2px; }
+.icon-btn { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--ink-3); }
+.icon-btn:hover { background: var(--hover); color: var(--ink); }
+.icon-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+.app-body { display: grid; grid-template-columns: 274px minmax(0, 1fr); flex: 1; min-height: 0; }
+.sidebar { display: flex; flex-direction: column; min-height: 0; overflow: hidden; border-right: 1px solid var(--line); background: var(--sidebar); }
+.side-head { display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 12px 0 14px; color: var(--ink); font-size: 13px; font-weight: 500; }
+.side-head small { color: var(--ink-3); font-size: 12px; font-weight: 400; }
+.side-search { display: flex; align-items: center; gap: 7px; height: 32px; margin: 2px 10px 8px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink-3); font-size: 12px; }
+.side-search svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.7; }
+.tree { padding: 4px 8px 12px; overflow: hidden; }
+.tree-title { padding: 10px 8px 5px; color: var(--ink-3); font-size: 12px; }
+.note-row { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 8px; border-radius: 5px; color: var(--ink-2); font-size: 12.5px; }
+.note-row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-row.is-active { background: var(--selected); color: var(--ink); font-weight: 500; }
+.note-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--line-2); }
+.note-row.is-active .note-dot { background: var(--ink-3); }
+.side-foot { display: flex; align-items: center; height: 32px; margin-top: auto; padding: 0 14px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 12px; }
+
+.main { min-width: 0; min-height: 0; background: var(--surface); }
+.note-layout { display: grid; grid-template-columns: minmax(0, 1fr) 370px; width: 100%; height: 100%; min-height: 0; overflow: hidden; }
+.doc-scroll { min-width: 0; min-height: 0; overflow-y: auto; background: var(--surface); scrollbar-width: thin; }
+
+.rail { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-left: 1px solid var(--line); background: var(--rail); }
+.rail-top { display: flex; align-items: center; gap: 4px; flex: none; height: 48px; padding: 0 8px; border-bottom: 1px solid var(--line); }
+.rail-tabs { display: flex; align-items: center; gap: 1px; }
+.rail-tab { display: inline-grid; place-items: center; width: 32px; height: 30px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--ink-3); }
+.rail-tab:hover { background: var(--hover); color: var(--ink); }
+.rail-tab.is-active { background: var(--selected); color: var(--ink); }
+.rail-tab svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.rail-context { margin-left: auto; color: var(--ink-3); font-size: 12px; white-space: nowrap; }
+.rail-body { flex: 1; min-height: 0; padding: 14px 14px 24px; overflow-y: auto; scrollbar-width: thin; }
+.rail-panel { display: none; }
+.rail-panel.is-active { display: block; }
+.rail-title { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 10px; color: var(--ink); font-size: 13px; font-weight: 600; }
+.rail-title span { color: var(--ink-3); font-size: 12px; font-weight: 400; }
+.toc-list { list-style: none; margin: 0; padding: 0; }
+.toc-list li { border-bottom: 1px solid var(--line); }
+.toc-list a { display: flex; align-items: baseline; gap: 9px; padding: 8px 0; color: var(--ink-2); font-size: 12.5px; line-height: 1.5; text-decoration: none; }
+.toc-list a:hover { color: var(--ink); }
+.toc-number { flex: none; width: 18px; color: var(--ink-3); font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.rail-note { margin: 0 0 14px; padding: 2px 0 2px 11px; border-left: 2px solid var(--anno-gold); }
+.rail-note.is-blue { border-left-color: var(--anno-blue); }
+.rail-note.is-rose { border-left-color: var(--anno-rose); }
+.rail-note b { display: block; margin-bottom: 3px; color: var(--ink); font-size: 12.5px; font-weight: 500; }
+.rail-note p { margin: 0; color: var(--ink-2); font-size: 12.5px; line-height: 1.6; }
+.rail-note small { display: block; margin-top: 4px; color: var(--ink-3); font-size: 12px; }
+.rail-row { padding: 10px 0; border-top: 1px solid var(--line); }
+.rail-row:first-of-type { border-top: 0; padding-top: 0; }
+.rail-row b { display: block; margin-bottom: 3px; color: var(--ink); font-size: 12.5px; font-weight: 500; }
+.rail-row p { margin: 0; color: var(--ink-2); font-size: 12.5px; line-height: 1.6; }
+.rail-row small { display: block; margin-top: 3px; color: var(--ink-3); font-size: 12px; }
+.rail-kv { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 7px 10px; margin: 0; }
+.rail-kv dt { color: var(--ink-3); font-size: 12px; }
+.rail-kv dd { margin: 0; color: var(--ink-2); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+
+/* =========================================================
+   Docs-style reading surface
+   Sans-serif, 690px column, 12 / 14 / 16 / 20 / 24 / 32 scale.
+   ========================================================= */
+.note-article { width: 100%; max-width: 820px; margin: 0 auto; padding: 36px 36px 120px; }
+.article-head { padding: 0; border: 0; }
+.article-kicker { margin: 0 0 8px; color: var(--ink-3); font: 400 12px/1.5 var(--sans); }
+.article-head h1 {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: clamp(28px, 2.4vw, 32px);
+  font-weight: 700;
+  line-height: 1.28;
+  letter-spacing: 0;
+  text-wrap: balance;
+}
+.article-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 12px; }
+.byline { display: flex; flex-wrap: wrap; align-items: center; color: var(--ink-3); font-size: 12px; line-height: 1.6; }
+.byline > span + span::before, .byline > a::before { content: "·"; margin: 0 6px; color: var(--line-2); }
+.byline a { color: var(--ink-2); text-decoration: none; }
+.byline a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.article-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.article-tag { display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 4px; background: var(--paper); color: var(--ink-3); font-size: 12px; line-height: 1; }
+.article-actions { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; }
+.article-actions button { height: 28px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-3); font-size: 12px; }
+.article-actions button:hover { background: var(--hover); color: var(--ink); }
+
+.article-body { padding-top: 24px; }
+.article-body > p { margin: 0 0 12px; color: var(--ink-2); font-family: var(--sans); font-size: 16px; line-height: 1.68; text-wrap: pretty; }
+.article-body > p:first-child { margin-bottom: 22px; color: var(--ink); font-size: 20px; line-height: 1.55; }
+.article-body h2 {
+  margin: 44px 0 12px;
+  padding: 0;
+  border: 0;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0;
+  text-wrap: balance;
+}
+.article-body h3 { margin: 28px 0 8px; color: var(--ink); font-family: var(--sans); font-size: 20px; font-weight: 600; line-height: 1.4; }
+.article-body strong { color: var(--ink); font-weight: 600; }
+.article-body a { color: var(--ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.article-body blockquote {
+  margin: 20px 0;
+  padding: 2px 0 2px 16px;
+  border: 0;
+  border-left: 2px solid var(--line-2);
+  color: var(--ink-2);
+  font-size: 16px;
+  line-height: 1.7;
+}
+.article-body blockquote p { margin: 0; }
+.article-body ul, .article-body ol { margin: 10px 0 16px; padding-left: 1.4em; color: var(--ink-2); font-size: 16px; line-height: 1.68; }
+.article-body li { margin: 4px 0; padding-left: 2px; }
+.article-body li::marker { color: var(--ink-3); }
+.article-body .table-scroll { margin: 18px 0 22px; overflow-x: auto; scrollbar-width: thin; }
+.article-body table { width: 100%; margin: 0; border-collapse: separate; border-spacing: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; }
+.article-body th { padding: 9px 12px; border: 0; border-bottom: 1px solid var(--line); background: var(--paper); color: var(--ink-2); font-size: 12px; font-weight: 600; text-align: left; vertical-align: bottom; }
+.article-body td { padding: 9px 12px; border: 0; border-bottom: 1px solid var(--line); color: var(--ink-2); font-size: 14px; line-height: 1.6; text-align: left; vertical-align: top; }
+.article-body tr:last-child td { border-bottom: 0; }
+.article-body pre { margin: 18px 0; padding: 14px 16px; overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink-2); font: 400 14px/1.6 var(--mono); }
+.article-body :not(pre) > code { padding: 2px 5px; border-radius: 4px; background: var(--paper); color: var(--ink-2); font-family: var(--mono); font-size: 14px; }
+.article-body pre code { padding: 0; background: transparent; color: inherit; font-size: inherit; }
+.article-body img { display: block; max-width: 100%; height: auto; margin: 20px auto; border-radius: 6px; }
+.article-body hr { margin: 28px 0; border: 0; border-top: 1px solid var(--line); }
+/* Annotation inks remain semantic colors, unchanged. */
+.anno-hl {
+  padding: 1px 1px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--anno-gold) 22%, transparent);
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--anno-gold) 58%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.anno-blue-mark {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--anno-blue) 62%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+/* 速览 behaves like a docs callout, not a dashboard card. */
+.takes { margin: 20px 0 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); }
+.takes-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px; font-size: 14px; }
+.takes-head b { color: var(--ink); font-weight: 600; }
+.takes-head span { color: var(--ink-3); font-size: 12px; }
+.takes-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.take-item { display: flex; align-items: baseline; gap: 9px; }
+.take-n { flex: none; width: 20px; color: var(--ink-3); font-size: 12px; line-height: 1.7; font-variant-numeric: tabular-nums; }
+.take-text { min-width: 0; color: var(--ink-2); font-size: 14px; line-height: 1.65; }
+
+/* =========================================================
+   Visual blocks: one docs component for all kinds.
+   A single light container, no decorative rules or colors.
+   ========================================================= */
+.ybw { container-type: inline-size; margin: 28px 0 32px; }
+.ybv {
+  --ybv-surface: var(--surface);
+  --ybv-paper: var(--paper);
+  --ybv-ink: var(--ink);
+  --ybv-ink-2: var(--ink-2);
+  --ybv-ink-3: var(--ink-3);
+  --ybv-line: var(--line);
+  --ybv-line-2: var(--line-2);
+  --ybv-blue: var(--ink);
+  --ybv-gold: var(--ink);
+  --ybv-green: var(--ink);
+  --ybv-red: var(--ink);
+  --ybv-accent: var(--ink);
+  --ybv-accent-soft: transparent;
+  --ybv-accent-text: var(--ink);
+  --ybv-hair: var(--line);
+  --ybv-sans: var(--sans);
+  --ybv-serif: var(--sans);
+  --ybv-mono: var(--sans);
+  padding: 18px 20px 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.65;
+  text-align: left;
+}
+.ybv::before { display: none; }
+.ybv.is-gold, .ybv.is-green, .ybv.is-red, .ybv.is-ink { --ybv-accent: var(--ink); }
+.ybv-mast { display: flex; align-items: baseline; gap: 8px; margin: 0 0 6px; color: var(--ink-3); font: 400 12px/1.5 var(--sans); }
+.ybv-fig, .ybv-kicker { white-space: nowrap; }
+.ybv-mast-rule { display: none; }
+.ybv-head { display: block; margin: 0 0 16px; }
+.ybv-title {
+  margin: 0;
+  max-width: 30em;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0;
+  text-wrap: balance;
+}
+.ybv-sub { margin: 4px 0 0; color: var(--ink-3); font: 400 14px/1.6 var(--sans); max-width: 46em; }
+.ybv-body { margin-top: 0; }
+.ybv-foot { margin-top: 14px; padding: 0; border: 0; color: var(--ink-3); font: 400 12px/1.6 var(--sans); }
+.ybv-foot::before { content: "注 · "; color: var(--ink-3); }
+
+/* timeline / process */
+.ybv-timeline, .ybv-process { display: grid; gap: 10px; }
+.ybv-tl-item, .ybv-step {
+  display: grid;
+  gap: 4px 14px;
+  padding: 0;
+  border: 0;
+}
+.ybv-tl-item { grid-template-columns: 82px minmax(0, 1fr); }
+.ybv-step { grid-template-columns: 22px minmax(0, 1fr); }
+.ybv-tl-date { padding: 1px 0 0; color: var(--ink-3); font-size: 12px; line-height: 1.7; white-space: nowrap; }
+.ybv-tl-content { padding: 0; }
+.ybv-tl-content::before, .ybv-tl-dot, .ybv-step::before, .ybv-step::after { display: none; }
+.ybv-tl-title, .ybv-step-title { padding: 0; color: var(--ink); font-size: 16px; font-weight: 600; line-height: 1.5; }
+.ybv-tl-item.is-key .ybv-tl-title, .ybv-step.is-key .ybv-step-title { color: var(--ink); }
+.ybv-tl-text, .ybv-step-text { margin-top: 2px; color: var(--ink-2); font-size: 14px; line-height: 1.65; }
+.ybv-tl-meta { margin-top: 2px; color: var(--ink-3); font-size: 12px; line-height: 1.5; }
+.ybv-step-num {
+  display: block;
+  width: auto;
+  height: auto;
+  padding-top: 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent !important;
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: left;
+  box-shadow: none !important;
+}
+.ybv-step.is-key .ybv-step-num { color: var(--ink); }
+
+/* layers */
+.ybv-layers { display: grid; gap: 12px; }
+.ybv-layer {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 14px;
+  padding: 0;
+  border: 0;
+  background: none !important;
+}
+.ybv-layer::before { display: none; }
+.ybv-layer-label { padding-top: 2px; color: var(--ink-3); font-size: 12px; line-height: 1.6; }
+.ybv-layer-title { color: var(--ink); font-size: 16px; font-weight: 600; line-height: 1.5; }
+.ybv-layer-text { margin-top: 2px; color: var(--ink-2); font-size: 14px; line-height: 1.65; }
+.ybv-layer.is-key .ybv-layer-label { color: var(--ink); }
+.ybv-layer.is-key .ybv-layer-title { font-size: 20px; line-height: 1.4; }
+
+/* compare */
+.ybv-compare { display: grid; gap: 14px; }
+.ybv-cmp-head, .ybv-cmp-row {
+  display: grid;
+  grid-template-columns: 92px repeat(var(--cols, 2), minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.ybv-cmp-head { padding: 0; border: 0; }
+.ybv-cmp-corner span { display: block; color: var(--ink-3); font-size: 12px; line-height: 1.6; }
+.ybv-cmp-col { padding: 0; border: 0 !important; background: none !important; }
+.ybv-cmp-label { color: var(--ink-3); font-size: 12px; line-height: 1.6; }
+.ybv-cmp-title { margin-top: 2px; color: var(--ink); font-size: 16px; font-weight: 600; line-height: 1.45; }
+.ybv-cmp-text { margin-top: 2px; color: var(--ink-2); font-size: 14px; line-height: 1.65; }
+.ybv-cmp-rows { display: grid; gap: 9px; }
+.ybv-cmp-row { padding: 0; border: 0; background: none !important; }
+.ybv-cmp-dim { color: var(--ink-3); font-size: 12px; line-height: 1.7; }
+.ybv-cmp-val { color: var(--ink-2); font-size: 14px; line-height: 1.65; }
+.ybv-cmp-narrow { display: none; }
+.ybv-cmp-narrow { gap: 12px; }
+.ybv-cmp-card { padding: 0; border: 0 !important; background: none !important; }
+.ybv-cmp-pair { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 8px; padding: 6px 0 0; border: 0; color: var(--ink-2); font-size: 14px; line-height: 1.65; }
+.ybv-cmp-pair b { color: var(--ink-3); font-size: 12px; font-weight: 400; line-height: 1.7; }
+
+/* matrix */
+.ybv-matrix { display: grid; gap: 0; }
+.ybv-mx-axis-y { padding: 0 0 8px; color: var(--ink-3); font-size: 12px; line-height: 1.5; }
+.ybv-mx-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; border: 0; background: transparent; }
+.ybv-mx-cell { min-height: 0; padding: 12px 14px; border: 0; border-radius: 6px; background: var(--paper) !important; box-shadow: none !important; }
+.ybv-mx-label { color: var(--ink-3); font-size: 12px; line-height: 1.5; }
+.ybv-mx-cell.is-key { background: var(--paper) !important; box-shadow: inset 0 0 0 1px var(--line-2) !important; }
+.ybv-mx-cell.is-key .ybv-mx-label { color: var(--ink); }
+.ybv-mx-title { margin-top: 3px; color: var(--ink); font-size: 16px; font-weight: 600; line-height: 1.45; }
+.ybv-mx-text { margin-top: 2px; color: var(--ink-2); font-size: 14px; line-height: 1.65; }
+.ybv-mx-axis-x { padding-top: 8px; color: var(--ink-3); font-size: 12px; line-height: 1.5; text-align: right; }
+
+/* bars */
+.ybv-bars { display: grid; gap: 4px; }
+.ybv-bar-scale { display: none; }
+.ybv-bar-row { display: grid; grid-template-columns: minmax(90px, 150px) minmax(0, 1fr) 60px; gap: 14px; align-items: center; padding: 6px 0; border: 0; }
+.ybv-bar-label { color: var(--ink-2); font-size: 14px; line-height: 1.5; }
+.ybv-bar-row.is-key .ybv-bar-label { color: var(--ink); font-weight: 600; }
+.ybv-bar-track { height: 7px; overflow: hidden; border: 0; border-radius: 999px; background: var(--paper) !important; box-shadow: inset 0 0 0 1px var(--line) !important; }
+.ybv-bar-fill { height: 100%; background: var(--ink) !important; box-shadow: none !important; }
+.ybv-bar-row.is-key .ybv-bar-fill { background: var(--ink) !important; }
+.ybv-bar-value { padding: 0; color: var(--ink-2); font-size: 12px; line-height: 1.5; text-align: right; font-variant-numeric: tabular-nums; }
+.ybv-bar-note { margin: 6px 0 0 164px; color: var(--ink-3); font-size: 12px; line-height: 1.6; }
+
+/* metrics */
+.ybv-metrics { display: grid !important; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)) !important; gap: 16px 28px; border: 0 !important; }
+.ybv-metric, .ybv-metric:first-child {
+  display: block !important;
+  grid-column: auto !important;
+  grid-row: auto !important;
+  min-height: 0;
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+}
+.ybv-metric-value, .ybv-metric:first-child .ybv-metric-value {
+  display: block;
+  color: var(--ink) !important;
+  font-family: var(--sans);
+  font-size: 32px !important;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.ybv-metric-number { color: inherit; }
+.ybv-metric-unit { color: var(--ink-3); font-size: 12px; font-weight: 400; }
+.ybv-metric-label, .ybv-metric:first-child .ybv-metric-label { display: block; margin-top: 6px !important; color: var(--ink-3); font-size: 12px; line-height: 1.5; }
+.ybv-metric-text, .ybv-metric:first-child .ybv-metric-text { margin-top: 2px; color: var(--ink-2); font-size: 14px; line-height: 1.65; }
+
+/* quote */
+.ybv.is-kind-quote .ybv-head { margin-bottom: 10px; }
+.ybv.is-kind-quote .ybv-title { max-width: 46em; color: var(--ink-3); font-size: 14px; font-weight: 400; line-height: 1.6; }
+.ybv.is-kind-quote .ybv-body { margin-top: 0; }
+.ybv-quote { position: relative; padding: 0; }
+.ybv-quote::before { display: none; }
+.ybv-quote blockquote { margin: 0; max-width: 28em; color: var(--ink); font-size: 20px; font-weight: 500; line-height: 1.55; letter-spacing: 0; text-wrap: pretty; }
+.ybv-quote-attr { margin-top: 10px; color: var(--ink-3); font-size: 12px; line-height: 1.5; }
+.ybv-quote-text { margin-top: 10px; color: var(--ink-2); font-size: 14px; line-height: 1.65; }
+
+/* Gallery views follow the same docs surface. */
+.gallery-head { padding: 0; border: 0; }
+.gallery-head h1 { margin: 0; color: var(--ink); font-size: 32px; font-weight: 700; line-height: 1.28; letter-spacing: 0; text-wrap: balance; }
+.gallery-head p { margin: 10px 0 0; max-width: 44em; color: var(--ink-2); font-size: 16px; line-height: 1.65; }
+.spec-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 22px; }
+.spec-cell { padding: 14px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.spec-cell small { display: block; margin-bottom: 3px; color: var(--ink-3); font-size: 12px; line-height: 1.5; }
+.spec-cell b { display: block; color: var(--ink); font-size: 16px; font-weight: 600; line-height: 1.45; }
+.spec-cell p { margin: 3px 0 0; color: var(--ink-2); font-size: 14px; line-height: 1.65; }
+.gallery-section { margin-top: 34px; }
+.gallery-label { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; color: var(--ink-3); font-size: 12px; line-height: 1.5; }
+.gallery-label b { color: var(--ink); font-weight: 600; }
+.gallery-item + .gallery-item { margin-top: 34px; }
+.gallery-item .ybw { margin: 0; }
+.block-sample { margin-top: 30px; }
+.block-sample:first-of-type { margin-top: 24px; }
+.block-sample-title { margin: 0 0 12px; color: var(--ink-3); font-size: 12px; line-height: 1.5; }
+
+@container (max-width: 600px) {
+  .ybv { padding: 15px 14px; }
+  .ybv-tl-item, .ybv-layer { grid-template-columns: 1fr; gap: 2px; }
+  .ybv-tl-date, .ybv-layer-label { padding-top: 0; }
+  .ybv-cmp-head, .ybv-cmp-rows { display: none; }
+  .ybv-cmp-narrow { display: grid; }
+  .ybv-mx-grid { grid-template-columns: 1fr; }
+  .ybv-bar-row { grid-template-columns: 96px minmax(0, 1fr) 54px; gap: 10px; }
+  .ybv-bar-note { margin-left: 0; }
+  .spec-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 1240px) {
+  .app-body { grid-template-columns: 232px minmax(0, 1fr); }
+  .note-layout { grid-template-columns: minmax(0, 1fr) 320px; }
+}
+@media (max-width: 980px) {
+  .app-body { grid-template-columns: 210px minmax(0, 1fr); }
+  .note-layout { grid-template-columns: minmax(0, 1fr); }
+  .rail { display: none; }
+  .note-article { padding-left: 28px; padding-right: 28px; }
+}
+@media (max-width: 760px) {
+  .proto-heading span { display: none; }
+  .proto-bar { flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
+  .proto-heading { flex: 1 1 auto; }
+  .proto-seg { order: 3; }
+  .proto-theme { order: 2; }
+  .stage { padding: 0 8px 8px; }
+  .app-frame { height: calc(100vh - 104px); }
+  .app-body { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { display: none; }
+  .crumbs { display: none; }
+  .note-article { padding: 24px 18px 90px; }
+  .article-actions { margin-left: 0; }
+  .gallery-head h1 { font-size: 28px; }
+}
+</style>
+</head>
+<body data-theme="light" data-view="reading">
+
+<header class="proto-bar">
+  <div class="proto-heading">
+    <b>文档式黑白阅读模板</b>
+    <span>参考 Quartz · Linear Docs · Stripe Docs · 内容不变</span>
+  </div>
+  <div class="proto-seg" role="tablist" aria-label="原型视图">
+    <button type="button" role="tab" aria-selected="true" class="is-active" data-view-btn="reading">整篇阅读</button>
+    <button type="button" role="tab" aria-selected="false" data-view-btn="visuals">视觉块系统</button>
+    <button type="button" role="tab" aria-selected="false" data-view-btn="blocks">排版组件</button>
+  </div>
+  <button type="button" class="proto-theme" id="themeToggle">切换深色</button>
+</header>
+
+<main class="stage">
+  <div class="app-frame">
+    <header class="app-titlebar">
+      <div class="brand"><span class="brand-mark">W</span><span>文溯</span></div>
+      <span class="shell-divider"></span>
+      <div class="crumbs">
+        <span>待整理</span>
+        <svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+        <b id="crumbTitle">4人团队怎么管上千个 bot？Orca 创始人梁津晶直播回放</b>
+      </div>
+      <div class="titlebar-spacer"></div>
+      <div class="titlebar-actions">
+        <button type="button" class="icon-btn" title="搜索与命令" aria-label="搜索与命令">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        </button>
+        <button type="button" class="icon-btn" title="收起页边" aria-label="收起页边">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <aside class="sidebar">
+        <div class="side-head"><span>笔记</span><small>全部</small></div>
+        <div class="side-search">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span>搜索笔记与正文</span>
+        </div>
+        <div class="tree">
+          <div class="tree-title">待整理</div>
+          <div class="note-row is-active"><i class="note-dot"></i><span>4人团队怎么管上千个 bot？Orca 创始人梁津晶直播回放</span></div>
+          <div class="note-row"><i class="note-dot"></i><span>Orca：用子话题与工作树组织多 agent 协作的开源工具</span></div>
+          <div class="note-row"><i class="note-dot"></i><span>2026 年 GitHub 上十个高星 AI Skill 盘点</span></div>
+          <div class="tree-title">科技</div>
+          <div class="note-row"><i class="note-dot"></i><span>Orca 多智能体编排实操：安装、五种编排模式、bot 团队与手机远程</span></div>
+          <div class="note-row"><i class="note-dot"></i><span>黄仁勋丑闻，与“围着铲子转”的美国 AI 叙事</span></div>
+          <div class="tree-title">历史</div>
+          <div class="note-row"><i class="note-dot"></i><span>陈寿贬低诸葛亮军事水平，是公报私仇吗？</span></div>
+        </div>
+        <div class="side-foot">本机索引已完成</div>
+      </aside>
+
+      <section class="main">
+        <div class="note-layout">
+          <div class="doc-scroll" id="docScroll">
+            
+<article class="note-article" data-panel="reading">
+  <header class="article-head">
+    <div class="article-kicker">视频笔记 · 2026-12-27</div>
+    <h1>4人团队怎么管上千个 bot？Orca 创始人梁津晶直播回放</h1>
+    <div class="article-meta">
+      <div class="byline">
+        <span>7,425 字</span>
+        <span>视频 2026-12-20</span>
+        <span>Orca_build</span>
+        <a href="https://www.bilibili.com/video/BV1oPUHzfEhH/" target="_blank" rel="noreferrer">原视频 ↗</a>
+      </div>
+      <div class="article-tags">
+        <span class="article-tag">技术</span><span class="article-tag">多 Agent 协作</span><span class="article-tag">Orca</span>
+      </div>
+      <div class="article-actions">
+        <button type="button">问笔记</button>
+        <button type="button">更多</button>
+      </div>
+    </div>
+  </header>
+  <div class="article-body article-main"><p>这场直播真正要回答的问题，是一个四个人的团队怎么日常驱动上百个 bot 一起干活。Orca 创始人的答案不是“换更强的模型”，而是把并行度、任务分层和审查方式一起改掉：bot 承接简单到中等难度的活，人只留在必须反复思索、需要和 AI 互动迭代的环节，质量由多个 agent 互相 review 加一层“人拍一下”的界面来兜。限定同样清楚——这些经验长在一个还很年轻的项目上，作者自己承认 bot 的指挥体验、团队权限、跨机器迁移和官方教程都还没做够。</p>
+<h2 id="sec-1">Orca 最早成型的不是聊天窗口，而是每个 PR 一个独立工作区</h2>
+<p>多 agent 协作平台的形态差别，决定了 bot 能不能真的同时干活。作者介绍的 Orca 不是从对话窗口长出来的，最早几个月的主体功能是围绕 git work tree 的一套并行 agent 工作流：屏幕上左边每一个分区都是一个工作区，点进任何一行，里面有很多 agent 在同一时间并排跑，一个工作区里还可以有不同的线程，工作区下面还能再挂子工作区。一个工作区本质上是某个 GitHub repo 或某个文件夹的一份复制，agent 在里面跑不会影响到其他副本，所以对工程师来说“每一个 PR 就是一个工作区”，里面可以容纳多个 agent 协作。这也是它的用户最早非常面向工程师的原因。</p>
+<p>Bot 是后来叠加的一层，同样有自己的记忆、自己的目标，会替你管理一个区域的任务。作者团队的共享 bot 里，有 PM 和 UI/UX Designer 这样的角色组，也有负责分析全部性能问题的 DevX、Performance；她个人有一个相当于“主管”的 chief of staff bot，还有若干个人助理 bot。第三个功能是多 agent 的 orchestration：她能在 Opus 里干活时因为“今天 Codex 有个 token reset”而瞬间把任务切到 Codex；主 agent 管理子 agent，bot 和 bot 交流时往往不自己动手，而是把活交给合适的 agent——她的主管 bot 就按任务难度、是 UI 还是 UX，分派给事先定义好的下层 agent。更零碎的部分还包括 GitHub Review、自带的一个简单浏览器、插件系统，以及远程机器：bot 和工作区都可以是远程或本地。</p>
+<p>插件是他们把零碎能力交给社区的一层：插件市场现在有一千三百多个插件，主要来自社区贡献，列表上就是每个贡献者的 GitHub 账号名；提交要走文档里的流程，把封面、使用方法写好，团队内部目前只审核安全性——功能全的插件权限很大，主题类只需改颜色、权限小，Excalidraw 那样的面板和指令权限就多，所以安全审核比较严格，发布通常有一段延迟（延迟时长在录音里没说清，待核实）。作者自己常用的是 Fleet Monitor，用来盯她连的远程机器（那台跑着 Bots Manager 的机器）的 CPU 和内存压力，她说这本该是官方功能；此外还推荐了近期涌现的视频编辑类插件、PPT 与 Word、spreadsheet 这套办公组合。</p>
+<p>这里要留一个限定：作者说 bot 的 system prompt 做得很薄，上下文管理主要看底下选的 harness，比如用 codex 这类 harness 时，每次任务看的是整个对话的上下文。</p>
+<h2 id="sec-2">内部的分工原则只有一条：中等难度的活交给 bot，需要思索的留给人</h2>
+<p>把哪一段交给 bot，是这套系统里最难复制的部分。作者说 Orca 组内的做法是<span class="anno-hl">尽量用 bot 把简单到中等难度的任务接过去</span>，人专注在特别需要思索、需要和 AI 互动来推进的那些功能迭代上，bot 和直接的 workspace 两条路都保留。这不是“全自动”，而是按任务性质分流。团队里那个 Team Triage Bot 每天定时从 GitHub、Slack、Twitter、Discord 和微信把反馈集中起来，告诉团队当天最重要的事情是什么；它同时常驻在各个 Slack channel，只要监测到某个组员说一句“这个用得不太顺手”，就会主动收集这些 feedback 并路由给合适的组员。被派活的组员也有自己的 bot 在听：作者主力干工程的那个 bot 会在 Slack 里有人 @ 她、且判断这活能马上干的时候直接开工。</p>
+<p>被问到什么场景用 bot 群组、什么场景和单个 bot 单聊，作者的答案有点反直觉：她承认自己很少把两个 bot 拉一个群，更常做的是一个 bot 把活交给另一个 bot，或者让主管 bot 统一协调各有目标、各管一摊的 bot。她把 PM 和 UX Designer 拉过群，能看到两个 bot 互相头脑风暴、一起推项目，但她一般还是少用这种方式。多数时候她更愿意在某个 bot 的聊天里直接下指令，比如要发新版本，就告诉负责监工的那个 bot 去盯发布，几点之前完成。至于 bot 和 work tree 怎么联动，她说给 bot 设一个项目，它更容易找到对应的 folder 和 repo 并在里面创建 work tree；不连项目也行，只要告诉它管哪个 repo，因为 bot 的薄 system prompt 里就写了要用 work tree，所以她看到的那些 work tree 都是 bot 自己建的。</p>
+<p>反过来，什么时候该绕过 bot 亲自上，作者也给了判断标准：如果是一个非常明确的功能、时间线又紧，她就不交给 bot，而是自己点开一个 work tree，亲自跑 dev server，盯得很严，监督着这个 PR 推上去。她的理由是一个类比——bot 比较擅长自主推动，但把活交给一个对业务没有你熟悉的小伙伴，推动速度就是比不上你自己。</p>
+<div class="visual-slot"><div class="ybw"><div class="ybv is-kind-compare"><div class="ybv-mast"><span class="ybv-fig">FIG. 01</span><span class="ybv-kicker">对照 · COMPARE</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">中等难度交给 bot，需要思索的留给人</h3><p class="ybv-sub">作者团队的日常分流原则，两条路都保留</p></div><div class="ybv-body ybv-compare" style="--cols:2"><div class="ybv-cmp-head"><div class="ybv-cmp-corner"><span>对照</span></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-blue)"><div class="ybv-cmp-label">bot 承接</div><div class="ybv-cmp-title">自主推动、批量接活</div><div class="ybv-cmp-text">简单到中等难度任务，bot 自己找 folder 和 repo 建 work tree。</div></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-gold)"><div class="ybv-cmp-label">人亲自上</div><div class="ybv-cmp-title">时间紧、要求明确时</div><div class="ybv-cmp-text">自己开 work tree 跑 dev server，盯着 PR 推上去。</div></div></div><div class="ybv-cmp-rows"><div class="ybv-cmp-row"><div class="ybv-cmp-dim">任务性质</div><div class="ybv-cmp-val">简单到中等难度</div><div class="ybv-cmp-val">需反复思索迭代</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">典型触发</div><div class="ybv-cmp-val">Team Triage Bot 派活</div><div class="ybv-cmp-val">功能明确、时间线紧</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">监督方式</div><div class="ybv-cmp-val">bot 之间交接、可移交组员</div><div class="ybv-cmp-val">亲自盯 PR、盯得很严</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">理由</div><div class="ybv-cmp-val">更擅长自主推动</div><div class="ybv-cmp-val">小伙伴不如你懂业务</div></div></div><div class="ybv-cmp-narrow"><div class="ybv-cmp-card" style="--col-accent:var(--ybv-blue)"><div class="ybv-cmp-label">bot 承接</div><div class="ybv-cmp-title">自主推动、批量接活</div><div class="ybv-cmp-text">简单到中等难度任务，bot 自己找 folder 和 repo 建 work tree。</div><div class="ybv-cmp-pair"><b>任务性质</b><span>简单到中等难度</span></div><div class="ybv-cmp-pair"><b>典型触发</b><span>Team Triage Bot 派活</span></div><div class="ybv-cmp-pair"><b>监督方式</b><span>bot 之间交接、可移交组员</span></div><div class="ybv-cmp-pair"><b>理由</b><span>更擅长自主推动</span></div></div><div class="ybv-cmp-card" style="--col-accent:var(--ybv-gold)"><div class="ybv-cmp-label">人亲自上</div><div class="ybv-cmp-title">时间紧、要求明确时</div><div class="ybv-cmp-text">自己开 work tree 跑 dev server，盯着 PR 推上去。</div><div class="ybv-cmp-pair"><b>任务性质</b><span>需反复思索迭代</span></div><div class="ybv-cmp-pair"><b>典型触发</b><span>功能明确、时间线紧</span></div><div class="ybv-cmp-pair"><b>监督方式</b><span>亲自盯 PR、盯得很严</span></div><div class="ybv-cmp-pair"><b>理由</b><span>小伙伴不如你懂业务</span></div></div></div></div><div class="ybv-foot">作者强调这不是全自动，而是按任务性质分流。</div></div></div></div><h2 id="sec-3">质量靠三层把关，最后一下判断仍然留在人手上</h2>
+<p>让 bot 自主跑，前提是有一套能让人放心的检查方式。作者说团队的做法分三层：AI 互相 review、人工 review、全组一起 review，<span class="anno-blue-mark">前两层把量筛掉，人只做最后那一下判断</span>。她的原话逻辑是“这样三个不同 agent 互相 review 之后，我就会觉得比较放心”。</p>
+<p>第一层是让 AI 审。干活强的 agent 干完之后，她会再开三个不同的 agent 来 review 同一个结果。第二层是人工 review，但她不愿在 chat 里逐条读，认为那样效率太低，于是让 bot 把关内容做成对自己最省力的界面：给 bot 的初始 prompt 是“我们 bot 有很多 UI 做得不够精致，你能不能过一遍所有 UI，告诉我应不应该修复以及怎么修复”，输出成一个面板，可以前后左看右看，也可以来回翻转对照，觉得可以就点 Take；面板上有 review progress，第一次做时有五百多个，现在还剩三十多个；最后把决定一次性导出成 JSON 或给 AI 的 instruction，让 AI 统一按 approve 的改。另一个入口是“活动中心”，所有 bot 的汇报集中在那里逐条看，她要求 bot 每次向她汇报都尽量做成 HTML 解说版，好用可视化快速决定 merge 还是 hold。典型例子是 force push 的确认弹窗——她认为这个弹窗完全没有必要，让 bot 删掉，bot 就把删掉之后的样子发回来问她这样 OK 吗；如果还是看不清楚，她就说一句“make it more clear”。活动中心最近也上了 mobile，不用再一个一个 bot 点进去看。</p>
+<p>第三层是把 bot 放到组里共享的机器上，让全组帮忙审。好处很具体：她在开会而事情又要推进时，bot 可以移交到别的组员手里；如果 bot 只挂在她自己名下，即使能在 Slack 发消息，组员也没办法直接和它沟通。Team Triage Bot 就成了大家一起 train 的对象——被 @ 错了人会被告知“现在不是我管”，优先级排得不对会被当场纠正，慢慢变成一个有用的“AI 组员”。</p>
+<div class="visual-slot"><div class="ybw"><div class="ybv is-kind-layers"><div class="ybv-mast"><span class="ybv-fig">FIG. 02</span><span class="ybv-kicker">层级 · LAYERS</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">三层把关把量筛掉，最后一下判断留给人</h3><p class="ybv-sub">作者团队 review 分工：前两层筛量，第三层补人</p></div><div class="ybv-body ybv-layers"><div class="ybv-layer" data-layer="03" style="--ybv-item-accent:var(--ybv-blue)"><div class="ybv-layer-label">第一层</div><div><div class="ybv-layer-title">AI 互相 review</div><div class="ybv-layer-text">干活 agent 完成后再开三个不同 agent 审同一结果。</div></div></div><div class="ybv-layer" data-layer="02" style="--ybv-item-accent:var(--ybv-gold)"><div class="ybv-layer-label">第二层</div><div><div class="ybv-layer-title">人工 review 做成面板</div><div class="ybv-layer-text">bot 把内容做成可对照界面，人点 Take，决定导出成 JSON。</div></div></div><div class="ybv-layer is-key" data-layer="01" style="--ybv-item-accent:var(--ybv-green)"><div class="ybv-layer-label">第三层</div><div><div class="ybv-layer-title">全组共享机器复审</div><div class="ybv-layer-text">bot 放到组里共享，开会时可移交给组员，被 @ 错人会被纠正。</div></div></div></div><div class="ybv-foot">前两层把量筛掉，第三层靠共享机器补上人和时间的缺口。</div></div></div></div><h2 id="sec-4">敢让 bot 放手跑，靠的是多份订阅、多台机器和一套隔离</h2>
+<p>作者认为卡住大多数人的不是钱，而是“敢不敢多做”的心理门槛，所以她花了不少篇幅讲三样基建。第一样是多份订阅：具体 token 数字她明确说不方便分享，但团队买了非常多不同厂商的 subscription，还打算继续买；一部分原因是要每家都测一遍好提升体验，另一部分原因是她判断“subscription 基本上是我们普通人最好的杠杆”——这些用量如果按 API cost 折算，每个月要好几万美元。她的用法是 Claude 用完就用 antigravity，antigravity 用完再用 Codex，按每个模型独特的性能和 reset 时间分配，Orca 本身也有自动切换订阅的功能；她说自从用上多订阅加自动切换，有一种“实现了 token 自由的感觉”，而 token 自由让人敢于创新、敢于听社区要什么然后尽快推出。黄叔补了同一件事的另一半：他用 Orca 之前 token 消耗长期停在每天 5 到 8 亿，用上之后把任务在 bot 群组里分派下去就拉起来了，为此他买了三个 200 美金的会员，加起来大约 4000 元人民币，比他此前请一个实习生的 8000 元还便宜。</p>
+<p>第二样是多台机器和仓库侧的减法。远程机器一直在，人带电脑出门网络可能不稳定，让远程机器持续跑自动化更稳——作者用的类比是“就像大家之前养小龙虾一样”。工程上的理由更硬：work tree 一多，就要跑 Next.js server、跑 Docker，非常吃 CPU 和内存，她强调这不是 Orca 本身的问题，而是跑这么多 agent 本身就吃内存，上百个 agent 加几十个 dev server 一台机器根本 handle 不了，所以组里每人都有多台机器，有条件再接云上的 VM。有用户一次性开了好几百个 VM，因为每个 PR 都要跑一轮测试，在云上没有 CPU 和内存压力。企业客户多是用自己的 VM，在插件里填好 recipe，点一下就能把本地要带过去的内容 snapshot 之后在云上建起机器。仓库侧他们删掉了大量测试：AI 有一个倾向就是特别喜欢加测试，即使在 Agent MD 里写了“不要加测试”，它还是会加；测试多了既吃机器的 CPU 和 RAM，agent 等测试跑完也消耗 token，而且没有那么耐心地等。作者说把测试多删一些，对 agent 和机器的效率都会提高。她顺手提到社区里有同学专门写过 Orca 测试的分析。</p>
+<p>第三样是隔离和权限。作者说 Orca Bot 不是自己的 harness，底下可以用 Claude Code 或 Codex，所以安全性跟你直接跑 agent 是一样的，常规措施要自己守住：如果 bot 要读外部环境、要操作敏感项目或拿到很 sensitive 的 API key，就放在单独的沙箱里——用 VM、单独一台机器或者一个 Docker container，确保它读不到你的 environment variable，密码最好用 1Password 这类工具管理，并且限制它可用的 tool。bot 属性里能选 permission level，但她判断大概 99.5% 的人是 full access，因为否则每跑一个 bash 脚本都要问你一次，无论手机、电脑还是 Slack 里都在问，“使用感基本上就没有 bot 那种很神奇的感觉”。另外她用弱语气提醒了模型侧的防护：Codex、Claude 这类模型本身带 prompt injection 防护，Codex 发布的高端模型能做到接近百分之百——她记不清具体数字，让大家自己去查——但用 computer use 时防护达不到这个水平；还有一种做法是在 AI 上面再套一层像 Jav（转写如此）这样的快速小模型，它的 API 套餐一个月大概一到两美元，把网页内容先过一遍再让它干活，Orca 自己的 GitHub 也会先让 Jeff Ding（转写如此）这个 bot 拦截一次。</p>
+<div class="visual-slot"><div class="ybw"><div class="ybv is-kind-layers"><div class="ybv-mast"><span class="ybv-fig">FIG. 03</span><span class="ybv-kicker">层级 · LAYERS</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">敢放手跑，靠订阅、机器、隔离三层基建</h3><p class="ybv-sub">作者认为卡住多数人的不是钱，而是敢不敢多做</p></div><div class="ybv-body ybv-layers"><div class="ybv-layer" data-layer="03" style="--ybv-item-accent:var(--ybv-blue)"><div class="ybv-layer-label">订阅</div><div><div class="ybv-layer-title">多厂商多份订阅叠加</div><div class="ybv-layer-text">Claude 用完切 antigravity 再切 Codex，按 reset 时间分配用量。</div></div></div><div class="ybv-layer" data-layer="02" style="--ybv-item-accent:var(--ybv-gold)"><div class="ybv-layer-label">机器</div><div><div class="ybv-layer-title">远程机器与仓库减法</div><div class="ybv-layer-text">上百 agent 加几十个 dev server 一台机器扛不住，同时删掉多余测试。</div></div></div><div class="ybv-layer" data-layer="01" style="--ybv-item-accent:var(--ybv-green)"><div class="ybv-layer-label">隔离</div><div><div class="ybv-layer-title">沙箱与权限边界</div><div class="ybv-layer-text">敏感任务进 VM 或 Docker，限制 tool，模型侧防护仍有缺口。</div></div></div></div><div class="ybv-foot">订阅、机器、隔离三样同时到位，bot 才敢放手跑。</div></div></div></div><h2 id="sec-5">社区实践已经溢出研发，bot 之间还能互相继承经验</h2>
+<p>社区案例比作者本人的讲述更有说服力，因为它们指向同一个判断：可复用的不是代码能力，而是能被 bot 继承的经验。Way to Bot 社区联合发起人杨文把 X 上的讨论和教程按场景归成了八类——入门安装与启动、把 git work tree 的能力展现出来、开发之后的审查与合并（个人和团队都是重场景）、前端 UI、用主控或命令行编排派活、Orca bot 与自动化、与工作流的打通、不涉及写代码的自媒体或非研发场景，再加上 Orca 的设计思路；覆盖的角色也从独立开发者和全栈 builder，扩到研发团队的项目管理、设计师与内容创作者（OPC），以及运营和个人效率类。他举的三个案例分别是有商业闭环的长链路、研发交付和个人 OS 沉淀，其中第一个是用 bot 模式自主完成一个小游戏从制作到推广裂变，单日 UV 超过 6 万，相当于一个人跑出一个小型工作室；第三个是社区成员木子川把 Orca 和自己原本的 Obsidian 个人内核接起来，搭了一套 AI 视频工作流（还在打磨，计划发在 X）。杨文顺带补上了这条链路的隐含成本：很多研发团队目前还停在 Copilot 式的辅助，要走到 bot 主导、端到端负责，中间需要不断积累对 agent 的信任，也要构建足够多的验证环节，让它符合你的预期和品味。</p>
+<p>同样的判断可以用内容流水线来验证。十多年产品经理出身、自称 OPC 的黄叔有三种用法：简单任务开一个 session，复杂任务开专门的 bot，再把 bot 拉成群组；他还自写了一个“bot 指挥台”插件，替换掉左侧原生的位置，上面列群组、下面列单个 bot。他做栏目的实践最能说明经验如何被搬运——“黄叔精读”这个 bot 全自动跑完选题、制作、分发，还会自己分析数据，甚至告诉他今天为什么不要再做新内容；后来另一个栏目的 bot 没在抓数据，他只是说了一句“参考一下黄叔精读的策略”，对方就自己去翻那个 bot 的做法，开一个 worker 把任务跑完，还反问要不要把对应要求写进自己的 skill。他的对比是：过去是把要素放在 skill 里、在 CLI 里跑，很费劲；现在是 bot 里可以直接用嘴说。配合这一点的还有内容侧的“审美（后来改名视觉）总监”bot，它的 soul 很简单，就是不断看外部高质量视频、把好的动效喂进来、沉淀进记忆，于是水平越用越高；为了让喂得更准，他又做了 Web DNA 工具，把爆款片段的镜头动作和转场拆出来一键复制。多 bot 的例子更极端：他做 3D 版《三国志刘备传》棋盘游戏时拉了三个 bot——总策划、产品负责人、美术总监（模型分别用 Dreamlike 的 Neo 和 GPT-6.3，此处模型名按录音转写，待核实），只交代一句“给你最高权限，无限资源，我只要结果”，第一个版本当晚就可玩了，后来还打包成安卓 APK，他在去上海一场大会的飞机上一直在玩。他的“AI 爆款工厂”两个月拿到约八百万流量，做法是用 Orca 自带浏览器做视觉审查：成片前逐段播放，发现哪一幕难看就在那一处标记，播完一键复制一百条问题丢给 bot 改，改完再让 bot 调 skill 经 Eagle Light 自动发到小红书、视频号等渠道，最后由 bot 自己回收数据。</p>
+<p>浏览器这一侧的经验来自 Eagle Light 的周坤：它给人和 agent 共用，基于完整 Chrome 内核并打包了一个 Node.js 运行环境，agent 靠写代码去操作真实网站（开发者用来做端到端验证，运营用来在多个平台发内容），给 agent 单独建一个 space 并带上真实登录态与 cookie，还支持多个 agent 用多个 profile 并行跑，人自己在另一个 space 里正常浏览互不干扰。它宣称自己现阶段不做自己的 agent layer，专注服务外部 agent。这和 Orca 有一处共同的判断：用户对模型公司并没有那么忠诚，今天用 Codex、明天用 Claude，但没人愿意在 agent 之间频繁搬运上下文，所以需要在一个场域里保持完整连续的上下文。</p>
+<h2 id="sec-6">官方把“可选”写进路线图，也在其中放进一门生意</h2>
+<p>作者反复讲的宗旨是让人以十倍、某些场景下百倍的方式和 agent 沟通协作，并且不被模型厂商锁定，所以接下来的功能几乎都围绕“可选”和“可迁移”。短期四条加一个试验功能：支持自带 harness，并且插件化，理由是社区里有人自己做了 harness，企业客户也有自己的 harness；bot 的团队协作权限，计划下周推出，让人就算没有那台机器的管理权限、甚至不能改 bot 的 memory 或 soul，也仍然能用这个 bot，还要处理 bot 主理人的移交（比如招来的人试用两周不合适）和 connector 共享（现在每加一个 bot 都要重连很多连接器，有 CTO 想一次配好全员可用）；把 bot 和工作区跨机器、跨云端地同步与迁移，因为换机器重设环境、把 AI 账号带过去都很麻烦，机器满了想把某个 bot 的全部逻辑搬到另一台也不行——worker 可以跨机器，bot 本身不行。UI 是收到反馈最多的地方，作者说他们选的是每天一个版本的 continuous development，让每个版本都有优化，而不是某个大版本突然变好，最近的一个例子是给 bot 加分组。Threads 仍是试验功能，它是一个小 workspace，可以在里面开几个 agent，给的是“突然有想法、又没想到该放进哪个 project”的人一个默认的 home 入口，体验更接近 Codex 或 Claude Code desktop，新用户更容易上手。</p>
+<p>商业化上她给的三条里，主要收入是企业版按人头收费：企业版与社区版大部分功能一样，多出来的是管理能力，比如所有员工必须登录（社区版通常可以不登录，除非用 Relay），走 SSO、SAML，或者限制下载移动端、更新版本要走 Microsoft Intune 这类设备策略；这些企业客户基本都是主动找上门，团队是 PLG 打法，暂时没有专门的 enterprise sales。第二条是下周推出的 Orca Cloud，定位像 Vercel 一样的中立选项，理由是有些企业不想把全部 Claude 都放在 Anthropic 一边，但它完全 optional，自己有机器的人不必用。第三条 token plan 只是考虑中的一个方向，虽然确实有模型厂商给了很低的价格；她说不管以什么方式盈利，哲学都是一样的——“你应该感觉不到我们在盈利的方式”，功能开源，用户都可以用。</p>
+<p>坦白的部分也在同一段里：官方教程做得不够好，团队每天大约 90% 的精力在开发、10% 在社区互动，所以打算把社区里好的教程按分类汇总成一个网页，挂在官网或群公告；用户入口暂时是 GitHub 上的微信群和 Discord，另有小红书账号和两个 X 账号。被问到群组里把被封号的 bot 换成另一个模型后群组仍然报错，作者承认这是体验上的漏洞，说群主以外的人本来可以用 Orca CLI 直接改 bot 的 model（她自己常一次指令把全部 bot 切换过去），但群组这个场景他们测得不够，会马上修。</p>
+<p>这场分享最后落回的还是同一个意思：给社区留下尽可能薄的底层组件，让大家自由发挥，而社区的玩法又反过来改变底层组件的设计；作者说每天在社群里学到很多，期待后面多多交流。</p>
+</div>
+</article>
+            
+<article class="note-article" data-panel="visuals" hidden>
+  <header class="gallery-head">
+    <h1>视觉块系统 · 黑白编排语法</h1>
+    <p>同一批内容，不改文案；所有图型共用一套语法：发丝线、衬线标题、灰阶层级、留白。没有彩色卡片、渐变、水印数字和独立外框，图块属于正文这张纸。</p>
+  </header>
+  <div class="spec-grid">
+    <div class="spec-cell"><small>01 · 层级</small><b>标题用衬线，标签用等宽</b><p>图块只保留“图号 / 类型 / 标题 / 主体 / 注”五层，每层靠字号和灰度区分。</p></div>
+    <div class="spec-cell"><small>02 · 线条</small><b>发丝线分隔，不用底色卡片</b><p>横线承担分组；唯一强调是正文标题上方或关键行的黑色主线。</p></div>
+    <div class="spec-cell"><small>03 · 色彩</small><b>只用纸白、油墨黑和灰</b><p>原先生成器里的 blue/gold/green/red 都映射到灰阶；强调靠字重和留白，不靠色相。</p></div>
+    <div class="spec-cell"><small>04 · 归属</small><b>图块是正文的一段，不是挂件</b><p>同一版心、同一基线、同一注脚；导出与窄屏都不改变它的阅读顺序。</p></div>
+  </div>
+  <div class="gallery-section"><section class="gallery-item">
+      <div class="gallery-label"><b>timeline</b> · GPT-6.3忙着救融资，DeepSeek 4块钱贴脸斩杀.md</div>
+      <div class="ybw"><div class="ybv is-kind-timeline"><div class="ybv-mast"><span class="ybv-fig">FIG. 01</span><span class="ybv-kicker">时间线 · TIMELINE</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">GPT 6.3的发布被读成一次融资救火</h3><p class="ybv-sub">从6.2到6.3只隔24天，融资额从300亿降到200亿</p></div><div class="ybv-body ybv-timeline"><div class="ybv-tl-item" style="--ybv-item-accent:var(--ybv-ink-2)"><div class="ybv-tl-date">6.2</div><div class="ybv-tl-content"><span class="ybv-tl-dot"></span><div class="ybv-tl-title">上一代模型</div><div class="ybv-tl-text">距离6.3发布只有24天，更新间隔很短。</div></div></div><div class="ybv-tl-item" style="--ybv-item-accent:var(--ybv-blue)"><div class="ybv-tl-date">融资计划</div><div class="ybv-tl-content"><span class="ybv-tl-dot"></span><div class="ybv-tl-title">拟以1.4万亿美元估值融300亿美元</div><div class="ybv-tl-text">作者称因表现不佳“被打脸”。</div></div></div><div class="ybv-tl-item" style="--ybv-item-accent:var(--ybv-gold)"><div class="ybv-tl-date">下调</div><div class="ybv-tl-content"><span class="ybv-tl-dot"></span><div class="ybv-tl-title">融资额改为200亿美元</div><div class="ybv-tl-text">作者说“还是不行”，于是有了紧急发布。</div></div></div><div class="ybv-tl-item is-key" style="--ybv-item-accent:var(--ybv-red)"><div class="ybv-tl-date">6.3发布</div><div class="ybv-tl-content"><span class="ybv-tl-dot"></span><div class="ybv-tl-title">紧急推出6.3来救火</div><div class="ybv-tl-text">奥特曼在发布会上说：“请原谅我们上一款模型的表现”。</div></div></div></div><div class="ybv-foot">估值、融资额和引语均只出现在节目转述里，素材未附来源。</div></div></div>
+    </section>
+<section class="gallery-item">
+      <div class="gallery-label"><b>process</b> · 52万人爆仓，美国大饼圈血流成河。.md</div>
+      <div class="ybw"><div class="ybv is-kind-process"><div class="ybv-mast"><span class="ybv-fig">FIG. 01</span><span class="ybv-kicker">流程 · PROCESS</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">论文动摇密钥叙事，辟谣挡不住踩踏</h3><p class="ybv-sub">从理论风险到市场暴跌的传导链</p></div><div class="ybv-body ybv-process"><div class="ybv-step"><div class="ybv-step-num">01</div><div><div class="ybv-step-title">论文指向密钥风险</div><div class="ybv-step-text">后量子格密码研究的是理论算法，与加密货币并非同一对象。</div></div></div><div class="ybv-step"><div class="ybv-step-num">02</div><div><div class="ybv-step-title">币圈地基被触动</div><div class="ybv-step-text">整套叙事依赖“密钥刚性不可破解”，风险一出现，稀缺性说服链就松动。</div></div></div><div class="ybv-step"><div class="ybv-step-num">03</div><div><div class="ybv-step-title">官方声明也止不住怀疑</div><div class="ybv-step-text">NSA三部门称现阶段无即时大范围威胁，作者认为这已没有用。</div></div></div><div class="ybv-step is-key"><div class="ybv-step-num">04</div><div><div class="ybv-step-title">怀疑扩散成金融踩踏</div><div class="ybv-step-text">类比流言：辟谣挡不住怀疑，种子一旦种下就会自行扩散。</div></div></div><div class="ybv-step"><div class="ybv-step-num">05</div><div><div class="ybv-step-title">行情用跌幅结账</div><div class="ybv-step-text">12月5日最大跌幅近20%，爆仓36到38亿美元，比特币较年初腰斩。</div></div></div></div><div class="ybv-foot">“官方声明”指美国NSA三部门联合声明；行情数据均为文中转述。</div></div></div>
+    </section>
+<section class="gallery-item">
+      <div class="gallery-label"><b>compare</b> · 南朝和北朝各找十个人，组成最强阵容.md</div>
+      <div class="ybw"><div class="ybv is-kind-compare"><div class="ybv-mast"><span class="ybv-fig">FIG. 01</span><span class="ybv-kicker">对照 · COMPARE</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">选君主看全能而非声望，宇文泰压过孝文帝</h3><p class="ybv-sub">同一批候选人，换口径会换答案</p></div><div class="ybv-body ybv-compare" style="--cols:2"><div class="ybv-cmp-head"><div class="ybv-cmp-corner"><span>对照</span></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-gold)"><div class="ybv-cmp-label">孝文帝</div><div class="ybv-cmp-title">最能服众</div><div class="ybv-cmp-text">声望高，但排阵比的是正面对决</div></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-red)"><div class="ybv-cmp-label">宇文泰</div><div class="ybv-cmp-title">全能六边形</div><div class="ybv-cmp-text">正面对决最能顶住，所以入选北朝君主</div></div></div><div class="ybv-cmp-rows"><div class="ybv-cmp-row"><div class="ybv-cmp-dim">核心优势</div><div class="ybv-cmp-val">服众</div><div class="ybv-cmp-val">全能</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">适用标准</div><div class="ybv-cmp-val">按声望</div><div class="ybv-cmp-val">按正面对决</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">名单结果</div><div class="ybv-cmp-val">候选未入选</div><div class="ybv-cmp-val">北朝君主</div></div></div><div class="ybv-cmp-narrow"><div class="ybv-cmp-card" style="--col-accent:var(--ybv-gold)"><div class="ybv-cmp-label">孝文帝</div><div class="ybv-cmp-title">最能服众</div><div class="ybv-cmp-text">声望高，但排阵比的是正面对决</div><div class="ybv-cmp-pair"><b>核心优势</b><span>服众</span></div><div class="ybv-cmp-pair"><b>适用标准</b><span>按声望</span></div><div class="ybv-cmp-pair"><b>名单结果</b><span>候选未入选</span></div></div><div class="ybv-cmp-card" style="--col-accent:var(--ybv-red)"><div class="ybv-cmp-label">宇文泰</div><div class="ybv-cmp-title">全能六边形</div><div class="ybv-cmp-text">正面对决最能顶住，所以入选北朝君主</div><div class="ybv-cmp-pair"><b>核心优势</b><span>全能</span></div><div class="ybv-cmp-pair"><b>适用标准</b><span>按正面对决</span></div><div class="ybv-cmp-pair"><b>名单结果</b><span>北朝君主</span></div></div></div></div><div class="ybv-foot">作者原话中的“应该”“在我看来”表明这是个人掂量，不是公认定论。</div></div></div>
+    </section>
+<section class="gallery-item">
+      <div class="gallery-label"><b>layers</b> · 4人团队怎么管上千个 bot？Orca 创始人梁津晶直播回放.md</div>
+      <div class="ybw"><div class="ybv is-kind-layers"><div class="ybv-mast"><span class="ybv-fig">FIG. 02</span><span class="ybv-kicker">层级 · LAYERS</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">三层把关把量筛掉，最后一下判断留给人</h3><p class="ybv-sub">作者团队 review 分工：前两层筛量，第三层补人</p></div><div class="ybv-body ybv-layers"><div class="ybv-layer" data-layer="03" style="--ybv-item-accent:var(--ybv-blue)"><div class="ybv-layer-label">第一层</div><div><div class="ybv-layer-title">AI 互相 review</div><div class="ybv-layer-text">干活 agent 完成后再开三个不同 agent 审同一结果。</div></div></div><div class="ybv-layer" data-layer="02" style="--ybv-item-accent:var(--ybv-gold)"><div class="ybv-layer-label">第二层</div><div><div class="ybv-layer-title">人工 review 做成面板</div><div class="ybv-layer-text">bot 把内容做成可对照界面，人点 Take，决定导出成 JSON。</div></div></div><div class="ybv-layer is-key" data-layer="01" style="--ybv-item-accent:var(--ybv-green)"><div class="ybv-layer-label">第三层</div><div><div class="ybv-layer-title">全组共享机器复审</div><div class="ybv-layer-text">bot 放到组里共享，开会时可移交给组员，被 @ 错人会被纠正。</div></div></div></div><div class="ybv-foot">前两层把量筛掉，第三层靠共享机器补上人和时间的缺口。</div></div></div>
+    </section>
+<section class="gallery-item">
+      <div class="gallery-label"><b>matrix</b> · 2026 年 GitHub 上十个高星 AI Skill 盘点.md</div>
+      <div class="ybw"><div class="ybv is-kind-matrix"><div class="ybv-mast"><span class="ybv-fig">FIG. 02</span><span class="ybv-kicker">矩阵 · MATRIX</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">十个 Skill 大致落在四种用途里</h3><p class="ybv-sub">按「加能力 / 立规矩」与「个人 / 项目」两轴粗分</p></div><div class="ybv-body ybv-matrix"><div class="ybv-mx-axis-y">↑ 个人知识表达 ↔ 项目与生产流程</div><div class="ybv-mx-grid"><div class="ybv-mx-cell" style="--cell-accent:var(--ybv-blue)"><div class="ybv-mx-label">个人知识</div><div class="ybv-mx-title">把个人经验封装成 Skill</div><div class="ybv-mx-text">同事 Skill、名人思维：从聊天记录与公开资料提炼可复用的判断方式</div></div><div class="ybv-mx-cell" style="--cell-accent:var(--ybv-green)"><div class="ybv-mx-label">项目生产</div><div class="ybv-mx-title">扩展接口与生产环节</div><div class="ybv-mx-text">CLI Anix、Agent Reach、Graphify 等，覆盖工具直连与内容生产</div></div><div class="ybv-mx-cell" style="--cell-accent:var(--ybv-gold)"><div class="ybv-mx-label">表达净化</div><div class="ybv-mx-title">去掉 AI 味与废话</div><div class="ybv-mx-text">Homelander 修文风，原始人砍客套与修饰，靠限制输出方式</div></div><div class="ybv-mx-cell" style="--cell-accent:var(--ybv-ink-2)"><div class="ybv-mx-label">流程约束</div><div class="ybv-mx-title">先问清楚再动手</div><div class="ybv-mx-text">Superpowers：确认需求、拆方案、分步执行与审查，避免返工</div></div></div><div class="ybv-mx-axis-x">给 AI 加能力 ↔ 给 AI 立… →</div></div><div class="ybv-foot">分类为便于理解所作，同一项目可能同时跨类。</div></div></div>
+    </section>
+<section class="gallery-item">
+      <div class="gallery-label"><b>bars</b> · 东南亚想赚美国的钱，得先找中国“进货”？.md</div>
+      <div class="ybw"><div class="ybv is-kind-bars"><div class="ybv-mast"><span class="ybv-fig">FIG. 01</span><span class="ybv-kicker">排名 · BARS</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">四国钢铁出口在2020—2025年间都大幅扩张</h3><p class="ybv-sub">各国钢铁出口增幅，同期比较</p></div><div class="ybv-body ybv-bars"><div class="ybv-bar-scale" aria-hidden="true"><span></span><div class="ybv-bar-scale-track"><span>0</span><span>127.5%</span><span>255%</span></div><span></span></div><div class="ybv-bar-row" style="--ybv-accent:var(--ybv-blue)"><div class="ybv-bar-label">马来西亚</div><div class="ybv-bar-track"><div class="ybv-bar-fill" style="width:100.0%"></div></div><div class="ybv-bar-value">255%</div></div><div class="ybv-bar-row" style="--ybv-accent:var(--ybv-blue)"><div class="ybv-bar-label">印尼</div><div class="ybv-bar-track"><div class="ybv-bar-fill" style="width:91.0%"></div></div><div class="ybv-bar-value">232%</div></div><div class="ybv-bar-row" style="--ybv-accent:var(--ybv-blue)"><div class="ybv-bar-label">越南</div><div class="ybv-bar-track"><div class="ybv-bar-fill" style="width:51.4%"></div></div><div class="ybv-bar-value">131%</div></div><div class="ybv-bar-row" style="--ybv-accent:var(--ybv-blue)"><div class="ybv-bar-label">泰国</div><div class="ybv-bar-track"><div class="ybv-bar-fill" style="width:34.1%"></div></div><div class="ybv-bar-value">87%</div></div></div><div class="ybv-foot">数字为2020—2025年钢铁出口增幅，比的是扩张速度，不是出口规模；印尼即使大幅提产，作者认为仍挡不住中国钢材。</div></div></div>
+    </section>
+<section class="gallery-item">
+      <div class="gallery-label"><b>metrics</b> · claude闭源再封号，美国开发者也炸了。.md</div>
+      <div class="ybw"><div class="ybv is-kind-metrics"><div class="ybv-mast"><span class="ybv-fig">FIG. 02</span><span class="ybv-kicker">指标 · METRICS</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">美国AI扩张被债务利息和债券融资绑住</h3><p class="ybv-sub">节目给出的美国联邦债务与AI融资数字</p></div><div class="ybv-body ybv-metrics is-count-4"><div class="ybv-metric"><div class="ybv-metric-value"><span class="ybv-metric-number">40.8</span></div><div class="ybv-metric-label">联邦债务总额</div><div class="ybv-metric-text">截至 2026 年 12 月，原文如此。</div></div><div class="ybv-metric"><div class="ybv-metric-value"><span class="ybv-metric-number">1.36</span></div><div class="ybv-metric-label">债务利息总支出</div><div class="ybv-metric-text">同比增长 12%，约占财政收入四分之一。</div></div><div class="ybv-metric"><div class="ybv-metric-value"><span class="ybv-metric-number">1.5</span></div><div class="ybv-metric-label">AI 相关债务规模</div><div class="ybv-metric-text">已是投资级债券市场最大单一板块，超过美国银行业。</div></div><div class="ybv-metric"><div class="ybv-metric-value"><span class="ybv-metric-number">3370</span><span class="ybv-metric-unit">亿美元</span></div><div class="ybv-metric-label">2025 年四大云厂商累计发债</div><div class="ybv-metric-text">期限超过十年的占四成以上。</div></div></div><div class="ybv-foot">债务与融资口径不同，节目未标注数据来源。</div></div></div>
+    </section>
+<section class="gallery-item">
+      <div class="gallery-label"><b>quote</b> · 南朝和北朝各找十个人，组成最强阵容.md</div>
+      <div class="ybw"><div class="ybv is-kind-compare"><div class="ybv-mast"><span class="ybv-fig">FIG. 01</span><span class="ybv-kicker">对照 · COMPARE</span><span class="ybv-mast-rule"></span></div><div class="ybv-head"><h3 class="ybv-title">选君主看全能而非声望，宇文泰压过孝文帝</h3><p class="ybv-sub">同一批候选人，换口径会换答案</p></div><div class="ybv-body ybv-compare" style="--cols:2"><div class="ybv-cmp-head"><div class="ybv-cmp-corner"><span>对照</span></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-gold)"><div class="ybv-cmp-label">孝文帝</div><div class="ybv-cmp-title">最能服众</div><div class="ybv-cmp-text">声望高，但排阵比的是正面对决</div></div><div class="ybv-cmp-col" style="--col-accent:var(--ybv-red)"><div class="ybv-cmp-label">宇文泰</div><div class="ybv-cmp-title">全能六边形</div><div class="ybv-cmp-text">正面对决最能顶住，所以入选北朝君主</div></div></div><div class="ybv-cmp-rows"><div class="ybv-cmp-row"><div class="ybv-cmp-dim">核心优势</div><div class="ybv-cmp-val">服众</div><div class="ybv-cmp-val">全能</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">适用标准</div><div class="ybv-cmp-val">按声望</div><div class="ybv-cmp-val">按正面对决</div></div><div class="ybv-cmp-row"><div class="ybv-cmp-dim">名单结果</div><div class="ybv-cmp-val">候选未入选</div><div class="ybv-cmp-val">北朝君主</div></div></div><div class="ybv-cmp-narrow"><div class="ybv-cmp-card" style="--col-accent:var(--ybv-gold)"><div class="ybv-cmp-label">孝文帝</div><div class="ybv-cmp-title">最能服众</div><div class="ybv-cmp-text">声望高，但排阵比的是正面对决</div><div class="ybv-cmp-pair"><b>核心优势</b><span>服众</span></div><div class="ybv-cmp-pair"><b>适用标准</b><span>按声望</span></div><div class="ybv-cmp-pair"><b>名单结果</b><span>候选未入选</span></div></div><div class="ybv-cmp-card" style="--col-accent:var(--ybv-red)"><div class="ybv-cmp-label">宇文泰</div><div class="ybv-cmp-title">全能六边形</div><div class="ybv-cmp-text">正面对决最能顶住，所以入选北朝君主</div><div class="ybv-cmp-pair"><b>核心优势</b><span>全能</span></div><div class="ybv-cmp-pair"><b>适用标准</b><span>按正面对决</span></div><div class="ybv-cmp-pair"><b>名单结果</b><span>北朝君主</span></div></div></div></div><div class="ybv-foot">作者原话中的“应该”“在我看来”表明这是个人掂量，不是公认定论。</div></div></div>
+    </section></div>
+</article>
+            
+<article class="note-article" data-panel="blocks" hidden>
+  <header class="gallery-head">
+    <h1>排版组件 · Markdown 内容块</h1>
+    <p>标题、导语、段落、小节、列表、引文、表格、代码和标注都在同一张纸上，按同一套字号、行高、灰度与线宽编排。</p>
+  </header>
+  <section class="block-sample">
+    <div class="block-sample-title">导语与正文 · 开篇放大，正文保持稳定节奏</div>
+    <div class="article-body">
+      <h2>小节标题：判断句优先，靠留白和细线分段</h2>
+      <p>让 bot 自主跑，前提是有一套能让人放心的检查方式。作者说团队的做法分三层：AI 互相 review、人工 review、全组一起 review，前两层把量筛掉，人只做最后那一下判断。</p>
+      <p>阅读段落保持固定行宽和行高；<span class="anno-hl">重点标注</span>只用灰阶底色和下划线，不破坏纸张感。</p>
+    </div>
+  </section>
+  <section class="block-sample"><div class="block-sample-title">列表 · 只在不适合写成段落时使用</div><div class="article-body"><ul>
+<li>[[AI会学 1.1 需求规格说明书 v1.0]]</li>
+<li>[[AI会学 1.1 后端接口与前端对接]]</li>
+<li>[[AI会学 1.1 后端完整说明]]</li>
+</ul>
+</div></section>
+  <section class="block-sample">
+    <div class="block-sample-title">引文 · 黑线引导，不放大引号装饰</div>
+    <div class="article-body"><blockquote>
+<p>记录日期：2026-12-23</p>
+</blockquote>
+</div>
+  </section>
+  <section class="block-sample"><div class="block-sample-title">表格 · 顶线 + 行线，不用卡片外框</div><div class="article-body"><div class="table-scroll"><table>
+<thead>
+<tr>
+<th align="left">事项</th>
+<th align="left">现网结论</th>
+<th align="left">1.1 要补什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">学校取数</td>
+<td align="left">没有统一方法。绑定组织 ID 在 <code>organization.id</code>。<code>customerId</code> 是客户 ID。<code>getSchoolInfo</code> 只返回名称和市区</td>
+<td align="left">封装唯一的 <code>userId → 学校ID</code>。学校、教育局都记绑定组织 ID。所有新埋点复用</td>
+</tr>
+<tr>
+<td align="left">作品稳定 ID</td>
+<td align="left">智能应用 / 工具每次申请上架都新插一条，<code>agentId</code> 会变。交互资源按主课件聚合</td>
+<td align="left">换版共用稳定 ID，并保留版本号。子课件行为归主课件</td>
+</tr>
+<tr>
+<td align="left">交互资源归属</td>
+<td align="left">后台代录记管理员；第三方推送记教师；网络画板 <code>userId</code> 为空</td>
+<td align="left">「我的作品」只收 <code>userId</code> 等于当前教师、未删除的主课件</td>
+</tr>
+<tr>
+<td align="left">统一埋点</td>
+<td align="left">没有业务行为表。<code>ai_agent_event</code> 只服务 WPS。Umami 已有使用、访问事件</td>
+<td align="left">事件仍记现有 Umami，不建 <code>ai_behavior_event</code>。试用、下载、收藏、跳转由业务接口记账。详情加载成功后上报 <code>J15</code>。最近使用、双榜都建本地新表</td>
+</tr>
+<tr>
+<td align="left">收藏</td>
+<td align="left">取消是物理删除。没有收藏夹，没有首次依据</td>
+<td align="left">同一张收藏表加软删除。取消后保留首次记录。新增收藏夹</td>
+</tr>
+<tr>
+<td align="left">下载</td>
+<td align="left">没有独立下载业务接口，详情只返回文件地址</td>
+<td align="left">12/23 已确认：补带鉴权的下载接口，通过后记下载点击</td>
+</tr>
+<tr>
+<td align="left">评论</td>
+<td align="left">继续用现网评论表。智能应用详情和广场把已删除评论也算进评论数，判定为 bug</td>
+<td align="left">不新建评论表。计数排除已删除和隐藏；作者本人按规格排除</td>
+</tr>
+<tr>
+<td align="left">验权</td>
+<td align="left">审核接口不校验审核权。详情不校验是否上架</td>
+<td align="left">个人、审核、公开访问都由服务端逐接口验权</td>
+</tr>
+<tr>
+<td align="left">改版不断档</td>
+<td align="left">新版待审 / 驳回期间，旧版仍在架。审核、上架已是两个接口</td>
+<td align="left">补稳定 ID、首次上架标记。外人不能打开未上架新版</td>
+</tr>
+<tr>
+<td align="left">同步提示</td>
+<td align="left">查不到平台配置时直接返回成功</td>
+<td align="left">缺配置、失败、超时都返回明确状态</td>
+</tr>
+<tr>
+<td align="left">最近使用 / 双榜 / 收藏夹</td>
+<td align="left">现网没有</td>
+<td align="left">最近使用建 <code>ai_recent_use</code>。双榜建 <code>ai_trial_daily</code>。收藏夹表要建</td>
+</tr>
+</tbody></table></div>
+</div></section>
+  <section class="block-sample"><div class="block-sample-title">代码 · 纸面灰底，等宽字体</div><div class="article-body"><pre><code>user.id
+  → user_to_organization.user_id
+  → user_to_organization.organization_id
+  → organization.id
+</code></pre>
+</div></section>
+</article>
+          </div>
+
+          <aside class="rail" aria-label="笔记页边">
+            <div class="rail-top">
+              <div class="rail-tabs" role="tablist">
+                <button type="button" class="rail-tab is-active" data-rail-tab="toc" title="目录" aria-label="目录">
+                  <svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+                </button>
+                <button type="button" class="rail-tab" data-rail-tab="notes" title="标注" aria-label="标注">
+                  <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                </button>
+                <button type="button" class="rail-tab" data-rail-tab="sources" title="出处" aria-label="出处">
+                  <svg viewBox="0 0 24 24"><path d="M10 11H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v7c0 2.5-1.5 4-4 4"/><path d="M20 11h-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v7c0 2.5-1.5 4-4 4"/></svg>
+                </button>
+                <button type="button" class="rail-tab" data-rail-tab="info" title="信息" aria-label="信息">
+                  <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+                </button>
+              </div>
+              <span class="rail-context" id="railContext">目录</span>
+            </div>
+            <div class="rail-body">
+              <div class="rail-panel is-active" data-rail-panel="toc">
+                <div class="rail-title">本篇结构 <span>6 节</span></div>
+                <ol class="toc-list" id="tocList">
+                  <li><a href="#sec-1"><span class="toc-number">01</span>Orca 最早成型的不是聊天窗口</a></li>
+                  <li><a href="#sec-2"><span class="toc-number">02</span>内部分工原则只有一条</a></li>
+                  <li><a href="#sec-3"><span class="toc-number">03</span>质量靠三层把关</a></li>
+                  <li><a href="#sec-4"><span class="toc-number">04</span>敢让 bot 放手跑靠什么</a></li>
+                  <li><a href="#sec-5"><span class="toc-number">05</span>社区实践已经溢出研发</a></li>
+                  <li><a href="#sec-6"><span class="toc-number">06</span>官方把“可选”写进路线图</a></li>
+                </ol>
+              </div>
+              <div class="rail-panel" data-rail-panel="notes">
+                <div class="rail-title">标注 <span>示例</span></div>
+                <div class="rail-note">
+                  <b>中等难度交给 bot</b>
+                  <p>这是整套分工的核心判断，不是“全自动”。</p>
+                  <small>金色 · 高亮</small>
+                </div>
+                <div class="rail-note is-blue">
+                  <b>三层把关</b>
+                  <p>前两层筛量，第三层补人。</p>
+                  <small>蓝色 · 下划线</small>
+                </div>
+              </div>
+              <div class="rail-panel" data-rail-panel="sources">
+                <div class="rail-title">出处 <span>示例</span></div>
+                <div class="rail-row">
+                  <b>直播回放</b>
+                  <p>4人团队怎么管上千个 bot？Orca 创始人梁津晶直播回放</p>
+                  <small>B 站 · 2026-12-20</small>
+                </div>
+              </div>
+              <div class="rail-panel" data-rail-panel="info">
+                <div class="rail-title">笔记信息</div>
+                <dl class="rail-kv">
+                  <dt>来源</dt><dd>B 站 · Orca_build</dd>
+                  <dt>发布</dt><dd>2026-12-20</dd>
+                  <dt>格式</dt><dd>Markdown · 可标注 · 可检索</dd>
+                  <dt>图块</dt><dd>compare · layers（同内容重排）</dd>
+                </dl>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<script>
+(() => {
+  const body = document.body
+  const viewButtons = Array.from(document.querySelectorAll('[data-view-btn]'))
+  const panels = Array.from(document.querySelectorAll('[data-panel]'))
+  const themeToggle = document.getElementById('themeToggle')
+  const railTabs = Array.from(document.querySelectorAll('[data-rail-tab]'))
+  const railPanels = Array.from(document.querySelectorAll('[data-rail-panel]'))
+  const railContext = document.getElementById('railContext')
+  const crumbTitle = document.getElementById('crumbTitle')
+  const railLabels = { toc: '目录', notes: '标注', sources: '出处', info: '信息' }
+  const titles = {
+    reading: '4人团队怎么管上千个 bot？Orca 创始人梁津晶直播回放',
+    visuals: '视觉块系统 · 文档式黑白模板',
+    blocks: '排版组件 · 文档式黑白模板',
+  }
+  const crumbTitles = {
+    reading: '4人团队怎么管上千个 bot？Orca 创始人梁津晶直播回放',
+    visuals: '视觉块系统',
+    blocks: '排版组件',
+  }
+
+  function setView(view) {
+    body.dataset.view = view
+    viewButtons.forEach((button) => {
+      const active = button.dataset.viewBtn === view
+      button.classList.toggle('is-active', active)
+      button.setAttribute('aria-selected', String(active))
+    })
+    panels.forEach((panel) => { panel.hidden = panel.dataset.panel !== view })
+    crumbTitle.textContent = crumbTitles[view] || ''
+    document.title = titles[view] || '文溯 · 文档式黑白阅读模板'
+    document.getElementById('docScroll').scrollTop = 0
+  }
+
+  const params = new URLSearchParams(window.location.search)
+  const initialView = params.get('view')
+  if (initialView && ['reading', 'visuals', 'blocks'].includes(initialView)) setView(initialView)
+  if (params.get('theme') === 'dark') {
+    body.dataset.theme = 'dark'
+    themeToggle.textContent = '切换浅色'
+  }
+
+  viewButtons.forEach((button) => button.addEventListener('click', () => setView(button.dataset.viewBtn)))
+  themeToggle.addEventListener('click', () => {
+    const dark = body.dataset.theme !== 'dark'
+    body.dataset.theme = dark ? 'dark' : 'light'
+    themeToggle.textContent = dark ? '切换浅色' : '切换深色'
+  })
+  railTabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const target = tab.dataset.railTab
+      railTabs.forEach((item) => item.classList.toggle('is-active', item === tab))
+      railPanels.forEach((panel) => panel.classList.toggle('is-active', panel.dataset.railPanel === target))
+      railContext.textContent = railLabels[target] || ''
+    })
+  })
+  document.querySelectorAll('.toc-list a').forEach((link) => {
+    link.addEventListener('click', (event) => {
+      const target = document.querySelector(link.getAttribute('href'))
+      if (!target) return
+      event.preventDefault()
+      target.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    })
+  })
+})()
+</script>
+</body>
+</html>

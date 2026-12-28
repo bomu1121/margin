@@ -1,3 +1,5 @@
+import type { AnnotationStyle } from './lib/annotationStyle'
+
 export interface NoteMeta {
   id: string
   path: string
@@ -118,6 +120,7 @@ export interface Annotation {
   body: string
   kind: string
   color: string
+  style: AnnotationStyle
   createdAt: number
 }
 

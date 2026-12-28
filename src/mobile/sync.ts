@@ -543,6 +543,7 @@ function annotationFromPayload(row: RawAnnotationRow): MobileAnnotation {
     body: String(row.body ?? ''),
     kind: String(row.kind ?? '标记'),
     color: String(row.color || 'gold'),
+    style: row.style === 'highlighter' ? 'highlighter' : 'underline',
     createdAt: Number(row.created_at ?? Date.now()),
     remoteHlc: '',
     pending: false,

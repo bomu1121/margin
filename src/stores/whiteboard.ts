@@ -15,6 +15,12 @@ import {
   snapToDevicePixel,
   type ViewAnchor,
 } from '../lib/whiteboardView'
+import {
+  parentIdOf,
+  planWhiteboardGroup,
+  planWhiteboardUngroup,
+  withParentId,
+} from '../lib/whiteboardGroup'
 
 export type WhiteboardItem = api.WhiteboardItem
 export type WhiteboardItemInput = api.WhiteboardItemInput
@@ -38,6 +44,7 @@ export const items = ref<WhiteboardItem[]>([])
 export const loading = ref(true)
 export const error = ref('')
 export const selectedIds = ref<string[]>([])
+export const expandedGroupId = ref('')
 export const agentStates = reactive<Record<string, AgentState>>({})
 export const assetUrls = reactive<Record<string, string>>({})
 export const linkLoading = reactive<Record<string, boolean>>({})
@@ -191,6 +198,7 @@ export async function openBoard(id: string): Promise<void> {
   const seq = ++loadSeq
   board.value = target
   selectedIds.value = []
+  expandedGroupId.value = ''
   lastDeleted.value = null
   items.value = []
   loadView(target.id)
@@ -294,6 +302,48 @@ export function select(id: string, additive = false): void {
 
 export function clearSelection(): void {
   selectedIds.value = []
+}
+
+export function toggleGroup(id: string): void {
+  expandedGroupId.value = expandedGroupId.value === id ? '' : id
+}
+
+export function closeGroup(): void {
+  expandedGroupId.value = ''
+}
+
+async function applyGroupUpdates(
+  updates: Array<{ id: string; dataJson: string }>,
+): Promise<void> {
+  const changed = []
+  for (const update of updates) {
+    const item = items.value.find((entry) => entry.id === update.id)
+    if (!item) continue
+    item.dataJson = update.dataJson
+    changed.push(saveNow(item))
+  }
+  await Promise.all(changed)
+}
+
+export async function groupItems(parentId: string): Promise<void> {
+  const updates = planWhiteboardGroup(items.value, parentId, selectedIds.value)
+  await applyGroupUpdates(updates)
+  const hasChildren = items.value.some((item) => parentIdOf(item) === parentId)
+  selectedIds.value = []
+  expandedGroupId.value = hasChildren ? parentId : ''
+}
+
+export async function detachChild(id: string): Promise<void> {
+  const item = items.value.find((entry) => entry.id === id)
+  if (!item || !parentIdOf(item)) return
+  item.dataJson = withParentId(item.dataJson, '')
+  await saveNow(item)
+}
+
+export async function ungroup(parentId: string): Promise<void> {
+  const updates = planWhiteboardUngroup(items.value, parentId)
+  await applyGroupUpdates(updates)
+  if (expandedGroupId.value === parentId) expandedGroupId.value = ''
 }
 
 export function bringToFront(item: WhiteboardItem): void {

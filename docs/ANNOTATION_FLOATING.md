@@ -106,3 +106,35 @@ composer 仍然是原有的 `AnnotationComposer`：引用、下划线输入框�
 标注段常驻 wash（gold 24% / blue 16% / rose 16%）。hover 不再把正文底色加深到 32%，只有点击后的 active 才到 36%；同一光标位置只命中一条标注，hover 不承担“区分是哪条”的职责。`.is-hover` 仍保留给页边卡片联动（左侧色线），但不改变正文背景。
 
 实测同一 gold mark：base = hover `0.24`，active `0.36`。`npm run build` main **663.54 kB / gzip 223.05 kB**、CSS **288.11 kB**。
+
+## 8. 点击手感收敛（P300）
+
+P299 的 active 加深到 36% 在陶红标注上会变成一整块明显的粉色底，点击时像重新选中了整句；同时有几种点击会被误判或打断草稿。这一轮只调整交互和呈现，不改后端字段。
+
+- **点击高亮**：带正文的批注在有页边时激活/取消页边卡片，页边收起时打开/关闭浮动卡片；重复点同一条不再是“没反应”。再次点正在编辑的高亮不会重建编辑器，输入框草稿和焦点都保留。
+- **点击更稳**：拖选或双击高亮里的文字只进入选区工具条，不再被 `click` 当成打开批注；按住高亮拖选也不会被 `mousedown.preventDefault()` 拦住。
+- **切换选区先保存**：拖选新文字前如果已有未保存 composer，会先 flush 旧草稿，再把新选区恢复到重绘后的文本节点上；旧的 `pendingSavedId` 不会串到新选区。
+- **Esc 分层**：先关浮层/保存 composer，再关标注索引，最后取消 active 高亮；页边保持打开。键盘监听改为捕获阶段并补齐卸载清理，避免全局 Esc 把整个页边一起收起。
+- **浮动位置**：卡片高度改为实测而不是固定 360px，贴底时不再漂离原句；选择工具条只有页边栏外确实有空白时才放到右侧，否则放在选区上方/下方，不再盖住同一行后面的正文。
+- **active 视觉**：底色降到 27%，外加 1.5px 内嵌强调下划线；仍能看出当前选中哪条，但不会像警告/二次选区。
+
+实测（本地运行中的 VibeFather 学习笔记，现有 1 条陶红批注）：
+
+- 点击高亮：`active=true`，页边卡片激活；再点：`active=false`、卡片保留；页边收起时再次点击会关闭浮动卡片；Esc 清除 active 但 `railCollapsed=false`。
+- 高亮内拖选：出现 `anno-selection-toolbar`，`sel="目前已经有很"`，没有把选区当成批注点击；工具条位于选区上方（`toolbar.bottom=1112 < mark.y=1119`）。
+- 编辑中点击同一高亮：`.anno-input` 仍在、焦点仍在输入框、`inputValue` 未变；Esc 关闭编辑器后页边仍保持打开。
+- 编辑中拖选新文字：旧编辑器先关闭，新选区工具条出现，取消后正文仍有 1 条高亮、无残留浮层。
+- 构建：`npm run build` 通过（`vue-tsc -b` + `vite build`）；`node --experimental-strip-types --test tools/test-annotation-anchor.mjs` 5/5 通过。
+
+边界：没有新增/删除真实批注，也没有在真实手机或触屏上逐帧验证；键盘 Shift 选择仍不触发工具条（原有边界）；浮动卡片超出视口时仍按视口边缘夹取，不自动关闭。
+
+## 9. 移除正文与页边的 hover 联动（P301）
+
+光标扫过正文高亮时，右侧对应卡片会跟着改变边框/底色/阴影/按钮透明度，阅读时非常干扰。现在正文和页边卡片不再互相触发 hover 状态：
+
+- 删除 `hoverAnnotationId`、`setHoveredAnnotation()`、`onDocMouseOver()` 以及 `@mouseover` / `@mouseleave` 绑定。
+- `AnnotationCard` 移除 `preview` prop、`preview/unpreview` 事件和 `is-hover` class；`.anno-hl` 不再写 `.is-hover`。
+- CSS 删除 `.anno-margin-note.is-hover` 相关规则；卡片自身的直接 `:hover`、`focus-within`、`is-active` 保持原样。
+- 正文高亮只在点击激活/编辑时变化，光标经过高亮本身不会让右侧卡片产生任何变化。
+
+实测（本地运行中的 VibeFather 学习笔记，右侧卡片处于非 active 状态）：光标移到空白处、移到高亮文字上、再移开，三次读取的卡片 `className`、`borderColor`、`backgroundColor`、`boxShadow`、`actions opacity` 完全一致（`unchanged: true`）。`npm run build` 通过。

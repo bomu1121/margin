@@ -204,6 +204,9 @@ const LEGACY_EXAMPLE_PLUGIN_IDS: &[&str] = &[
     "example.heading-audit",
     "example.link-audit",
 ];
+/// Plugins temporarily hidden on every client without uninstalling them or
+/// touching their private data/server routes. Remove an id here to restore it.
+const HIDDEN_PLUGIN_IDS: &[&str] = &["groupferry.pane"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -718,6 +721,7 @@ impl PluginManager {
                 || dir_id == "assets"
                 || dir_id.starts_with('.')
                 || is_legacy_example_id(&dir_id)
+                || is_hidden_plugin_id(&dir_id)
             {
                 continue;
             }
@@ -794,6 +798,9 @@ impl PluginManager {
                     continue;
                 }
             };
+            if is_hidden_plugin_id(&manifest.id) {
+                continue;
+            }
             let mut info = info_from_manifest(&manifest, &dir);
             if manifest.id == dir_id {
                 info.previous_version = previous_plugin_version(&self.root, &manifest.id);
@@ -2311,7 +2318,14 @@ async fn fetch_catalog_from(client: &reqwest::Client, url: &str) -> Result<Plugi
     };
     let mut catalog = parse_catalog_bytes(&bytes, verified)?;
     catalog.host_version = HOST_VERSION.to_string();
+    hide_unavailable_catalog_plugins(&mut catalog);
     Ok(catalog)
+}
+
+fn hide_unavailable_catalog_plugins(catalog: &mut PluginCatalog) {
+    catalog
+        .plugins
+        .retain(|plugin| !is_hidden_plugin_id(&plugin.id));
 }
 
 #[cfg(test)]
@@ -2774,6 +2788,10 @@ fn is_legacy_example_id(id: &str) -> bool {
     LEGACY_EXAMPLE_PLUGIN_IDS.contains(&id)
 }
 
+fn is_hidden_plugin_id(id: &str) -> bool {
+    HIDDEN_PLUGIN_IDS.contains(&id)
+}
+
 fn remove_legacy_example_plugins(root: &Path, state: &mut StateFile) -> bool {
     let mut changed = false;
     for id in LEGACY_EXAMPLE_PLUGIN_IDS {
@@ -2998,6 +3016,35 @@ mod tests {
         assert!(list.iter().all(|item| !is_legacy_example_id(&item.id)));
         assert!(list.iter().any(|item| item.id == "example.user-kept"));
         assert!(!load_state(&root).plugins.contains_key("example.word-count"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn hidden_plugin_is_not_scanned_and_keeps_files_state_and_data() {
+        let root = temp_root();
+        let id = "groupferry.pane";
+        plugin(&root, id, "\"storage:readwrite\"");
+        let mut state = StateFile::default();
+        state.plugins.insert(
+            id.into(),
+            PluginState {
+                enabled: true,
+                permissions: vec!["storage:readwrite".into()],
+                install_source: "catalog".into(),
+                ..Default::default()
+            },
+        );
+        save_state(&root, &state).unwrap();
+
+        let manager = PluginManager::open(root.clone());
+        assert!(is_hidden_plugin_id(id));
+        assert!(manager.scan().iter().all(|item| item.id != id));
+        assert!(root.join(id).join("plugin.json").is_file());
+        assert!(manager.source(id).is_err());
+        let kept = load_state(&root).plugins.get(id).cloned().unwrap();
+        assert!(kept.enabled);
+        assert_eq!(kept.permissions, vec!["storage:readwrite"]);
+        assert_eq!(kept.install_source, "catalog");
         let _ = fs::remove_dir_all(root);
     }
 
@@ -4316,6 +4363,31 @@ mod tests {
             let error = parse_catalog(&catalog_text(vec![plugin])).unwrap_err();
             assert!(error.contains(expected), "{field}: {error}");
         }
+    }
+
+    #[test]
+    fn catalog_hides_temporarily_hidden_plugins_but_keeps_others() {
+        let sha = "a".repeat(64);
+        let mut catalog = parse_catalog(&catalog_text(vec![
+            catalog_plugin_value(
+                "groupferry.pane",
+                "0.3.0",
+                "https://example.com/groupferry.zip",
+                &sha,
+                10,
+            ),
+            catalog_plugin_value(
+                "test.visible",
+                "1.0.0",
+                "https://example.com/visible.zip",
+                &sha,
+                10,
+            ),
+        ]))
+        .unwrap();
+        hide_unavailable_catalog_plugins(&mut catalog);
+        assert_eq!(catalog.plugins.len(), 1);
+        assert_eq!(catalog.plugins[0].id, "test.visible");
     }
 
     #[tokio::test]

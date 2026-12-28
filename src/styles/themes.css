@@ -160,6 +160,26 @@
   --accent: var(--blue);
   --warning: var(--gold);
   --selected: var(--blue-soft);
+  /* Six quiet annotation inks shared by the text marks, swatches, rail cards
+   * and mobile reader. Kept independent of status colors (--red/--green etc.)
+   * so the palette stays calm and paper-like across all themes. */
+  --anno-gold: #a47a22;
+  --anno-blue: #3f7ea3;
+  --anno-rose: #b45f59;
+  --anno-green: #4f8a64;
+  --anno-violet: #8468ad;
+  --anno-teal: #3f858c;
+  --anno-check: #ffffff;
+}
+
+:root[data-mode="dark"] {
+  --anno-gold: #d9b166;
+  --anno-blue: #84b3d6;
+  --anno-rose: #e0958f;
+  --anno-green: #86bd9c;
+  --anno-violet: #b49bd8;
+  --anno-teal: #7fb9bf;
+  --anno-check: #16181d;
 }
 
 /* Category color is not a second accent. History/source type badges use the

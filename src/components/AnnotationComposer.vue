@@ -2,10 +2,17 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { Trash2, X } from 'lucide-vue-next'
 
+import {
+  ANNOTATION_COLORS,
+  ANNOTATION_STYLES,
+  type AnnotationStyle,
+} from '../lib/annotationStyle'
+
 const props = defineProps<{
   quote: string
   color: string
   body: string
+  style?: AnnotationStyle
   label?: string
   deletable?: boolean
   status?: 'idle' | 'saving' | 'saved' | 'error'
@@ -13,23 +20,20 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   color: [value: string]
+  style: [value: AnnotationStyle]
   body: [value: string]
   cancel: []
   delete: []
 }>()
 
+const currentStyle = computed<AnnotationStyle>(() => props.style === 'highlighter' ? 'highlighter' : 'underline')
+
 const saveLabel = computed(() => {
   if (props.status === 'saving') return '保存中…'
   if (props.status === 'saved') return '已保存'
   if (props.status === 'error') return '未保存'
-  return '输入后自动保存'
+  return '自动保存'
 })
-
-const colors = [
-  { value: 'gold', label: '赭石' },
-  { value: 'blue', label: '石青' },
-  { value: 'rose', label: '陶红' },
-]
 
 const confirmingDelete = ref(false)
 let confirmTimer = 0
@@ -52,7 +56,7 @@ onBeforeUnmount(() => window.clearTimeout(confirmTimer))
 </script>
 
 <template>
-  <div class="anno-composer" :class="`is-${color}`">
+  <div class="anno-composer" :class="[`is-${color}`, `is-style-${currentStyle}`]">
     <div class="anno-composer-head">
       <span class="anno-composer-label">
         <span class="anno-composer-accent" aria-hidden="true"></span>
@@ -73,25 +77,48 @@ onBeforeUnmount(() => window.clearTimeout(confirmTimer))
       @input="$emit('body', ($event.target as HTMLTextAreaElement).value)"
       @keydown.esc.prevent="$emit('cancel')"
     />
+    <div class="anno-composer-controls">
+      <div class="anno-control-group">
+        <span class="anno-control-label">样式</span>
+        <div class="anno-style-switch" role="group" aria-label="标注样式">
+          <button
+            v-for="item in ANNOTATION_STYLES"
+            :key="item.value"
+            type="button"
+            class="anno-style-option"
+            :class="{ 'is-picked': currentStyle === item.value }"
+            :aria-pressed="currentStyle === item.value"
+            @click="$emit('style', item.value)"
+          >
+            {{ item.label }}
+          </button>
+        </div>
+      </div>
+      <div class="anno-control-group">
+        <span class="anno-control-label">颜色</span>
+        <div class="anno-color-row anno-colors" role="group" aria-label="标注颜色">
+          <button
+            v-for="item in ANNOTATION_COLORS"
+            :key="item.value"
+            type="button"
+            class="anno-color"
+            :class="[`is-${item.value}`, { 'is-picked': color === item.value }]"
+            :aria-label="item.label"
+            :aria-pressed="color === item.value"
+            :title="item.label"
+            @click="$emit('color', item.value)"
+          />
+        </div>
+      </div>
+    </div>
     <div class="anno-composer-foot">
-      <span class="anno-colors" role="group" aria-label="标注颜色">
-        <button
-          v-for="item in colors"
-          :key="item.value"
-          type="button"
-          class="anno-color"
-          :class="[`is-${item.value}`, { 'is-picked': color === item.value }]"
-          :aria-label="item.label"
-          :aria-pressed="color === item.value"
-          :title="item.label"
-          @click="$emit('color', item.value)"
-        />
-      </span>
       <button
-        v-if="deletable"
         type="button"
         class="anno-composer-del"
-        :class="{ 'is-confirm': confirmingDelete }"
+        :class="{ 'is-confirm': confirmingDelete, 'is-hidden-slot': !deletable }"
+        :disabled="!deletable"
+        :aria-hidden="deletable ? undefined : 'true'"
+        :tabindex="deletable ? undefined : -1"
         :title="confirmingDelete ? '再点一次确认删除' : '删除这条批注'"
         @click="confirmingDelete ? confirmDelete() : armDelete()"
       >

@@ -61,6 +61,7 @@ pub struct Annotation {
     pub body: String,
     pub kind: String,
     pub color: String,
+    pub style: String,
     pub created_at: i64,
 }
 
@@ -315,6 +316,20 @@ fn ensure_column(
     .map_err(err)
 }
 
+pub(crate) fn normalize_annotation_color(value: &str) -> String {
+    match value.trim() {
+        "gold" | "blue" | "rose" | "green" | "violet" | "teal" => value.trim().to_string(),
+        _ => "gold".into(),
+    }
+}
+
+pub(crate) fn normalize_annotation_style(value: &str) -> String {
+    match value.trim() {
+        "highlighter" => "highlighter".into(),
+        _ => "underline".into(),
+    }
+}
+
 impl Store {
     pub fn open(path: &Path) -> Result<Self, String> {
         let user_path = path.to_path_buf();
@@ -344,6 +359,7 @@ impl Store {
               body TEXT NOT NULL DEFAULT '',
               kind TEXT NOT NULL DEFAULT '标记',
               color TEXT NOT NULL DEFAULT 'gold',
+              style TEXT NOT NULL DEFAULT 'underline',
               segments_json TEXT NOT NULL DEFAULT '[]',
               created_at INTEGER NOT NULL
             );
@@ -441,6 +457,12 @@ impl Store {
             "annotations",
             "segments_json",
             "TEXT NOT NULL DEFAULT '[]'",
+        )?;
+        ensure_column(
+            &user,
+            "annotations",
+            "style",
+            "TEXT NOT NULL DEFAULT 'underline'",
         )?;
         ensure_column(
             &user,
@@ -922,7 +944,7 @@ impl Store {
         let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, note_id, block_id, segments_json, quote, body, kind, color, created_at
+                "SELECT id, note_id, block_id, segments_json, quote, body, kind, color, style, created_at
                  FROM user.annotations WHERE note_id = ?1 ORDER BY created_at ASC",
             )
             .map_err(err)?;
@@ -937,8 +959,9 @@ impl Store {
                     quote: row.get(4)?,
                     body: row.get(5)?,
                     kind: row.get(6)?,
-                    color: row.get(7)?,
-                    created_at: row.get(8)?,
+                    color: normalize_annotation_color(&row.get::<_, String>(7)?),
+                    style: normalize_annotation_style(&row.get::<_, String>(8)?),
+                    created_at: row.get(9)?,
                 })
             })
             .map_err(err)?;
@@ -962,7 +985,16 @@ impl Store {
                 end: quote.encode_utf16().count(),
             }]
         };
-        self.add_annotation_with_segments(note_id, block_id, quote, body, kind, segments, "gold")
+        self.add_annotation_with_segments(
+            note_id,
+            block_id,
+            quote,
+            body,
+            kind,
+            segments,
+            "gold",
+            "underline",
+        )
     }
 
     pub fn add_annotation_with_segments(
@@ -974,6 +1006,7 @@ impl Store {
         kind: &str,
         segments: Vec<AnnotationSegment>,
         color: &str,
+        style: &str,
     ) -> Result<Annotation, String> {
         let guard = self.conn.lock().map_err(lock_err)?;
         let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
@@ -1000,17 +1033,14 @@ impl Store {
             } else {
                 kind.to_string()
             },
-            color: if color.is_empty() {
-                "gold".into()
-            } else {
-                color.to_string()
-            },
+            color: normalize_annotation_color(color),
+            style: normalize_annotation_style(style),
             created_at: chrono::Utc::now().timestamp_millis(),
         };
         conn.execute(
             "INSERT INTO user.annotations
-              (id, note_id, block_id, segments_json, quote, body, kind, color, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+              (id, note_id, block_id, segments_json, quote, body, kind, color, style, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 annotation.id,
                 annotation.note_id,
@@ -1020,6 +1050,7 @@ impl Store {
                 annotation.body,
                 annotation.kind,
                 annotation.color,
+                annotation.style,
                 annotation.created_at
             ],
         )
@@ -1079,25 +1110,30 @@ impl Store {
         id: &str,
         body: &str,
         color: &str,
+        style: Option<&str>,
     ) -> Result<Annotation, String> {
         let guard = self.conn.lock().map_err(lock_err)?;
         let conn = guard.as_ref().ok_or_else(|| "索引正在切换".to_string())?;
-        let color = if color.trim().is_empty() {
-            "gold"
+        let color = normalize_annotation_color(color);
+        let updated = if let Some(style) = style {
+            let style = normalize_annotation_style(style);
+            conn.execute(
+                "UPDATE user.annotations SET body = ?2, color = ?3, style = ?4 WHERE id = ?1",
+                params![id, body, color, style],
+            )
+            .map_err(err)?
         } else {
-            color.trim()
-        };
-        let updated = conn
-            .execute(
+            conn.execute(
                 "UPDATE user.annotations SET body = ?2, color = ?3 WHERE id = ?1",
                 params![id, body, color],
             )
-            .map_err(err)?;
+            .map_err(err)?
+        };
         if updated == 0 {
             return Err("annotation not found".into());
         }
         conn.query_row(
-            "SELECT id, note_id, block_id, segments_json, quote, body, kind, color, created_at
+            "SELECT id, note_id, block_id, segments_json, quote, body, kind, color, style, created_at
              FROM user.annotations WHERE id = ?1",
             params![id],
             |row| {
@@ -1110,8 +1146,9 @@ impl Store {
                     quote: row.get(4)?,
                     body: row.get(5)?,
                     kind: row.get(6)?,
-                    color: row.get(7)?,
-                    created_at: row.get(8)?,
+                    color: normalize_annotation_color(&row.get::<_, String>(7)?),
+                    style: normalize_annotation_style(&row.get::<_, String>(8)?),
+                    created_at: row.get(9)?,
                 })
             },
         )
@@ -2574,13 +2611,16 @@ mod tests {
                 "存疑",
                 segments.clone(),
                 "blue",
+                "highlighter",
             )
             .unwrap();
         assert_eq!(annotation.segments, segments);
         assert_eq!(annotation.color, "blue");
+        assert_eq!(annotation.style, "highlighter");
         let listed = store.list_annotations(&note.id).unwrap();
         assert_eq!(listed[0].segments, segments);
         assert_eq!(listed[0].color, "blue");
+        assert_eq!(listed[0].style, "highlighter");
         store
             .relocate_annotations(
                 &note.id,
@@ -2620,15 +2660,27 @@ mod tests {
             .add_annotation(&note.id, "block", "这句话需要写批注。", "", "标记")
             .unwrap();
         assert!(annotation.body.is_empty());
+        assert_eq!(annotation.style, "underline");
         let updated = store
-            .update_annotation(&annotation.id, "这是我的批注", "blue")
+            .update_annotation(&annotation.id, "这是我的批注", "blue", Some("highlighter"))
             .unwrap();
         assert_eq!(updated.body, "这是我的批注");
         assert_eq!(updated.color, "blue");
+        assert_eq!(updated.style, "highlighter");
         let listed = store.list_annotations(&note.id).unwrap();
         assert_eq!(listed[0].body, "这是我的批注");
         assert_eq!(listed[0].color, "blue");
-        assert!(store.update_annotation("missing", "x", "gold").is_err());
+        assert_eq!(listed[0].style, "highlighter");
+        // Omitting style preserves the stored style, and unknown colors fall
+        // back to the default ink instead of leaking into markup classes.
+        let kept = store
+            .update_annotation(&annotation.id, "只改内容", "neon", None)
+            .unwrap();
+        assert_eq!(kept.style, "highlighter");
+        assert_eq!(kept.color, "gold");
+        assert!(store
+            .update_annotation("missing", "x", "gold", Some("underline"))
+            .is_err());
         let _ = fs::remove_dir_all(dir);
     }
 

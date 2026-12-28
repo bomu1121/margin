@@ -151,7 +151,7 @@ pub fn render_spec_at(spec: &VisualSpec, figure: usize) -> String {
 fn render_header(spec: &VisualSpec, figure: usize) -> String {
     let mut out = String::new();
     out.push_str(&format!(
-        "<div class=\"ybv-mast\"><span class=\"ybv-fig\">FIG. {figure:02}</span><span class=\"ybv-kicker\">{}</span><span class=\"ybv-mast-rule\"></span></div>",
+        "<div class=\"ybv-mast\"><span class=\"ybv-fig\">图 {figure:02}</span><span class=\"ybv-kicker\">{}</span><span class=\"ybv-mast-rule\"></span></div>",
         esc(&spec.eyebrow)
     ));
     let has_sub = !spec.subtitle.is_empty() && spec.kind != "quote";
