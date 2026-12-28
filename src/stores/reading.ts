@@ -75,7 +75,7 @@ export const reading = reactive({
   selection: storedChoice(
     'selection',
     [...READING_SELECTION_OPTIONS.map((item) => item.id), 'custom'] as const,
-    'theme' as ReadingSelection,
+    'blue' as ReadingSelection,
   ),
   selectionColor: storedColor('selectionColor', DEFAULT_SELECTION_COLOR),
 })
@@ -100,7 +100,7 @@ function applyReading(): void {
   root.style.setProperty('--reading-font', reading.font === 'sans' ? 'var(--sans)' : 'var(--serif)')
   const selectionColor = reading.selection === 'custom'
     ? reading.selectionColor
-    : READING_SELECTION_OPTIONS.find((item) => item.id === reading.selection)?.color ?? 'var(--gold)'
+    : READING_SELECTION_OPTIONS.find((item) => item.id === reading.selection)?.color ?? 'var(--blue)'
   root.style.setProperty('--reader-selection', selectionColor)
 }
 
@@ -113,7 +113,7 @@ export function resetReading(): void {
   reading.leading = 'normal'
   reading.measure = 'wide'
   reading.font = 'serif'
-  reading.selection = 'theme'
+  reading.selection = 'blue'
   reading.selectionColor = DEFAULT_SELECTION_COLOR
 }
 

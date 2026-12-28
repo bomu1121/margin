@@ -301,13 +301,17 @@
   border-bottom: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
   text-align: left;
   vertical-align: top;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .doc.native-markdown .prose th {
   background: color-mix(in srgb, var(--paper) 68%, transparent);
   color: var(--ink-2);
   font-weight: 600;
   line-height: 1.45;
+}
+.doc.native-markdown .prose th:first-child,
+.doc.native-markdown .prose td:first-child {
+  min-width: 12em;
 }
 .doc.native-markdown .prose tbody tr:nth-child(even) td {
   background: color-mix(in srgb, var(--paper) 28%, transparent);

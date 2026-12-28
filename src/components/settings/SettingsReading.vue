@@ -28,7 +28,7 @@ const isDefault = computed(() =>
   reading.leading === 'normal' &&
   reading.measure === 'wide' &&
   reading.font === 'serif' &&
-  reading.selection === 'theme' &&
+  reading.selection === 'blue' &&
   reading.selectionColor === DEFAULT_SELECTION_COLOR,
 )
 
@@ -122,7 +122,7 @@ function pickSelectionColor(color: string): void {
       <div class="settings-row">
         <div class="settings-row-copy">
           <b>选区颜色</b>
-          <span>默认跟随主题的赭石；也可以自己取一个颜色。</span>
+          <span>默认是石青；也可以自己取一个颜色。</span>
         </div>
         <div class="settings-selection-colors" role="radiogroup" aria-label="划词底色">
           <button
