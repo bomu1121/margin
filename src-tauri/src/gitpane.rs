@@ -107,6 +107,12 @@ pub struct GitBranch {
     pub current: bool,
     pub upstream: String,
     pub remote: String,
+    pub short_hash: String,
+    pub commit_date: i64,
+    pub author: String,
+    pub subject: String,
+    pub ahead: u32,
+    pub behind: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -233,6 +239,10 @@ struct GitActionParams {
     staged: bool,
     #[serde(default)]
     index: Option<usize>,
+    #[serde(default)]
+    paths: Vec<String>,
+    #[serde(default)]
+    untracked: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -715,6 +725,8 @@ fn parse_branch_output(bytes: &[u8]) -> Vec<GitBranch> {
             "local"
         } else if full.starts_with("refs/remotes/") {
             "remote"
+        } else if full.starts_with("refs/tags/") {
+            "tag"
         } else {
             continue;
         };
@@ -727,6 +739,46 @@ fn parse_branch_output(bytes: &[u8]) -> Vec<GitBranch> {
         } else {
             String::new()
         };
+        let field = |index: usize| fields.get(index).map(|value| value.trim()).unwrap_or("");
+        // Annotated tags expose the tag object in the plain fields and the
+        // tagged commit in the `*` fields. Prefer the peeled commit, matching
+        // VS Code's parseRefs (`*subject`/`*authorname`/`*committerdate` first).
+        let peeled_short = field(5);
+        let short_hash = if peeled_short.is_empty() {
+            field(4)
+        } else {
+            peeled_short
+        };
+        let commit_date = field(7)
+            .parse::<i64>()
+            .ok()
+            .filter(|value| *value > 0)
+            .or_else(|| field(6).parse::<i64>().ok())
+            .unwrap_or(0);
+        let author = if field(9).is_empty() { field(8) } else { field(9) };
+        let subject = if field(11).is_empty() {
+            field(10)
+        } else {
+            field(11)
+        };
+        let track = field(12);
+        let (ahead, behind) = if kind == "local" && !track.is_empty() && track != "[gone]" {
+            let ahead = track
+                .split("ahead ")
+                .nth(1)
+                .and_then(|value| value.split(|ch: char| !ch.is_ascii_digit()).next())
+                .and_then(|value| value.parse::<u32>().ok())
+                .unwrap_or(0);
+            let behind = track
+                .split("behind ")
+                .nth(1)
+                .and_then(|value| value.split(|ch: char| !ch.is_ascii_digit()).next())
+                .and_then(|value| value.parse::<u32>().ok())
+                .unwrap_or(0);
+            (ahead, behind)
+        } else {
+            (0, 0)
+        };
         branches.push(GitBranch {
             name: short.to_string(),
             full: full.to_string(),
@@ -734,11 +786,25 @@ fn parse_branch_output(bytes: &[u8]) -> Vec<GitBranch> {
             current: fields[3].trim() == "*",
             upstream: fields[2].trim().to_string(),
             remote,
+            short_hash: short_hash.to_string(),
+            commit_date,
+            author: author.to_string(),
+            subject: subject.to_string(),
+            ahead,
+            behind,
         });
     }
+    fn kind_rank(kind: &str) -> u8 {
+        match kind {
+            "local" => 0,
+            "remote" => 1,
+            "tag" => 2,
+            _ => 3,
+        }
+    }
     branches.sort_by(|left, right| {
-        (left.kind != "local", left.name.to_lowercase())
-            .cmp(&(right.kind != "local", right.name.to_lowercase()))
+        (kind_rank(&left.kind), left.name.to_lowercase())
+            .cmp(&(kind_rank(&right.kind), right.name.to_lowercase()))
     });
     branches
 }
@@ -805,6 +871,53 @@ fn validate_relative_path(path: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn validate_path_list(paths: &[String]) -> Result<Vec<String>, String> {
+    if paths.is_empty() {
+        return Err("没有要处理的文件".into());
+    }
+    if paths.len() > 2_000 {
+        return Err("一次选择的文件过多".into());
+    }
+    let mut out = Vec::with_capacity(paths.len());
+    for path in paths {
+        validate_relative_path(path)?;
+        let normalized = path.trim().replace('\\', "/");
+        if !out.contains(&normalized) {
+            out.push(normalized);
+        }
+    }
+    Ok(out)
+}
+
+fn remove_untracked_path(root: &Path, path: &str) -> Result<(), String> {
+    let full = root.join(path);
+    let metadata =
+        fs::symlink_metadata(&full).map_err(|error| format!("无法读取 {path}：{error}"))?;
+    if metadata.is_dir() {
+        let canonical_root =
+            fs::canonicalize(root).map_err(|error| format!("无法读取仓库根目录：{error}"))?;
+        let canonical_full =
+            fs::canonicalize(&full).map_err(|error| format!("无法读取 {path}：{error}"))?;
+        if !canonical_full.starts_with(&canonical_root) {
+            return Err("文件路径不能越过仓库根目录".into());
+        }
+        fs::remove_dir_all(&full).map_err(|error| format!("无法删除 {path}：{error}"))?;
+    } else {
+        fs::remove_file(&full).map_err(|error| format!("无法删除 {path}：{error}"))?;
+    }
+    Ok(())
+}
+
+fn ignore_pattern(root: &Path, path: &str) -> String {
+    let normalized = path.replace('\\', "/");
+    let escaped = normalized.replace('[', "\\[");
+    if root.join(path).is_dir() && !escaped.ends_with('/') {
+        format!("{escaped}/")
+    } else {
+        escaped
+    }
 }
 
 fn validate_hash(hash: &str) -> Result<(), String> {
@@ -1034,6 +1147,41 @@ mod tests {
                 .all(|branch| !branch.full.ends_with("/HEAD"))
         );
         assert!(!branches.iter().any(|branch| branch.name == "origin"));
+    }
+
+    #[test]
+    fn branch_list_parses_details_tags_and_tracking() {
+        let raw = concat!(
+            "refs/tags/v1.0\tv1.0\t\t \ttagobj1\tcommit7\t1600000000\t1700000000\t",
+            "Tagger\tAuthor\ttag subject\tcommit subject\t\n",
+            "refs/remotes/origin/dev\torigin/dev\t\t \tdef5678\t\t1690000000\t\t",
+            "Remote Author\t\tremote subject\t\t\n",
+            "refs/heads/main\tmain\torigin/main\t*\tabc1234\t\t1695000000\t\t",
+            "Ada\t\tfeat: local\t\t[ahead 2, behind 1]\n"
+        );
+        let branches = parse_branch_output(raw.as_bytes());
+        assert_eq!(branches.len(), 3);
+        assert_eq!(branches[0].kind, "local");
+        assert!(branches[0].current);
+        assert_eq!(branches[0].short_hash, "abc1234");
+        assert_eq!(branches[0].commit_date, 1695000000);
+        assert_eq!(branches[0].author, "Ada");
+        assert_eq!(branches[0].subject, "feat: local");
+        assert_eq!((branches[0].ahead, branches[0].behind), (2, 1));
+
+        assert_eq!(branches[1].kind, "remote");
+        assert_eq!(branches[1].short_hash, "def5678");
+        assert_eq!(branches[1].author, "Remote Author");
+        assert_eq!(branches[1].subject, "remote subject");
+
+        let tag = &branches[2];
+        assert_eq!(tag.kind, "tag");
+        assert_eq!(tag.full, "refs/tags/v1.0");
+        assert_eq!(tag.short_hash, "commit7");
+        assert_eq!(tag.commit_date, 1700000000);
+        assert_eq!(tag.author, "Author");
+        assert_eq!(tag.subject, "commit subject");
+        assert_eq!((tag.ahead, tag.behind), (0, 0));
     }
 
     #[test]
@@ -1328,6 +1476,108 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn git_action_discards_paths_and_updates_gitignore() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|value| value.as_nanos())
+            .unwrap_or(0);
+        let base = std::env::temp_dir().join(format!(
+            "yebian-gitpane-discard-{}-{stamp}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&base).expect("create test root");
+        let work = base.join("work");
+        let run = |dir: &Path, args: &[&str]| {
+            let output = std::process::Command::new("git")
+                .args(args)
+                .current_dir(dir)
+                .output()
+                .expect("run git");
+            assert!(
+                output.status.success(),
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&output.stderr)
+            );
+            output
+        };
+        run(&base, &["init", "-b", "main", "work"]);
+        run(&work, &["config", "user.email", "gitpane@example.test"]);
+        run(&work, &["config", "user.name", "GitPane Test"]);
+        fs::write(work.join("tracked.txt"), "initial\n").expect("tracked file");
+        run(&work, &["add", "tracked.txt"]);
+        run(&work, &["commit", "-m", "initial"]);
+        fs::write(work.join("tracked.txt"), "changed\n").expect("modify tracked");
+        fs::write(work.join("untracked.txt"), "remove me\n").expect("untracked file");
+
+        let registry = serde_json::json!({
+            "repos": [{
+                "id": "repo",
+                "name": "work",
+                "path": work.to_string_lossy(),
+                "addedAt": 0
+            }]
+        });
+        fs::write(base.join("repos.json"), registry.to_string()).expect("registry");
+        let service = GitPaneService::open(base.clone());
+
+        let discarded_untracked = service
+            .git_action(&GitActionParams {
+                id: "repo".into(),
+                op: "discard".into(),
+                paths: vec!["untracked.txt".into()],
+                untracked: true,
+                ..Default::default()
+            })
+            .await
+            .expect("discard untracked");
+        assert!(discarded_untracked.ok, "{}", discarded_untracked.output);
+        assert!(!work.join("untracked.txt").exists());
+
+        let discarded_tracked = service
+            .git_action(&GitActionParams {
+                id: "repo".into(),
+                op: "discard".into(),
+                paths: vec!["tracked.txt".into()],
+                ..Default::default()
+            })
+            .await
+            .expect("discard tracked");
+        assert!(discarded_tracked.ok, "{}", discarded_tracked.output);
+        assert_eq!(
+            fs::read_to_string(work.join("tracked.txt"))
+                .expect("restored file")
+                .trim(),
+            "initial"
+        );
+
+        let escaped = service
+            .git_action(&GitActionParams {
+                id: "repo".into(),
+                op: "ignore".into(),
+                paths: vec!["../outside.txt".into()],
+                ..Default::default()
+            })
+            .await
+            .expect_err("path traversal must be rejected");
+        assert!(escaped.contains("越过") || escaped.contains("相对路径"));
+
+        let ignored = service
+            .git_action(&GitActionParams {
+                id: "repo".into(),
+                op: "ignore".into(),
+                paths: vec!["notes/todo.md".into()],
+                ..Default::default()
+            })
+            .await
+            .expect("ignore path");
+        assert!(ignored.ok, "{}", ignored.output);
+        let ignore_text = fs::read_to_string(work.join(".gitignore")).expect(".gitignore");
+        assert!(ignore_text.lines().any(|line| line == "notes/todo.md"));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
     async fn git_action_stashes_and_creates_branches() {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -1417,6 +1667,61 @@ mod tests {
                 .expect("branches")
                 .iter()
                 .any(|item| item.name == "feature/from-menu")
+        );
+
+        let tag = service
+            .git_action(&GitActionParams {
+                id: "repo".into(),
+                op: "tagCreate".into(),
+                name: Some("v-test".into()),
+                target: Some("feature/from-menu".into()),
+                message: Some("release".into()),
+                ..Default::default()
+            })
+            .await
+            .expect("tag create");
+        assert!(tag.ok, "tag create failed: {}", tag.output);
+        let tag_object = std::process::Command::new("git")
+            .args(["cat-file", "-t", "v-test"])
+            .current_dir(&work)
+            .output()
+            .expect("tag object type");
+        assert_eq!(String::from_utf8_lossy(&tag_object.stdout).trim(), "tag");
+        let listed_tags = service.branches("repo").await.expect("branches with tags");
+        let listed_tag = listed_tags
+            .iter()
+            .find(|item| item.kind == "tag" && item.name == "v-test")
+            .expect("tag in branch snapshot");
+        assert!(!listed_tag.short_hash.is_empty());
+
+        fs::write(work.join("a.txt"), "staged change\n").expect("write staged");
+        std::process::Command::new("git")
+            .args(["add", "a.txt"])
+            .current_dir(&work)
+            .status()
+            .expect("stage a.txt");
+        fs::write(work.join("a.txt"), "unstaged change\n").expect("write unstaged");
+        let discard_all = service
+            .git_action(&GitActionParams {
+                id: "repo".into(),
+                op: "discardAll".into(),
+                ..Default::default()
+            })
+            .await
+            .expect("discard all");
+        assert!(discard_all.ok, "discard all failed: {}", discard_all.output);
+        assert_eq!(
+            fs::read_to_string(work.join("a.txt")).unwrap().trim(),
+            "staged change"
+        );
+        let staged_after = std::process::Command::new("git")
+            .args(["diff", "--cached", "--name-only"])
+            .current_dir(&work)
+            .output()
+            .expect("staged files");
+        assert!(
+            String::from_utf8_lossy(&staged_after.stdout).contains("a.txt"),
+            "discardAll should preserve staged changes"
         );
 
         let rejected = service
@@ -1709,9 +2014,17 @@ impl GitPaneService {
                 Path::new(&repo.path),
                 &[
                     "for-each-ref",
-                    "--format=%(refname)%09%(refname:short)%09%(upstream:short)%09%(HEAD)",
+                    concat!(
+                        "--format=%(refname)%09%(refname:short)%09%(upstream:short)%09%(HEAD)",
+                        "%09%(objectname:short)%09%(*objectname:short)",
+                        "%09%(committerdate:unix)%09%(*committerdate:unix)",
+                        "%09%(authorname)%09%(*authorname)",
+                        "%09%(subject)%09%(*subject)",
+                        "%09%(upstream:track)"
+                    ),
                     "refs/heads",
                     "refs/remotes",
+                    "refs/tags",
                 ],
                 20,
             )
@@ -2023,17 +2336,47 @@ impl GitPaneService {
 
     async fn commit_with(&self, input: &CommitParams) -> Result<ActionResult, String> {
         let message = input.message.trim();
-        if message.is_empty() {
-            return Err("提交信息不能为空".into());
-        }
         if message.chars().count() > MAX_MESSAGE_CHARS {
             return Err(format!("提交信息不能超过 {MAX_MESSAGE_CHARS} 个字符"));
         }
         let repo = self.repo(&input.id)?;
-        let mut args: Vec<&str> = vec!["commit"];
+        let root = Path::new(&repo.path);
+        let operation = detect_operation(root);
         if input.all {
-            args.push("--all");
+            let staged = self.run_git(root, &["add", "-A"], 120).await?;
+            if !staged.success {
+                return Ok(ActionResult {
+                    ok: false,
+                    output: staged.combined_text(),
+                    code: staged.code,
+                });
+            }
         }
+        // A rebase conflict is resolved by `git rebase --continue`, not by a
+        // regular commit on the detached HEAD. Upstream does the same in
+        // Repository.commit() and suppresses the editor via GIT_EDITOR=true.
+        if operation == "rebase" {
+            let output = self
+                .run_git(root, &["rebase", "--continue"], 180)
+                .await?;
+            return Ok(ActionResult {
+                ok: output.success,
+                output: output.combined_text(),
+                code: output.code,
+            });
+        }
+        if operation == "merge" && message.is_empty() {
+            let output = self.run_git(root, &["commit", "--no-edit"], 120).await?;
+            return Ok(ActionResult {
+                ok: output.success,
+                output: output.combined_text(),
+                code: output.code,
+            });
+        }
+        if message.is_empty() {
+            return Err("提交信息不能为空".into());
+        }
+        let mut args: Vec<&str> = vec!["commit"];
         if input.amend {
             args.push("--amend");
         }
@@ -2045,7 +2388,7 @@ impl GitPaneService {
         }
         args.push("-m");
         args.push(message);
-        let output = self.run_git(Path::new(&repo.path), &args, 120).await?;
+        let output = self.run_git(root, &args, 120).await?;
         Ok(ActionResult {
             ok: output.success,
             output: output.combined_text(),
@@ -2384,17 +2727,71 @@ impl GitPaneService {
                 .await
             }
             "discardAll" => {
-                let has_head = self.has_head(root).await?;
-                if has_head {
-                    let reset = self
-                        .act(&repo, &["reset", "--hard", "HEAD"], 60, "已放弃所有改动")
-                        .await?;
-                    if !reset.ok {
-                        return Ok(reset);
-                    }
+                // VS Code's Discard All Changes works on the working tree
+                // resources only: tracked files are restored from the index
+                // and untracked files are removed, while staged changes stay
+                // staged.
+                let restore = self
+                    .act(&repo, &["checkout-index", "-a", "-f"], 60, "已放弃所有改动")
+                    .await?;
+                if !restore.ok {
+                    return Ok(restore);
                 }
                 self.act(&repo, &["clean", "-fd"], 120, "已放弃所有改动")
                     .await
+            }
+            "discard" => {
+                let paths = validate_path_list(&input.paths)?;
+                if input.untracked {
+                    for path in &paths {
+                        remove_untracked_path(root, path)?;
+                    }
+                    return Ok(ActionResult {
+                        ok: true,
+                        output: format!("已删除 {} 个未跟踪文件", paths.len()),
+                        code: 0,
+                    });
+                }
+                let mut args: Vec<&str> = vec!["restore", "--worktree", "--"];
+                args.extend(paths.iter().map(String::as_str));
+                self.act(&repo, &args, 60, "已放弃改动").await
+            }
+            "ignore" => {
+                let paths = validate_path_list(&input.paths)?;
+                let ignore_file = root.join(".gitignore");
+                let existing = fs::read_to_string(&ignore_file).unwrap_or_default();
+                let mut additions: Vec<String> = Vec::new();
+                for path in &paths {
+                    let pattern = ignore_pattern(root, path);
+                    if existing.lines().any(|line| line.trim() == pattern)
+                        || additions.iter().any(|line| line == &pattern)
+                    {
+                        continue;
+                    }
+                    additions.push(pattern);
+                }
+                if additions.is_empty() {
+                    return Ok(ActionResult {
+                        ok: true,
+                        output: "这些路径已经在 .gitignore 中".into(),
+                        code: 0,
+                    });
+                }
+                let mut next = existing;
+                if !next.is_empty() && !next.ends_with('\n') {
+                    next.push('\n');
+                }
+                for line in &additions {
+                    next.push_str(line);
+                    next.push('\n');
+                }
+                fs::write(&ignore_file, next)
+                    .map_err(|error| format!("无法写入 .gitignore：{error}"))?;
+                Ok(ActionResult {
+                    ok: true,
+                    output: format!("已将 {} 个路径添加到 .gitignore", additions.len()),
+                    code: 0,
+                })
             }
             "branchCreate" => {
                 let name = required_ref(input.name.as_deref(), "分支名")?;
@@ -2453,26 +2850,49 @@ impl GitPaneService {
             }
             "tagCreate" => {
                 let name = required_ref(input.name.as_deref(), "标记名")?;
-                match input
+                let target = input
+                    .target
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty());
+                if let Some(target) = target {
+                    ensure_git_arg(target, "起始引用")?;
+                }
+                let mut args: Vec<String> = vec!["tag".into()];
+                if let Some(message) = input
                     .message
                     .as_deref()
                     .map(str::trim)
                     .filter(|value| !value.is_empty())
                 {
-                    Some(message) => {
-                        self.act(
-                            &repo,
-                            &["tag", "-a", &name, "-m", message],
-                            60,
-                            &format!("已创建标记 {name}"),
-                        )
-                        .await
-                    }
-                    None => {
-                        self.act(&repo, &["tag", &name], 60, &format!("已创建标记 {name}"))
-                            .await
-                    }
+                    args.push("-a".into());
+                    args.push(name.clone());
+                    args.push("-m".into());
+                    args.push(message.to_string());
+                } else {
+                    args.push(name.clone());
                 }
+                if let Some(target) = target {
+                    args.push(target.to_string());
+                }
+                let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+                self.act(&repo, &refs, 60, &format!("已创建标记 {name}"))
+                    .await
+            }
+            "cherryPick" => {
+                let hash = required_ref(input.name.as_deref(), "提交")?;
+                let short: String = hash.chars().take(7).collect();
+                self.act(
+                    &repo,
+                    &["cherry-pick", &hash],
+                    180,
+                    &format!("已挑拣提交 {short}"),
+                )
+                .await
+            }
+            "cherryPickAbort" => {
+                self.act(&repo, &["cherry-pick", "--abort"], 60, "已中止挑拣")
+                    .await
             }
             "tagDelete" => {
                 let name = required_ref(input.name.as_deref(), "标记名")?;
@@ -2527,14 +2947,24 @@ impl GitPaneService {
             }
             "remoteList" => self.act(&repo, &["remote", "-v"], 30, "没有配置远端").await,
             "stashPush" => {
-                let mut args: Vec<&str> = vec!["stash", "push"];
+                let mut args: Vec<String> = vec!["stash".into(), "push".into()];
                 if input.include_untracked {
-                    args.push("--include-untracked");
+                    args.push("--include-untracked".into());
                 }
                 if input.staged {
-                    args.push("--staged");
+                    args.push("--staged".into());
                 }
-                self.act(&repo, &args, 120, "已储藏改动").await
+                if let Some(message) = input
+                    .message
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                {
+                    args.push("-m".into());
+                    args.push(message.to_string());
+                }
+                let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+                self.act(&repo, &refs, 120, "已储藏改动").await
             }
             "stashApply" => {
                 let target = stash_ref(input.index)?;
@@ -2593,6 +3023,10 @@ impl GitPaneService {
                     "没有工作树",
                 )
                 .await
+            }
+            "mergeAbort" => {
+                self.act(&repo, &["merge", "--abort"], 60, "已中止合并")
+                    .await
             }
             other => Err(format!("不支持的 Git 操作：{other}")),
         }
@@ -2682,6 +3116,7 @@ impl GitPaneService {
             .current_dir(dir)
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_MERGE_AUTOEDIT", "no")
+            .env("GIT_EDITOR", "true")
             .env("GIT_OPTIONAL_LOCKS", "0")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
