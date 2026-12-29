@@ -22,7 +22,7 @@ use russh::keys::{HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate, load_s
 use russh_sftp::client::SftpSession;
 use russh_sftp::protocol::OpenFlags;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -35,6 +35,22 @@ const MAX_ZIP_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_LOG_LINES: usize = 900;
 const MAX_HISTORY: usize = 100;
 const REMOTE_TIMEOUT: Duration = Duration::from_secs(300);
+const PRODUCTION_HOST: &str = "10.10.48.193";
+const PRODUCTION_PORTS: [u16; 2] = [20122, 20222];
+const PRODUCTION_PROJECTS: [&str; 3] = ["admin", "computing", "portal"];
+const GATE_DIR: &str = "/docker/site";
+const GATE_JSON_PATH: &str = "/docker/site/release-gate.json";
+const GATE_ENABLED_PATH: &str = "/docker/site/enabled";
+const GATE_OPEN_BYTES: &[u8] = b"enabled\n";
+
+const GATE_FIELD_PATHS: [(&[&str], &str); 6] = [
+    (&["page", "documentTitle"], "page.documentTitle"),
+    (&["page", "title"], "page.title"),
+    (&["page", "greeting"], "page.greeting"),
+    (&["page", "noticeText"], "page.noticeText"),
+    (&["page", "schedule", "startTime"], "page.schedule.startTime"),
+    (&["page", "schedule", "endTime"], "page.schedule.endTime"),
+];
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -137,6 +153,130 @@ struct DeployProgress {
     stage: String,
     percent: u8,
     message: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProductionStepState {
+    project_id: String,
+    port: u16,
+    status: String,
+    sha256: String,
+    sdk_sha256: String,
+    error: String,
+    started_ms: Option<i64>,
+    finished_ms: Option<i64>,
+}
+
+impl ProductionStepState {
+    fn pending(project_id: &str, port: u16) -> Self {
+        Self {
+            project_id: project_id.to_string(),
+            port,
+            status: "pending".into(),
+            sha256: String::new(),
+            sdk_sha256: String::new(),
+            error: String::new(),
+            started_ms: None,
+            finished_ms: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProductionReleaseState {
+    session_id: String,
+    phase: String,
+    selected_projects: Vec<String>,
+    attempted_projects: Vec<String>,
+    steps: Vec<ProductionStepState>,
+    gate_prepared: bool,
+    gate_closed: bool,
+    gate_saved: bool,
+    gate_valid: bool,
+    gate_open: bool,
+    gate_json: Value,
+    gate_backup_dir: String,
+    active_request_id: String,
+    last_error: String,
+    logs: Vec<String>,
+    confirmed_at_ms: Option<i64>,
+    completed_at_ms: Option<i64>,
+    updated_ms: i64,
+}
+
+impl ProductionReleaseState {
+    fn idle() -> Self {
+        Self {
+            session_id: String::new(),
+            phase: "idle".into(),
+            selected_projects: Vec::new(),
+            attempted_projects: Vec::new(),
+            steps: production_steps(),
+            gate_prepared: false,
+            gate_closed: false,
+            gate_saved: false,
+            gate_valid: false,
+            gate_open: false,
+            gate_json: Value::Object(Map::new()),
+            gate_backup_dir: String::new(),
+            active_request_id: String::new(),
+            last_error: String::new(),
+            logs: Vec::new(),
+            confirmed_at_ms: None,
+            completed_at_ms: None,
+            updated_ms: 0,
+        }
+    }
+}
+
+fn production_steps() -> Vec<ProductionStepState> {
+    PRODUCTION_PROJECTS
+        .iter()
+        .flat_map(|project_id| {
+            PRODUCTION_PORTS
+                .iter()
+                .map(move |port| ProductionStepState::pending(project_id, *port))
+        })
+        .collect()
+}
+
+#[derive(Clone, Debug)]
+struct GateSnapshot {
+    json: Vec<u8>,
+    enabled: Option<Vec<u8>>,
+}
+
+enum GateRemoteOp {
+    Snapshot,
+    Close,
+    Save { json: Vec<u8> },
+    Open,
+    Restore {
+        json: Vec<u8>,
+        enabled: Option<Vec<u8>>,
+    },
+}
+
+enum GateRemoteResult {
+    Snapshot(GateSnapshot),
+    EnabledRemoved(bool),
+    Unit,
+}
+
+#[derive(Debug)]
+struct ProductionStepOutcome {
+    sha256: String,
+    sdk_sha256: String,
+}
+
+#[derive(Clone)]
+struct ProductionStepJob {
+    target: DeployTarget,
+    secret: DeploySecret,
+    project_id: String,
+    artifacts: packrunner::DeployArtifacts,
 }
 
 #[derive(Clone, Debug)]
@@ -276,6 +416,9 @@ type RemoteFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>> + Send
 trait RemoteOps: Send + Sync {
     fn exists<'a>(&'a self, path: &'a str) -> RemoteFuture<'a, bool>;
     fn create_dir<'a>(&'a self, path: &'a str) -> RemoteFuture<'a, ()>;
+    fn read_file<'a>(&'a self, path: &'a str) -> RemoteFuture<'a, Vec<u8>>;
+    fn write_bytes<'a>(&'a self, path: &'a str, bytes: &'a [u8]) -> RemoteFuture<'a, ()>;
+    fn remove_file<'a>(&'a self, path: &'a str) -> RemoteFuture<'a, ()>;
     #[allow(clippy::too_many_arguments)]
     fn upload_file<'a>(
         &'a self,
@@ -329,6 +472,50 @@ impl RemoteOps for SshRemote<'_> {
                 .create_dir(path)
                 .await
                 .map_err(|error| format!("创建远端目录 {path} 失败：{error}"))
+        })
+    }
+
+    fn read_file<'a>(&'a self, path: &'a str) -> RemoteFuture<'a, Vec<u8>> {
+        Box::pin(async move {
+            let mut file = self
+                .sftp
+                .open(path)
+                .await
+                .map_err(|error| format!("读取远端文件 {path} 失败：{error}"))?;
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes)
+                .await
+                .map_err(|error| format!("读取远端文件 {path} 失败：{error}"))?;
+            Ok(bytes)
+        })
+    }
+
+    fn write_bytes<'a>(&'a self, path: &'a str, bytes: &'a [u8]) -> RemoteFuture<'a, ()> {
+        Box::pin(async move {
+            let mut file = self
+                .sftp
+                .open_with_flags(
+                    path,
+                    OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE,
+                )
+                .await
+                .map_err(|error| format!("打开远端文件 {path} 失败：{error}"))?;
+            file.write_all(bytes)
+                .await
+                .map_err(|error| format!("写入远端文件 {path} 失败：{error}"))?;
+            file.shutdown()
+                .await
+                .map_err(|error| format!("完成远端文件 {path} 写入失败：{error}"))?;
+            Ok(())
+        })
+    }
+
+    fn remove_file<'a>(&'a self, path: &'a str) -> RemoteFuture<'a, ()> {
+        Box::pin(async move {
+            self.sftp
+                .remove_file(path)
+                .await
+                .map_err(|error| format!("删除远端文件 {path} 失败：{error}"))
         })
     }
 
@@ -453,6 +640,48 @@ impl DeployService {
                 self.deploy(&params, request_id).await
             }
             "rollback" => Err("部署已改为直接覆盖，不再保留服务器备份，因此不支持回滚。".into()),
+            "productionState" => self.production_state(),
+            "productionGatePrepare" => {
+                let _guard = self.run_lock.lock().await;
+                self.production_gate_prepare().await
+            }
+            "productionGateSave" => {
+                let _guard = self.run_lock.lock().await;
+                self.production_gate_save(&params).await
+            }
+            "productionGateOpen" => {
+                let _guard = self.run_lock.lock().await;
+                self.production_gate_open().await
+            }
+            "productionGateRestore" => {
+                let _guard = self.run_lock.lock().await;
+                self.production_gate_restore(&params).await
+            }
+            "productionRun" => {
+                let _guard = self.run_lock.lock().await;
+                self.production_run(&params, request_id, false).await
+            }
+            "productionResend" => {
+                let _guard = self.run_lock.lock().await;
+                self.production_run(&params, request_id, true).await
+            }
+            "productionConfirmUnlock" => {
+                let _guard = self.run_lock.lock().await;
+                self.production_confirm_unlock(&params).await
+            }
+            "productionCancel" => {
+                let state = self.read_production_state()?;
+                let request_id = params
+                    .get("requestId")
+                    .and_then(Value::as_str)
+                    .filter(|value| !value.trim().is_empty())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| state.active_request_id.clone());
+                if request_id.is_empty() {
+                    return Ok(json!({ "cancelled": false }));
+                }
+                Ok(json!({ "cancelled": self.cancel(&request_id) }))
+            }
             "cancel" => {
                 let id = require_str(&params, "requestId")?;
                 Ok(json!(self.cancel(id)))
@@ -473,6 +702,965 @@ impl DeployService {
         } else {
             false
         }
+    }
+
+    fn production_state_path(&self) -> PathBuf {
+        self.root.join("production-release.json")
+    }
+
+    fn read_production_state(&self) -> Result<ProductionReleaseState, String> {
+        let path = self.production_state_path();
+        if !path.is_file() {
+            return Ok(ProductionReleaseState::idle());
+        }
+        let raw = fs::read_to_string(&path)
+            .map_err(|error| format!("读取正式发布状态失败：{error}"))?;
+        if raw.trim().is_empty() {
+            return Ok(ProductionReleaseState::idle());
+        }
+        let mut state: ProductionReleaseState = serde_json::from_str(&raw)
+            .map_err(|error| format!("正式发布状态损坏：{error}"))?;
+        let expected_steps = production_steps();
+        let steps_match = state.steps.len() == expected_steps.len()
+            && state
+                .steps
+                .iter()
+                .zip(expected_steps.iter())
+                .all(|(actual, expected)| {
+                    actual.project_id == expected.project_id && actual.port == expected.port
+                });
+        if !steps_match {
+            state.steps = expected_steps;
+        }
+        Ok(state)
+    }
+
+    fn save_production_state(&self, state: &mut ProductionReleaseState) -> Result<(), String> {
+        let _guard = self
+            .config_lock
+            .lock()
+            .map_err(|_| "正式发布状态锁不可用".to_string())?;
+        state.updated_ms = now_ms();
+        self.ensure_dirs()?;
+        let raw = serde_json::to_string_pretty(state)
+            .map_err(|error| format!("序列化正式发布状态失败：{error}"))?;
+        fs::write(self.production_state_path(), raw)
+            .map_err(|error| format!("保存正式发布状态失败：{error}"))
+    }
+
+    fn production_state(&self) -> Result<Value, String> {
+        let state = self.read_production_state()?;
+        serde_json::to_value(state).map_err(|error| format!("序列化正式发布状态失败：{error}"))
+    }
+
+    fn production_is_running(&self, state: &ProductionReleaseState) -> bool {
+        if state.active_request_id.is_empty() {
+            return false;
+        }
+        self.cancels
+            .lock()
+            .ok()
+            .is_some_and(|items| items.contains_key(&state.active_request_id))
+    }
+
+    fn production_port_target(&self, port: u16) -> Result<DeployTarget, String> {
+        let targets = self.read_targets()?;
+        let mut matches = targets
+            .into_iter()
+            .filter(|target| target.host == PRODUCTION_HOST && target.port == port)
+            .collect::<Vec<_>>();
+        matches.sort_by_key(|target| {
+            let priority = match target.project_id.as_deref() {
+                Some("admin") => 0,
+                Some("computing") => 1,
+                Some("portal") => 2,
+                _ => 3,
+            };
+            (priority, target.id.clone())
+        });
+        matches.into_iter().next().ok_or_else(|| {
+            format!(
+                "正式目标未配置：{PRODUCTION_HOST}:{port}；请先在部署目标中配置该端口。"
+            )
+        })
+    }
+
+    fn production_target(&self, project_id: &str, port: u16) -> Result<DeployTarget, String> {
+        if !PRODUCTION_PROJECTS.contains(&project_id) {
+            return Err(format!("未知正式发布项目：{project_id}"));
+        }
+        let expected_root = production_remote_root(project_id)?;
+        let targets = self.read_targets()?;
+        let mut matches = targets
+            .into_iter()
+            .filter(|target| {
+                target.host == PRODUCTION_HOST
+                    && target.port == port
+                    && target.project_id.as_deref() == Some(project_id)
+            })
+            .collect::<Vec<_>>();
+        if matches.is_empty() {
+            return Err(format!(
+                "正式目标未配置：{} 在 {PRODUCTION_HOST}:{port}；请先配置项目绑定的正式目标。",
+                production_project_label(project_id)
+            ));
+        }
+        if matches.len() > 1 {
+            let names = matches
+                .iter()
+                .map(|target| target.name.clone())
+                .collect::<Vec<_>>()
+                .join("、");
+            return Err(format!(
+                "正式目标配置存在歧义：{} 在 {PRODUCTION_HOST}:{port} 匹配到多个目标（{names}）。",
+                production_project_label(project_id)
+            ));
+        }
+        let mut target = matches.remove(0);
+        if target.remote_root != expected_root {
+            return Err(format!(
+                "{} 的正式远端目录必须是 {expected_root}，当前配置为 {}。",
+                production_project_label(project_id),
+                target.remote_root
+            ));
+        }
+        target.zip_prefix = if project_id == "admin" {
+            Some("dist/production".into())
+        } else {
+            None
+        };
+        if target.host_key_fingerprint.trim().is_empty() {
+            return Err(format!(
+                "{} 的正式目标尚未确认 SSH 主机指纹。",
+                production_project_label(project_id)
+            ));
+        }
+        Ok(target)
+    }
+
+    fn gate_backup_port_dir(&self, session_id: &str, port: u16) -> PathBuf {
+        self.root
+            .join("gate-backups")
+            .join(session_id)
+            .join(port.to_string())
+    }
+
+    fn backup_gate_snapshots(
+        &self,
+        session_id: &str,
+        snapshots: &[(u16, GateSnapshot)],
+    ) -> Result<PathBuf, String> {
+        let base = self.root.join("gate-backups").join(session_id);
+        for (port, snapshot) in snapshots {
+            let dir = self.gate_backup_port_dir(session_id, *port);
+            fs::create_dir_all(&dir)
+                .map_err(|error| format!("创建门禁备份目录失败：{error}"))?;
+            fs::write(dir.join("release-gate.json"), &snapshot.json)
+                .map_err(|error| format!("备份 {port} 门禁 JSON 失败：{error}"))?;
+            let enabled_path = dir.join("enabled.bin");
+            match &snapshot.enabled {
+                Some(bytes) => fs::write(&enabled_path, bytes)
+                    .map_err(|error| format!("备份 {port} 门禁状态失败：{error}"))?,
+                None => {
+                    if enabled_path.exists() {
+                        fs::remove_file(&enabled_path).map_err(|error| {
+                            format!("清理 {port} 旧门禁状态备份失败：{error}")
+                        })?;
+                    }
+                }
+            }
+        }
+        Ok(base)
+    }
+
+    fn read_gate_backup(
+        &self,
+        state: &ProductionReleaseState,
+        port: u16,
+    ) -> Result<GateSnapshot, String> {
+        if state.session_id.is_empty() || !valid_id(&state.session_id) {
+            return Err("门禁备份会话无效".into());
+        }
+        let dir = self.gate_backup_port_dir(&state.session_id, port);
+        let json = fs::read(dir.join("release-gate.json"))
+            .map_err(|error| format!("读取 {port} 门禁 JSON 备份失败：{error}"))?;
+        let enabled_path = dir.join("enabled.bin");
+        let enabled = if enabled_path.is_file() {
+            Some(fs::read(&enabled_path).map_err(|error| {
+                format!("读取 {port} 门禁状态备份失败：{error}")
+            })?)
+        } else {
+            None
+        };
+        Ok(GateSnapshot { json, enabled })
+    }
+
+    async fn open_sftp_session(
+        &self,
+        target: &DeployTarget,
+        secret: &DeploySecret,
+    ) -> Result<(client::Handle<HostKeyHandler>, SftpSession), String> {
+        let (session, _observed) = self.connect_only(target, secret, false).await?;
+        let channel = session
+            .channel_open_session()
+            .await
+            .map_err(|error| format!("打开 SSH 通道失败：{error}"))?;
+        channel
+            .request_subsystem(true, "sftp")
+            .await
+            .map_err(|error| format!("启动 SFTP 子系统失败：{error}"))?;
+        let sftp = SftpSession::new(channel.into_stream())
+            .await
+            .map_err(|error| format!("初始化 SFTP 失败：{error}"))?;
+        Ok((session, sftp))
+    }
+
+    async fn gate_port_operation(
+        &self,
+        port: u16,
+        operation: GateRemoteOp,
+    ) -> Result<GateRemoteResult, String> {
+        let target = self.production_port_target(port)?;
+        let secret = self.read_secret(&target.id)?;
+        let (session, sftp) = self.open_sftp_session(&target, &secret).await?;
+        let remote = SshRemote {
+            service: self,
+            session: &session,
+            sftp: &sftp,
+        };
+        let result = apply_gate_operation(&remote, operation).await;
+        let _ = sftp.close().await;
+        let _ = session
+            .disconnect(russh::Disconnect::ByApplication, "", "gate operation complete")
+            .await;
+        result
+    }
+
+    async fn production_gate_prepare(&self) -> Result<Value, String> {
+        self.production_gate_prepare_with(|port, operation| {
+            self.gate_port_operation(port, operation)
+        })
+        .await
+    }
+
+    async fn production_gate_prepare_with<G, Fut>(&self, mut gate_op: G) -> Result<Value, String>
+    where
+        G: FnMut(u16, GateRemoteOp) -> Fut,
+        Fut: Future<Output = Result<GateRemoteResult, String>>,
+    {
+        let mut state = self.read_production_state()?;
+        if self.production_is_running(&state) || state.phase == "deploying" {
+            return Err("正式发布任务正在运行，不能重新准备门禁。".into());
+        }
+        if !matches!(state.phase.as_str(), "idle" | "restored" | "completed") {
+            return Err(
+                "当前正式发布链路尚未结束；请先完成最终确认解除门禁，或恢复门禁备份。".into(),
+            );
+        }
+
+        let mut snapshots = Vec::new();
+        for port in PRODUCTION_PORTS {
+            let snapshot = match gate_op(port, GateRemoteOp::Snapshot).await? {
+                GateRemoteResult::Snapshot(snapshot) => snapshot,
+                _ => return Err("读取门禁快照返回了意外结果".into()),
+            };
+            parse_gate_json_bytes(&snapshot.json, port)?;
+            snapshots.push((port, snapshot));
+        }
+        let gate_json = parse_gate_json_bytes(&snapshots[0].1.json, PRODUCTION_PORTS[0])?;
+        let session_id = Uuid::new_v4().simple().to_string();
+        let backup_dir = self.backup_gate_snapshots(&session_id, &snapshots)?;
+
+        for (index, (port, _snapshot)) in snapshots.iter().enumerate() {
+            if let Err(error) = gate_op(*port, GateRemoteOp::Close).await {
+                if index > 0 {
+                    if let Some(enabled) = snapshots[0].1.enabled.clone() {
+                        let _ = gate_op(
+                            snapshots[0].0,
+                            GateRemoteOp::Restore {
+                                json: snapshots[0].1.json.clone(),
+                                enabled: Some(enabled),
+                            },
+                        )
+                        .await;
+                    }
+                }
+                return Err(format!("关闭 {port} 门禁失败：{error}"));
+            }
+        }
+
+        state = ProductionReleaseState::idle();
+        state.session_id = session_id;
+        state.phase = "editing".into();
+        state.selected_projects = PRODUCTION_PROJECTS
+            .iter()
+            .map(|project| (*project).to_string())
+            .collect();
+        state.gate_prepared = true;
+        state.gate_closed = true;
+        state.gate_valid = validate_gate_json(&gate_json);
+        state.gate_json = gate_json;
+        state.gate_backup_dir = backup_dir.display().to_string();
+        state.logs.push(format!(
+            "已备份两端原始门禁并关闭 {} 门禁，等待编辑门禁信息。",
+            PRODUCTION_HOST
+        ));
+        self.save_production_state(&mut state)?;
+        serde_json::to_value(state).map_err(|error| format!("序列化正式发布状态失败：{error}"))
+    }
+
+    async fn production_gate_save(&self, params: &Value) -> Result<Value, String> {
+        self.production_gate_save_with(params, |port, operation| {
+            self.gate_port_operation(port, operation)
+        })
+        .await
+    }
+
+    async fn production_gate_save_with<G, Fut>(
+        &self,
+        params: &Value,
+        mut gate_op: G,
+    ) -> Result<Value, String>
+    where
+        G: FnMut(u16, GateRemoteOp) -> Fut,
+        Fut: Future<Output = Result<GateRemoteResult, String>>,
+    {
+        let mut state = self.read_production_state()?;
+        if self.production_is_running(&state) || state.phase == "deploying" {
+            return Err("正式发布任务正在运行，不能编辑门禁信息。".into());
+        }
+        if !state.gate_prepared || state.session_id.is_empty() {
+            return Err("请先准备门禁并完成两端备份。".into());
+        }
+        if state.gate_open {
+            return Err("门禁仍处于开启状态，不能编辑门禁 JSON；请先恢复备份或完成解除。".into());
+        }
+        if !matches!(state.phase.as_str(), "editing" | "gate-ready") {
+            return Err("当前阶段不能编辑门禁信息。".into());
+        }
+        let submitted = parse_gate_input(params)?;
+        let snapshot_20122 = self.read_gate_backup(&state, PRODUCTION_PORTS[0])?;
+        let snapshot_20222 = self.read_gate_backup(&state, PRODUCTION_PORTS[1])?;
+        let base_20122 = parse_gate_json_bytes(&snapshot_20122.json, PRODUCTION_PORTS[0])?;
+        let base_20222 = parse_gate_json_bytes(&snapshot_20222.json, PRODUCTION_PORTS[1])?;
+        let merged_20122 = merge_gate_payload(&base_20122, &submitted)?;
+        let merged_20222 = merge_gate_payload(&base_20222, &submitted)?;
+        let bytes_20122 = serde_json::to_vec_pretty(&merged_20122)
+            .map_err(|error| format!("序列化门禁 JSON 失败：{error}"))?;
+        let bytes_20222 = serde_json::to_vec_pretty(&merged_20222)
+            .map_err(|error| format!("序列化门禁 JSON 失败：{error}"))?;
+
+        if let Err(error) = gate_op(
+            PRODUCTION_PORTS[0],
+            GateRemoteOp::Save {
+                json: bytes_20122,
+            },
+        )
+        .await
+        {
+            return Err(format!(
+                "保存 {} 门禁 JSON 失败：{error}",
+                PRODUCTION_PORTS[0]
+            ));
+        }
+        if let Err(error) = gate_op(
+            PRODUCTION_PORTS[1],
+            GateRemoteOp::Save {
+                json: bytes_20222,
+            },
+        )
+        .await
+        {
+            let _ = gate_op(
+                PRODUCTION_PORTS[0],
+                GateRemoteOp::Restore {
+                    json: snapshot_20122.json,
+                    enabled: None,
+                },
+            )
+            .await;
+            return Err(format!(
+                "保存 {} 门禁 JSON 失败：{error}",
+                PRODUCTION_PORTS[1]
+            ));
+        }
+
+        state.gate_json = merged_20122;
+        state.gate_valid = validate_gate_json(&state.gate_json);
+        state.gate_saved = true;
+        state.gate_closed = true;
+        state.last_error.clear();
+        state.phase = if state.gate_valid {
+            "gate-ready".into()
+        } else {
+            "editing".into()
+        };
+        state.logs.push(if state.gate_valid {
+            "门禁 JSON 已保存到两端；必填字段完整，可以开启门禁。".into()
+        } else {
+            "门禁草稿已保存到两端；必填字段尚未完整，不能开启门禁。".into()
+        });
+        trim_state_logs(&mut state);
+        self.save_production_state(&mut state)?;
+        serde_json::to_value(state).map_err(|error| format!("序列化正式发布状态失败：{error}"))
+    }
+
+    async fn production_gate_open(&self) -> Result<Value, String> {
+        self.production_gate_open_with(|port, operation| {
+            self.gate_port_operation(port, operation)
+        })
+        .await
+    }
+
+    async fn production_gate_open_with<G, Fut>(&self, mut gate_op: G) -> Result<Value, String>
+    where
+        G: FnMut(u16, GateRemoteOp) -> Fut,
+        Fut: Future<Output = Result<GateRemoteResult, String>>,
+    {
+        let mut state = self.read_production_state()?;
+        if self.production_is_running(&state) || state.phase == "deploying" {
+            return Err("正式发布任务正在运行，不能切换门禁。".into());
+        }
+        if !state.gate_prepared || !state.gate_saved {
+            return Err("请先保存完整的门禁信息，再开启门禁。".into());
+        }
+        if !state.gate_valid {
+            return Err("门禁信息必填字段尚未完整，不能开启门禁。".into());
+        }
+        if state.gate_open || state.phase == "gate-open" {
+            return Err("门禁已经开启。".into());
+        }
+        if state.phase != "gate-ready" {
+            return Err("当前阶段不能开启门禁；请先保存完整的门禁信息。".into());
+        }
+
+        if let Err(error) = gate_op(PRODUCTION_PORTS[0], GateRemoteOp::Open).await {
+            return Err(format!("开启 {} 门禁失败：{error}", PRODUCTION_PORTS[0]));
+        }
+        if let Err(error) = gate_op(PRODUCTION_PORTS[1], GateRemoteOp::Open).await {
+            let _ = gate_op(PRODUCTION_PORTS[0], GateRemoteOp::Close).await;
+            return Err(format!("开启 {} 门禁失败：{error}", PRODUCTION_PORTS[1]));
+        }
+        state.gate_open = true;
+        state.gate_closed = false;
+        state.phase = "gate-open".into();
+        state.last_error.clear();
+        state.logs.push(format!(
+            "已在 {}:{} 开启门禁，可以开始正式发布。",
+            PRODUCTION_HOST,
+            PRODUCTION_PORTS
+                .iter()
+                .map(|port| port.to_string())
+                .collect::<Vec<_>>()
+                .join(" / ")
+        ));
+        trim_state_logs(&mut state);
+        self.save_production_state(&mut state)?;
+        serde_json::to_value(state).map_err(|error| format!("序列化正式发布状态失败：{error}"))
+    }
+
+    async fn production_gate_restore(&self, params: &Value) -> Result<Value, String> {
+        self.production_gate_restore_with(params, |port, operation| {
+            self.gate_port_operation(port, operation)
+        })
+        .await
+    }
+
+    async fn production_gate_restore_with<G, Fut>(
+        &self,
+        params: &Value,
+        mut gate_op: G,
+    ) -> Result<Value, String>
+    where
+        G: FnMut(u16, GateRemoteOp) -> Fut,
+        Fut: Future<Output = Result<GateRemoteResult, String>>,
+    {
+        if params.get("confirm").and_then(Value::as_bool) != Some(true) {
+            return Err("恢复门禁备份需要显式确认 confirm=true。".into());
+        }
+        let mut state = self.read_production_state()?;
+        if self.production_is_running(&state) || state.phase == "deploying" {
+            return Err("正式发布任务正在运行，不能恢复门禁备份。".into());
+        }
+        if !state.gate_prepared || state.session_id.is_empty() {
+            return Err("当前没有可恢复的门禁备份。".into());
+        }
+        let snapshot_20122 = self.read_gate_backup(&state, PRODUCTION_PORTS[0])?;
+        let snapshot_20222 = self.read_gate_backup(&state, PRODUCTION_PORTS[1])?;
+
+        if let Err(error) = gate_op(
+            PRODUCTION_PORTS[0],
+            GateRemoteOp::Restore {
+                json: snapshot_20122.json,
+                enabled: snapshot_20122.enabled,
+            },
+        )
+        .await
+        {
+            state.last_error = format!("恢复 {} 门禁备份失败：{error}", PRODUCTION_PORTS[0]);
+            self.save_production_state(&mut state)?;
+            return Err(state.last_error.clone());
+        }
+        if let Err(error) = gate_op(
+            PRODUCTION_PORTS[1],
+            GateRemoteOp::Restore {
+                json: snapshot_20222.json,
+                enabled: snapshot_20222.enabled,
+            },
+        )
+        .await
+        {
+            state.last_error = format!("恢复 {} 门禁备份失败：{error}", PRODUCTION_PORTS[1]);
+            self.save_production_state(&mut state)?;
+            return Err(state.last_error.clone());
+        }
+
+        state.phase = "restored".into();
+        state.selected_projects.clear();
+        state.attempted_projects.clear();
+        state.steps = production_steps();
+        state.gate_prepared = false;
+        state.gate_closed = false;
+        state.gate_saved = false;
+        state.gate_valid = false;
+        state.gate_open = false;
+        state.gate_json = Value::Object(Map::new());
+        state.active_request_id.clear();
+        state.last_error.clear();
+        state.confirmed_at_ms = None;
+        state.completed_at_ms = None;
+        state.logs.push("已恢复两端原始门禁 JSON 与原始 enabled 状态。".into());
+        trim_state_logs(&mut state);
+        self.save_production_state(&mut state)?;
+        serde_json::to_value(state).map_err(|error| format!("序列化正式发布状态失败：{error}"))
+    }
+
+    async fn production_confirm_unlock(&self, params: &Value) -> Result<Value, String> {
+        self.production_confirm_unlock_with(params, |port, operation| {
+            self.gate_port_operation(port, operation)
+        })
+        .await
+    }
+
+    async fn production_confirm_unlock_with<G, Fut>(
+        &self,
+        params: &Value,
+        mut gate_op: G,
+    ) -> Result<Value, String>
+    where
+        G: FnMut(u16, GateRemoteOp) -> Fut,
+        Fut: Future<Output = Result<GateRemoteResult, String>>,
+    {
+        if params.get("confirm").and_then(Value::as_bool) != Some(true) {
+            return Err("解除门禁需要最终确认 confirm=true。".into());
+        }
+        let mut state = self.read_production_state()?;
+        if self.production_is_running(&state) || state.phase == "deploying" {
+            return Err("正式发布任务正在运行，不能解除门禁。".into());
+        }
+        if state.phase != "waiting-confirm" {
+            return Err("只有全部已尝试项目的步骤成功后，才能最终确认解除门禁。".into());
+        }
+        if !state.gate_prepared || !state.gate_open || !state.gate_valid {
+            return Err("当前门禁状态不允许解除。".into());
+        }
+        if !production_ready_to_confirm(&state) {
+            return Err("仍有已尝试项目的步骤未成功，不能解除门禁。".into());
+        }
+
+        for (index, port) in PRODUCTION_PORTS.into_iter().enumerate() {
+            if let Err(error) = gate_op(port, GateRemoteOp::Close).await {
+                if index > 0 {
+                    if let Err(rollback) =
+                        gate_op(PRODUCTION_PORTS[0], GateRemoteOp::Open).await
+                    {
+                        state.logs.push(format!(
+                            "解除门禁失败后重新开启 {} 门禁失败：{rollback}",
+                            PRODUCTION_PORTS[0]
+                        ));
+                    }
+                }
+                state.last_error = format!("解除 {port} 门禁失败：{error}");
+                trim_state_logs(&mut state);
+                self.save_production_state(&mut state)?;
+                return Err(state.last_error.clone());
+            }
+        }
+        let now = now_ms();
+        state.phase = "completed".into();
+        state.gate_open = false;
+        state.gate_closed = true;
+        state.active_request_id.clear();
+        state.last_error.clear();
+        state.confirmed_at_ms = Some(now);
+        state.completed_at_ms = Some(now);
+        state.logs.push(format!(
+            "用户已最终确认，解除 {} 两端门禁，本次正式环境部署结束。",
+            PRODUCTION_HOST
+        ));
+        trim_state_logs(&mut state);
+        self.save_production_state(&mut state)?;
+        serde_json::to_value(state).map_err(|error| format!("序列化正式发布状态失败：{error}"))
+    }
+
+    async fn production_run(
+        &self,
+        params: &Value,
+        request_id: Option<String>,
+        resend: bool,
+    ) -> Result<Value, String> {
+        self.production_run_with(
+            params,
+            request_id,
+            resend,
+            |project_id, state_root| {
+                packrunner::deploy_production_artifacts(project_id, state_root)
+            },
+            |job, request_id, token| {
+                let service = self;
+                async move {
+                    let ProductionStepJob {
+                        target,
+                        secret,
+                        project_id,
+                        artifacts: project_artifacts,
+                    } = job;
+                    let started = Instant::now();
+                    let history_id = Uuid::new_v4().simple().to_string();
+                    let mut log = Vec::new();
+                    service.emit(
+                        &request_id,
+                        "production",
+                        2,
+                        format!(
+                            "正式发布 {} -> {}:{}",
+                            production_project_label(&project_id),
+                            PRODUCTION_HOST,
+                            target.port
+                        ),
+                    );
+                    let deploy_result = service
+                        .deploy_inner(
+                            &target,
+                            &secret,
+                            &project_id,
+                            &project_artifacts,
+                            &request_id,
+                            &token,
+                            &mut log,
+                        )
+                        .await;
+                    let log_path = service.write_log(&history_id, &log);
+                    let duration_ms = started.elapsed().as_millis() as u64;
+                    let history_result = match &deploy_result {
+                        Ok(success) => service.append_history(DeployHistory {
+                            id: history_id,
+                            target_id: target.id.clone(),
+                            target_name: target.name.clone(),
+                            project_id: project_id.clone(),
+                            project_name: project_artifacts.project_name.clone(),
+                            at: now_ms(),
+                            status: "success".into(),
+                            zip_bytes: success.main.zip_bytes,
+                            sha256: success.main.sha256.clone(),
+                            duration_ms,
+                            remote_root: target.remote_root.clone(),
+                            sdk_remote_root: success
+                                .sdk
+                                .as_ref()
+                                .map(|item| item.remote_root.clone())
+                                .unwrap_or_default(),
+                            sdk_zip_bytes: success
+                                .sdk
+                                .as_ref()
+                                .map(|item| item.zip_bytes)
+                                .unwrap_or(0),
+                            sdk_sha256: success
+                                .sdk
+                                .as_ref()
+                                .map(|item| item.sha256.clone())
+                                .unwrap_or_default(),
+                            log_path: log_path.clone(),
+                            error: String::new(),
+                            log_tail: tail(&log, 40),
+                        }),
+                        Err(error) => service.append_history(DeployHistory {
+                            id: history_id,
+                            target_id: target.id.clone(),
+                            target_name: target.name.clone(),
+                            project_id: project_id.clone(),
+                            project_name: project_artifacts.project_name.clone(),
+                            at: now_ms(),
+                            status: if error.contains("已取消") {
+                                "cancelled"
+                            } else {
+                                "failed"
+                            }
+                            .into(),
+                            zip_bytes: 0,
+                            sha256: String::new(),
+                            duration_ms,
+                            remote_root: target.remote_root.clone(),
+                            sdk_remote_root: String::new(),
+                            sdk_zip_bytes: 0,
+                            sdk_sha256: String::new(),
+                            log_path: log_path.clone(),
+                            error: error.clone(),
+                            log_tail: tail(&log, 40),
+                        }),
+                    };
+                    if let Err(error) = history_result {
+                        log.push(format!("保存部署历史失败：{error}"));
+                    }
+                    let outcome = match deploy_result {
+                        Ok(success) => Ok(ProductionStepOutcome {
+                            sha256: success.main.sha256,
+                            sdk_sha256: success
+                                .sdk
+                                .map(|item| item.sha256)
+                                .unwrap_or_default(),
+                        }),
+                        Err(error) if error.contains("已取消") => Err("已取消".into()),
+                        Err(error) => Err(format!("{error}\n部署日志：{log_path}")),
+                    };
+                    (outcome, log)
+                }
+            },
+        )
+        .await
+    }
+
+    async fn production_run_with<A, F, Fut>(
+        &self,
+        params: &Value,
+        request_id: Option<String>,
+        resend: bool,
+        artifacts_for: A,
+        mut step_runner: F,
+    ) -> Result<Value, String>
+    where
+        A: Fn(&str, &Path) -> Result<packrunner::DeployArtifacts, String>,
+        F: FnMut(ProductionStepJob, String, CancellationToken) -> Fut,
+        Fut: Future<Output = (Result<ProductionStepOutcome, String>, Vec<String>)>,
+    {
+        let selected = parse_project_ids(params)?;
+        let mut state = self.read_production_state()?;
+        if self.production_is_running(&state) || state.phase == "deploying" {
+            return Err("正式发布任务正在运行。".into());
+        }
+        if !state.gate_prepared || !state.gate_saved || !state.gate_valid || !state.gate_open {
+            return Err("请先完成门禁编辑、保存并开启门禁，再开始正式发布。".into());
+        }
+        if !matches!(
+            state.phase.as_str(),
+            "gate-open" | "waiting-confirm" | "failed" | "cancelled"
+        ) {
+            return Err("当前阶段不能执行正式发布。".into());
+        }
+
+        let mut jobs = HashMap::new();
+        for project_id in &selected {
+            let project_artifacts = artifacts_for(project_id, &self.pack_root)?;
+            for port in PRODUCTION_PORTS {
+                let target = self.production_target(project_id, port)?;
+                let secret = self.read_secret(&target.id)?;
+                if target.auth == "password"
+                    && secret.password.as_deref().unwrap_or_default().is_empty()
+                {
+                    return Err(format!(
+                        "{} 在 {} 的正式目标没有可用 SSH 密码。",
+                        production_project_label(project_id),
+                        port
+                    ));
+                }
+                jobs.insert(
+                    (project_id.clone(), port),
+                    ProductionStepJob {
+                        target,
+                        secret,
+                        project_id: project_id.clone(),
+                        artifacts: project_artifacts.clone(),
+                    },
+                );
+            }
+        }
+
+        let request_id = request_id
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| format!("production-{}", Uuid::new_v4().simple()));
+        let token = CancellationToken::new();
+        if let Ok(mut items) = self.cancels.lock() {
+            items.insert(request_id.clone(), token.clone());
+        }
+
+        state.selected_projects = selected.clone();
+        state.attempted_projects = PRODUCTION_PROJECTS
+            .iter()
+            .filter(|project| {
+                state.attempted_projects.iter().any(|item| item == **project)
+                    || selected.iter().any(|item| item == **project)
+            })
+            .map(|project| (*project).to_string())
+            .collect();
+        for step in &mut state.steps {
+            if selected.iter().any(|project| project == &step.project_id) {
+                *step = ProductionStepState::pending(&step.project_id, step.port);
+            }
+        }
+        state.phase = "deploying".into();
+        state.active_request_id = request_id.clone();
+        state.last_error.clear();
+        state.confirmed_at_ms = None;
+        state.completed_at_ms = None;
+        state.logs.push(format!(
+            "=== {}：{} ===",
+            if resend { "局部重发" } else { "正式发布" },
+            selected.join(" -> ")
+        ));
+        trim_state_logs(&mut state);
+        if let Err(error) = self.save_production_state(&mut state) {
+            if let Ok(mut items) = self.cancels.lock() {
+                items.remove(&request_id);
+            }
+            return Err(error);
+        }
+
+        let step_request_id = request_id.clone();
+        let step_token = token.clone();
+        let result = self
+            .execute_production_steps(&mut state, &selected, &token, |project_id, port| {
+                let Some(job) = jobs.get(&(project_id.to_string(), port)).cloned() else {
+                    unreachable!("正式发布预检已覆盖全部已选项目与端口");
+                };
+                let request_id = step_request_id.clone();
+                let token = step_token.clone();
+                step_runner(job, request_id, token)
+            })
+            .await;
+
+        if let Ok(mut items) = self.cancels.lock() {
+            items.remove(&request_id);
+        }
+        state.active_request_id.clear();
+        if let Err(error) = &result {
+            state.last_error = error.clone();
+        }
+        self.save_production_state(&mut state)?;
+        match result {
+            Ok(()) => {
+                serde_json::to_value(state)
+                    .map_err(|error| format!("序列化正式发布状态失败：{error}"))
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn execute_production_steps<F, Fut>(
+        &self,
+        state: &mut ProductionReleaseState,
+        selected: &[String],
+        token: &CancellationToken,
+        mut run_step: F,
+    ) -> Result<(), String>
+    where
+        F: FnMut(&str, u16) -> Fut,
+        Fut: Future<Output = (Result<ProductionStepOutcome, String>, Vec<String>)>,
+    {
+        for project_id in PRODUCTION_PROJECTS {
+            if !selected.iter().any(|item| item == project_id) {
+                continue;
+            }
+            for port in PRODUCTION_PORTS {
+                if token.is_cancelled() {
+                    let step = production_step_mut(state, project_id, port);
+                    step.status = "cancelled".into();
+                    step.error = "已取消".into();
+                    step.finished_ms = Some(now_ms());
+                    state.phase = "cancelled".into();
+                    state.last_error = "已取消".into();
+                    state.logs.push(format!(
+                        "{} {port} 已取消，门禁保持开启。",
+                        production_project_label(project_id)
+                    ));
+                    trim_state_logs(state);
+                    self.save_production_state(state)?;
+                    return Err("已取消".into());
+                }
+
+                {
+                    let step = production_step_mut(state, project_id, port);
+                    *step = ProductionStepState::pending(project_id, port);
+                    step.status = "running".into();
+                    step.started_ms = Some(now_ms());
+                }
+                state.phase = "deploying".into();
+                state.logs.push(format!(
+                    "开始串行发布：{} -> {PRODUCTION_HOST}:{port}",
+                    production_project_label(project_id)
+                ));
+                trim_state_logs(state);
+                self.save_production_state(state)?;
+
+                let (result, step_logs) = run_step(project_id, port).await;
+                state.logs.extend(step_logs);
+                trim_state_logs(state);
+                match result {
+                    Ok(outcome) => {
+                        let step = production_step_mut(state, project_id, port);
+                        step.status = "success".into();
+                        step.sha256 = outcome.sha256;
+                        step.sdk_sha256 = outcome.sdk_sha256;
+                        step.error.clear();
+                        step.finished_ms = Some(now_ms());
+                        state
+                            .logs
+                            .push(format!("{} {port} 发布成功。", production_project_label(project_id)));
+                        trim_state_logs(state);
+                        self.save_production_state(state)?;
+                    }
+                    Err(error) => {
+                        let cancelled = token.is_cancelled() || error.contains("已取消");
+                        let step = production_step_mut(state, project_id, port);
+                        step.status = if cancelled { "cancelled" } else { "failed" }.into();
+                        step.error = error.clone();
+                        step.finished_ms = Some(now_ms());
+                        state.phase = if cancelled { "cancelled" } else { "failed" }.into();
+                        state.last_error = error.clone();
+                        state.logs.push(format!(
+                            "{} {port} {}：{error}",
+                            production_project_label(project_id),
+                            if cancelled { "已取消" } else { "发布失败" }
+                        ));
+                        trim_state_logs(state);
+                        self.save_production_state(state)?;
+                        return Err(error);
+                    }
+                }
+            }
+        }
+
+        if token.is_cancelled() {
+            state.phase = "cancelled".into();
+            state.last_error = "已取消".into();
+            state.logs.push("正式发布已取消，门禁保持开启。".into());
+            trim_state_logs(state);
+            self.save_production_state(state)?;
+            return Err("已取消".into());
+        }
+        if production_ready_to_confirm(state) {
+            state.phase = "waiting-confirm".into();
+            state.last_error.clear();
+            state.logs.push(
+                "已选择的正式发布步骤全部成功；等待用户确认后解除门禁，期间可局部重发。"
+                    .into(),
+            );
+        } else {
+            state.phase = "failed".into();
+            state.last_error = "仍有已尝试项目的步骤未成功，请继续局部重发后再解除门禁。".into();
+        }
+        trim_state_logs(state);
+        self.save_production_state(state)?;
+        Ok(())
     }
 
     fn ensure_dirs(&self) -> Result<(), String> {
@@ -1412,6 +2600,217 @@ impl DeployService {
                     message: message.into(),
                 },
             );
+        }
+    }
+}
+
+fn production_remote_root(project_id: &str) -> Result<&'static str, String> {
+    match project_id {
+        "admin" => Ok("/docker/site/model-management"),
+        "computing" => Ok("/docker/site/model"),
+        "portal" => Ok("/docker/site/portal"),
+        other => Err(format!("未知正式发布项目：{other}")),
+    }
+}
+
+fn production_project_label(project_id: &str) -> &'static str {
+    match project_id {
+        "admin" => "管理端",
+        "computing" => "算力端",
+        "portal" => "门户端",
+        _ => "未知项目",
+    }
+}
+
+fn production_step_mut<'a>(
+    state: &'a mut ProductionReleaseState,
+    project_id: &str,
+    port: u16,
+) -> &'a mut ProductionStepState {
+    state
+        .steps
+        .iter_mut()
+        .find(|step| step.project_id == project_id && step.port == port)
+        .expect("production state must contain all project and port steps")
+}
+
+fn parse_gate_json_bytes(bytes: &[u8], port: u16) -> Result<Value, String> {
+    let value: Value = serde_json::from_slice(bytes)
+        .map_err(|error| format!("{port} 门禁 JSON 无法解析：{error}"))?;
+    if !value.is_object() {
+        return Err(format!("{port} 门禁 JSON 必须是对象"));
+    }
+    Ok(value)
+}
+
+fn parse_gate_input(params: &Value) -> Result<Value, String> {
+    let raw = params.get("gateJson").unwrap_or(params);
+    let value = match raw {
+        Value::String(text) => serde_json::from_str::<Value>(text)
+            .map_err(|error| format!("门禁 JSON 字符串无法解析：{error}"))?,
+        Value::Object(_) => raw.clone(),
+        _ => return Err("门禁 JSON 必须是对象或 JSON 字符串".into()),
+    };
+    if !value.is_object() {
+        return Err("门禁 JSON 顶层必须是对象".into());
+    }
+    Ok(value)
+}
+
+fn value_at_path<'a>(value: &'a Value, path: &[&str]) -> Option<&'a Value> {
+    let (first, rest) = path.split_first()?;
+    let child = value.as_object()?.get(*first)?;
+    if rest.is_empty() {
+        Some(child)
+    } else {
+        value_at_path(child, rest)
+    }
+}
+
+fn set_value_at_path(root: &mut Map<String, Value>, path: &[&str], value: Value) {
+    let Some((first, rest)) = path.split_first() else {
+        return;
+    };
+    if rest.is_empty() {
+        root.insert((*first).to_string(), value);
+        return;
+    }
+    let entry = root
+        .entry((*first).to_string())
+        .or_insert_with(|| Value::Object(Map::new()));
+    if !entry.is_object() {
+        *entry = Value::Object(Map::new());
+    }
+    if let Some(child) = entry.as_object_mut() {
+        set_value_at_path(child, rest, value);
+    }
+}
+
+fn merge_gate_payload(base: &Value, submitted: &Value) -> Result<Value, String> {
+    if !base.is_object() {
+        return Err("原始门禁 JSON 顶层必须是对象".into());
+    }
+    if !submitted.is_object() {
+        return Err("提交的门禁 JSON 顶层必须是对象".into());
+    }
+    let mut merged = base.clone();
+    let root = merged
+        .as_object_mut()
+        .ok_or_else(|| "原始门禁 JSON 顶层必须是对象".to_string())?;
+    for (path, _) in GATE_FIELD_PATHS {
+        let next = value_at_path(submitted, path)
+            .cloned()
+            .unwrap_or_else(|| Value::String(String::new()));
+        set_value_at_path(root, path, next);
+    }
+    Ok(merged)
+}
+
+fn validate_gate_json(value: &Value) -> bool {
+    GATE_FIELD_PATHS.iter().all(|(path, _)| {
+        value_at_path(value, path)
+            .and_then(Value::as_str)
+            .is_some_and(|text| !text.trim().is_empty())
+    })
+}
+
+fn parse_project_ids(params: &Value) -> Result<Vec<String>, String> {
+    let raw = params
+        .get("projectIds")
+        .ok_or_else(|| "请至少选择一个正式发布项目".to_string())?;
+    let items = raw
+        .as_array()
+        .ok_or_else(|| "projectIds 必须是数组".to_string())?;
+    if items.is_empty() {
+        return Err("请至少选择一个正式发布项目".into());
+    }
+    let mut seen = HashSet::new();
+    for item in items {
+        let project_id = item
+            .as_str()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| "projectIds 只能包含项目 id 字符串".to_string())?;
+        if !PRODUCTION_PROJECTS.contains(&project_id) {
+            return Err(format!("未知正式发布项目：{project_id}"));
+        }
+        seen.insert(project_id.to_string());
+    }
+    Ok(PRODUCTION_PROJECTS
+        .iter()
+        .filter(|project_id| seen.contains(**project_id))
+        .map(|project_id| (*project_id).to_string())
+        .collect())
+}
+
+fn trim_state_logs(state: &mut ProductionReleaseState) {
+    if state.logs.len() > MAX_LOG_LINES {
+        let excess = state.logs.len() - MAX_LOG_LINES;
+        state.logs.drain(0..excess);
+    }
+}
+
+fn production_ready_to_confirm(state: &ProductionReleaseState) -> bool {
+    if state.attempted_projects.is_empty() {
+        return false;
+    }
+    state.attempted_projects.iter().all(|project_id| {
+        PRODUCTION_PORTS.iter().all(|port| {
+            state.steps.iter().any(|step| {
+                step.project_id == *project_id
+                    && step.port == *port
+                    && step.status == "success"
+            })
+        })
+    })
+}
+
+async fn apply_gate_operation<R: RemoteOps>(
+    remote: &R,
+    operation: GateRemoteOp,
+) -> Result<GateRemoteResult, String> {
+    match operation {
+        GateRemoteOp::Snapshot => {
+            let json = remote.read_file(GATE_JSON_PATH).await?;
+            let enabled = if remote.exists(GATE_ENABLED_PATH).await? {
+                Some(remote.read_file(GATE_ENABLED_PATH).await?)
+            } else {
+                None
+            };
+            Ok(GateRemoteResult::Snapshot(GateSnapshot { json, enabled }))
+        }
+        GateRemoteOp::Close => {
+            let existed = remote.exists(GATE_ENABLED_PATH).await?;
+            if existed {
+                remote.remove_file(GATE_ENABLED_PATH).await?;
+            }
+            Ok(GateRemoteResult::EnabledRemoved(existed))
+        }
+        GateRemoteOp::Save { json } => {
+            if remote.exists(GATE_ENABLED_PATH).await? {
+                return Err("门禁仍处于开启状态，不能覆盖门禁 JSON；请先关闭门禁。".into());
+            }
+            remote.write_bytes(GATE_JSON_PATH, &json).await?;
+            Ok(GateRemoteResult::Unit)
+        }
+        GateRemoteOp::Open => {
+            if remote.exists(GATE_ENABLED_PATH).await? {
+                return Err("门禁已经开启。".into());
+            }
+            remote.write_bytes(GATE_ENABLED_PATH, GATE_OPEN_BYTES).await?;
+            Ok(GateRemoteResult::Unit)
+        }
+        GateRemoteOp::Restore { json, enabled } => {
+            remote.write_bytes(GATE_JSON_PATH, &json).await?;
+            match enabled {
+                Some(bytes) => remote.write_bytes(GATE_ENABLED_PATH, &bytes).await?,
+                None => {
+                    if remote.exists(GATE_ENABLED_PATH).await? {
+                        remote.remove_file(GATE_ENABLED_PATH).await?;
+                    }
+                }
+            }
+            Ok(GateRemoteResult::Unit)
         }
     }
 }

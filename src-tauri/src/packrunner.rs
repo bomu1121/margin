@@ -36,6 +36,7 @@ pub(crate) const PORTAL_AUTH_SDK_FILES: [&str; 3] =
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const SDK_PAIR_TOLERANCE_MS: i64 = 10 * 60 * 1000;
 
+#[derive(Clone)]
 pub(crate) struct DeployArtifacts {
     pub(crate) project_name: String,
     pub(crate) main_zip: PathBuf,
@@ -61,6 +62,108 @@ pub(crate) fn deploy_artifacts(
     } else {
         None
     };
+    Ok(DeployArtifacts {
+        project_name: project_name.to_string(),
+        main_zip,
+        sdk_zip,
+    })
+}
+
+pub(crate) fn deploy_production_artifacts(
+    project_id: &str,
+    state_root: &Path,
+) -> Result<DeployArtifacts, String> {
+    let (_, project_root) = project_identity(project_id)?;
+    deploy_production_artifacts_in(project_id, state_root, &project_root)
+}
+
+pub(crate) fn deploy_production_artifacts_in(
+    project_id: &str,
+    state_root: &Path,
+    project_root: &Path,
+) -> Result<DeployArtifacts, String> {
+    let (project_name, _) = project_identity(project_id)?;
+    let manifest = read_artifact_manifest(state_root, project_id).ok_or_else(|| {
+        format!(
+            "没有找到 {project_name} 的正式产物清单；请先切到 develop 分支，用 prod-193 预设重新打包。"
+        )
+    })?;
+    if manifest.project_id != project_id {
+        return Err(format!(
+            "{project_name} 的产物清单项目不匹配：{}",
+            manifest.project_id
+        ));
+    }
+    if manifest.preset_id != "prod-193" {
+        return Err(format!(
+            "{project_name} 当前产物不是 prod-193 正式构建（清单为 {}）；请重新打包。",
+            manifest.preset_id
+        ));
+    }
+    if manifest.branch != "develop" {
+        return Err(format!(
+            "{project_name} 正式产物必须来自 develop 分支，清单记录为：{}；请切回 develop 重新打包。",
+            if manifest.branch.trim().is_empty() {
+                "未知"
+            } else {
+                manifest.branch.as_str()
+            }
+        ));
+    }
+    if manifest.commit.trim().is_empty() {
+        return Err(format!(
+            "{project_name} 的正式产物清单缺少 commit；请重新打包。"
+        ));
+    }
+
+    let main_zip = project_root.join("dist.zip");
+    if !main_zip.is_file() {
+        return Err(format!(
+            "没有找到 {project_name} 的 dist.zip；请先在 develop 分支用 prod-193 重新打包。"
+        ));
+    }
+    if artifact_marker(&main_zip) != Some(manifest.main.clone()) {
+        return Err(format!(
+            "{project_name} 的 dist.zip 与正式产物清单不一致；请重新打包后再发布。"
+        ));
+    }
+    let main_entry = if project_id == "admin" {
+        "dist/production/index.html"
+    } else {
+        "dist/index.html"
+    };
+    if !zip_has_entries(&main_zip, &[main_entry]) {
+        return Err(format!(
+            "{project_name} 的正式 ZIP 布局不正确：缺少 {main_entry}；请重新打包。"
+        ));
+    }
+
+    let sdk_zip = if project_id == "computing" {
+        let sdk_marker = manifest.sdk.as_ref().ok_or_else(|| {
+            "算力端正式产物清单缺少 SDK 包；请重新运行 prod-193 预设。".to_string()
+        })?;
+        let sdk_zip = project_root.join(PORTAL_AUTH_SDK_ZIP);
+        if !sdk_zip.is_file() {
+            return Err(
+                "没有找到算力端 dist-portal-auth-sdk.zip；请重新运行 prod-193 预设。".into(),
+            );
+        }
+        if artifact_marker(&sdk_zip) != Some(sdk_marker.clone()) {
+            return Err(
+                "算力端 SDK 包与正式产物清单不一致；请重新运行 prod-193 预设。".into(),
+            );
+        }
+        if !zip_has_sdk_entries(&sdk_zip) {
+            return Err(
+                "算力端 SDK 包缺少 portal-auth-sdk.js / .css / version.json；请重新打包。"
+                    .into(),
+            );
+        }
+        Some(sdk_zip)
+    } else {
+        None
+    };
+
     Ok(DeployArtifacts {
         project_name: project_name.to_string(),
         main_zip,
@@ -256,15 +359,26 @@ fn default_projects() -> Vec<PackProject> {
             path: PathBuf::from(PORTAL_PATH),
             node_version: "22.12.0".into(),
             layout: PackLayout::Flat,
-            presets: vec![preset(
-                "test-193",
-                "193 测试 (test)",
-                "build:test",
-                None,
-                None,
-                "dist",
-                "目前只发布 193 环境；npm run build:test 扁平输出到 dist/。",
-            )],
+            presets: vec![
+                preset(
+                    "test-193",
+                    "193 测试 (test)",
+                    "build:test",
+                    None,
+                    None,
+                    "dist",
+                    "193 测试构建；npm run build:test 扁平输出到 dist/。",
+                ),
+                preset(
+                    "prod-193",
+                    "193 生产 (production-193)",
+                    "build:prod-193",
+                    None,
+                    None,
+                    "dist",
+                    "193 正式构建扁平输出到 dist/。",
+                ),
+            ],
         },
     ]
 }
@@ -320,6 +434,10 @@ struct ArtifactMarker {
 struct ArtifactManifest {
     project_id: String,
     preset_id: String,
+    #[serde(default)]
+    branch: String,
+    #[serde(default)]
+    commit: String,
     built_at_ms: i64,
     main: ArtifactMarker,
     sdk: Option<ArtifactMarker>,
@@ -696,8 +814,15 @@ impl PackRunner {
         let mut warnings = Vec::new();
         let (branch, commit, dirty_files, git_error) = git_state(&project.path);
         if !git_error.is_empty() {
-            warnings.push(git_error);
+            warnings.push(git_error.clone());
         }
+        ensure_production_build_ready(
+            &project.name,
+            &preset.id,
+            &branch,
+            &commit,
+            &git_error,
+        )?;
         if dirty_files > 0 {
             warnings.push(format!("构建开始时工作区有 {dirty_files} 个未提交改动。"));
         }
@@ -893,6 +1018,8 @@ impl PackRunner {
             &ArtifactManifest {
                 project_id: project.id.clone(),
                 preset_id: preset.id.clone(),
+                branch: branch.clone(),
+                commit: commit.clone(),
                 built_at_ms: Local::now().timestamp_millis(),
                 main: main_marker,
                 sdk: sdk_marker,
@@ -1113,6 +1240,39 @@ fn modified_ms(path: &Path) -> u64 {
         .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
         .map(|duration| duration.as_millis() as u64)
         .unwrap_or(0)
+}
+
+fn ensure_production_build_ready(
+    project_name: &str,
+    preset_id: &str,
+    branch: &str,
+    commit: &str,
+    git_error: &str,
+) -> Result<(), String> {
+    if preset_id != "prod-193" {
+        return Ok(());
+    }
+    if !git_error.is_empty() {
+        return Err(format!(
+            "{project_name} 正式构建前无法确认分支与提交：{git_error}"
+        ));
+    }
+    if branch != "develop" {
+        return Err(format!(
+            "{project_name} 正式构建 prod-193 只能使用 develop 分支，当前分支为 {}；未执行清理和构建。",
+            if branch.trim().is_empty() {
+                "未知"
+            } else {
+                branch
+            }
+        ));
+    }
+    if commit.trim().is_empty() {
+        return Err(format!(
+            "{project_name} 正式构建 prod-193 无法读取当前提交；未执行清理和构建。"
+        ));
+    }
+    Ok(())
 }
 
 fn artifact_marker(path: &Path) -> Option<ArtifactMarker> {
@@ -1883,10 +2043,22 @@ mod tests {
         assert_eq!(portal.path, PathBuf::from(PORTAL_PATH));
         assert_eq!(portal.node_version, "22.12.0");
         assert_eq!(portal.layout, PackLayout::Flat);
-        assert_eq!(portal.presets.len(), 1);
-        assert_eq!(portal.presets[0].id, "test-193");
-        assert_eq!(portal.presets[0].script, "build:test");
-        assert_eq!(portal.presets[0].zip_env, "dist");
+        assert_eq!(portal.presets.len(), 2);
+        let portal_test = portal
+            .presets
+            .iter()
+            .find(|preset| preset.id == "test-193")
+            .unwrap();
+        assert_eq!(portal_test.script, "build:test");
+        assert_eq!(portal_test.zip_env, "dist");
+        let portal_prod = portal
+            .presets
+            .iter()
+            .find(|preset| preset.id == "prod-193")
+            .unwrap();
+        assert_eq!(portal_prod.script, "build:prod-193");
+        assert_eq!(portal_prod.zip_env, "dist");
+        assert!(portal_prod.output_env.is_none());
     }
 
     #[test]
@@ -1990,6 +2162,8 @@ mod tests {
             &ArtifactManifest {
                 project_id: "computing".into(),
                 preset_id: "test-193".into(),
+                branch: "test".into(),
+                commit: "abc123".into(),
                 built_at_ms: 1,
                 main: artifact_marker(&main_zip.path).unwrap(),
                 sdk: Some(artifact_marker(&sdk_zip.path).unwrap()),
@@ -2033,6 +2207,8 @@ mod tests {
             &ArtifactManifest {
                 project_id: "computing".into(),
                 preset_id: "test".into(),
+                branch: "test".into(),
+                commit: "abc123".into(),
                 built_at_ms: 1,
                 main: artifact_marker(&main_zip.path).unwrap(),
                 sdk: None,
@@ -2088,6 +2264,8 @@ mod tests {
             &ArtifactManifest {
                 project_id: "computing".into(),
                 preset_id: "test-193".into(),
+                branch: "test".into(),
+                commit: "abc123".into(),
                 built_at_ms: 1,
                 main: artifact_marker(&main_zip.path).unwrap(),
                 sdk: Some(artifact_marker(&sdk_zip.path).unwrap()),
@@ -2173,6 +2351,8 @@ mod tests {
             &ArtifactManifest {
                 project_id: "computing".into(),
                 preset_id: "test-193".into(),
+                branch: "test".into(),
+                commit: "abc123".into(),
                 built_at_ms: 1,
                 main: ArtifactMarker {
                     bytes: 1,

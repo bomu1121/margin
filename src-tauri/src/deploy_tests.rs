@@ -34,9 +34,12 @@ struct FakeRemote {
     dirs: Mutex<HashSet<String>>,
     files: Mutex<HashMap<String, Vec<u8>>>,
     uploaded: Mutex<Vec<String>>,
+    ops: Mutex<Vec<String>>,
     fail_upload: Mutex<Option<String>>,
     fail_verify: Mutex<Option<String>>,
     fail_shell_contains: Mutex<Option<String>>,
+    fail_write_contains: Mutex<Option<String>>,
+    fail_remove_contains: Mutex<Option<String>>,
 }
 
 impl FakeRemote {
@@ -69,6 +72,14 @@ impl FakeRemote {
 
     fn has(&self, path: &str) -> bool {
         self.files.lock().unwrap().contains_key(path) || self.dirs.lock().unwrap().contains(path)
+    }
+
+    fn record(&self, op: &str, path: &str) {
+        self.ops.lock().unwrap().push(format!("{op} {path}"));
+    }
+
+    fn take_ops(&self) -> Vec<String> {
+        std::mem::take(&mut *self.ops.lock().unwrap())
     }
 
     fn set_failure(slot: &Mutex<Option<String>>, value: &str) {
@@ -128,6 +139,38 @@ impl RemoteOps for FakeRemote {
     fn create_dir<'a>(&'a self, path: &'a str) -> RemoteFuture<'a, ()> {
         Box::pin(async move {
             self.ensure_dir(path);
+            Ok(())
+        })
+    }
+
+    fn read_file<'a>(&'a self, path: &'a str) -> RemoteFuture<'a, Vec<u8>> {
+        Box::pin(async move {
+            self.record("read", path);
+            self.file(path)
+                .ok_or_else(|| format!("模拟远端缺少文件：{path}"))
+        })
+    }
+
+    fn write_bytes<'a>(&'a self, path: &'a str, bytes: &'a [u8]) -> RemoteFuture<'a, ()> {
+        Box::pin(async move {
+            self.record("write", path);
+            if Self::take_failure(&self.fail_write_contains, path) {
+                return Err(format!("模拟写入失败：{path}"));
+            }
+            self.put_file(path, bytes);
+            Ok(())
+        })
+    }
+
+    fn remove_file<'a>(&'a self, path: &'a str) -> RemoteFuture<'a, ()> {
+        Box::pin(async move {
+            self.record("remove", path);
+            if Self::take_failure(&self.fail_remove_contains, path) {
+                return Err(format!("模拟删除失败：{path}"));
+            }
+            if self.files.lock().unwrap().remove(path).is_none() {
+                return Err(format!("模拟远端文件不存在：{path}"));
+            }
             Ok(())
         })
     }
@@ -885,5 +928,1324 @@ async fn network_smoke_probe_public_host_key() {
             .and_then(Value::as_str)
             .is_some()
     );
+    let _ = fs::remove_dir_all(root);
+}
+
+fn production_target_for(project_id: &str, port: u16) -> DeployTarget {
+    DeployTarget {
+        id: format!("prod-{project_id}-{port}"),
+        name: format!("{project_id} {port}"),
+        project_id: Some(project_id.into()),
+        host: PRODUCTION_HOST.into(),
+        port,
+        username: "root".into(),
+        auth: "password".into(),
+        private_key_path: None,
+        remote_root: production_remote_root(project_id).unwrap().into(),
+        zip_prefix: None,
+        post_deploy_script: None,
+        host_key_fingerprint: "SHA256:offline-test-fingerprint".into(),
+        created_ms: 1,
+        updated_ms: 1,
+    }
+}
+
+fn production_targets() -> Vec<DeployTarget> {
+    PRODUCTION_PROJECTS
+        .iter()
+        .flat_map(|project_id| {
+            PRODUCTION_PORTS
+                .iter()
+                .map(move |port| production_target_for(project_id, *port))
+        })
+        .collect()
+}
+
+fn original_gate_json(port: u16) -> Vec<u8> {
+    format!(
+        r#"{{
+  "_doc": "keep-doc-{port}",
+  "extraTop": {{"keep": "top-{port}"}},
+  "page": {{
+    "documentTitle": "Old Document {port}",
+    "title": "Old Title {port}",
+    "greeting": "Hello {port}",
+    "noticeText": "Notice {port}",
+    "theme": "keep-theme-{port}",
+    "schedule": {{
+      "startTime": "2026-01-01 00:00",
+      "endTime": "2026-01-02 00:00",
+      "timezone": "Asia/Shanghai"
+    }}
+  }}
+}}"#
+    )
+    .into_bytes()
+}
+
+fn valid_gate_payload() -> Value {
+    json!({
+        "page": {
+            "documentTitle": "New Document",
+            "title": "New Title",
+            "greeting": "New Greeting",
+            "noticeText": "New Notice",
+            "schedule": {
+                "startTime": "2026-02-01 08:00",
+                "endTime": "2026-02-02 20:00"
+            }
+        }
+    })
+}
+
+fn remote_with_gate(port: u16, enabled: Option<&[u8]>) -> FakeRemote {
+    let fake = FakeRemote::new();
+    fake.put_file(GATE_JSON_PATH, &original_gate_json(port));
+    if let Some(bytes) = enabled {
+        fake.put_file(GATE_ENABLED_PATH, bytes);
+    }
+    fake.take_ops();
+    fake
+}
+
+type GateFuture = Pin<Box<dyn Future<Output = Result<GateRemoteResult, String>> + Send>>;
+
+fn gate_runner(
+    first: Arc<FakeRemote>,
+    second: Arc<FakeRemote>,
+) -> impl FnMut(u16, GateRemoteOp) -> GateFuture {
+    move |port, operation| {
+        let fake = if port == PRODUCTION_PORTS[0] {
+            first.clone()
+        } else {
+            second.clone()
+        };
+        Box::pin(async move { apply_gate_operation(&*fake, operation).await })
+    }
+}
+
+struct GateWorld {
+    root: PathBuf,
+    service: DeployService,
+    first: Arc<FakeRemote>,
+    second: Arc<FakeRemote>,
+}
+
+impl Drop for GateWorld {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+impl GateWorld {
+    fn new(label: &str, enabled_20122: Option<&[u8]>, enabled_20222: Option<&[u8]>) -> Self {
+        let root = temp_dir(label);
+        let service = DeployService::new(root.join("state"), root.join("packrunner"), None);
+        let targets = production_targets();
+        service.write_targets(&targets).unwrap();
+        for target in &targets {
+            service
+                .write_secret(
+                    &target.id,
+                    &DeploySecret {
+                        password: Some("fake-test-password".into()),
+                        passphrase: None,
+                    },
+                )
+                .unwrap();
+        }
+        let first = Arc::new(remote_with_gate(20122, enabled_20122));
+        let second = Arc::new(remote_with_gate(20222, enabled_20222));
+        Self {
+            root,
+            service,
+            first,
+            second,
+        }
+    }
+
+    fn both_enabled(label: &str) -> Self {
+        Self::new(label, Some(b"enabled\n"), Some(b"enabled\r\n"))
+    }
+
+    fn runner(&self) -> impl FnMut(u16, GateRemoteOp) -> GateFuture {
+        gate_runner(self.first.clone(), self.second.clone())
+    }
+
+    fn state(&self) -> ProductionReleaseState {
+        self.service.read_production_state().unwrap()
+    }
+
+    async fn open_gate(&self) -> ProductionReleaseState {
+        self.service
+            .production_gate_prepare_with(self.runner())
+            .await
+            .unwrap();
+        self.service
+            .production_gate_save_with(
+                &json!({ "gateJson": valid_gate_payload() }),
+                self.runner(),
+            )
+            .await
+            .unwrap();
+        serde_json::from_value(
+            self.service
+                .production_gate_open_with(self.runner())
+                .await
+                .unwrap(),
+        )
+        .unwrap()
+    }
+}
+
+fn fake_artifacts(
+    project_id: &str,
+    _state_root: &Path,
+) -> Result<packrunner::DeployArtifacts, String> {
+    Ok(packrunner::DeployArtifacts {
+        project_name: format!("fake-{project_id}"),
+        main_zip: PathBuf::from(format!("{project_id}/dist.zip")),
+        sdk_zip: None,
+    })
+}
+
+fn step_outcome(project_id: &str, port: u16) -> ProductionStepOutcome {
+    ProductionStepOutcome {
+        sha256: format!("sha-{project_id}-{port}"),
+        sdk_sha256: format!("sdk-{project_id}-{port}"),
+    }
+}
+
+#[tokio::test]
+async fn production_gate_prepare_backs_up_and_closes_both_ports_in_order() {
+    let world = GateWorld::both_enabled("prod-prepare");
+    let error = world
+        .service
+        .production_gate_open_with(world.runner())
+        .await
+        .unwrap_err();
+    assert!(error.contains("请先保存完整的门禁信息"));
+
+    let value = world
+        .service
+        .production_gate_prepare_with(world.runner())
+        .await
+        .unwrap();
+    let state: ProductionReleaseState = serde_json::from_value(value).unwrap();
+    assert_eq!(state.phase, "editing");
+    assert!(state.gate_prepared);
+    assert!(state.gate_closed);
+    assert!(!state.gate_open);
+    assert!(!state.gate_saved);
+    assert!(!state.session_id.is_empty());
+    assert_eq!(
+        state.gate_json,
+        serde_json::from_slice::<Value>(&original_gate_json(20122)).unwrap()
+    );
+    assert_eq!(state.selected_projects, vec!["admin", "computing", "portal"]);
+
+    let backup = PathBuf::from(&state.gate_backup_dir);
+    assert_eq!(
+        fs::read(backup.join("20122/release-gate.json")).unwrap(),
+        original_gate_json(20122)
+    );
+    assert_eq!(
+        fs::read(backup.join("20122/enabled.bin")).unwrap(),
+        b"enabled\n"
+    );
+    assert_eq!(
+        fs::read(backup.join("20222/release-gate.json")).unwrap(),
+        original_gate_json(20222)
+    );
+    assert_eq!(
+        fs::read(backup.join("20222/enabled.bin")).unwrap(),
+        b"enabled\r\n"
+    );
+
+    let first_ops = world.first.take_ops();
+    assert_eq!(
+        first_ops,
+        vec![
+            format!("read {GATE_JSON_PATH}"),
+            format!("read {GATE_ENABLED_PATH}"),
+            format!("remove {GATE_ENABLED_PATH}"),
+        ]
+    );
+    let second_ops = world.second.take_ops();
+    assert_eq!(
+        second_ops,
+        vec![
+            format!("read {GATE_JSON_PATH}"),
+            format!("read {GATE_ENABLED_PATH}"),
+            format!("remove {GATE_ENABLED_PATH}"),
+        ]
+    );
+    assert!(!world.first.has(GATE_ENABLED_PATH));
+    assert!(!world.second.has(GATE_ENABLED_PATH));
+    assert_eq!(
+        world.first.file(GATE_JSON_PATH).unwrap(),
+        original_gate_json(20122)
+    );
+    assert_eq!(
+        world.second.file(GATE_JSON_PATH).unwrap(),
+        original_gate_json(20222)
+    );
+
+    let error = world
+        .service
+        .production_gate_prepare_with(world.runner())
+        .await
+        .unwrap_err();
+    assert!(error.contains("尚未结束"));
+}
+
+#[tokio::test]
+async fn production_gate_prepare_rolls_back_first_port_when_second_close_fails() {
+    let world = GateWorld::both_enabled("prod-prepare-rollback");
+    FakeRemote::set_failure(&world.second.fail_remove_contains, GATE_ENABLED_PATH);
+    let error = world
+        .service
+        .production_gate_prepare_with(world.runner())
+        .await
+        .unwrap_err();
+    assert!(error.contains("关闭 20222 门禁失败"));
+    assert_eq!(world.state().phase, "idle");
+    assert!(world.first.has(GATE_ENABLED_PATH));
+    assert_eq!(world.first.file(GATE_ENABLED_PATH).unwrap(), b"enabled\n");
+    assert!(world.second.has(GATE_ENABLED_PATH));
+    assert_eq!(
+        world.first.file(GATE_JSON_PATH).unwrap(),
+        original_gate_json(20122)
+    );
+}
+
+#[tokio::test]
+async fn production_gate_save_merges_only_six_fields_and_preserves_unknown_fields() {
+    let world = GateWorld::both_enabled("prod-save-merge");
+    world
+        .service
+        .production_gate_prepare_with(world.runner())
+        .await
+        .unwrap();
+    let mut submitted = valid_gate_payload();
+    submitted["unexpectedTop"] = json!("must-not-be-written");
+    submitted["page"]["theme"] = json!("must-not-override");
+    submitted["page"]["unknownField"] = json!("must-not-be-written");
+    submitted["page"]["schedule"]["timezone"] = json!("UTC");
+    submitted["page"]["schedule"]["extra"] = json!(true);
+    let value = world
+        .service
+        .production_gate_save_with(&json!({ "gateJson": submitted }), world.runner())
+        .await
+        .unwrap();
+    let state: ProductionReleaseState = serde_json::from_value(value).unwrap();
+    assert_eq!(state.phase, "gate-ready");
+    assert!(state.gate_valid);
+    assert!(state.gate_saved);
+    assert!(state.gate_closed);
+    assert!(!state.gate_open);
+    assert!(!world.first.has(GATE_ENABLED_PATH));
+    assert!(!world.second.has(GATE_ENABLED_PATH));
+
+    for (port, fake) in [(20122, &world.first), (20222, &world.second)] {
+        let stored: Value = serde_json::from_slice(&fake.file(GATE_JSON_PATH).unwrap()).unwrap();
+        assert_eq!(stored["_doc"], format!("keep-doc-{port}"));
+        assert_eq!(stored["extraTop"]["keep"], format!("top-{port}"));
+        assert!(stored.get("unexpectedTop").is_none());
+        assert_eq!(stored["page"]["theme"], format!("keep-theme-{port}"));
+        assert!(stored["page"].get("unknownField").is_none());
+        assert_eq!(stored["page"]["schedule"]["timezone"], "Asia/Shanghai");
+        assert!(stored["page"]["schedule"].get("extra").is_none());
+        assert_eq!(stored["page"]["documentTitle"], "New Document");
+        assert_eq!(stored["page"]["title"], "New Title");
+        assert_eq!(stored["page"]["greeting"], "New Greeting");
+        assert_eq!(stored["page"]["noticeText"], "New Notice");
+        assert_eq!(stored["page"]["schedule"]["startTime"], "2026-02-01 08:00");
+        assert_eq!(stored["page"]["schedule"]["endTime"], "2026-02-02 20:00");
+    }
+
+    let restored = world.state();
+    assert_eq!(restored.gate_json["page"]["noticeText"], "New Notice");
+    assert!(restored
+        .logs
+        .iter()
+        .any(|line| line.contains("必填字段完整")));
+}
+
+#[tokio::test]
+async fn production_gate_save_rejects_incomplete_and_open_is_blocked() {
+    let world = GateWorld::both_enabled("prod-save-incomplete");
+    world
+        .service
+        .production_gate_prepare_with(world.runner())
+        .await
+        .unwrap();
+
+    let error = world
+        .service
+        .production_gate_open_with(world.runner())
+        .await
+        .unwrap_err();
+    assert!(error.contains("请先保存完整的门禁信息"));
+
+    let mut incomplete = valid_gate_payload();
+    incomplete["page"].as_object_mut().unwrap().remove("noticeText");
+    incomplete["page"]["greeting"] = json!("   ");
+    let value = world
+        .service
+        .production_gate_save_with(&json!({ "gateJson": incomplete }), world.runner())
+        .await
+        .unwrap();
+    let state: ProductionReleaseState = serde_json::from_value(value).unwrap();
+    assert_eq!(state.phase, "editing");
+    assert!(!state.gate_valid);
+    assert!(state.gate_saved);
+    assert_eq!(state.gate_json["page"]["noticeText"], "");
+    assert_eq!(state.gate_json["page"]["greeting"], "   ");
+    let stored: Value =
+        serde_json::from_slice(&world.second.file(GATE_JSON_PATH).unwrap()).unwrap();
+    assert_eq!(stored["page"]["noticeText"], "");
+    assert_eq!(stored["page"]["title"], "New Title");
+
+    let error = world
+        .service
+        .production_gate_open_with(world.runner())
+        .await
+        .unwrap_err();
+    assert!(error.contains("必填字段尚未完整"));
+    assert!(!world.first.has(GATE_ENABLED_PATH));
+    assert!(!world.second.has(GATE_ENABLED_PATH));
+    let state = world.state();
+    assert_eq!(state.phase, "editing");
+    assert!(!state.gate_open);
+    assert!(state.logs.iter().any(|line| line.contains("不能开启门禁")));
+}
+
+#[tokio::test]
+async fn production_gate_save_rolls_back_first_port_when_second_write_fails() {
+    let world = GateWorld::both_enabled("prod-save-rollback");
+    world
+        .service
+        .production_gate_prepare_with(world.runner())
+        .await
+        .unwrap();
+    FakeRemote::set_failure(&world.second.fail_write_contains, GATE_JSON_PATH);
+    let error = world
+        .service
+        .production_gate_save_with(&json!({ "gateJson": valid_gate_payload() }), world.runner())
+        .await
+        .unwrap_err();
+    assert!(error.contains("保存 20222 门禁 JSON 失败"));
+    assert_eq!(
+        world.first.file(GATE_JSON_PATH).unwrap(),
+        original_gate_json(20122)
+    );
+    assert_eq!(
+        world.second.file(GATE_JSON_PATH).unwrap(),
+        original_gate_json(20222)
+    );
+    assert!(!world.first.has(GATE_ENABLED_PATH));
+    assert!(!world.second.has(GATE_ENABLED_PATH));
+    let state = world.state();
+    assert_eq!(state.phase, "editing");
+    assert!(!state.gate_saved);
+    assert!(!state.gate_open);
+}
+
+#[tokio::test]
+async fn production_gate_open_rolls_back_first_port_and_can_retry() {
+    let world = GateWorld::both_enabled("prod-open-rollback");
+    world
+        .service
+        .production_gate_prepare_with(world.runner())
+        .await
+        .unwrap();
+    world
+        .service
+        .production_gate_save_with(&json!({ "gateJson": valid_gate_payload() }), world.runner())
+        .await
+        .unwrap();
+    FakeRemote::set_failure(&world.second.fail_write_contains, GATE_ENABLED_PATH);
+    let error = world
+        .service
+        .production_gate_open_with(world.runner())
+        .await
+        .unwrap_err();
+    assert!(error.contains("开启 20222 门禁失败"));
+    assert!(!world.first.has(GATE_ENABLED_PATH));
+    assert!(!world.second.has(GATE_ENABLED_PATH));
+    let state = world.state();
+    assert_eq!(state.phase, "gate-ready");
+    assert!(!state.gate_open);
+    assert!(state.gate_closed);
+
+    let value = world
+        .service
+        .production_gate_open_with(world.runner())
+        .await
+        .unwrap();
+    let state: ProductionReleaseState = serde_json::from_value(value).unwrap();
+    assert_eq!(state.phase, "gate-open");
+    assert!(state.gate_open);
+    assert!(!state.gate_closed);
+    assert_eq!(world.first.file(GATE_ENABLED_PATH).unwrap(), GATE_OPEN_BYTES);
+    assert_eq!(
+        world.second.file(GATE_ENABLED_PATH).unwrap(),
+        GATE_OPEN_BYTES
+    );
+    let error = world
+        .service
+        .production_gate_open_with(world.runner())
+        .await
+        .unwrap_err();
+    assert!(error.contains("门禁已经开启"));
+    let error = world
+        .service
+        .production_gate_save_with(&json!({ "gateJson": valid_gate_payload() }), world.runner())
+        .await
+        .unwrap_err();
+    assert!(error.contains("门禁仍处于开启状态"));
+}
+
+#[tokio::test]
+async fn production_gate_restore_requires_confirmation_and_restores_original_state() {
+    let world = GateWorld::new("prod-restore", Some(b"enabled\n"), None);
+    world.open_gate().await;
+    assert!(world.first.has(GATE_ENABLED_PATH));
+    assert!(world.second.has(GATE_ENABLED_PATH));
+
+    let error = world
+        .service
+        .production_gate_restore_with(&json!({}), world.runner())
+        .await
+        .unwrap_err();
+    assert!(error.contains("confirm=true"));
+    assert!(world.first.has(GATE_ENABLED_PATH));
+    assert!(world.second.has(GATE_ENABLED_PATH));
+
+    let value = world
+        .service
+        .production_gate_restore_with(&json!({ "confirm": true }), world.runner())
+        .await
+        .unwrap();
+    let state: ProductionReleaseState = serde_json::from_value(value).unwrap();
+    assert_eq!(state.phase, "restored");
+    assert!(!state.gate_prepared);
+    assert!(!state.gate_closed);
+    assert!(!state.gate_saved);
+    assert!(!state.gate_valid);
+    assert!(!state.gate_open);
+    assert!(state.selected_projects.is_empty());
+    assert!(state.attempted_projects.is_empty());
+    assert!(state.steps.iter().all(|step| step.status == "pending"));
+    assert_eq!(
+        world.first.file(GATE_JSON_PATH).unwrap(),
+        original_gate_json(20122)
+    );
+    assert_eq!(world.first.file(GATE_ENABLED_PATH).unwrap(), b"enabled\n");
+    assert_eq!(
+        world.second.file(GATE_JSON_PATH).unwrap(),
+        original_gate_json(20222)
+    );
+    assert!(!world.second.has(GATE_ENABLED_PATH));
+
+    let error = world
+        .service
+        .production_gate_restore_with(&json!({ "confirm": true }), world.runner())
+        .await
+        .unwrap_err();
+    assert!(error.contains("没有可恢复的门禁备份"));
+    let error = world
+        .service
+        .production_gate_save_with(&json!({ "gateJson": valid_gate_payload() }), world.runner())
+        .await
+        .unwrap_err();
+    assert!(error.contains("请先准备门禁"));
+}
+
+#[tokio::test]
+async fn production_run_executes_selected_projects_and_ports_in_fixed_order() {
+    let world = GateWorld::both_enabled("prod-run-order");
+    world.open_gate().await;
+    let mut calls: Vec<(String, u16, String, String, String)> = Vec::new();
+    let value = world
+        .service
+        .production_run_with(
+            &json!({ "projectIds": ["portal", "admin", "computing", "admin"] }),
+            Some("req-order".into()),
+            false,
+            fake_artifacts,
+            |job, request_id, _token| {
+                calls.push((
+                    job.project_id.clone(),
+                    job.target.port,
+                    job.target.remote_root.clone(),
+                    request_id,
+                    job.secret.password.unwrap_or_default(),
+                ));
+                let outcome = step_outcome(&job.project_id, job.target.port);
+                std::future::ready((
+                    Ok(outcome),
+                    vec![format!("step {} {}", job.project_id, job.target.port)],
+                ))
+            },
+        )
+        .await
+        .unwrap();
+    let state: ProductionReleaseState = serde_json::from_value(value).unwrap();
+    let expected: Vec<(String, u16, String, String, String)> = vec![
+        (
+            "admin".into(),
+            20122,
+            "/docker/site/model-management".into(),
+            "req-order".into(),
+            "fake-test-password".into(),
+        ),
+        (
+            "admin".into(),
+            20222,
+            "/docker/site/model-management".into(),
+            "req-order".into(),
+            "fake-test-password".into(),
+        ),
+        (
+            "computing".into(),
+            20122,
+            "/docker/site/model".into(),
+            "req-order".into(),
+            "fake-test-password".into(),
+        ),
+        (
+            "computing".into(),
+            20222,
+            "/docker/site/model".into(),
+            "req-order".into(),
+            "fake-test-password".into(),
+        ),
+        (
+            "portal".into(),
+            20122,
+            "/docker/site/portal".into(),
+            "req-order".into(),
+            "fake-test-password".into(),
+        ),
+        (
+            "portal".into(),
+            20222,
+            "/docker/site/portal".into(),
+            "req-order".into(),
+            "fake-test-password".into(),
+        ),
+    ];
+    assert_eq!(calls, expected);
+    assert_eq!(state.phase, "waiting-confirm");
+    assert_eq!(state.selected_projects, vec!["admin", "computing", "portal"]);
+    assert_eq!(state.attempted_projects, vec!["admin", "computing", "portal"]);
+    assert!(state.active_request_id.is_empty());
+    assert!(state.last_error.is_empty());
+    assert_eq!(state.steps.len(), 6);
+    for step in &state.steps {
+        assert_eq!(step.status, "success");
+        assert_eq!(
+            step.sha256,
+            format!("sha-{}-{}", step.project_id, step.port)
+        );
+        assert_eq!(
+            step.sdk_sha256,
+            format!("sdk-{}-{}", step.project_id, step.port)
+        );
+        assert!(step.started_ms.is_some());
+        assert!(step.finished_ms.is_some());
+        assert!(step.error.is_empty());
+    }
+    assert!(state.gate_open);
+    assert!(world.first.has(GATE_ENABLED_PATH));
+    assert!(world.second.has(GATE_ENABLED_PATH));
+
+    let error = world
+        .service
+        .production_confirm_unlock_with(&json!({}), world.runner())
+        .await
+        .unwrap_err();
+    assert!(error.contains("confirm=true"));
+    assert!(world.first.has(GATE_ENABLED_PATH));
+    assert!(world.second.has(GATE_ENABLED_PATH));
+}
+
+#[tokio::test]
+async fn production_run_supports_partial_release_and_local_resend() {
+    let world = GateWorld::both_enabled("prod-run-partial");
+    world.open_gate().await;
+
+    let mut calls: Vec<(String, u16)> = Vec::new();
+    let value = world
+        .service
+        .production_run_with(
+            &json!({ "projectIds": ["admin"] }),
+            Some("req-partial".into()),
+            false,
+            fake_artifacts,
+            |job, _request_id, _token| {
+                calls.push((job.project_id.clone(), job.target.port));
+                let outcome = step_outcome(&job.project_id, job.target.port);
+                std::future::ready((Ok(outcome), Vec::new()))
+            },
+        )
+        .await
+        .unwrap();
+    let state: ProductionReleaseState = serde_json::from_value(value).unwrap();
+    assert_eq!(
+        calls,
+        vec![("admin".into(), 20122), ("admin".into(), 20222)]
+    );
+    assert_eq!(state.phase, "waiting-confirm");
+    assert_eq!(state.selected_projects, vec!["admin"]);
+    assert_eq!(state.attempted_projects, vec!["admin"]);
+    let admin_sha = state
+        .steps
+        .iter()
+        .find(|step| step.project_id == "admin" && step.port == 20122)
+        .unwrap()
+        .sha256
+        .clone();
+    for step in &state.steps {
+        if step.project_id != "admin" {
+            assert_eq!(step.status, "pending");
+        }
+    }
+
+    calls.clear();
+    let value = world
+        .service
+        .production_run_with(
+            &json!({ "projectIds": ["portal", "computing"] }),
+            Some("req-resend-1".into()),
+            true,
+            fake_artifacts,
+            |job, _request_id, _token| {
+                calls.push((job.project_id.clone(), job.target.port));
+                let outcome = step_outcome(&job.project_id, job.target.port);
+                std::future::ready((Ok(outcome), Vec::new()))
+            },
+        )
+        .await
+        .unwrap();
+    let state: ProductionReleaseState = serde_json::from_value(value).unwrap();
+    assert_eq!(
+        calls,
+        vec![
+            ("computing".into(), 20122),
+            ("computing".into(), 20222),
+            ("portal".into(), 20122),
+            ("portal".into(), 20222),
+        ]
+    );
+    assert_eq!(state.phase, "waiting-confirm");
+    assert_eq!(state.attempted_projects, vec!["admin", "computing", "portal"]);
+    let admin_after = state
+        .steps
+        .iter()
+        .find(|step| step.project_id == "admin" && step.port == 20122)
+        .unwrap();
+    assert_eq!(admin_after.sha256, admin_sha);
+    let old_computing_sha = state
+        .steps
+        .iter()
+        .find(|step| step.project_id == "computing" && step.port == 20122)
+        .unwrap()
+        .sha256
+        .clone();
+
+    calls.clear();
+    let error = world
+        .service
+        .production_run_with(
+            &json!({ "projectIds": ["computing"] }),
+            Some("req-resend-2".into()),
+            true,
+            fake_artifacts,
+            |job, _request_id, _token| {
+                calls.push((job.project_id.clone(), job.target.port));
+                if job.target.port == 20222 {
+                    std::future::ready((Err("模拟局部重发失败".into()), Vec::new()))
+                } else {
+                    let outcome = ProductionStepOutcome {
+                        sha256: "sha-computing-retry".into(),
+                        sdk_sha256: "sdk-computing-retry".into(),
+                    };
+                    std::future::ready((Ok(outcome), Vec::new()))
+                }
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error, "模拟局部重发失败");
+    assert_eq!(
+        calls,
+        vec![("computing".into(), 20122), ("computing".into(), 20222)]
+    );
+    let state = world.state();
+    assert_eq!(state.phase, "failed");
+    assert!(state.gate_open);
+    assert!(state.last_error.contains("模拟局部重发失败"));
+    let computing_20122 = state
+        .steps
+        .iter()
+        .find(|step| step.project_id == "computing" && step.port == 20122)
+        .unwrap();
+    assert_eq!(computing_20122.status, "success");
+    assert_eq!(computing_20122.sha256, "sha-computing-retry");
+    assert_ne!(computing_20122.sha256, old_computing_sha);
+    let computing_20222 = state
+        .steps
+        .iter()
+        .find(|step| step.project_id == "computing" && step.port == 20222)
+        .unwrap();
+    assert_eq!(computing_20222.status, "failed");
+    assert!(computing_20222.error.contains("模拟局部重发失败"));
+    let portal_step = state
+        .steps
+        .iter()
+        .find(|step| step.project_id == "portal" && step.port == 20122)
+        .unwrap();
+    assert_eq!(portal_step.status, "success");
+    assert_eq!(portal_step.sha256, "sha-portal-20122");
+    let error = world
+        .service
+        .production_confirm_unlock_with(&json!({ "confirm": true }), world.runner())
+        .await
+        .unwrap_err();
+    assert!(error.contains("只有全部已尝试项目的步骤成功后"));
+
+    calls.clear();
+    let value = world
+        .service
+        .production_run_with(
+            &json!({ "projectIds": ["computing"] }),
+            Some("req-resend-3".into()),
+            true,
+            fake_artifacts,
+            |job, _request_id, _token| {
+                calls.push((job.project_id.clone(), job.target.port));
+                let outcome = step_outcome(&job.project_id, job.target.port);
+                std::future::ready((Ok(outcome), Vec::new()))
+            },
+        )
+        .await
+        .unwrap();
+    let state: ProductionReleaseState = serde_json::from_value(value).unwrap();
+    assert_eq!(
+        calls,
+        vec![("computing".into(), 20122), ("computing".into(), 20222)]
+    );
+    assert_eq!(state.phase, "waiting-confirm");
+    assert!(state.gate_open);
+    assert!(world.first.has(GATE_ENABLED_PATH));
+    assert!(world.second.has(GATE_ENABLED_PATH));
+    assert!(production_ready_to_confirm(&state));
+}
+
+#[tokio::test]
+async fn production_run_failure_and_cancel_keep_gate_open() {
+    let world = GateWorld::both_enabled("prod-run-failure");
+    world.open_gate().await;
+    let error = world
+        .service
+        .production_run_with(
+            &json!({ "projectIds": ["admin", "computing"] }),
+            Some("req-fail".into()),
+            false,
+            fake_artifacts,
+            |job, _request_id, _token| {
+                if job.project_id == "admin" && job.target.port == 20222 {
+                    std::future::ready((Err("模拟上传失败".into()), vec!["failed log".into()]))
+                } else {
+                    let outcome = step_outcome(&job.project_id, job.target.port);
+                    std::future::ready((Ok(outcome), Vec::new()))
+                }
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(error.contains("模拟上传失败"));
+    let state = world.state();
+    assert_eq!(state.phase, "failed");
+    assert_eq!(state.selected_projects, vec!["admin", "computing"]);
+    assert_eq!(state.attempted_projects, vec!["admin", "computing"]);
+    assert!(state.gate_open);
+    assert!(!state.gate_closed);
+    assert!(state.active_request_id.is_empty());
+    assert!(state.last_error.contains("模拟上传失败"));
+    assert!(state.logs.iter().any(|line| line.contains("failed log")));
+    assert_eq!(
+        state
+            .steps
+            .iter()
+            .find(|step| step.project_id == "admin" && step.port == 20122)
+            .unwrap()
+            .status,
+        "success"
+    );
+    let failed = state
+        .steps
+        .iter()
+        .find(|step| step.project_id == "admin" && step.port == 20222)
+        .unwrap();
+    assert_eq!(failed.status, "failed");
+    assert!(failed.error.contains("模拟上传失败"));
+    for port in PRODUCTION_PORTS {
+        let step = state
+            .steps
+            .iter()
+            .find(|step| step.project_id == "computing" && step.port == port)
+            .unwrap();
+        assert_eq!(step.status, "pending");
+    }
+    assert!(world.first.has(GATE_ENABLED_PATH));
+    assert!(world.second.has(GATE_ENABLED_PATH));
+
+    let value = world
+        .service
+        .production_run_with(
+            &json!({ "projectIds": ["admin"] }),
+            Some("req-resend-admin".into()),
+            true,
+            fake_artifacts,
+            |job, _request_id, _token| {
+                let outcome = step_outcome(&job.project_id, job.target.port);
+                std::future::ready((Ok(outcome), Vec::new()))
+            },
+        )
+        .await
+        .unwrap();
+    let state: ProductionReleaseState = serde_json::from_value(value).unwrap();
+    assert_eq!(state.phase, "failed");
+    assert!(state.last_error.contains("仍有已尝试项目的步骤未成功"));
+    assert_eq!(state.attempted_projects, vec!["admin", "computing"]);
+    assert_eq!(
+        state
+            .steps
+            .iter()
+            .find(|step| step.project_id == "admin" && step.port == 20222)
+            .unwrap()
+            .status,
+        "success"
+    );
+
+    let error = world
+        .service
+        .production_run_with(
+            &json!({ "projectIds": ["admin", "computing"] }),
+            Some("req-cancel".into()),
+            true,
+            fake_artifacts,
+            |job, _request_id, token| {
+                if job.project_id == "computing" && job.target.port == 20122 {
+                    token.cancel();
+                }
+                let outcome = step_outcome(&job.project_id, job.target.port);
+                std::future::ready((Ok(outcome), Vec::new()))
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(error.contains("已取消"));
+    let state = world.state();
+    assert_eq!(state.phase, "cancelled");
+    assert!(state.last_error.contains("已取消"));
+    assert!(state.gate_open);
+    assert!(state
+        .logs
+        .iter()
+        .any(|line| line.contains("门禁保持开启")));
+    assert_eq!(
+        state
+            .steps
+            .iter()
+            .find(|step| step.project_id == "admin" && step.port == 20122)
+            .unwrap()
+            .status,
+        "success"
+    );
+    assert_eq!(
+        state
+            .steps
+            .iter()
+            .find(|step| step.project_id == "computing" && step.port == 20122)
+            .unwrap()
+            .status,
+        "success"
+    );
+    let cancelled = state
+        .steps
+        .iter()
+        .find(|step| step.project_id == "computing" && step.port == 20222)
+        .unwrap();
+    assert_eq!(cancelled.status, "cancelled");
+    assert_eq!(cancelled.error, "已取消");
+    assert!(world.first.has(GATE_ENABLED_PATH));
+    assert!(world.second.has(GATE_ENABLED_PATH));
+
+    let error = world
+        .service
+        .production_confirm_unlock_with(&json!({ "confirm": true }), world.runner())
+        .await
+        .unwrap_err();
+    assert!(error.contains("只有全部已尝试项目的步骤成功后"));
+    assert!(world.first.has(GATE_ENABLED_PATH));
+    assert!(world.second.has(GATE_ENABLED_PATH));
+}
+
+#[tokio::test]
+async fn production_confirm_unlock_rolls_back_and_then_completes() {
+    let world = GateWorld::both_enabled("prod-unlock");
+    world.open_gate().await;
+    let error = world
+        .service
+        .production_confirm_unlock_with(&json!({ "confirm": true }), world.runner())
+        .await
+        .unwrap_err();
+    assert!(error.contains("只有全部已尝试项目的步骤成功后"));
+    assert!(world.first.has(GATE_ENABLED_PATH));
+    assert!(world.second.has(GATE_ENABLED_PATH));
+
+    world
+        .service
+        .production_run_with(
+            &json!({ "projectIds": ["admin"] }),
+            Some("req-unlock".into()),
+            false,
+            fake_artifacts,
+            |job, _request_id, _token| {
+                let outcome = step_outcome(&job.project_id, job.target.port);
+                std::future::ready((Ok(outcome), Vec::new()))
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(world.state().phase, "waiting-confirm");
+
+    FakeRemote::set_failure(&world.second.fail_remove_contains, GATE_ENABLED_PATH);
+    let error = world
+        .service
+        .production_confirm_unlock_with(&json!({ "confirm": true }), world.runner())
+        .await
+        .unwrap_err();
+    assert!(error.contains("解除 20222 门禁失败"));
+    let state = world.state();
+    assert_eq!(state.phase, "waiting-confirm");
+    assert!(state.gate_open);
+    assert!(state.last_error.contains("解除 20222 门禁失败"));
+    assert_eq!(world.first.file(GATE_ENABLED_PATH).unwrap(), GATE_OPEN_BYTES);
+    assert!(world.second.has(GATE_ENABLED_PATH));
+
+    let value = world
+        .service
+        .production_confirm_unlock_with(&json!({ "confirm": true }), world.runner())
+        .await
+        .unwrap();
+    let state: ProductionReleaseState = serde_json::from_value(value).unwrap();
+    assert_eq!(state.phase, "completed");
+    assert!(!state.gate_open);
+    assert!(state.gate_closed);
+    assert!(state.last_error.is_empty());
+    assert!(state.confirmed_at_ms.is_some());
+    assert!(state.completed_at_ms.is_some());
+    assert!(state
+        .logs
+        .iter()
+        .any(|line| line.contains("最终确认") || line.contains("本次正式环境部署结束")));
+    assert!(!world.first.has(GATE_ENABLED_PATH));
+    assert!(!world.second.has(GATE_ENABLED_PATH));
+    let error = world
+        .service
+        .production_confirm_unlock_with(&json!({ "confirm": true }), world.runner())
+        .await
+        .unwrap_err();
+    assert!(error.contains("只有全部已尝试项目的步骤成功后"));
+}
+
+async fn expect_production_preflight_error(
+    service: &DeployService,
+    params: Value,
+    targets: Vec<DeployTarget>,
+    needle: &str,
+) {
+    service.write_targets(&targets).unwrap();
+    let error = service
+        .production_run_with(
+            &params,
+            Some("req-preflight".into()),
+            false,
+            fake_artifacts,
+            |job, _request_id, _token| {
+                let outcome = step_outcome(&job.project_id, job.target.port);
+                std::future::ready((Ok(outcome), Vec::new()))
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        error.contains(needle),
+        "expected error containing {needle}, got {error}"
+    );
+    assert_eq!(service.read_production_state().unwrap().phase, "gate-open");
+}
+
+#[tokio::test]
+async fn production_run_preflight_requires_gate_targets_and_credentials() {
+    let world = GateWorld::both_enabled("prod-preflight");
+    let error = world
+        .service
+        .production_run_with(
+            &json!({ "projectIds": ["admin"] }),
+            None,
+            false,
+            fake_artifacts,
+            |job, _request_id, _token| {
+                let outcome = step_outcome(&job.project_id, job.target.port);
+                std::future::ready((Ok(outcome), Vec::new()))
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(error.contains("请先完成门禁编辑"));
+
+    world
+        .service
+        .production_gate_prepare_with(world.runner())
+        .await
+        .unwrap();
+    let error = world
+        .service
+        .production_run_with(
+            &json!({ "projectIds": ["admin"] }),
+            None,
+            false,
+            fake_artifacts,
+            |job, _request_id, _token| {
+                let outcome = step_outcome(&job.project_id, job.target.port);
+                std::future::ready((Ok(outcome), Vec::new()))
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(error.contains("请先完成门禁编辑"));
+    world
+        .service
+        .production_gate_save_with(&json!({ "gateJson": valid_gate_payload() }), world.runner())
+        .await
+        .unwrap();
+    let error = world
+        .service
+        .production_run_with(
+            &json!({ "projectIds": ["admin"] }),
+            None,
+            false,
+            fake_artifacts,
+            |job, _request_id, _token| {
+                let outcome = step_outcome(&job.project_id, job.target.port);
+                std::future::ready((Ok(outcome), Vec::new()))
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(error.contains("请先完成门禁编辑"));
+    world
+        .service
+        .production_gate_open_with(world.runner())
+        .await
+        .unwrap();
+
+    let base = production_targets();
+    expect_production_preflight_error(
+        &world.service,
+        json!({ "projectIds": [] }),
+        base.clone(),
+        "请至少选择一个正式发布项目",
+    )
+    .await;
+    expect_production_preflight_error(
+        &world.service,
+        json!({ "projectIds": ["unknown"] }),
+        base.clone(),
+        "未知正式发布项目",
+    )
+    .await;
+    expect_production_preflight_error(
+        &world.service,
+        json!({ "projectIds": ["admin", 2] }),
+        base.clone(),
+        "只能包含项目 id 字符串",
+    )
+    .await;
+    expect_production_preflight_error(
+        &world.service,
+        json!({}),
+        base.clone(),
+        "请至少选择一个正式发布项目",
+    )
+    .await;
+
+    let mut targets = base.clone();
+    targets.retain(|target| {
+        !(target.project_id.as_deref() == Some("computing") && target.port == 20122)
+    });
+    expect_production_preflight_error(
+        &world.service,
+        json!({ "projectIds": ["computing"] }),
+        targets,
+        "正式目标未配置",
+    )
+    .await;
+
+    let mut targets = base.clone();
+    targets.push(production_target_for("admin", 20122));
+    expect_production_preflight_error(
+        &world.service,
+        json!({ "projectIds": ["admin"] }),
+        targets,
+        "存在歧义",
+    )
+    .await;
+
+    let mut targets = base.clone();
+    for target in &mut targets {
+        if target.project_id.as_deref() == Some("admin") && target.port == 20122 {
+            target.host = "10.10.48.194".into();
+        }
+    }
+    expect_production_preflight_error(
+        &world.service,
+        json!({ "projectIds": ["admin"] }),
+        targets,
+        "正式目标未配置",
+    )
+    .await;
+
+    let mut targets = base.clone();
+    for target in &mut targets {
+        if target.project_id.as_deref() == Some("portal") && target.port == 20122 {
+            target.port = 20123;
+        }
+    }
+    expect_production_preflight_error(
+        &world.service,
+        json!({ "projectIds": ["portal"] }),
+        targets,
+        "正式目标未配置",
+    )
+    .await;
+
+    let mut targets = base.clone();
+    for target in &mut targets {
+        if target.project_id.as_deref() == Some("portal") && target.port == 20222 {
+            target.remote_root = "/docker/site/wrong".into();
+        }
+    }
+    expect_production_preflight_error(
+        &world.service,
+        json!({ "projectIds": ["portal"] }),
+        targets,
+        "正式远端目录必须是 /docker/site/portal",
+    )
+    .await;
+
+    let mut targets = base.clone();
+    for target in &mut targets {
+        if target.project_id.as_deref() == Some("admin") {
+            target.project_id = None;
+        }
+    }
+    expect_production_preflight_error(
+        &world.service,
+        json!({ "projectIds": ["admin"] }),
+        targets,
+        "正式目标未配置",
+    )
+    .await;
+
+    let mut targets = base.clone();
+    for target in &mut targets {
+        if target.project_id.as_deref() == Some("portal") && target.port == 20122 {
+            target.host_key_fingerprint.clear();
+        }
+    }
+    expect_production_preflight_error(
+        &world.service,
+        json!({ "projectIds": ["portal"] }),
+        targets,
+        "尚未确认 SSH 主机指纹",
+    )
+    .await;
+
+    world.service.write_targets(&base).unwrap();
+    world
+        .service
+        .write_secret(
+            "prod-portal-20222",
+            &DeploySecret {
+                password: None,
+                passphrase: None,
+            },
+        )
+        .unwrap();
+    let error = world
+        .service
+        .production_run_with(
+            &json!({ "projectIds": ["portal"] }),
+            Some("req-preflight".into()),
+            false,
+            fake_artifacts,
+            |job, _request_id, _token| {
+                let outcome = step_outcome(&job.project_id, job.target.port);
+                std::future::ready((Ok(outcome), Vec::new()))
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(error.contains("没有可用 SSH 密码"));
+    assert_eq!(world.state().phase, "gate-open");
+}
+
+#[test]
+fn production_targets_map_fixed_projects_and_directories() {
+    assert_eq!(
+        production_remote_root("admin").unwrap(),
+        "/docker/site/model-management"
+    );
+    assert_eq!(
+        production_remote_root("computing").unwrap(),
+        "/docker/site/model"
+    );
+    assert_eq!(
+        production_remote_root("portal").unwrap(),
+        "/docker/site/portal"
+    );
+    assert!(production_remote_root("unknown").is_err());
+    assert!(production_remote_root("ADMIN").is_err());
+
+    let root = temp_dir("prod-target-directories");
+    let service = DeployService::new(root.join("state"), root.join("packrunner"), None);
+    service.write_targets(&production_targets()).unwrap();
+    let admin = service.production_target("admin", 20122).unwrap();
+    assert_eq!(admin.remote_root, "/docker/site/model-management");
+    assert_eq!(admin.zip_prefix.as_deref(), Some("dist/production"));
+    let computing = service.production_target("computing", 20222).unwrap();
+    assert_eq!(computing.remote_root, "/docker/site/model");
+    assert_eq!(computing.zip_prefix, None);
+    assert_eq!(computing.port, 20222);
+    assert_eq!(computing.host, PRODUCTION_HOST);
+    let portal = service.production_target("portal", 20222).unwrap();
+    assert_eq!(portal.remote_root, "/docker/site/portal");
+    assert_eq!(portal.zip_prefix, None);
+    assert!(service.production_target("unknown", 20122).is_err());
+
+    let gate_target = service.production_port_target(20122).unwrap();
+    assert_eq!(gate_target.host, PRODUCTION_HOST);
+    assert_eq!(gate_target.port, 20122);
+    service.write_targets(&[]).unwrap();
+    let error = service.production_port_target(20222).unwrap_err();
+    assert!(error.contains("正式目标未配置"));
     let _ = fs::remove_dir_all(root);
 }

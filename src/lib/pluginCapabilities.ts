@@ -114,8 +114,23 @@ const VIBEFATHER_MANAGE_METHODS = [
   'deleteImport',
 ]
 const VIBEFATHER_RUN_METHODS = ['start', 'stop', 'openPreview', 'openFolder']
-const DEPLOY_READ_METHODS = ['targets', 'history']
-const DEPLOY_RUN_METHODS = ['saveTarget', 'deleteTarget', 'probe', 'deploy', 'rollback', 'cancel']
+const DEPLOY_READ_METHODS = ['targets', 'history', 'productionState']
+const DEPLOY_RUN_METHODS = [
+  'saveTarget',
+  'deleteTarget',
+  'probe',
+  'deploy',
+  'rollback',
+  'cancel',
+  'productionGatePrepare',
+  'productionGateSave',
+  'productionGateOpen',
+  'productionGateRestore',
+  'productionRun',
+  'productionResend',
+  'productionConfirmUnlock',
+  'productionCancel',
+]
 const WATCH_READ_METHODS = ['state', 'syncStatus', 'previewChromeTabs']
 const WATCH_WRITE_METHODS = [
   'importUrls',
@@ -522,7 +537,7 @@ const REGISTRY: Record<string, PanelCapability> = {
     methods: DEPLOY_RUN_METHODS,
     timeoutMs: 15 * 60_000,
     invoke: async (method, params, context) => {
-      if (!['deploy', 'rollback'].includes(method) || !context) {
+      if (!['deploy', 'rollback', 'productionRun', 'productionResend'].includes(method) || !context) {
         return api.deployRpc(method, params, context?.runId)
       }
       await ensureDeployProgress()
