@@ -40,7 +40,7 @@ tags:
 >
 > 把大模型想象成坐在密室里的顶级顾问。**函数调用**等于给顾问配了一部内线电话和一份分机目录（比如`check_database`、`inspect_browser`），遇到不确定的事就直接拨号查实时数据。**MCP 协议**就是这套系统的**USB-C 通用插口**，只要服务按标准做好接口，插进 Cursor、Claude Code 还是 VS Code 都能即插即用。
 
-![MCP 协议像 USB-C 通用插槽一样连接 AI 工具与数据库、浏览器、模板库白板图](/vibefather-media/mcp-zh-v1.webp)
+![MCP 协议像 USB-C 通用插槽一样连接 AI 工具与数据库、浏览器、模板库白板图](../../媒体/mcp-zh-v1.webp)
 
 <small>配图说明：MCP 就像 AI 世界的 USB-C 通用标准：一个接口连好数据库、浏览器、模板库和 GitHub，换任何 AI 客户端都能即插即用。</small>
 

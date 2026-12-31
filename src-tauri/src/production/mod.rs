@@ -224,6 +224,10 @@ pub struct JobOptions {
     pub expand_why: String,
     #[serde(default)]
     pub expand_depth: u32,
+    /// Stable sibling order inside one parent. Zero means an older node that
+    /// predates ordering; those sort before explicitly ordered siblings.
+    #[serde(default)]
+    pub expand_order: i64,
     /// Explicit output contract for expansion (`expand_fact` / `expand_explain`
     /// / `expand_deep`). Empty falls back to the mode default.
     #[serde(default)]
@@ -290,6 +294,7 @@ impl Default for JobOptions {
             expand_block_id: String::new(),
             expand_why: String::new(),
             expand_depth: 0,
+            expand_order: 0,
             expand_contract: String::new(),
             visual_skill: String::new(),
         }
@@ -1236,6 +1241,12 @@ pub async fn resolve_price(
     }
     let catalog = PriceCatalog::load(cache_dir, false).await.ok()?;
     catalog.price(&preset.catalog_id, model, settings.ai_exchange_rate)
+}
+
+/// Local Windows OCR without any API key. Used by WeekPane's schedule image
+/// import so reading a schedule screenshot never silently calls a paid model.
+pub fn local_ocr_frame(path: &Path) -> Result<String, String> {
+    screen::ocr_frame(path)
 }
 
 impl ProductionService {

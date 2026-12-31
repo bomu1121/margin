@@ -271,6 +271,7 @@ export function createMockPaneClient(options: MockPaneOptions = {}): MockPaneCli
   return {
     ready: () => Promise.resolve(theme),
     markPainted: () => undefined,
+    markHydrated: () => undefined,
     close: () => undefined,
     call,
     onTheme,

@@ -312,6 +312,16 @@ const noteLink = computed(() => {
   }
   return defaultLibraryNote.value ? `/note/${defaultLibraryNote.value.id}` : '/note'
 })
+const brandLabel = computed(() => (
+  hasSidebar.value
+    ? sidebarCollapsed.value ? '展开侧栏' : '收起侧栏'
+    : '回到笔记'
+))
+const brandTitle = computed(() => (
+  hasSidebar.value
+    ? `${brandLabel.value} (Ctrl+B)`
+    : brandLabel.value
+))
 const crumbParts = computed<Array<{ label: string; path?: string }>>(() => {
   if (isNote.value) {
     if (!currentNote.value) return [{ label: '笔记库', path: '' }, { label: '笔记' }]
@@ -326,7 +336,7 @@ const crumbParts = computed<Array<{ label: string; path?: string }>>(() => {
       { label: title },
     ]
   }
-  return [{ label: '文溯' }, { label: crumb.value }]
+  return [{ label: crumb.value }]
 })
 const vaultName = computed(() => {
   const clean = (library.vault ?? '').replace(/[\\/]+$/, '')
@@ -790,6 +800,14 @@ function toggleSidebar(): void {
   setSidebarCollapsed(!(sidebarAnimTarget ?? sidebarCollapsed.value), true)
 }
 
+function onBrandClick(): void {
+  if (hasSidebar.value) {
+    toggleSidebar()
+    return
+  }
+  void go(noteLink.value)
+}
+
 function resetSidebarWidth(): void {
   stopSidebarMotion()
   applySidebarWidth(274)
@@ -1067,25 +1085,15 @@ onBeforeUnmount(() => {
     >
       <div class="shell-titlebar-left">
         <button
-          v-if="hasSidebar"
-          type="button"
-          class="shell-icon-btn"
-          :aria-label="sidebarCollapsed ? '展开侧栏' : '收起侧栏'"
-          :title="sidebarCollapsed ? '展开侧栏 (Ctrl+B)' : '收起侧栏 (Ctrl+B)'"
-          @click="toggleSidebar"
-        >
-          <PanelLeftOpen v-if="sidebarCollapsed" :size="15" />
-          <PanelLeftClose v-else :size="15" />
-        </button>
-        <button
           type="button"
           class="shell-brand"
-          title="回到笔记"
-          aria-label="文溯 · 回到笔记"
-          @click="go(noteLink)"
+          :class="{ 'is-collapsed': hasSidebar && sidebarCollapsed }"
+          :aria-label="brandLabel"
+          :aria-expanded="hasSidebar ? !sidebarCollapsed : undefined"
+          :title="brandTitle"
+          @click="onBrandClick"
         >
-          <BrandMark :size="18" />
-          <span>文溯</span>
+          <BrandMark :size="26" :mode="resolvedMode" />
         </button>
         <nav class="shell-crumbs" aria-label="当前位置">
           <template v-for="(part, index) in crumbParts" :key="`${part.label}-${index}`">

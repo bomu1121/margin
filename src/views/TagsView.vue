@@ -19,6 +19,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { attrList, tagValue, type GraphNode } from '../lib/graph'
 import { library } from '../stores/library'
 import type { NoteMeta } from '../types'
+import EmptyIllustration from '../components/EmptyIllustration.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -726,12 +727,16 @@ onBeforeUnmount(() => {
           </div>
         </section>
         <div v-if="tagQuery && !matchCount" class="tag-empty">
-          <Search :size="20" aria-hidden="true" />
+          <EmptyIllustration variant="search" />
           <b>没有匹配项</b>
           <span>换个关键词再试。</span>
           <button type="button" @click="clearTagSearch">清除搜索</button>
         </div>
-        <p v-else-if="!filteredGroups.length" class="tag-empty-copy">当前资料库还没有可筛选的属性。</p>
+        <div v-else-if="!filteredGroups.length" class="tag-empty">
+          <EmptyIllustration variant="tag" />
+          <b>还没有可筛选的属性</b>
+          <span>给笔记补上标签或属性后，这里会自动出现。</span>
+        </div>
       </div>
 
       <div class="tag-board-mobile-action">
@@ -878,7 +883,7 @@ onBeforeUnmount(() => {
           <p>{{ library.error }}</p>
         </div>
         <div v-else-if="!library.notes.length" class="empty-state">
-          <span class="empty-state-icon"><Filter :size="19" aria-hidden="true" /></span>
+          <EmptyIllustration variant="library" />
           <b>资料库中还没有笔记</b>
           <p>添加或导入笔记后，标签与属性会自动出现在这里。</p>
         </div>
@@ -930,7 +935,7 @@ onBeforeUnmount(() => {
           <div ref="loadMoreSentinel" class="tag-load-more-sentinel" aria-hidden="true" />
         </div>
         <div v-else class="empty-state">
-          <span class="empty-state-icon"><Filter :size="19" aria-hidden="true" /></span>
+          <EmptyIllustration variant="tag" />
           <b>没有笔记同时满足这些条件</b>
           <p>可以切换为「任一满足」，或移除一个条件后继续。</p>
           <button

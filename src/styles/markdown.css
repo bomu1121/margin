@@ -394,6 +394,9 @@
   background-size: 220% 100%;
   animation: note-image-shimmer 1.5s linear infinite;
 }
+.doc.native-markdown .prose .note-figure.is-loading img:not([src])[style*="aspect-ratio"] {
+  height: auto;
+}
 @keyframes note-image-shimmer {
   to { background-position: -220% 0; }
 }

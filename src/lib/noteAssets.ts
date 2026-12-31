@@ -35,8 +35,9 @@ function markMissing(img: HTMLImageElement, raw: string): void {
   img.replaceWith(replacement)
 }
 
-/** Read images referenced relative to a note's own folder. Existing public
- * paths, remote URLs and data URLs are left alone by the Markdown renderer. */
+/** Read images referenced relative to a note's own folder or the vault root.
+ * Legacy packaged media paths, remote URLs and data URLs are left alone by the
+ * Markdown renderer. */
 export async function hydrateNoteAssets(
   root: ParentNode | null | undefined,
   noteRelPath: string,

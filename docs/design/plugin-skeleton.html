@@ -1,0 +1,1927 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>文溯插件视觉骨架</title>
+    <link rel="stylesheet" href="../../plugin-sdk/workbench-base.css" />
+    <style>
+      :root {
+        --board-bg: #e8edeb;
+        --board-paper: #f8faf9;
+        --board-ink: #16211d;
+        --board-muted: #5e6c66;
+        --board-line: rgb(22 33 29 / 0.12);
+        --host: #1f6955;
+        --host-soft: #e2f0ea;
+        --workspace: #315da8;
+        --workspace-soft: #e5edfa;
+        --content: #a15f20;
+        --content-soft: #f8ebdc;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        background: var(--board-bg);
+      }
+
+      body {
+        margin: 0;
+        background:
+          linear-gradient(180deg, rgb(255 255 255 / 0.36), transparent 280px),
+          var(--board-bg);
+        color: var(--board-ink);
+        font-family: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+        font-size: 13px;
+        letter-spacing: 0;
+      }
+
+      svg.i {
+        width: 15px;
+        height: 15px;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.7;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .board {
+        width: 1800px;
+        margin: 0 auto;
+        padding: 46px 52px 44px;
+      }
+
+      .board-head {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 36px;
+        margin-bottom: 28px;
+      }
+
+      .eyebrow {
+        margin: 0 0 9px;
+        color: var(--workspace);
+        font-size: 11px;
+        font-weight: 650;
+        text-transform: uppercase;
+      }
+
+      .board-head h1 {
+        margin: 0;
+        font-size: 38px;
+        font-weight: 650;
+        line-height: 1.12;
+      }
+
+      .board-head .lede {
+        max-width: 790px;
+        margin: 12px 0 0;
+        color: var(--board-muted);
+        font-size: 14px;
+        line-height: 1.7;
+      }
+
+      .legend {
+        display: flex;
+        flex: none;
+        gap: 8px;
+        padding-bottom: 4px;
+      }
+
+      .legend span {
+        display: inline-flex;
+        height: 28px;
+        align-items: center;
+        gap: 7px;
+        padding: 0 10px;
+        border: 1px solid var(--board-line);
+        border-radius: 7px;
+        background: rgb(255 255 255 / 0.52);
+        color: var(--board-muted);
+        font-size: 11px;
+        font-weight: 550;
+      }
+
+      .legend i {
+        width: 7px;
+        height: 7px;
+        border-radius: 2px;
+        background: currentColor;
+      }
+
+      .legend .is-host { color: var(--host); }
+      .legend .is-workspace { color: var(--workspace); }
+      .legend .is-content { color: var(--content); }
+
+      .hero-grid {
+        display: grid;
+        grid-template-columns: 1110px minmax(0, 1fr);
+        gap: 24px;
+      }
+
+      .demo-window {
+        position: relative;
+        overflow: hidden;
+        border: 1px solid rgb(22 33 29 / 0.18);
+        border-radius: 12px;
+        background: var(--shell-surface);
+        box-shadow: 0 18px 46px rgb(24 42 34 / 0.12), 0 2px 6px rgb(24 42 34 / 0.06);
+      }
+
+      .hero-window {
+        height: 650px;
+      }
+
+      .demo-titlebar {
+        display: flex;
+        height: 46px;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 0 8px;
+        border-bottom: 1px solid var(--shell-border-light);
+        background: var(--shell-sidebar-bg);
+        color: var(--shell-ink-2);
+        user-select: none;
+      }
+
+      .demo-title-left,
+      .demo-title-right {
+        display: flex;
+        min-width: 0;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .demo-title-left {
+        flex: 1;
+      }
+
+      .demo-brand {
+        display: grid;
+        width: 30px;
+        height: 30px;
+        flex: none;
+        place-items: center;
+        border-radius: 8px;
+        background: var(--board-ink);
+        color: #fff;
+        font-size: 11px;
+        font-weight: 700;
+      }
+
+      .demo-titlebar .demo-brand {
+        width: 30px;
+        height: 30px;
+      }
+
+      .demo-crumbs {
+        min-width: 0;
+        overflow: hidden;
+        color: var(--shell-ink-3);
+        font-size: 12px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .demo-crumbs b {
+        color: var(--shell-ink);
+        font-weight: 550;
+      }
+
+      .demo-owner {
+        display: inline-flex;
+        height: 22px;
+        flex: none;
+        align-items: center;
+        gap: 5px;
+        padding: 0 7px;
+        border: 1px solid color-mix(in srgb, var(--host) 24%, transparent);
+        border-radius: 5px;
+        background: color-mix(in srgb, var(--host-soft) 64%, transparent);
+        color: var(--host);
+        font-size: 10px;
+        font-weight: 600;
+      }
+
+      .demo-title-icon {
+        display: grid;
+        width: 28px;
+        height: 28px;
+        place-items: center;
+        border-radius: 7px;
+        color: var(--shell-ink-3);
+      }
+
+      .demo-win-controls {
+        display: flex;
+        height: 30px;
+        align-items: center;
+        gap: 2px;
+        margin-left: 4px;
+      }
+
+      .demo-win-controls span {
+        display: grid;
+        width: 30px;
+        height: 30px;
+        place-items: center;
+        border-radius: 6px;
+        color: var(--shell-ink-3);
+        font-size: 11px;
+      }
+
+      .demo-win-controls span:last-child {
+        font-size: 14px;
+      }
+
+      .demo-body {
+        display: grid;
+        height: calc(100% - 46px);
+        min-height: 0;
+        grid-template-columns: 52px minmax(0, 1fr);
+      }
+
+      .demo-rail {
+        display: flex;
+        min-height: 0;
+        flex-direction: column;
+        align-items: center;
+        gap: 5px;
+        padding: 10px 0 9px;
+        border-right: 1px solid var(--shell-border);
+        background: var(--shell-rail-bg);
+      }
+
+      .demo-rail-item {
+        position: relative;
+        display: grid;
+        width: 32px;
+        height: 32px;
+        flex: none;
+        place-items: center;
+        border-radius: 8px;
+        color: var(--shell-ink-3);
+      }
+
+      .demo-rail-item.is-active {
+        background: var(--shell-selected);
+        color: var(--shell-ink);
+      }
+
+      .demo-rail-item.is-active::before {
+        position: absolute;
+        top: 8px;
+        bottom: 8px;
+        left: -10px;
+        width: 2px;
+        border-radius: 0 2px 2px 0;
+        background: var(--shell-ink);
+        content: "";
+      }
+
+      .demo-rail-fill {
+        flex: 1;
+      }
+
+      .demo-rail-sep {
+        width: 22px;
+        height: 1px;
+        margin: 2px 0;
+        background: var(--shell-border);
+      }
+
+      .demo-route {
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      .hero-window .wf-sidebar-head {
+        min-height: 39px;
+        padding: 8px 11px 5px;
+      }
+
+      .hero-window .wf-sidebar {
+        background: var(--wf-workspace-rail);
+      }
+
+      .hero-window .wf-commandbar {
+        border-bottom-color: var(--wf-border);
+        box-shadow: inset 0 -1px 0 rgb(49 93 168 / 0.08);
+      }
+
+      .wf-sidebar-count.is-dirty {
+        color: var(--content);
+        font-weight: 600;
+      }
+
+      .wf-sidebar-row .row-icon {
+        width: 14px;
+        height: 14px;
+      }
+
+      .repo-branch {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        color: var(--wf-ink-2);
+        font-size: 11px;
+      }
+
+      .repo-summary {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+      }
+
+      .repo-stat {
+        display: flex;
+        min-width: 0;
+        align-items: center;
+        gap: 10px;
+        padding: 11px 12px;
+      }
+
+      .repo-stat-icon {
+        display: grid;
+        width: 30px;
+        height: 30px;
+        flex: none;
+        place-items: center;
+        border-radius: 7px;
+        background: var(--wf-canvas);
+        color: var(--wf-ink-3);
+      }
+
+      .repo-stat small,
+      .repo-stat b {
+        display: block;
+      }
+
+      .repo-stat small {
+        color: var(--wf-ink-3);
+        font-size: 10.5px;
+      }
+
+      .repo-stat b {
+        margin-top: 2px;
+        color: var(--wf-ink);
+        font-size: 12.5px;
+        font-weight: 600;
+      }
+
+      .commit-list {
+        overflow: hidden;
+        border: 1px solid var(--wf-border);
+        border-radius: 8px;
+        background: var(--wf-surface);
+      }
+
+      .commit-row {
+        display: grid;
+        min-width: 0;
+        grid-template-columns: 24px minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 9px;
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--wf-border-light);
+      }
+
+      .commit-row:last-child {
+        border-bottom: 0;
+      }
+
+      .commit-dot {
+        display: grid;
+        width: 22px;
+        height: 22px;
+        place-items: center;
+        border-radius: 6px;
+        background: var(--wf-canvas);
+        color: var(--wf-ink-3);
+      }
+
+      .commit-copy {
+        min-width: 0;
+      }
+
+      .commit-copy b,
+      .commit-copy small {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .commit-copy b {
+        color: var(--wf-ink);
+        font-size: 12px;
+        font-weight: 500;
+      }
+
+      .commit-copy small {
+        margin-top: 2px;
+        color: var(--wf-ink-3);
+        font-size: 10.5px;
+      }
+
+      .commit-hash {
+        color: var(--wf-ink-3);
+        font-family: Consolas, "SFMono-Regular", monospace;
+        font-size: 10px;
+      }
+
+      .anatomy {
+        display: flex;
+        height: 650px;
+        flex-direction: column;
+        padding: 26px 26px 24px;
+        border: 1px solid var(--board-line);
+        border-radius: 12px;
+        background: var(--board-paper);
+      }
+
+      .anatomy h2 {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 650;
+        line-height: 1.3;
+      }
+
+      .anatomy > p {
+        margin: 8px 0 18px;
+        color: var(--board-muted);
+        font-size: 12px;
+        line-height: 1.65;
+      }
+
+      .ownership-group {
+        padding: 11px 12px 12px;
+        border: 1px solid var(--board-line);
+        border-radius: 10px;
+        background: rgb(255 255 255 / 0.62);
+      }
+
+      .ownership-group + .ownership-group {
+        margin-top: 10px;
+      }
+
+      .ownership-label {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 7px;
+        color: var(--board-muted);
+        font-size: 10.5px;
+        font-weight: 650;
+        text-transform: uppercase;
+      }
+
+      .ownership-label b {
+        color: var(--host);
+        font-weight: 700;
+      }
+
+      .ownership-group.workspace .ownership-label b {
+        color: var(--workspace);
+      }
+
+      .anatomy-row {
+        display: grid;
+        min-height: 44px;
+        grid-template-columns: 49px minmax(0, 1fr);
+        align-items: center;
+        gap: 10px;
+        padding: 5px 7px;
+        border-radius: 7px;
+      }
+
+      .anatomy-row + .anatomy-row {
+        border-top: 1px solid var(--board-line);
+        border-radius: 0 0 7px 7px;
+      }
+
+      .anatomy-size {
+        display: grid;
+        height: 25px;
+        place-items: center;
+        border-radius: 6px;
+        background: var(--host-soft);
+        color: var(--host);
+        font-size: 10.5px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .workspace .anatomy-size {
+        background: var(--workspace-soft);
+        color: var(--workspace);
+      }
+
+      .anatomy-row b,
+      .anatomy-row small {
+        display: block;
+      }
+
+      .anatomy-row b {
+        color: var(--board-ink);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .anatomy-row small {
+        margin-top: 2px;
+        color: var(--board-muted);
+        font-size: 10.5px;
+      }
+
+      .boundary-line {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        margin: 9px 4px;
+        color: var(--board-muted);
+        font-family: Consolas, "SFMono-Regular", monospace;
+        font-size: 9.5px;
+      }
+
+      .boundary-line::before,
+      .boundary-line::after {
+        height: 1px;
+        flex: 1;
+        background: repeating-linear-gradient(90deg, var(--board-line) 0 4px, transparent 4px 8px);
+        content: "";
+      }
+
+      .rules {
+        display: grid;
+        gap: 6px;
+        margin: auto 0 0;
+        padding-top: 13px;
+        color: var(--board-muted);
+        font-size: 11px;
+        line-height: 1.55;
+      }
+
+      .rules div {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+      }
+
+      .rules i {
+        width: 6px;
+        height: 6px;
+        flex: none;
+        margin-top: 5px;
+        border-radius: 50%;
+        background: var(--workspace);
+      }
+
+      .rules b {
+        color: var(--board-ink);
+        font-weight: 600;
+      }
+
+      .variant-intro {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 30px;
+        margin: 34px 0 15px;
+      }
+
+      .variant-intro h2 {
+        margin: 0;
+        font-size: 24px;
+        font-weight: 650;
+        line-height: 1.25;
+      }
+
+      .variant-intro p {
+        max-width: 700px;
+        margin: 7px 0 0;
+        color: var(--board-muted);
+        font-size: 12px;
+        line-height: 1.6;
+      }
+
+      .formula {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 7px;
+        padding-bottom: 2px;
+        color: var(--board-muted);
+        font-size: 11px;
+      }
+
+      .formula code {
+        padding: 4px 7px;
+        border: 1px solid var(--board-line);
+        border-radius: 5px;
+        background: rgb(255 255 255 / 0.55);
+        color: var(--workspace);
+        font-family: Consolas, "SFMono-Regular", monospace;
+        font-size: 10.5px;
+      }
+
+      .variant-row {
+        display: grid;
+        gap: 24px;
+      }
+
+      .variant-row + .variant-row {
+        margin-top: 25px;
+      }
+
+      .variant-row.two {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .variant-row.canvas-row {
+        grid-template-columns: 1080px minmax(0, 1fr);
+      }
+
+      .variant {
+        min-width: 0;
+      }
+
+      .variant-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0 0 9px;
+      }
+
+      .variant-head .index {
+        display: grid;
+        width: 21px;
+        height: 21px;
+        place-items: center;
+        border-radius: 6px;
+        background: var(--workspace-soft);
+        color: var(--workspace);
+        font-size: 10px;
+        font-weight: 700;
+      }
+
+      .variant-head h3 {
+        margin: 0;
+        color: var(--board-ink);
+        font-size: 14px;
+        font-weight: 650;
+      }
+
+      .variant-head code {
+        margin-left: auto;
+        color: var(--board-muted);
+        font-family: Consolas, "SFMono-Regular", monospace;
+        font-size: 10px;
+      }
+
+      .variant-caption {
+        min-height: 34px;
+        margin: 9px 2px 0;
+        color: var(--board-muted);
+        font-size: 11px;
+        line-height: 1.55;
+      }
+
+      .variant-caption b {
+        color: var(--board-ink);
+        font-weight: 600;
+      }
+
+      .variant-window {
+        height: 420px;
+      }
+
+      .metric-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+      }
+
+      .metric-card {
+        padding: 13px;
+      }
+
+      .metric-card small {
+        display: block;
+        color: var(--wf-ink-3);
+        font-size: 10.5px;
+      }
+
+      .metric-card b {
+        display: block;
+        margin-top: 5px;
+        color: var(--wf-ink);
+        font-size: 20px;
+        font-weight: 600;
+        line-height: 1.1;
+      }
+
+      .metric-bar {
+        height: 4px;
+        margin-top: 11px;
+        overflow: hidden;
+        border-radius: 3px;
+        background: var(--wf-hover);
+      }
+
+      .metric-bar i {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+        background: var(--wf-ink-2);
+        opacity: 0.52;
+      }
+
+      .metric-note {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 11px 12px;
+        color: var(--wf-ink-2);
+        font-size: 11.5px;
+      }
+
+      .metric-note span:last-child {
+        color: var(--wf-ink-3);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .cp-demo {
+        display: flex;
+        height: 100%;
+        min-width: 0;
+        flex-direction: column;
+        background: var(--shell-surface);
+      }
+
+      .cp-chrome-demo {
+        display: flex;
+        height: 43px;
+        flex: none;
+        align-items: center;
+        gap: 7px;
+        padding: 0 10px 5px;
+        border-bottom: 1px solid var(--shell-border);
+        background: var(--shell-surface);
+      }
+
+      .cp-chrome-demo .demo-icon {
+        color: var(--shell-ink-3);
+      }
+
+      .cp-address-demo {
+        display: flex;
+        height: 29px;
+        min-width: 0;
+        flex: 1;
+        align-items: center;
+        gap: 7px;
+        padding: 0 10px;
+        border-radius: 999px;
+        background: var(--shell-sidebar-bg);
+        color: var(--shell-ink-3);
+        font-size: 10.5px;
+      }
+
+      .cp-owner {
+        margin-left: 1px;
+        padding: 2px 5px;
+        border-radius: 4px;
+        background: var(--host-soft);
+        color: var(--host);
+        font-size: 9px;
+        font-weight: 650;
+        white-space: nowrap;
+      }
+
+      .cp-workspace-demo {
+        display: flex;
+        min-height: 0;
+        flex: 1;
+      }
+
+      .embedded-rail-host {
+        width: 184px;
+        flex: none;
+        border-right: 1px solid var(--shell-border);
+        background: var(--wf-workspace-rail);
+      }
+
+      .wf-embed-rail-head {
+        padding: 9px 11px 5px;
+      }
+
+      .embed-mini-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 11px 6px;
+        color: var(--wf-ink);
+        font-size: 12px;
+        font-weight: 550;
+      }
+
+      .embed-mini-head span:last-child {
+        color: var(--wf-ink-3);
+        font-size: 10px;
+        font-weight: 400;
+      }
+
+      .embed-plus {
+        display: grid;
+        width: 22px;
+        height: 22px;
+        place-items: center;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--wf-ink-3);
+      }
+
+      .cp-page-demo {
+        display: flex;
+        min-width: 0;
+        flex: 1;
+        flex-direction: column;
+        background: var(--shell-surface);
+      }
+
+      .cp-page-top {
+        display: flex;
+        height: 34px;
+        align-items: center;
+        gap: 6px;
+        padding: 0 11px;
+        border-bottom: 1px solid var(--shell-border-light);
+        color: var(--shell-ink-3);
+        font-size: 10px;
+      }
+
+      .cp-page-body {
+        display: grid;
+        min-height: 0;
+        flex: 1;
+        grid-template-columns: minmax(0, 1fr) 118px;
+        gap: 12px;
+        padding: 17px;
+      }
+
+      .cp-article-line {
+        height: 8px;
+        margin-top: 10px;
+        border-radius: 4px;
+        background: var(--shell-hover);
+      }
+
+      .cp-article-line.short {
+        width: 62%;
+      }
+
+      .cp-article-line.mid {
+        width: 84%;
+      }
+
+      .cp-side-block {
+        height: 74px;
+        border: 1px solid var(--shell-border);
+        border-radius: 7px;
+        background: var(--shell-sidebar-bg);
+      }
+
+      .cp-side-block + .cp-side-block {
+        margin-top: 8px;
+      }
+
+      .canvas-window {
+        height: 510px;
+      }
+
+      .canvas-window .wf-inspector {
+        font-size: 11.5px;
+      }
+
+      .inspector-head {
+        display: flex;
+        min-height: 37px;
+        flex: none;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 12px;
+        border-bottom: 1px solid var(--wf-border-light);
+        color: var(--wf-ink);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .inspector-head span {
+        color: var(--wf-ink-3);
+        font-size: 10px;
+        font-weight: 400;
+      }
+
+      .inspector-section {
+        padding: 12px;
+        border-bottom: 1px solid var(--wf-border-light);
+      }
+
+      .inspector-section small {
+        display: block;
+        margin-bottom: 7px;
+        color: var(--wf-ink-3);
+        font-size: 10px;
+      }
+
+      .inspector-section b {
+        display: block;
+        margin-bottom: 3px;
+        color: var(--wf-ink);
+        font-size: 11.5px;
+        font-weight: 550;
+      }
+
+      .inspector-kv {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 7px;
+        color: var(--wf-ink-2);
+      }
+
+      .inspector-kv span {
+        color: var(--wf-ink-3);
+      }
+
+      .inspector-steps {
+        display: grid;
+        gap: 7px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .inspector-steps li {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        color: var(--wf-ink-2);
+      }
+
+      .inspector-steps i {
+        display: grid;
+        width: 14px;
+        height: 14px;
+        place-items: center;
+        border: 1px solid var(--wf-border-strong);
+        border-radius: 50%;
+        color: var(--wf-ink-3);
+        font-size: 8px;
+        font-style: normal;
+      }
+
+      .inspector-steps li.is-done i {
+        border-color: var(--wf-ink-2);
+        background: var(--wf-ink-2);
+        color: var(--wf-surface);
+      }
+
+      .canvas-stage-demo {
+        padding: 22px;
+        background-color: #eef1ef;
+        background-image: radial-gradient(circle, rgb(22 33 29 / 0.15) 1px, transparent 1.2px);
+        background-size: 16px 16px;
+      }
+
+      .canvas-toolbar-demo {
+        position: absolute;
+        top: 13px;
+        left: 14px;
+        z-index: 2;
+        display: flex;
+        align-items: center;
+        gap: 20px;
+      }
+
+      .canvas-title-demo {
+        color: var(--wf-ink);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .canvas-flow {
+        position: absolute;
+        top: 68px;
+        right: 32px;
+        left: 32px;
+        display: flex;
+        align-items: center;
+      }
+
+      .flow-node {
+        position: relative;
+        z-index: 1;
+        width: 108px;
+        flex: none;
+        padding: 10px 9px 9px;
+        border: 1px solid rgb(22 33 29 / 0.15);
+        border-radius: 8px;
+        background: rgb(255 255 255 / 0.92);
+        box-shadow: 0 4px 12px rgb(22 33 29 / 0.07);
+      }
+
+      .flow-node span {
+        display: grid;
+        width: 22px;
+        height: 22px;
+        place-items: center;
+        margin-bottom: 8px;
+        border-radius: 6px;
+        background: var(--workspace-soft);
+        color: var(--workspace);
+      }
+
+      .flow-node b,
+      .flow-node small {
+        display: block;
+      }
+
+      .flow-node b {
+        color: var(--wf-ink);
+        font-size: 11.5px;
+        font-weight: 600;
+      }
+
+      .flow-node small {
+        margin-top: 2px;
+        color: var(--wf-ink-3);
+        font-size: 9.5px;
+      }
+
+      .flow-node.is-running {
+        border-color: color-mix(in srgb, var(--workspace) 35%, transparent);
+        box-shadow: 0 4px 14px rgb(49 93 168 / 0.13);
+      }
+
+      .flow-link {
+        height: 1px;
+        min-width: 14px;
+        flex: 1;
+        background: rgb(22 33 29 / 0.2);
+      }
+
+      .flow-link.is-done {
+        background: rgb(49 93 168 / 0.48);
+      }
+
+      .flow-group {
+        position: absolute;
+        top: 119px;
+        right: 22px;
+        left: 22px;
+        height: 104px;
+        border: 1px solid rgb(49 93 168 / 0.2);
+        border-radius: 9px;
+        background: rgb(229 237 250 / 0.34);
+      }
+
+      .flow-group-label {
+        position: absolute;
+        top: -9px;
+        left: 11px;
+        padding: 0 5px;
+        background: #edf1f0;
+        color: var(--workspace);
+        font-size: 9.5px;
+        font-weight: 600;
+      }
+
+      .canvas-zoom {
+        position: absolute;
+        bottom: 12px;
+        left: 14px;
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        padding: 3px;
+        border: 1px solid var(--wf-border);
+        border-radius: 7px;
+        background: var(--wf-surface);
+        color: var(--wf-ink-3);
+        font-size: 10px;
+      }
+
+      .canvas-zoom span {
+        display: grid;
+        width: 23px;
+        height: 23px;
+        place-items: center;
+      }
+
+      .canvas-zoom b {
+        padding: 0 4px;
+        color: var(--wf-ink-2);
+        font-weight: 500;
+      }
+
+      .canvas-dock-demo {
+        height: 82px;
+        flex-direction: column;
+        gap: 0;
+      }
+
+      .dock-head-demo {
+        display: flex;
+        height: 29px;
+        flex: none;
+        align-items: center;
+        gap: 7px;
+        padding: 0 12px;
+        border-bottom: 1px solid var(--wf-border-light);
+        color: var(--wf-ink-2);
+        font-size: 10.5px;
+        font-weight: 550;
+      }
+
+      .dock-head-demo span {
+        color: var(--wf-ink-3);
+        font-weight: 400;
+      }
+
+      .dock-head-demo code {
+        margin-left: auto;
+        color: var(--wf-ink-3);
+        font-family: Consolas, "SFMono-Regular", monospace;
+        font-size: 9.5px;
+      }
+
+      .dock-log {
+        display: flex;
+        min-height: 0;
+        flex: 1;
+        align-items: center;
+        gap: 8px;
+        padding: 0 12px;
+        overflow: hidden;
+        color: var(--wf-ink-2);
+        font-family: Consolas, "SFMono-Regular", monospace;
+        font-size: 10px;
+        white-space: nowrap;
+      }
+
+      .dock-log time {
+        color: var(--wf-ink-3);
+      }
+
+      .dock-log .is-ok {
+        color: var(--host);
+      }
+
+      .modal-demo {
+        height: 510px;
+        background: #dde4e1;
+      }
+
+      .modal-backdrop-shell {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        grid-template-rows: 46px minmax(0, 1fr);
+        background: var(--shell-canvas);
+      }
+
+      .modal-backdrop-shell > .demo-titlebar {
+        opacity: 0.62;
+      }
+
+      .modal-backdrop-body {
+        display: grid;
+        grid-template-columns: 52px 180px minmax(0, 1fr);
+        gap: 0;
+      }
+
+      .modal-backdrop-rail {
+        border-right: 1px solid var(--shell-border);
+        background: var(--shell-rail-bg);
+      }
+
+      .modal-backdrop-side {
+        border-right: 1px solid var(--shell-border);
+        background: var(--shell-sidebar-bg);
+      }
+
+      .modal-demo::after {
+        position: absolute;
+        inset: 0;
+        background: rgb(22 33 29 / 0.28);
+        content: "";
+        backdrop-filter: blur(2px);
+      }
+
+      .host-modal-demo {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        z-index: 2;
+        display: flex;
+        width: 512px;
+        height: 414px;
+        flex-direction: column;
+        overflow: hidden;
+        border: 1px solid var(--shell-border-strong);
+        border-radius: var(--shell-radius);
+        background: var(--shell-surface);
+        box-shadow: 0 28px 80px rgb(0 0 0 / 0.24);
+        transform: translate(-50%, -50%);
+      }
+
+      .host-modal-head {
+        display: flex;
+        height: 46px;
+        flex: none;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 0 8px 0 14px;
+        border-bottom: 1px solid var(--shell-border);
+      }
+
+      .host-modal-title {
+        display: flex;
+        min-width: 0;
+        align-items: baseline;
+        gap: 8px;
+      }
+
+      .host-modal-title span {
+        color: var(--shell-ink-3);
+        font-size: 10.5px;
+      }
+
+      .host-modal-title b {
+        overflow: hidden;
+        color: var(--shell-ink);
+        font-size: 12.5px;
+        font-weight: 600;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .host-modal-title em {
+        padding: 1px 5px;
+        border: 1px solid var(--shell-border);
+        border-radius: 4px;
+        color: var(--shell-ink-3);
+        font-size: 9.5px;
+        font-style: normal;
+      }
+
+      .host-modal-actions {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 2px;
+        color: var(--shell-ink-3);
+      }
+
+      .host-modal-actions span {
+        display: grid;
+        width: 28px;
+        height: 28px;
+        place-items: center;
+        border-radius: 7px;
+      }
+
+      .host-fields-demo {
+        display: flex;
+        height: 43px;
+        flex: none;
+        align-items: center;
+        gap: 7px;
+        padding: 0 10px 0 14px;
+        border-bottom: 1px solid var(--shell-border-light);
+        background: color-mix(in srgb, var(--shell-surface) 68%, var(--shell-canvas));
+        color: var(--shell-ink-3);
+        font-size: 10px;
+      }
+
+      .host-fields-demo .fake-field {
+        height: 27px;
+        padding: 6px 8px 0;
+        border: 1px solid var(--shell-border);
+        border-radius: 6px;
+        background: var(--shell-surface);
+        color: var(--shell-ink-2);
+      }
+
+      .host-fields-demo .fake-field.year {
+        width: 65px;
+      }
+
+      .host-fields-demo .fake-field.place {
+        width: 84px;
+      }
+
+      .host-fields-demo .host-field-tag {
+        margin-left: auto;
+        padding: 2px 5px;
+        border-radius: 4px;
+        background: var(--host-soft);
+        color: var(--host);
+        font-size: 9px;
+        font-weight: 650;
+        white-space: nowrap;
+      }
+
+      .map-content-demo {
+        position: relative;
+        min-height: 0;
+        flex: 1;
+        overflow: hidden;
+        background:
+          linear-gradient(120deg, transparent 0 22%, rgb(49 93 168 / 0.08) 22% 22.6%, transparent 22.6% 55%, rgb(49 93 168 / 0.08) 55% 55.5%, transparent 55.5%),
+          #f2f5f1;
+      }
+
+      .map-content-demo::before,
+      .map-content-demo::after {
+        position: absolute;
+        border: 1px solid rgb(49 93 168 / 0.13);
+        border-radius: 46% 54% 57% 43%;
+        content: "";
+        transform: rotate(-11deg);
+      }
+
+      .map-content-demo::before {
+        top: 38px;
+        left: 75px;
+        width: 205px;
+        height: 122px;
+      }
+
+      .map-content-demo::after {
+        right: 62px;
+        bottom: 28px;
+        width: 154px;
+        height: 97px;
+        transform: rotate(18deg);
+      }
+
+      .map-pin-demo {
+        position: absolute;
+        top: 101px;
+        left: 233px;
+        z-index: 1;
+        display: grid;
+        width: 24px;
+        height: 24px;
+        place-items: center;
+        border: 3px solid #fff;
+        border-radius: 50% 50% 50% 4px;
+        background: var(--workspace);
+        color: #fff;
+        box-shadow: 0 4px 10px rgb(49 93 168 / 0.3);
+        transform: rotate(-45deg);
+      }
+
+      .map-pin-demo svg {
+        transform: rotate(45deg);
+      }
+
+      .map-place-label {
+        position: absolute;
+        top: 126px;
+        left: 265px;
+        z-index: 1;
+        color: var(--board-ink);
+        font-size: 11px;
+        font-weight: 600;
+      }
+
+      .map-content-tag {
+        position: absolute;
+        right: 12px;
+        bottom: 11px;
+        z-index: 2;
+        padding: 4px 7px;
+        border: 1px solid rgb(49 93 168 / 0.2);
+        border-radius: 5px;
+        background: rgb(255 255 255 / 0.78);
+        color: var(--workspace);
+        font-size: 9.5px;
+        font-weight: 600;
+      }
+
+      .footer-note {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 24px;
+        margin-top: 27px;
+        padding-top: 17px;
+        border-top: 1px solid var(--board-line);
+        color: var(--board-muted);
+        font-size: 10.5px;
+      }
+
+      .footer-note code {
+        color: var(--workspace);
+        font-family: Consolas, "SFMono-Regular", monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="i-note" viewBox="0 0 24 24"><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 8h6"/><path d="M9 12h7"/><path d="M9 16h5"/></symbol>
+      <symbol id="i-network" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M10.7 7.2 6.3 15.8M13.3 7.2l4.4 8.6M7.5 18h9"/></symbol>
+      <symbol id="i-tags" viewBox="0 0 24 24"><path d="M12.6 2.6H19a2.4 2.4 0 0 1 2.4 2.4v6.4a2 2 0 0 1-.6 1.4L12 21.6 3.4 13a2 2 0 0 1-.6-1.4V5A2.4 2.4 0 0 1 5.2 2.6h7.4Z"/><circle cx="16.5" cy="7.5" r="1.2"/><path d="m7.5 10.5 6 6"/></symbol>
+      <symbol id="i-landmark" viewBox="0 0 24 24"><path d="m3 9 9-6 9 6H3Z"/><path d="M5 10v8M9 10v8M15 10v8M19 10v8M3 21h18M2 18h20"/></symbol>
+      <symbol id="i-studio" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="15" rx="2"/><path d="m7 5 2-3h6l2 3M7 10l4 2.5L7 15v-5ZM14 12h4M14 15h3"/></symbol>
+      <symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M19.4 13.5a1.8 1.8 0 1 0 0-3.6V6.5a1.5 1.5 0 0 0-1.5-1.5h-3.4a1.8 1.8 0 1 1-3.6 0H7.5A1.5 1.5 0 0 0 6 6.5v3.3a1.8 1.8 0 1 0 0 3.6v3.5a1.5 1.5 0 0 0 1.5 1.5h3.5a1.8 1.8 0 1 1 3.6 0h3.3a1.5 1.5 0 0 0 1.5-1.5v-3.4Z"/></symbol>
+      <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l2.2-7 4.2 14 2.4-7H21"/></symbol>
+      <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Z"/></symbol>
+      <symbol id="i-package" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5ZM3 8v8l9 5 9-5V8M12 13v8M7.5 5.5l9 5"/></symbol>
+      <symbol id="i-watch" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3V9ZM3 9h18"/></symbol>
+      <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6" cy="4" r="2"/><circle cx="6" cy="20" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 6v12M6 11a5 5 0 0 0 5 5h1a4 4 0 0 0 4-4V10"/></symbol>
+      <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 14h2M14 14h2M8 17h2"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.1 8.1A7 7 0 0 1 18.5 7L20 12M4 12l1.5 5a7 7 0 0 0 12.4-2.1"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+      <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4V8Z"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Z"/></symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M14 7l5 5-5 5"/></symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12Z"/><circle cx="12" cy="10" r="2.3"/></symbol>
+    </svg>
+
+    <main class="board">
+      <header class="board-head">
+        <div>
+          <p class="eyebrow">Wensu plugin system / visual foundation</p>
+          <h1>一套外壳，四种工作区</h1>
+          <p class="lede">宿主只画一次应用外壳；插件进入自己的边界后才开始画命令栏。顶部、侧边和内容不是三套配色，而是三个有明确职责的层级。</p>
+        </div>
+        <div class="legend" aria-label="图例">
+          <span class="is-host"><i></i>宿主独占</span>
+          <span class="is-workspace"><i></i>插件工作区</span>
+          <span class="is-content"><i></i>插件内容</span>
+        </div>
+      </header>
+
+      <section class="hero-grid" aria-label="标准双栏骨架与所有权">
+        <div>
+          <div class="demo-window hero-window">
+            <header class="demo-titlebar">
+              <div class="demo-title-left">
+                <span class="demo-brand">文</span>
+                <span class="demo-crumbs">笔记库 / <b>GitPane</b></span>
+                <span class="demo-owner">HOST · 46px</span>
+              </div>
+              <div class="demo-title-right">
+                <span class="demo-title-icon"><svg class="i"><use href="#i-refresh"/></svg></span>
+                <span class="demo-title-icon"><svg class="i"><use href="#i-activity"/></svg></span>
+                <span class="demo-win-controls"><span>-</span><span>□</span><span>×</span></span>
+              </div>
+            </header>
+            <div class="demo-body">
+              <nav class="demo-rail" aria-label="宿主全局导航">
+                <span class="demo-rail-item"><svg class="i"><use href="#i-note"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-network"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-tags"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-landmark"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-studio"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-puzzle"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-activity"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-bookmark"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-package"/></svg></span>
+                <span class="demo-rail-item is-active"><svg class="i"><use href="#i-git"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-calendar"/></svg></span>
+                <span class="demo-rail-fill"></span>
+                <span class="demo-rail-sep"></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-puzzle"/></svg></span>
+              </nav>
+
+              <div class="demo-route">
+                <main class="wf-workbench wf-pane">
+                  <header class="wf-commandbar">
+                    <h1 class="wf-commandbar-title">yebian</h1>
+                    <div class="wf-commandbar-context">yebian · main · 与 origin/main 同步</div>
+                    <div class="wf-commandbar-actions">
+                      <button type="button" class="wf-btn wf-btn-sm">获取</button>
+                      <button type="button" class="wf-btn wf-btn-primary wf-btn-sm">推送 2</button>
+                    </div>
+                  </header>
+
+                  <aside class="wf-sidebar" aria-label="工作区导航">
+                    <div class="wf-sidebar-head">
+                      <span>仓库</span>
+                      <span class="wf-sidebar-count">yebian</span>
+                    </div>
+                    <label class="wf-search wf-sidebar-search">
+                      <svg class="i"><use href="#i-search"/></svg>
+                      <input placeholder="筛选分支、标签或提交" />
+                    </label>
+                    <div class="wf-sidebar-label">工作区</div>
+                    <nav class="wf-sidebar-nav">
+                      <button type="button" class="wf-sidebar-row is-active"><svg class="i"><use href="#i-activity"/></svg><span>概览</span></button>
+                      <button type="button" class="wf-sidebar-row"><svg class="i"><use href="#i-note"/></svg><span>变更</span><span class="wf-sidebar-count is-dirty">4</span></button>
+                      <button type="button" class="wf-sidebar-row"><svg class="i"><use href="#i-clock"/></svg><span>历史</span></button>
+                      <button type="button" class="wf-sidebar-row"><svg class="i"><use href="#i-git"/></svg><span>分支</span><span class="wf-sidebar-count">3</span></button>
+                      <button type="button" class="wf-sidebar-row"><svg class="i"><use href="#i-tags"/></svg><span>标签</span></button>
+                    </nav>
+                    <div class="wf-sidebar-label">远端</div>
+                    <nav class="wf-sidebar-nav" style="flex: 0 1 auto">
+                      <button type="button" class="wf-sidebar-row"><svg class="i"><use href="#i-folder"/></svg><span>origin / main</span></button>
+                    </nav>
+                    <div class="wf-sidebar-footer">
+                      <span>2 分钟前同步</span>
+                      <span class="repo-branch"><svg class="i"><use href="#i-git"/></svg>main</span>
+                    </div>
+                  </aside>
+
+                  <section class="wf-main">
+                    <div class="wf-content-toolbar">
+                      <span class="wf-content-toolbar-title">概览</span>
+                      <span class="wf-content-toolbar-meta">工作区干净 · 领先远端 2 个提交</span>
+                    </div>
+                    <div class="wf-page">
+                      <div class="wf-page-head">
+                        <div>
+                          <h2>仓库概览</h2>
+                          <p>当前分支工作区干净，领先远端 2 个提交，没有待处理的合并。</p>
+                        </div>
+                        <span class="repo-branch" style="padding-top: 5px"><svg class="i"><use href="#i-git"/></svg>main</span>
+                      </div>
+
+                      <section class="wf-workspace-section" aria-label="仓库摘要">
+                        <div class="repo-summary">
+                          <div class="repo-stat wf-card">
+                            <span class="repo-stat-icon"><svg class="i"><use href="#i-note"/></svg></span>
+                            <span><small>工作区变更</small><b>0 个文件</b></span>
+                          </div>
+                          <div class="repo-stat wf-card">
+                            <span class="repo-stat-icon"><svg class="i"><use href="#i-arrow"/></svg></span>
+                            <span><small>远端差异</small><b>领先 2</b></span>
+                          </div>
+                          <div class="repo-stat wf-card">
+                            <span class="repo-stat-icon"><svg class="i"><use href="#i-git"/></svg></span>
+                            <span><small>本地分支</small><b>3 个</b></span>
+                          </div>
+                        </div>
+                      </section>
+
+                      <section class="wf-workspace-section">
+                        <h2>最近提交</h2>
+                        <div class="commit-list">
+                          <div class="commit-row">
+                            <span class="commit-dot"><svg class="i"><use href="#i-check"/></svg></span>
+                            <span class="commit-copy"><b>统一插件命令栏与工作区边界</b><small>Admin · 12 分钟前 · main</small></span>
+                            <span class="commit-hash">8f2c1ad</span>
+                          </div>
+                          <div class="commit-row">
+                            <span class="commit-dot"><svg class="i"><use href="#i-note"/></svg></span>
+                            <span class="commit-copy"><b>补齐窄屏侧栏条带的布局约束</b><small>Admin · 1 小时前 · main</small></span>
+                            <span class="commit-hash">a91d70e</span>
+                          </div>
+                          <div class="commit-row">
+                            <span class="commit-dot"><svg class="i"><use href="#i-note"/></svg></span>
+                            <span class="commit-copy"><b>修正资源面板首帧几何</b><small>Admin · 昨天 · main</small></span>
+                            <span class="commit-hash">43bc902</span>
+                          </div>
+                          <div class="commit-row">
+                            <span class="commit-dot"><svg class="i"><use href="#i-database"/></svg></span>
+                            <span class="commit-copy"><b>更新插件能力声明测试</b><small>Admin · 昨天 · main</small></span>
+                            <span class="commit-hash">d0e18b4</span>
+                          </div>
+                        </div>
+                      </section>
+                    </div>
+                  </section>
+                </main>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="anatomy">
+          <h2>谁拥有哪一段</h2>
+          <p>主窗口只有一条应用标题栏。插件 iframe 从主区内部开始，因此插件的第一层只能是工作区命令栏。</p>
+
+          <div class="ownership-group">
+            <div class="ownership-label"><b>HOST / 宿主外壳</b><span>切换插件时保持不变</span></div>
+            <div class="anatomy-row">
+              <span class="anatomy-size">46px</span>
+              <span><b>应用标题栏</b><small>品牌、窗口拖动、全局命令、窗口控制</small></span>
+            </div>
+            <div class="anatomy-row">
+              <span class="anatomy-size">52px</span>
+              <span><b>全局活动轨</b><small>应用级目的地，只放图标；窄屏也始终保留</small></span>
+            </div>
+            <div class="anatomy-row">
+              <span class="anatomy-size">274px</span>
+              <span><b>宿主侧栏</b><small>笔记树、制作台上下文；只在需要它的宿主路由出现</small></span>
+            </div>
+          </div>
+
+          <div class="boundary-line">iframe / full-route boundary</div>
+
+          <div class="ownership-group workspace">
+            <div class="ownership-label"><b>PLUGIN / 当前工作区</b><span>随工作区内容变化</span></div>
+            <div class="anatomy-row">
+              <span class="anatomy-size">38px</span>
+              <span><b>工作区命令栏</b><small>当前工作区标题、上下文、局部操作；不复制品牌和窗口按钮</small></span>
+            </div>
+            <div class="anatomy-row">
+              <span class="anatomy-size">232px</span>
+              <span><b>工作区导航</b><small>当前工作区内部的目的地、筛选或分组；32px 行高</small></span>
+            </div>
+            <div class="anatomy-row">
+              <span class="anatomy-size">1fr</span>
+              <span><b>主内容或画布</b><small>页面内容、检查器和 dock 都在这一层内部组织</small></span>
+            </div>
+          </div>
+
+          <div class="rules">
+            <div><i></i><span><b>会跨插件保留的导航</b>属于宿主；跟着当前工作区切换的导航，才属于插件。</span></div>
+            <div><i></i><span><b>宿主已有标签条或地址栏时</b>，内嵌插件只提供导航列表，不再画应用壳。</span></div>
+          </div>
+        </aside>
+      </section>
+
+      <div class="variant-intro">
+        <div>
+          <h2>同一条命令栏，四种内容结构</h2>
+          <p>SDK 表达工作区的真实结构。双栏、单栏、画布和宿主托管的导航各有自己的骨架，插件不再为了套模板而留下空侧栏或第二层标题栏。</p>
+        </div>
+        <div class="formula">
+          <code>.wf-workbench</code><span>+</span><code>.is-single</code><span>/</span><code>.is-canvas</code><span>/</span><code>.wf-embed-rail</code>
+        </div>
+      </div>
+
+      <section class="variant-row two" aria-label="单栏与嵌入导航">
+        <article class="variant">
+          <div class="variant-head"><span class="index">01</span><h3>单栏仪表盘</h3><code>.wf-workbench.is-single</code></div>
+          <div class="demo-window variant-window">
+            <header class="demo-titlebar">
+              <div class="demo-title-left"><span class="demo-brand">文</span><span class="demo-crumbs">资源 / <b>资源观测</b></span></div>
+              <div class="demo-title-right"><span class="demo-win-controls"><span>-</span><span>□</span><span>×</span></span></div>
+            </header>
+            <div class="demo-body">
+              <nav class="demo-rail">
+                <span class="demo-rail-item"><svg class="i"><use href="#i-note"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-network"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-tags"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-landmark"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-studio"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-puzzle"/></svg></span>
+                <span class="demo-rail-item is-active"><svg class="i"><use href="#i-activity"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-package"/></svg></span>
+                <span class="demo-rail-fill"></span>
+                <span class="demo-rail-sep"></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-calendar"/></svg></span>
+              </nav>
+              <div class="demo-route">
+                <main class="wf-workbench is-single wf-pane">
+                  <header class="wf-commandbar">
+                    <h1 class="wf-commandbar-title">总览</h1>
+                    <div class="wf-commandbar-context">本机 · 最近 24 小时</div>
+                    <div class="wf-commandbar-actions"><button type="button" class="wf-btn wf-btn-sm">刷新</button></div>
+                  </header>
+                  <section class="wf-main">
+                    <div class="wf-content-toolbar">
+                      <span class="wf-content-toolbar-meta">主窗口与活动插件面板的实时占用</span>
+                      <div class="wf-content-toolbar-actions">
+                        <div class="wf-seg"><button class="is-active">24 小时</button><button>7 天</button></div>
+                      </div>
+                    </div>
+                    <div class="wf-page">
+                      <div class="wf-page-head">
+                        <div><h2>资源概览</h2><p>按进程和插件查看占用，不需要内部导航。</p></div>
+                      </div>
+                      <section class="wf-workspace-section">
+                        <div class="metric-grid">
+                          <div class="metric-card wf-card"><small>主进程内存</small><b>186 MB</b><div class="metric-bar"><i style="width: 42%"></i></div></div>
+                          <div class="metric-card wf-card"><small>WebView 内存</small><b>94 MB</b><div class="metric-bar"><i style="width: 24%"></i></div></div>
+                          <div class="metric-card wf-card"><small>插件帧</small><b>3 个</b><div class="metric-bar"><i style="width: 33%"></i></div></div>
+                        </div>
+                      </section>
+                      <section class="wf-workspace-section">
+                        <h2>活动插件</h2>
+                        <div class="metric-note wf-card"><span>GitPane · yebian</span><span>12.4 MB · 运行中</span></div>
+                      </section>
+                    </div>
+                  </section>
+                </main>
+              </div>
+            </div>
+          </div>
+          <p class="variant-caption"><b>没有工作区导航，就不留 232px 空列。</b>命令栏横跨整个插件主区，指标、设置、详情都从同一左边缘开始。</p>
+        </article>
+
+        <article class="variant">
+          <div class="variant-head"><span class="index">02</span><h3>宿主 chrome 主导的嵌入导航</h3><code>.wf-embed-rail</code></div>
+          <div class="demo-window variant-window">
+            <header class="demo-titlebar">
+              <div class="demo-title-left"><span class="demo-brand">文</span><span class="demo-crumbs">常用 / <b>新标签页</b></span></div>
+              <div class="demo-title-right"><span class="demo-win-controls"><span>-</span><span>□</span><span>×</span></span></div>
+            </header>
+            <div class="demo-body">
+              <nav class="demo-rail">
+                <span class="demo-rail-item"><svg class="i"><use href="#i-note"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-network"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-tags"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-landmark"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-studio"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-puzzle"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-activity"/></svg></span>
+                <span class="demo-rail-item is-active"><svg class="i"><use href="#i-bookmark"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-package"/></svg></span>
+                <span class="demo-rail-fill"></span>
+                <span class="demo-rail-sep"></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-calendar"/></svg></span>
+              </nav>
+              <div class="demo-route cp-demo">
+                <div class="cp-chrome-demo">
+                  <span class="demo-icon">‹</span><span class="demo-icon">›</span><span class="demo-icon"><svg class="i"><use href="#i-refresh"/></svg></span>
+                  <div class="cp-address-demo"><svg class="i"><use href="#i-search"/></svg><span>搜索或输入网址</span><span class="cp-owner" style="margin-left: auto">HOST · 标签条与工具栏</span></div>
+                </div>
+                <div class="cp-workspace-demo">
+                  <div class="embedded-rail-host">
+                    <aside class="wf-embed-rail wf-pane" aria-label="固定页列表">
+                      <div class="embed-mini-head"><span>常用页</span><span>6</span></div>
+                      <div class="wf-sidebar-label">固定</div>
+                      <nav class="wf-sidebar-nav">
+                        <button type="button" class="wf-sidebar-row is-active"><span>工作台</span></button>
+                        <button type="button" class="wf-sidebar-row"><span>设计规范</span><span class="wf-sidebar-count">3</span></button>
+                        <button type="button" class="wf-sidebar-row"><span>发布清单</span></button>
+                        <button type="button" class="wf-sidebar-row"><span>接口文档</span></button>
+                        <button type="button" class="wf-sidebar-row"><span>素材索引</span></button>
+                      </nav>
+                      <div class="wf-sidebar-footer"><span>iframe 内导航</span><span>6 项</span></div>
+                    </aside>
+                  </div>
+                  <div class="cp-page-demo">
+                    <div class="cp-page-top"><span>新标签页</span><span style="margin-left: auto">内容由浏览器页提供</span></div>
+                    <div class="cp-page-body">
+                      <div>
+                        <div class="cp-article-line" style="width: 48%; height: 12px; margin-top: 0"></div>
+                        <div class="cp-article-line"></div>
+                        <div class="cp-article-line mid"></div>
+                        <div class="cp-article-line"></div>
+                        <div class="cp-article-line short"></div>
+                        <div class="cp-article-line mid"></div>
+                        <div class="cp-article-line"></div>
+                        <div class="cp-article-line short"></div>
+                      </div>
+                      <div><div class="cp-side-block"></div><div class="cp-side-block"></div></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p class="variant-caption"><b>标签条、地址栏、页面切换已经由宿主解释。</b>插件 iframe 只负责可拖宽的固定页列表，无命令栏、无外框、无第二个品牌。</p>
+        </article>
+      </section>
+
+      <section class="variant-row canvas-row" aria-label="画布工作区与宿主模态">
+        <article class="variant">
+          <div class="variant-head"><span class="index">03</span><h3>画布、检查器与底部 dock</h3><code>.wf-workbench.is-canvas.has-inspector</code></div>
+          <div class="demo-window canvas-window">
+            <header class="demo-titlebar">
+              <div class="demo-title-left"><span class="demo-brand">文</span><span class="demo-crumbs">制作 / <b>PackRunner</b></span></div>
+              <div class="demo-title-right"><span class="demo-win-controls"><span>-</span><span>□</span><span>×</span></span></div>
+            </header>
+            <div class="demo-body">
+              <nav class="demo-rail">
+                <span class="demo-rail-item"><svg class="i"><use href="#i-note"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-network"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-tags"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-landmark"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-studio"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-puzzle"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-activity"/></svg></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-bookmark"/></svg></span>
+                <span class="demo-rail-item is-active"><svg class="i"><use href="#i-package"/></svg></span>
+                <span class="demo-rail-fill"></span>
+                <span class="demo-rail-sep"></span>
+                <span class="demo-rail-item"><svg class="i"><use href="#i-calendar"/></svg></span>
+              </nav>
+              <div class="demo-route">
+                <main class="wf-workbench is-canvas has-inspector wf-pane">
+                  <header class="wf-commandbar">
+                    <h1 class="wf-commandbar-title">yebian</h1>
+                    <div class="wf-commandbar-context">yebian · release / 0.1.0</div>
+                    <div class="wf-commandbar-actions">
+                      <button type="button" class="wf-btn wf-btn-sm">校验配置</button>
+                      <button type="button" class="wf-btn wf-btn-primary wf-btn-sm">运行任务</button>
+                    </div>
+                  </header>
+
+                  <section class="wf-canvas-stage canvas-stage-demo" aria-label="任务画布">
+                    <div class="canvas-toolbar-demo">
+                      <span class="canvas-title-demo">发布流水线</span>
+                      <div class="wf-seg"><button class="is-active">流程</button><button>日志</button></div>
+                    </div>
+                    <div class="flow-group"><span class="flow-group-label">DESKTOP / WINDOWS</span></div>
+                    <div class="canvas-flow">
+                      <div class="flow-node"><span><svg class="i"><use href="#i-search"/></svg></span><b>扫描输入</b><small>已完成 · 12 项</small></div>
+                      <span class="flow-link is-done"></span>
+                      <div class="flow-node is-running"><span><svg class="i"><use href="#i-check"/></svg></span><b>校验</b><small>运行中 · 8 / 12</small></div>
+                      <span class="flow-link"></span>
+                      <div class="flow-node"><span><svg class="i"><use href="#i-package"/></svg></span><b>打包</b><small>等待中</small></div>
+                      <span class="flow-link"></span>
+                      <div class="flow-node"><span><svg class="i"><use href="#i-activity"/></svg></span><b>输出</b><small>等待中</small></div>
+                    </div>
+                    <div class="canvas-zoom"><span>−</span><b>100%</b><span>+</span></div>
+                  </section>
+
+                  <aside class="wf-inspector" aria-label="任务检查器">
+                    <div class="inspector-head">任务信息 <span>只读</span></div>
+                    <div class="inspector-section">
+                      <small>任务名称</small><b>Windows 桌面端打包</b>
+                      <div class="inspector-kv"><span>目标</span><span>x64 · NSIS</span></div>
+                      <div class="inspector-kv"><span>超时</span><span>20 分钟</span></div>
+                    </div>
+                    <div class="inspector-section">
+                      <small>执行步骤</small>
+                      <ol class="inspector-steps">
+                        <li class="is-done"><i>✓</i>读取清单</li>
+                        <li class="is-done"><i>✓</i>检查资源</li>
+                        <li><i>3</i>校验签名</li>
+                        <li><i>4</i>编译 bundle</li>
+                        <li><i>5</i>生成产物</li>
+                      </ol>
+                    </div>
+                    <div class="inspector-section">
+                      <small>输出位置</small><b>src-tauri/target/release</b>
+                      <div class="inspector-kv"><span>已生成</span><span>0 / 3</span></div>
+                    </div>
+                  </aside>
+
+                  <footer class="wf-dock canvas-dock-demo">
+                    <div class="dock-head-demo">运行日志 <span>Windows 桌面端打包</span><code>运行中 00:18</code></div>
+                    <div class="dock-log"><time>08:42:11</time><span class="is-ok">✓ 清单校验通过</span><time>08:42:14</time><span>正在检查 12 个资源文件</span></div>
+                  </footer>
+                </main>
+              </div>
+            </div>
+          </div>
+          <p class="variant-caption"><b>画布不是双栏页面的特例。</b>命令栏横跨上方，主画布保留最大连续空间，右侧 248px 检查器与底部 dock 各自滚动，互不伪装成导航栏。</p>
+        </article>
+
+        <article class="variant">
+          <div class="variant-head"><span class="index">04</span><h3>宿主模态边界</h3><code>host-owned modal</code></div>
+          <div class="demo-window modal-demo">
+            <div class="modal-backdrop-shell" aria-hidden="true">
+              <header class="demo-titlebar">
+                <div class="demo-title-left"><span class="demo-brand">文</span><span class="demo-crumbs">笔记库 / <b>安史之乱</b></span></div>
+                <div class="demo-title-right"><span class="demo-win-controls"><span>-</span><span>□</span><span>×</span></span></div>
+              </header>
+              <div class="modal-backdrop-body"><div class="modal-backdrop-rail"></div><div class="modal-backdrop-side"></div><div></div></div>
+            </div>
+            <section class="host-modal-demo" aria-label="宿主托管的插件模态">
+              <header class="host-modal-head">
+                <div class="host-modal-title"><span>历史地图</span><b>755 年 · 洛阳</b><em>跨域沙箱</em></div>
+                <div class="host-modal-actions"><span><svg class="i"><use href="#i-refresh"/></svg></span><span><svg class="i"><use href="#i-close"/></svg></span></div>
+              </header>
+              <div class="host-fields-demo">
+                <span>年份</span><span class="fake-field year">755</span>
+                <span>地点</span><span class="fake-field place">洛阳</span>
+                <span class="host-field-tag">HOST · 标题、字段、加载、关闭</span>
+              </div>
+              <div class="map-content-demo">
+                <span class="map-pin-demo"><svg class="i" style="width: 11px; height: 11px"><use href="#i-pin"/></svg></span>
+                <span class="map-place-label">洛阳</span>
+                <span class="map-content-tag">iframe 内只画地图内容，无第二条标题栏</span>
+              </div>
+            </section>
+          </div>
+          <p class="variant-caption"><b>模态外框属于宿主。</b>标题、域名、沙箱标记、重载、关闭、字段、加载和恢复都由宿主解释；地图插件只负责里面的交互内容。</p>
+        </article>
+      </section>
+
+      <footer class="footer-note">
+        <span>尺寸来自实际共享层：46px 标题栏 · 52px 全局轨 · 38px 命令栏 · 274px 宿主侧栏 · 232px 工作区导航 · 248px 检查器</span>
+        <span><code>plugin-sdk/workbench-base.css</code> 单一样式源</span>
+      </footer>
+    </main>
+  </body>
+</html>

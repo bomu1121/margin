@@ -1,189 +1,95 @@
-/* Workbench visual base.
- * The host owns color, type and density. Everything below is a fallback for
- * standalone `vite dev`, and it matches the main shell: canvas #f3f3f3 /
- * #0d0d0d, surface #ffffff / #181818, 13px body, 6-8px control radii.
- * Do not add a second warm/beige palette or 30px+ display titles. */
-
-:root {
-  --pane-bg: var(--shell-canvas, #f3f3f3);
-  --pane-surface: var(--shell-surface, #ffffff);
-  --pane-sidebar: var(--shell-sidebar-bg, #f9f9f9);
-  --pane-text: var(--shell-ink, #1a1c1f);
-  --pane-muted: var(--shell-ink-2, #5b5d61);
-  --pane-faint: var(--shell-ink-3, #8b8d91);
-  --pane-line: var(--shell-border, rgb(26 28 31 / 0.085));
-  --pane-line-strong: var(--shell-border-strong, rgb(26 28 31 / 0.16));
-  --pane-hover: var(--shell-hover, rgb(26 28 31 / 0.055));
-  --pane-selected: var(--shell-selected, rgb(26 28 31 / 0.075));
-  --pane-accent: var(--blue, #0969da);
-  --pane-green: var(--green, #1a7f37);
-  --pane-gold: var(--gold, #9a6700);
-  --pane-danger: var(--red, #cf222e);
-  --pane-font: var(--shell-font, var(--sans, "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei", sans-serif));
-  --pane-mono: var(--mono, "Cascadia Code", Consolas, monospace);
-  color-scheme: light dark;
-}
-
-:root[data-mode='dark'] {
-  --pane-bg: var(--shell-canvas, #0d0d0d);
-  --pane-surface: var(--shell-surface, #181818);
-  --pane-sidebar: var(--shell-sidebar-bg, #131313);
-  --pane-text: var(--shell-ink, #f4f4f4);
-  --pane-muted: var(--shell-ink-2, #b8b8b8);
-  --pane-faint: var(--shell-ink-3, #8c8c8c);
-  --pane-line: var(--shell-border, rgb(255 255 255 / 0.08));
-  --pane-line-strong: var(--shell-border-strong, rgb(255 255 255 / 0.16));
-  --pane-hover: var(--shell-hover, rgb(255 255 255 / 0.06));
-  --pane-selected: var(--shell-selected, rgb(255 255 255 / 0.085));
-  --pane-accent: var(--blue, #4493f8);
-  --pane-green: var(--green, #3fb950);
-  --pane-gold: var(--gold, #d29922);
-  --pane-danger: var(--red, #f85149);
-}
-
-* { box-sizing: border-box; }
+/* Workspace layout only. Tokens, skeleton and controls come from workbench-base.css. */
 
 html,
 body,
-#app { height: 100%; }
+#app {
+  height: 100%;
+}
 
 body {
   margin: 0;
-  background: var(--pane-bg);
-  color: var(--pane-text);
-  font-family: var(--pane-font);
-  font-size: 13px;
-  line-height: 1.5;
-  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
 }
 
-button,
-input,
-select,
-textarea {
-  color: inherit;
-  font: inherit;
-}
-
-button { cursor: pointer; }
-button:disabled { cursor: default; }
-
-button:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--pane-accent) 45%, transparent);
-  outline-offset: 1px;
-}
-
-.shell {
-  max-width: 960px;
-  margin: 0 auto;
-  padding: 22px 24px 40px;
-}
-
-.eyebrow {
-  margin: 0 0 4px;
-  color: var(--pane-faint);
+.sidebar-total {
+  flex: none;
+  color: var(--wf-ink-3);
   font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
 }
 
-h1 {
-  margin: 0 0 6px;
-  font-size: 22px;
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: -0.01em;
-}
-
-.meta {
-  margin: 0;
-  color: var(--pane-muted);
-  font-size: 12.5px;
-}
-
-.toolbar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin: 18px 0;
-  color: var(--pane-faint);
-  font-size: 12px;
-}
-
-.control-demo { width: 180px; }
-.demo-tabs { margin: 0 0 18px; }
-
-.grid {
+.fixture-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 12px;
 }
 
-.card {
+.fixture-card {
   min-width: 0;
-  padding: 16px;
-  border: 1px solid var(--pane-line);
-  border-radius: 8px;
-  background: var(--pane-surface);
+  padding: 14px 16px;
 }
 
-.card h2 {
-  margin: 0 0 6px;
-  font-size: 13.5px;
-  font-weight: 600;
-  line-height: 1.35;
+.fixture-card h3 {
+  margin: 8px 0 6px;
+  color: var(--wf-ink);
+  font: 600 13px/1.4 var(--wf-font);
 }
 
-.card p {
-  margin: 0 0 12px;
-  color: var(--pane-muted);
-  font-size: 12.5px;
-  line-height: 1.6;
+.fixture-card p {
+  margin: 0;
+  color: var(--wf-ink-2);
+  font: 400 12px/1.6 var(--wf-font);
 }
 
-.tag {
-  display: inline-block;
-  padding: 2px 6px;
-  border: 1px solid color-mix(in srgb, var(--pane-accent) 24%, var(--pane-line));
+.fixture-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--wf-border);
   border-radius: 4px;
-  background: color-mix(in srgb, var(--pane-accent) 8%, transparent);
-  color: var(--pane-accent);
-  font-size: 10.5px;
-  font-weight: 500;
+  background: var(--wf-hover);
+  color: var(--wf-ink-3);
+  font: 500 10.5px/1 var(--wf-font);
 }
 
-footer {
+.workspace-empty {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 16px;
+  color: var(--wf-ink-3);
+  font: 400 12px/1.5 var(--wf-font);
+}
+
+.workspace-empty strong {
+  color: var(--wf-ink);
+  font: 600 13px/1.35 var(--wf-font);
+}
+
+.workspace-empty p {
+  margin: 0;
+}
+
+.workspace-footnote {
   margin-top: 24px;
   padding-top: 14px;
-  border-top: 1px solid var(--pane-line);
-  color: var(--pane-faint);
-  font-size: 12px;
-  line-height: 1.65;
+  border-top: 1px solid var(--wf-border-light);
+  color: var(--wf-ink-3);
+  font: 400 11.5px/1.65 var(--wf-font);
 }
 
-code {
+.workspace-footnote code {
   padding: 1px 4px;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--pane-line) 60%, transparent);
-  font-family: var(--pane-mono);
-  font-size: 11px;
+  background: var(--wf-hover);
+  color: var(--wf-ink-2);
+  font-family: var(--mono, "Cascadia Code", Consolas, monospace);
+  font-size: 10.5px;
 }
 
-@media (max-width: 640px) {
-  .shell { padding: 16px 14px 32px; }
-  .grid { grid-template-columns: minmax(0, 1fr); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
+@media (max-width: 680px) {
+  .fixture-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

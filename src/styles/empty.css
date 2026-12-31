@@ -1,0 +1,83 @@
+/* Shared static empty-state illustrations.
+ * Purely decorative inline SVG: no animation, no remote assets. Colors follow
+ * the surrounding theme tokens so the drawing sits quietly in every palette. */
+
+.empty-illus {
+  display: block;
+  width: 84px;
+  height: auto;
+  flex: none;
+  color: var(--ink-3, #8b8d91);
+  overflow: visible;
+}
+
+.empty-illus * {
+  vector-effect: non-scaling-stroke;
+}
+
+.empty-illus .ei-ground {
+  fill: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.empty-illus .ei-back {
+  fill: color-mix(in srgb, currentColor 5%, transparent);
+  stroke: color-mix(in srgb, currentColor 24%, transparent);
+  stroke-width: 1.3;
+}
+
+.empty-illus .ei-sheet {
+  fill: var(--ei-paper, var(--surface, #fff));
+  stroke: color-mix(in srgb, currentColor 36%, transparent);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+
+.empty-illus .ei-fold {
+  fill: color-mix(in srgb, currentColor 7%, transparent);
+  stroke: color-mix(in srgb, currentColor 32%, transparent);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+
+.empty-illus .ei-line {
+  fill: none;
+  stroke: color-mix(in srgb, currentColor 42%, transparent);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.empty-illus .ei-gold {
+  fill: var(--gold, #9a6700);
+  opacity: 0.82;
+}
+
+.empty-illus .ei-badge-halo {
+  fill: var(--ei-paper, var(--surface, #fff));
+}
+
+.empty-illus .ei-badge {
+  fill: var(--ei-accent-soft, var(--blue-soft, #eef2ff));
+  stroke: var(--ei-accent, var(--blue, #0969da));
+  stroke-opacity: 0.3;
+  stroke-width: 1.2;
+}
+
+.empty-illus .ei-accent {
+  fill: none;
+  stroke: var(--ei-accent, var(--blue, #0969da));
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.empty-illus .ei-accent-dot {
+  fill: var(--ei-accent, var(--blue, #0969da));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .empty-illus,
+  .empty-illus * {
+    animation: none;
+    transition: none;
+  }
+}

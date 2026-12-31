@@ -23,7 +23,7 @@
 **不选现成引擎的原因**（详见 §2）：
 
 - `cr-sqlite` 在 2026 年已事实停更（作者加入 Rocicorp 做 Zero），不适合作为长期底座。
-- `PowerSync / Zero / ElectricSQL` 都以 Postgres 为中心，并要求同步引擎接管客户端数据库/查询。本项目是 Rust 后端直接 `rusqlite` 写 24 张表，还有文件 vault；迁过去等于重写数据层，并引入 Postgres + 一个额外常驻服务。ElectricSQL 还是只读同步，离线写要自己做。
+- `PowerSync / Zero / ElectricSQL` 都以 Postgres 为中心，并要求同步引擎接管客户端数据库/查询。本项目是 Rust 后端直接 `rusqlite` 写业务表和文件 vault；迁过去等于重写数据层，并引入 Postgres + 一个额外常驻服务。ElectricSQL 还是只读同步，离线写要自己做。
 - `Syncthing / 网盘` 只能同步 SQLite 文件本身，WAL + 多端并发写会损坏，也无法做行级合并。
 - `Automerge / Loro / Yjs` 是协作文档 CRDT，适合正文字符级合并；但把关系型数据整体改成文档是重写，且元数据会膨胀。本应用正文**不在应用内编辑**，当前收益不足以承担这个迁移；协议已为将来接入它留了口子（见 §8）。
 
@@ -40,6 +40,8 @@
 
 文件面：vault 目录下的非隐藏 Markdown、JSON 与图片（扩展名 `png/jpg/jpeg/webp/gif/bmp/avif/svg`）。`Attachments/` 以及白板资源所在的普通目录同样在同步范围内。`.trash/`、`.yebian/`、`.git/`、`node_modules/`、`target/`、`.obsidian/` 与点号开头的隐藏文件/目录不同步。PDF、音频等其他附件不在当前同步契约内。
 
+VibeFather 学习笔记的配图存放在 vault 的 `VibeFather学习/媒体/`，正文用相对路径引用，因此会和笔记一起作为 blob 同步。只打包在应用资源目录、位于 vault 之外的静态图片不属于文件面，不会被同步。
+
 目录本身也同步：非隐藏目录作为独立的 `dir` 实体会上传/拉取，因此空目录创建、目录删除、重命名（删除旧路径 + 新建新路径）和移动都能跨设备生效。超过 64 MiB 的文件、读取失败的文件、符号链接不会被当成“已删除”推给其他设备；符号链接之下的路径也不会触发远端删除。
 
 ### 1.1 用户库里的表怎么分类
@@ -51,6 +53,8 @@
 | 事实 | `facts`, `note_fact_mentions`, `fact_sources`, `fact_evidence`, `fact_checks`, `fact_relations`, `fact_merges`, `fact_splits`, `fact_conflict_resolutions`, `fact_reviews`, `fact_meta` | 是 | 合成事实/合并/拆分是用户资产 |
 | 史料 | `history_events`, `sources`, `source_passages`, `citations`, `history_meta`, `history_search_candidates` | 是 | 候选也是用户劳动成果 |
 | 制作 | `production_jobs`, `production_prompts`, `production_prompt_versions`, `production_model_prices`, `production_subscriptions`, `production_seen_videos`, `production_usage_events` | 是 | 任务历史/提示词/订阅/月度账本跟着走 |
+| 待看 | `watch_folders`, `watch_videos` | 是 | B 站收藏夹与待看视频按主键 LWW；删改跟随同步 |
+| WeekPane | `weekpane_reports` | 是 | 日报/周报记录、手改正文、分组/标签/置顶按 id 整行 LWW；删除走墓碑；最近项目和当前项目选择是设备本地路径，留在 `weekpane/recent.json` 不同步 |
 | 设备本地 | `production_steps`, `production_logs`, `production_checkpoints`, `history_page_cache` | **否** | 运行日志、断点、页面缓存是设备本地的；断点续跑不应跨设备抢 |
 | 索引 | `notes`, `notes_fts`, `index_meta` | 否 | 派生 |
 
@@ -71,7 +75,7 @@
 | Automerge / Loro / Yjs | 文档 CRDT | 是 | 需要另做 | 很高（数据模型重写） | 元数据膨胀；SQL 查询丢失 | 否（作为正文 CRDT 的将来选项） |
 | **自研：服务器权威 op log + 本地 SQLite 物化** | 记录面 LWW + 文件面 CAS | 是 | 是 | 中（约 1500 行核心） | 自己要维护同步协议 | **是** |
 
-关键判断：本项目的同步量很小（标注/事实是几百到几万行，正文是文本），**性能不是瓶颈，数据层兼容性和长期可控性才是**。自研 op log 能让现有 24 张表、现有 Rust 写路径、现有文件 vault 都原样保留。
+关键判断：本项目的同步量很小（标注/事实是几百到几万行，正文是文本），**性能不是瓶颈，数据层兼容性和长期可控性才是**。自研 op log 能让现有业务表、现有 Rust 写路径、现有文件 vault 都原样保留。
 
 ---
 
@@ -304,6 +308,7 @@ sync_conflicts(id, entity, pk, local_json, remote_json, remote_blob, created_at)
 - 首次同步只在 `cursor = 0` 且 `sync_shadow` 为空时触发；如果本机曾经同步过、之后被手动清空影子，不会重新合并。
 - 文件面正文目前是**路径级 LWW + 冲突留档**；块级并集合并是后续项，本文档先定义规则。
 - 同步范围目前是 Markdown、JSON、图片与目录；PDF、音频等其他附件不参与同步。
+- vault 外的应用打包资源（例如旧的 `public/vibefather-media/`）不属于文件同步范围；VibeFather 笔记配图必须位于 vault 内才能跨设备同步。
 - 超过 64 MiB 的图片/文件不会上传，也不会因此被当成删除推给其他设备；当前上限固定，没有分片上传。
 - 远端删除非空目录时本地内容优先保留，目录会在后续同步重新发布；这类场景是**多轮最终一致**，不保证一轮同步内完成。
 - 同步是**最终一致**，不是实时；本地改动由 watcher 触发后约 2 秒内开始推送（失败按 30 秒 backoff 重试），远端拉取按设置间隔（默认 1 分钟）。
@@ -313,4 +318,5 @@ sync_conflicts(id, entity, pk, local_json, remote_json, remote_blob, created_at)
 - 没有 E2E、没有设备配对 UI；`sync_conflicts` 有数据但没有查看界面（P2）。
 - 断开同步/删除服务器数据不会删除本地数据；但服务器上的 blob 不做垃圾回收（P2 需要）。
 - `production_logs` / `checkpoints` / `steps` / `history_page_cache` 不同步，避免跨设备抢运行状态。
+- `weekpane_reports` 以整份报告 JSON 为一行同步（本机现有记录约 20–110 KB/份）；并发编辑同一份报告按 HLC 整行 LWW，首次同步按 `updated_at` 判胜负，冲突版本进 `sync_conflicts`。项目选择与最近项目是设备本地路径，不跨设备同步。
 - 同步是**全库快照 diff**，每次同步会扫一遍同步表和 vault 文件；当前 24 篇/59 事实规模无感，十万级需要加 mtime/行版本缓存。

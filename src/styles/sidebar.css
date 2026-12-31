@@ -166,7 +166,7 @@
   align-items: center;
   gap: 4px;
   height: 23px;
-  padding: 0 8px;
+  padding: 0 7px;
   border: 0;
   border-radius: 5px;
   background: transparent;
@@ -343,9 +343,10 @@
   padding: 0 5px 8px;
   overflow-x: hidden;
   overflow-y: auto;
-  /* The list owns its scroll: no rubber-band rebound at the last row and no
-   * chaining the remaining wheel delta to the shell behind the sidebar. */
-  overscroll-behavior-y: none;
+  /* The list owns its scroll on both axes: no rubber-band rebound at the
+   * last row or horizontal edge, and no chaining the remaining wheel delta
+   * to the shell behind the sidebar. */
+  overscroll-behavior: none;
   /* The virtual tree owns its scroll anchor; native anchoring can latch onto a
    * recycled row and fight the windowed slice during refreshes. Keep native
    * anchoring for the non-virtual UP/search views, where it is the right fix. */
@@ -496,14 +497,25 @@
 .tree-empty-tag {
   display: inline-flex;
   align-items: center;
-  height: 16px;
-  padding: 0 5px;
-  border: 1px solid color-mix(in srgb, var(--ink-3) 22%, transparent);
-  border-radius: 4px;
+  gap: 4px;
+  height: 17px;
+  padding: 0 6px 0 5px;
+  border: 1px dashed color-mix(in srgb, var(--ink-3) 34%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink-3) 5%, transparent);
   color: var(--ink-3);
-  font: 500 10px/1 var(--sans);
-  letter-spacing: 0;
+  font: 500 9.5px/1 var(--sans);
+  letter-spacing: 0.02em;
   white-space: nowrap;
+}
+.tree-empty-tag::before {
+  content: '';
+  flex: none;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.45;
 }
 .tree-row:hover .tree-meta,
 .tree-row:focus-visible .tree-meta,
@@ -600,22 +612,60 @@
   font: 400 10.5px/1.4 var(--sans);
 }
 .side-empty {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
   margin: 14px 6px;
   color: var(--ink-3);
   font: 400 11px/1.6 var(--sans);
+  text-align: center;
 }
-.side-empty button {
-  padding: 3px 7px;
+
+/* Rich empty states: a static line illustration, one line of orientation and
+ * at most one clear next action. No entrance motion so cold loads stay still. */
+.side-empty-rich {
+  --ei-paper: var(--surface);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 30px 14px 24px;
+  text-align: center;
+}
+.side-empty-rich .empty-illus {
+  width: 88px;
+  margin-bottom: 10px;
+  color: var(--ink-3);
+}
+.side-empty-rich > b {
+  color: var(--ink-2);
+  font: 500 12.5px/1.45 var(--sans);
+}
+.side-empty-rich > span {
+  max-width: 204px;
+  color: var(--ink-3);
+  font: 400 10.5px/1.65 var(--sans);
+}
+.side-empty-rich > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  margin-top: 10px;
+  padding: 0 11px;
   border: 1px solid var(--blue-line);
-  border-radius: 5px;
+  border-radius: 6px;
   background: var(--blue-soft);
   color: var(--blue);
-  font: 400 10.5px/1 var(--sans);
+  font: 500 11px/1 var(--sans);
+  transition: border-color 0.12s ease, background-color 0.12s ease;
 }
+.side-empty-rich > button:hover {
+  border-color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 14%, var(--surface));
+}
+.side-empty-rich > button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+/* A single-line empty state inside the unread list still gets breathing room. */
+.side-newlist .side-empty-rich { padding-top: 26px; }
 .rename-row {
   display: flex;
   align-items: center;
@@ -803,17 +853,79 @@
   background: var(--blue);
 }
 .search-empty {
-  padding: 26px 16px 18px;
+  --ei-paper: var(--surface);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 28px 14px 20px;
   color: var(--ink-3);
   text-align: center;
 }
+.search-empty .empty-illus {
+  width: 84px;
+  margin-bottom: 10px;
+  color: var(--ink-3);
+}
 .search-empty p {
-  margin: 0 0 5px;
+  margin: 0;
   overflow-wrap: anywhere;
   color: var(--ink-2);
-  font: 500 12px/1.45 var(--sans);
+  font: 500 12.5px/1.45 var(--sans);
 }
-.search-empty span { font: 400 10.5px/1.5 var(--sans); }
+.search-empty span {
+  max-width: 204px;
+  font: 400 10.5px/1.55 var(--sans);
+}
+.search-empty button {
+  height: 27px;
+  margin-top: 9px;
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font: 500 10.5px/1 var(--sans);
+  transition: border-color 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+}
+.search-empty button:hover {
+  border-color: var(--blue-line);
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+.search-empty button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+/* ---------- recently updated flat list ---------- */
+
+.recent-view { padding: 0 1px 10px; }
+.recent-section-head { margin: 2px 0 1px; }
+.recent-order-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  margin-left: auto;
+  color: var(--ink-3);
+  font: 400 9.5px/1 var(--sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.recent-order-hint svg { flex: none; opacity: 0.7; }
+.recent-row {
+  --tree-actions-width: 50px;
+  padding-left: 9px;
+}
+.recent-row .tree-title { flex: 1; min-width: 0; }
+.recent-meta { gap: 5px; white-space: nowrap; }
+.recent-time {
+  color: var(--ink-3);
+  font: 400 9.5px/1 var(--sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+.recent-row.is-active .recent-time {
+  color: color-mix(in srgb, var(--blue) 72%, var(--ink-3));
+}
 
 /* ---------- UP grouping ---------- */
 
@@ -1271,7 +1383,9 @@
   .ctx,
   .toast { animation: none; }
   .tree-actions,
-  .side-filter { transition: none; }
+  .side-filter,
+  .side-empty-rich > button,
+  .search-empty button { transition: none; }
   .side-utility-btn.is-spinning svg { animation: none; }
   .side-statusbar.is-indexing::before { transition: none; }
 }

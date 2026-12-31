@@ -2,12 +2,14 @@
 """Convert user-saved local VibeFather article HTML into Markdown notes.
 
 This script only reads files explicitly passed on the command line and their
-local *_files asset folders. It never performs network requests.
+local *_files asset folders. It copies referenced images into the note vault by
+default so they join normal vault cloud sync. It never performs network requests.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shutil
 import sys
@@ -190,7 +192,8 @@ def is_widget(node: Node) -> bool:
 @dataclass
 class ConvertContext:
     html_path: Path
-    public_dir: Path
+    media_dir: Path
+    note_path: Path
     url_to_title: dict[str, str]
     copy_images: bool
     warnings: list[str] = field(default_factory=list)
@@ -205,16 +208,19 @@ class ConvertContext:
             self.warnings.append(f"缺少本地图片：{raw}")
             return None
         name = source.name
-        target = self.public_dir / name
+        target = self.media_dir / name
         if target.exists() and target.read_bytes() != source.read_bytes():
             stem = re.sub(r"[^a-zA-Z0-9._-]+", "-", self.html_path.stem).strip("-")[:24]
-            target = self.public_dir / f"{stem}-{name}"
+            target = self.media_dir / f"{stem}-{name}"
         if self.copy_images:
-            self.public_dir.mkdir(parents=True, exist_ok=True)
+            self.media_dir.mkdir(parents=True, exist_ok=True)
             if not target.exists():
                 shutil.copyfile(source, target)
         self.images.append(target.name)
-        return target.name
+        try:
+            return Path(os.path.relpath(target, self.note_path.parent)).as_posix()
+        except ValueError:
+            return target.as_posix()
 
 
 def render_aside(aside: Node) -> str:
@@ -246,10 +252,10 @@ def render_figure(figure: Node, ctx: ConvertContext) -> str:
     caption_node = figure.find(tags={"figcaption"})
     caption = render_inline_block(caption_node) if caption_node else ""
     alt = norm(image.attrs.get("alt", "")) or norm(caption) or "配图"
-    name = ctx.copy_image(image.attrs.get("src", ""))
-    if not name:
+    link = ctx.copy_image(image.attrs.get("src", ""))
+    if not link:
         return f"<small>配图说明：{caption}</small>" if caption else ""
-    output = f"![{escape_md_text(alt)}](/vibefather-media/{name})"
+    output = f"![{escape_md_text(alt)}]({link})"
     if caption:
         output += f"\n\n<small>配图说明：{caption}</small>"
     return output
@@ -608,7 +614,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("html_files", nargs="+", type=Path)
     parser.add_argument("--vault", default="sample-vault/VibeFather学习", type=Path)
-    parser.add_argument("--public-dir", default="public/vibefather-media", type=Path)
+    parser.add_argument(
+        "--media-dir",
+        type=Path,
+        default=None,
+        help="笔记图片保存目录；默认放在笔记库内，随笔记一同云同步",
+    )
+    parser.add_argument("--public-dir", type=Path, default=None, help=argparse.SUPPRESS)
     parser.add_argument("--write", action="store_true", help="写入笔记并复制本地图片；默认只检查")
     parser.add_argument("--stdout", action="store_true", help="输出转换后的 Markdown（单文件时）")
     parser.add_argument("--exclude-url", action="append", default=[])
@@ -616,6 +628,11 @@ def main() -> int:
     args = parser.parse_args()
 
     vault = args.vault
+    media_dir = args.media_dir or args.public_dir or (vault / "媒体")
+    try:
+        media_dir.resolve().relative_to(vault.resolve())
+    except ValueError:
+        print("WARN: 图片目录不在 --vault 内，云同步不会自动包含这些图片", file=sys.stderr)
     notes = sorted(vault.rglob("*.md"))
     url_to_note: dict[str, tuple[Path, str]] = {}
     url_to_title: dict[str, str] = {}
@@ -653,7 +670,8 @@ def main() -> int:
         source_page = norm(plain_text(title_node)) if title_node else html_path.stem
         ctx = ConvertContext(
             html_path=html_path,
-            public_dir=args.public_dir,
+            media_dir=media_dir,
+            note_path=note_path,
             url_to_title=url_to_title,
             copy_images=args.write,
         )

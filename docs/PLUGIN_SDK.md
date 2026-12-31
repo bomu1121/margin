@@ -59,7 +59,7 @@
 | --- | --- | --- |
 | `git.read` | `git:read` | `listRepos` `summary` `addRepo` `removeRepo` `status` `log` `branches` `diff` `commitFiles` `commitDiff` `gitOutput` `pickRepoFolder` |
 | `git.write` | `git:write` | `stage` `unstage` `stageAll` `unstageAll` `commit` `fetch` `pull` `gitAction` |
-| `week.read` | `git:read` | `listRecent` `inspect` `scan` `pickRepos` `pickRepo` `listReports` `loadReport` `saveReportDraft` `deleteReport` |
+| `week.read` | `git:read` | `listRecent` `listSelected` `saveSelection` `getAuthorFilter` `saveAuthorFilter` `inspect` `scan` `pickRepos` `pickRepo` `pickScheduleFiles` `previewScheduleImport` `saveScheduleSource` `listScheduleSources` `getScheduleSource` `updateScheduleSource` `deleteScheduleSource` `createScheduleItem` `updateScheduleItem` `deleteScheduleItem` `listNextWeekPlanCandidates` `listReports` `loadReport` `saveReportDraft` `updateReportMeta` `deleteReport` |
 | `week.ai` | `git:read` + `ai:use` | `generate` |
 | `week.archive` | `git:read` + `notes:write:week` | `listFolders` `saveArchive` |
 | `resource.read` | `resources:read` | `snapshot` `metricsSummary` `metricsRecent` `panelSummary` `panelRecent` `plugins` |
@@ -108,7 +108,8 @@ iframe → 宿主：
 | 消息 | 字段 | 说明 |
 | --- | --- | --- |
 | `pane:ready` | 无 | 页面已加载，请求主题和 active 状态 |
-| `pane:painted` | 无 | 首帧已绘制，宿主撤掉骨架屏 |
+| `pane:painted` | 无 | 插件真实外壳（标题栏、导航、局部 QuietLoad）首帧已绘制，宿主撤掉 Boot 浮层 |
+| `pane:hydrated` | 无 | 首份真实数据已渲染；只用于性能指标和诊断，不控制宿主浮层 |
 | `pane:rpc` | `{ id, capability, method, params }` | 调用能力；`id` 由插件生成，≤128 字符 |
 | `pane:cancel` | `{ id }` | 取消对应调用；宿主会终止后端任务（`week.ai` 可用） |
 | `pane:close` | 无 | 请求关闭面板 |
@@ -166,10 +167,15 @@ const raw = await pane.storage.get('reading.items.v1')
 await pane.browser.open('https://example.com')
 
 pane.markPainted()
+
+// 首份真实数据渲染后再报告 hydrated；它只进入指标，不影响宿主浮层。
+// 例如在数据 setState / DOM 更新之后：
+pane.markHydrated()
 ```
 
 - `call()` 默认 20s 超时；宿主默认 120s 看门狗，`week.ai` 为 300s；任一超时都会发 `pane:cancel`，不是只丢弃前端 Promise。
-- SDK 文件顶部导出 `SDK_VERSION`（当前 **1.2.0**）。它跟踪 SDK 文件本身，不等同宿主版本；宿主 `apiVersion: 2` 接受 SDK 1.x。插件不要手改这份文件，同步与校验见下一节。
+- SDK 文件顶部导出 `SDK_VERSION`（当前 **1.3.0**）。它跟踪 SDK 文件本身，不等同宿主版本；宿主 `apiVersion: 2` 接受 SDK 1.x。插件不要手改这份文件，同步与校验见下一节。
+- `markPainted()` / `markHydrated()` 都是幂等的，并由 SDK 延后两帧发送，避免抢在 React/Preact 首次提交之前上报。`pane:painted` 控制宿主 Boot 撤除；`pane:hydrated` 只用于指标，宿主对未发送 `hydrated` 的旧插件会用会话总时长兜底。
 - `pane:rpc-progress` 只对声明了长任务的宿主能力出现；`week.ai.generate` 当前阶段是 `scan / prompt / ai / validate / save / done`。
 - `pane:cancel` 对不支持取消的能力只结束这次调用的等待；`week.ai.generate` 会真正取消 Git 扫描与模型 HTTP 请求。
 - 不在 iframe 里（本地 `vite dev` 夹具模式）时，`ready()` 返回中性主题，`call()` 直接报错，不会卡住。
@@ -196,7 +202,7 @@ npm run sdk:check
 `sync` 会同时写插件仓库根目录的 `sdk.lock.json`：
 
 ```json
-{ "version": "1.2.0", "sha256": "<64 位>", "source": "margin/plugin-sdk/wensu-pane.ts" }
+{ "version": "1.3.0", "sha256": "<64 位>", "source": "margin/plugin-sdk/wensu-pane.ts" }
 ```
 
 插件仓库的 `tools/check-sdk.mjs` 校验 `src/lib/wensu-pane.ts` 的字节哈希与 `SDK_VERSION` 是否匹配锁文件；三个仓库的 `npm run verify` 已包含 `sdk:check`，所以 CI 会在构建前失败。改 SDK 的正常流程是：在宿主改文件并升 `SDK_VERSION` → `npm run sdk:sync` → 各插件仓库跑 `npm run verify` → 分别提交。手改插件里的副本会直接报 `SDK bytes drifted`。
@@ -206,6 +212,78 @@ npm run sdk:check
 ### 5.2 视觉基底：消费同一份 `workbench-base.css`
 
 插件面板首先是文溯的一块工作区，不是独立产品。颜色、字体、密度和控件状态必须来自同一份公开基底：`plugin-sdk/workbench-base.css`。主窗口 `src/main.ts` 先导入它，`src/styles/shell.css` 不再保存第二份 token；插件、模板和示例也同步同一个文件。不要再从截图或旧页面里抄一份相似数值。
+
+#### 统一视觉骨架：先分清归属，再选形态
+
+可直接查看两份由真实共享样式驱动的设计预览：
+
+- [插件统一骨架总览](design/plugin-skeleton.html)（桌面六种形态）：[截图](../shots/plugin-skeleton-overview.png)
+- [插件骨架窄屏形态](design/plugin-skeleton-narrow.html)：[截图](../shots/plugin-skeleton-narrow.png)
+
+插件面板不是一个独立产品，而是宿主壳里的一块工作区。顶栏和侧栏之所以曾经显得杂乱，是因为同一段像素被两个层同时解释。统一骨架按**所有权**划界，而不是按页面看起来需要几个栏来划界：
+
+| 层 | 尺寸与位置 | 负责 | 不负责 |
+| --- | --- | --- | --- |
+| 宿主窗口壳 | `46px` 标题栏、`52px` 全局活动轨、`274px` 宿主侧栏（仅需要它的路由出现） | 应用标识、窗口拖动、全局命令、跨插件保留的全局导航、窗口控制、笔记库或制作台上下文 | 某个插件工作区内部的筛选、分组和列表 |
+| 宿主 chrome / 模态外框 | 标签条、地址栏、分栏拖手；`46px` 模态标题与字段区 | CommonPages 的页面切换、地址与工具栏；历史地图等宿主管辖面板的标题、域名、沙箱标记、重载、关闭、字段、加载与恢复 | 让 iframe 再画一条应用标题栏、品牌、窗口按钮或第二个外框 |
+| 插件工作区骨架 | iframe 从宿主 chrome 之后开始 | 当前工作区的命令栏、工作区内部导航、主内容、连续画布、检查器与 dock | 复制宿主标题栏、全局活动轨、宿主侧栏或窗口壳 |
+| 插件业务内容 | `.wf-main` / `.wf-canvas-stage` / `.wf-inspector` / `.wf-dock` 内 | 当前工作区的列表、表单、详情、空状态、业务工具 | 再定义一套顶栏、侧栏、外层滚动容器或骨架尺寸 |
+
+判断归属只需要问一句：**切换插件时，这段导航或外框会不会保留？** 会保留的应用级目的地属于 `52px` 全局活动轨；只在某个宿主路由出现的笔记树或上下文属于宿主侧栏；跟随当前工作区内容一起切换的筛选、分组或列表，才属于插件里的 `.wf-sidebar`。
+
+插件内部的三个基本角色：
+
+- `.wf-commandbar`：当前工作区标题、上下文、局部状态与工作区级操作。固定 `38px`，低于且轻于宿主 `46px` 标题栏。`.wf-topbar` 及 `.wf-topbar-*` 只保留为旧插件的兼容别名；新代码必须使用 `.wf-commandbar`、`.wf-commandbar-title`、`.wf-commandbar-context`、`.wf-commandbar-actions`。
+- `.wf-sidebar`：仅属于当前工作区的目的地、筛选或列表。固定 `232px`、独立滚动、行高 `32px`、分组标题 `24px`。底色使用从宿主 `--shell-sidebar-bg` 再向 canvas 内收的 `--wf-workspace-rail`，所以在视觉上明确低于全局活动轨与宿主侧栏。
+- `.wf-main`：唯一的主要滚动容器（`overflow: auto` + `scrollbar-gutter: stable`）。侧栏只滚自己的导航列表，页面内不要再套第二个纵向滚动区。
+
+标准双栏骨架：
+
+```tsx
+<main class="wf-workbench wf-pane">
+  <header class="wf-commandbar">
+    <h1 class="wf-commandbar-title">工作区标题</h1>
+    <div class="wf-commandbar-context">当前上下文 · 状态</div>
+    <div class="wf-commandbar-actions">
+      <button type="button" class="wf-btn wf-btn-sm">工作区操作</button>
+    </div>
+  </header>
+
+  <aside class="wf-sidebar" aria-label="工作区导航">
+    <div class="wf-sidebar-head">工作区目录</div>
+    <div class="wf-sidebar-label">视图</div>
+    <nav class="wf-sidebar-nav">
+      <button type="button" class="wf-sidebar-row is-active" aria-current="page">全部</button>
+    </nav>
+    <div class="wf-sidebar-footer">辅助状态</div>
+  </aside>
+
+  <section class="wf-main">
+    <div class="wf-page">
+      <div class="wf-page-head">
+        <div>
+          <h2>页面标题</h2>
+          <p>页面说明</p>
+        </div>
+      </div>
+      <section class="wf-workspace-section">…</section>
+    </div>
+  </section>
+</main>
+```
+
+同一条命令栏下，只选工作区真实需要的内容结构：
+
+| 形态 | 根节点 | 结构 |
+| --- | --- | --- |
+| 标准双栏 | `.wf-workbench` | `commandbar` → 左 `232px` `.wf-sidebar` + 右 `.wf-main`；带全宽底栏时加 `.has-dock` 与 `.wf-dock` |
+| 单栏仪表盘 | `.wf-workbench.is-single` | `commandbar` → `.wf-main`；没有内部导航就不留空侧栏 |
+| 连续画布 | `.wf-workbench.is-canvas` | `commandbar` → `.wf-canvas-stage` → 可选 `.wf-dock`；可带 `248px` `.wf-inspector`（直接子元素会自动触发 `:has`，也可显式加 `.has-inspector`） |
+| 宿主 chrome 主导的嵌入导航 | `.wf-embed-rail` | 宿主已有标签条、地址栏和页面切换时，iframe 内只画可拖宽的固定页列表；无命令栏、无品牌、无窗口外框、无第二道边框 |
+
+宿主托管的插件模态复用同一套外框语义：`.plugin-panel` 非嵌入态统一为 `46px` 标题栏、`12.5px` 宿主字体、同一组圆角、边框与图标按钮；标题、域名、沙箱标记、重载、外部打开、关闭都在宿主侧。iframe 内只渲染业务内容，不再声明第二条标题栏。
+
+窄屏 `680px` 以下只改变排列，不改变归属。宿主 `46px` 标题栏与 `52px` 全局活动轨始终保留；标准双栏改为「命令栏 → 侧栏条带 → 主区」，侧栏条带限高 `min(34vh, 220px)` 并只滚自己的导航；单栏保持「命令栏 → 主区」；带 `.has-dock` 时把全宽 dock 放在主区之后；画布改为「命令栏 → 画布 → dock → 检查器」，检查器限高 `min(32vh, 210px)` 并保留自己的滚动，不覆盖画布。`.wf-workbench` 负责给各区域分配剩余高度，页面不要自己写 `height: 100vh` 或重复声明骨架尺寸。业务样式只保留卡片、表单、列表、空状态等排版，token、骨架和控件规则全部来自公共层。
 
 同步命令：
 
@@ -255,7 +333,7 @@ npm run styles:check   # CI / 发布前检查字节漂移
 - 页面标题 `20–22px / 600`，面板内区块标题 `13–15px / 600`。禁止 `30px+` 的营销页式大标题。
 - 引入业务色时优先 `var(--blue)`、`var(--gold)`、`var(--green)`、`var(--red)`，不要再定义一套近似色。
 - `index.html` 必须给 `html/body/#app` 预置中性首帧背景，并读取 `?mode=dark|light` 设置 `data-mode`，避免深色模式白闪。
-- 窄屏先收间距和列数，不要靠缩小字号硬塞；`640px` 左右应保证操作仍可点、正文仍可读。
+- 窄屏先收间距和列数，不要靠缩小字号硬塞；`680px` 以下切到上述窄屏骨架，并保证操作仍可点、正文仍可读。
 
 脚手架 `create-wensu-plugin/template` 和 `examples/example.workbench` 已自带 `src/styles/workbench-base.css`、锁和 `styles:check`；生成的新插件默认就有这套控件。校验器会检查导入路径是否真的能解析，而不仅是字符串存在，所以 `import './workbench-base.css'` 这种少一层目录的写法会直接失败。旧插件若仍有 `#f6f1e7`、`#fffaf0`、`Sora`、`clamp(30px, 5vw, 52px)`、大面积 `999px`，或自己重新定义 `20–27px` 输入框，应视为视觉漂移。
 
@@ -273,12 +351,13 @@ import { QuietLoad } from './lib/quiet-load'
 固定规则：
 
 - **原地刷新 / 切 tab / 切仓库 / 最小化恢复**：保留旧内容、选中项和滚动位置；加载超过 250ms 才出现一条 **2px 不确定进度线** + 一行低对比状态文字。不得重播骨架，也不得先清空再重画。
-- **冷启动首次进入**：宿主 Boot 和插件自己的安静空壳必须**第一帧就在**，不要延迟显示。延迟显示会让 iframe 的空白底先露出来，观感就是“白闪一下”。
+- **冷启动首次进入**：宿主 Boot 必须**第一帧就不透明显示**，并和插件真实外壳同头高、同底色；插件的真实外壳（标题栏 + 导航 + 局部 `QuietLoad`/本地状态文字）也必须在第一帧就位，不要延迟显示，更不要等数据加载完才画外壳。
 - 加载态只允许一条 2px 线 + 一行低对比文字。没有多行灰条、没有居中转圈、没有整页遮罩。
-- 宿主 Boot 只有在 `pane.markPainted()`（首份真实数据已渲染）之后才撤；不要用挂载时或 rAF 一帧就报 painted。
+- 宿主 Boot 在 `pane.markPainted()`（真实外壳首帧已提交）之后立即撤除；挂载后即可调用，SDK 会幂等并延后两帧，不要求等首份数据。数据加载永远留在插件内部，由局部 `QuietLoad` 或单行状态表达。
+- 首份真实数据渲染完成后调用 `pane.markHydrated()`；它只写性能指标/诊断，不重新显示宿主 Boot，也不改变用户看到的加载态。
 - 滚动容器保留 `scrollbar-gutter: stable`，避免滚动条出现时内容和右侧边缘横向跳动。
 - 表格单元格、按钮等**局部单行状态**可以继续用文字（如“读取中…”），不需要塞一个块级加载态。
-- `pane.markPainted()` 仍应在第一帧真实内容可用时调用；后台刷新不应重新挡住已经画好的面板。
+- 后台刷新、轮询、切 tab 不应再次发 `painted` 或重新挡住已经画好的面板；已经渲染过的面板不需要重复报告 `hydrated`。
 
 ## 6. 现有插件怎么接
 
@@ -287,16 +366,16 @@ import { QuietLoad } from './lib/quiet-load'
 | GitPane | `workbench` | `git.read` + `git.write` | 0.2.0 已迁移；消息前缀 `pane:`，RPC 带 `capability` |
 | WeekPane | `workbench` | `week.read` + `week.ai` + `week.archive` | 同上；`generate` 要同时有 `git:read` 和 `ai:use`；归档保存要同时有 `git:read` 和 `notes:write:week`；0.3.1 起支持直接写入笔记库 |
 | ResourcePane | `workbench` | `resource.read` + `resource.write` | 同上；0.2.0 已迁移，可作参考实现 |
-| 常用页 / CommonPages | `workbench` | 留空 | 只用 `pane:` 主题/active/painted；存储走通用消息 |
+| 常用页 / CommonPages | `workbench` | 留空 | 只用 `pane:` 主题/active/painted/hydrated；存储走通用消息 |
 | 群渡 / GroupFerry | `workbench` | `groupferry.read` + `groupferry.write` + `groupferry.runner` | 0.3.0；面板只做素材、编排、群、记录和远程登录，数据在宿主；真实微信仍由独立 Python 执行端完成；[GitHub](https://github.com/bomu1121/groupferry)，已收录签名市场 |
 
 迁移顺序（单个插件约 30 分钟）：
 
 1. 清单：`context` 改成 `workbench`，加 `capabilities` 和 `minAppVersion`；权限保持不变。
-2. 页面：前缀换成 `pane`，`ready` / `painted` / `theme` / `active` 的消息名跟着换。
+2. 页面：前缀换成 `pane`，`ready` / `painted` / `hydrated` / `theme` / `active` 的消息名跟着换；首帧先画外壳并 `markPainted()`，数据就绪再 `markHydrated()`。
 3. RPC：`{ type: 'pane:rpc', id, capability, method, params }`；把原来的方法名搬到 `method`。
 4. 用 `npm run install:local` 或插件页「从 ZIP 安装」覆盖安装；`state.json` 里的启用状态、权限和设置不会丢，上一版会保存在隐藏目录。
-5. 打开面板确认：主题生效、`pane:painted` 后骨架消失、每个能力调用都有结果或明确错误。
+5. 打开面板确认：主题生效、`pane:painted` 后宿主 Boot 消失且插件外壳已完整可见、首份数据到达后发 `pane:hydrated`、每个能力调用都有结果或明确错误。
 
 旧协议不会立刻删除：已安装的 GitPane / CommonPages 和 WeekPane / ResourcePane 0.1.x 仍能用旧前缀运行，宿主保留兼容分支。等四个插件都迁移完，再删旧分支。
 

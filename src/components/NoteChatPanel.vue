@@ -11,9 +11,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
-  History,
   LoaderCircle,
-  Plus,
   Search,
   Square,
   Trash2,
@@ -77,19 +75,25 @@ const requestId = ref('')
 const showHistory = ref(false)
 const historyFilter = ref<'note' | 'all'>('note')
 const booting = ref(false)
+const ready = ref(false)
 const copiedId = ref('')
 const ragStatus = ref<{ enabled: boolean; ready: boolean; message: string } | null>(null)
 const bodyEl = ref<HTMLElement | null>(null)
 const inputEl = ref<HTMLTextAreaElement | null>(null)
-const headEl = ref<HTMLElement | null>(null)
 const historyEl = ref<HTMLElement | null>(null)
 const pinned = ref(true)
 const openActivities = ref<string[]>([])
 const openSources = ref<string[]>([])
+const expandedAnswers = ref<string[]>([])
+const answerCache = new WeakMap<ViewMessage, { key: string; html: string; foldable: boolean }>()
 let unlisten: UnlistenFn | null = null
 let revealTimer = 0
+let loadEpoch = 0
+let threadLoadSeq = 0
 
-const empty = computed(() => !messages.value.length && !sending.value)
+const MAX_VISIBLE_POINTS = 3
+
+const empty = computed(() => ready.value && !booting.value && !messages.value.length && !sending.value)
 const turns = computed<ViewTurn[]>(() => {
   const result: ViewTurn[] = []
   for (const message of messages.value) {
@@ -107,6 +111,8 @@ const lastTurnId = computed(() => turns.value[turns.value.length - 1]?.id ?? '')
 const ragBlocked = computed(() => Boolean(ragStatus.value?.enabled && !ragStatus.value.ready))
 const ragDisabled = computed(() => Boolean(ragStatus.value && !ragStatus.value.enabled))
 const scopeLabel = computed(() => (scope.value === 'note' ? '本篇' : '全库'))
+const modeLabel = computed(() => (ragBlocked.value ? 'RAG 未配置' : ragDisabled.value ? 'BM25' : 'RAG'))
+const chatModeLabel = computed(() => `${scopeLabel.value} · ${modeLabel.value}`)
 const visibleThreads = computed(() => {
   if (historyFilter.value === 'all') return threads.value
   return threads.value.filter((item) => item.noteId === props.noteId || item.id === thread.value?.id)
@@ -133,18 +139,25 @@ async function scrollToBottom(force = false): Promise<void> {
   el.scrollTo({ top: el.scrollHeight, behavior: force ? 'auto' : 'smooth' })
 }
 
-function onBodyScroll(): void {
+function refreshPinned(): void {
   const el = bodyEl.value
   if (!el) return
   pinned.value = el.scrollHeight - el.scrollTop - el.clientHeight < 36
 }
 
-async function loadThreads(): Promise<void> {
+function onBodyScroll(): void {
+  refreshPinned()
+}
+
+async function loadThreads(epoch = loadEpoch): Promise<void> {
+  let next: ChatThread[] = []
   try {
-    threads.value = await api.chatThreads(30)
+    next = await api.chatThreads(30)
   } catch {
-    threads.value = []
+    next = []
   }
+  if (epoch !== loadEpoch) return
+  threads.value = next
 }
 
 async function loadRagStatus(): Promise<void> {
@@ -180,12 +193,15 @@ async function loadRagStatus(): Promise<void> {
   }
 }
 
-async function loadThread(id: string): Promise<void> {
+async function loadThread(id: string, epoch = loadEpoch): Promise<void> {
+  const seq = ++threadLoadSeq
   window.clearInterval(revealTimer)
   revealTimer = 0
   openActivities.value = []
   openSources.value = []
+  expandedAnswers.value = []
   const detail = await api.chatThreadGet(id)
+  if (epoch !== loadEpoch || seq !== threadLoadSeq) return
   if (!detail) {
     thread.value = null
     messages.value = []
@@ -201,32 +217,38 @@ async function loadThread(id: string): Promise<void> {
 }
 
 async function bootstrap(): Promise<void> {
-  if (!props.open || booting.value) return
+  if (!props.open || ready.value || booting.value) return
+  const epoch = loadEpoch
+  const noteId = props.noteId
   booting.value = true
   error.value = ''
   try {
     await loadRagStatus()
-    await loadThreads()
-    const forNote = threads.value.filter((item) => item.noteId === props.noteId)
+    if (epoch !== loadEpoch) return
+    await loadThreads(epoch)
+    if (epoch !== loadEpoch) return
+    const forNote = threads.value.filter((item) => item.noteId === noteId)
     const candidate = forNote[0]
-      ?? (props.noteId ? undefined : threads.value.find((item) => !item.noteId))
+      ?? (noteId ? undefined : threads.value.find((item) => !item.noteId))
     if (candidate) {
-      await loadThread(candidate.id)
-    } else {
+      await loadThread(candidate.id, epoch)
+    } else if (epoch === loadEpoch) {
       thread.value = null
       messages.value = []
-      scope.value = props.noteId ? 'note' : 'library'
+      scope.value = noteId ? 'note' : 'library'
     }
   } catch (cause) {
-    error.value = api.errorText(cause)
+    if (epoch === loadEpoch) error.value = api.errorText(cause)
   } finally {
-    booting.value = false
-    await nextTick(() => inputEl.value?.focus({ preventScroll: true }))
+    if (epoch === loadEpoch) {
+      booting.value = false
+      ready.value = true
+      if (props.open) await nextTick(() => inputEl.value?.focus({ preventScroll: true }))
+    }
   }
 }
 
-function newThread(): void {
-  if (sending.value) return
+function resetConversationView(nextScope: ChatScope, nextReady: boolean): void {
   window.clearInterval(revealTimer)
   revealTimer = 0
   thread.value = null
@@ -234,11 +256,25 @@ function newThread(): void {
   liveSteps.value = []
   openActivities.value = []
   openSources.value = []
+  expandedAnswers.value = []
   error.value = ''
-  scope.value = props.noteId ? 'note' : 'library'
+  scope.value = nextScope
   showHistory.value = false
   pinned.value = true
+  ready.value = nextReady
+}
+
+function newThread(): void {
+  if (sending.value) return
+  loadEpoch += 1
+  threadLoadSeq += 1
+  booting.value = false
+  resetConversationView(props.noteId ? 'note' : 'library', true)
   void nextTick(() => inputEl.value?.focus({ preventScroll: true }))
+}
+
+function toggleHistory(): void {
+  showHistory.value = !showHistory.value
 }
 
 async function selectThread(item: ChatThread): Promise<void> {
@@ -354,7 +390,10 @@ function revealAnswer(message: ViewMessage, full: string): void {
       revealTimer = 0
       message.revealing = false
       void scrollToBottom()
-      void nextTick(() => decorateCodeBlocks())
+      void nextTick(() => {
+        decorateCodeBlocks()
+        refreshPinned()
+      })
     }
   }, 16)
 }
@@ -371,11 +410,14 @@ function finishReveals(): void {
 
 async function send(): Promise<void> {
   const text = question.value.trim()
-  if (!text || sending.value) return
+  if (!text || sending.value || !ready.value) return
   if (ragBlocked.value) {
     error.value = ragStatus.value?.message || 'RAG 混合检索未配置完整'
     return
   }
+  const epoch = loadEpoch
+  const targetNoteId = props.noteId
+  const targetScope = scope.value
   finishReveals()
   sending.value = true
   pinned.value = true
@@ -386,8 +428,11 @@ async function send(): Promise<void> {
   requestId.value = rid
   try {
     if (!thread.value) {
-      thread.value = await api.chatThreadNew(props.noteId, scope.value)
+      const created = await api.chatThreadNew(targetNoteId, targetScope)
+      if (requestId.value !== rid || epoch !== loadEpoch) return
+      thread.value = created
     }
+    if (requestId.value !== rid || epoch !== loadEpoch) return
     const currentThread = thread.value
     if (!currentThread) throw new Error('无法创建对话')
     const optimistic: ViewMessage = {
@@ -404,15 +449,16 @@ async function send(): Promise<void> {
     const input = inputEl.value
     if (input) input.style.height = 'auto'
     await scrollToBottom(true)
+    if (requestId.value !== rid || epoch !== loadEpoch) return
 
     const result: ChatAskResult = await api.chatAsk({
       requestId: rid,
       threadId: currentThread.id,
       question: text,
-      scope: scope.value,
-      noteId: props.noteId,
+      scope: targetScope,
+      noteId: targetNoteId,
     })
-    if (requestId.value !== rid) return
+    if (requestId.value !== rid || epoch !== loadEpoch) return
     thread.value = result.thread
     const assistant: ViewMessage = {
       id: `asst_${rid}`,
@@ -429,10 +475,11 @@ async function send(): Promise<void> {
     }
     messages.value.push(assistant)
     const live = messages.value[messages.value.length - 1]
-    await loadThreads()
+    await loadThreads(epoch)
+    if (requestId.value !== rid || epoch !== loadEpoch) return
     if (live) revealAnswer(live, result.answer)
   } catch (cause) {
-    if (requestId.value !== rid) return
+    if (requestId.value !== rid || epoch !== loadEpoch) return
     error.value = api.errorText(cause)
     messages.value = messages.value.filter((item) => !item.id.startsWith('tmp_'))
     if (thread.value) {
@@ -443,10 +490,13 @@ async function send(): Promise<void> {
       }
     }
   } finally {
-    sending.value = false
-    stopping.value = false
-    liveSteps.value = []
-    await nextTick(() => inputEl.value?.focus({ preventScroll: true }))
+    if (requestId.value === rid) {
+      requestId.value = ''
+      sending.value = false
+      stopping.value = false
+      liveSteps.value = []
+      if (props.open) await nextTick(() => inputEl.value?.focus({ preventScroll: true }))
+    }
   }
 }
 
@@ -456,17 +506,123 @@ function stop(): void {
   void api.chatCancel(requestId.value)
 }
 
-function renderAnswer(message: ViewMessage): string {
+function escapeAttr(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+function baseAnswerHtml(message: ViewMessage): string {
   const known = new Set(message.citations.map((item) => item.id))
   const bolded = message.content.replace(/\*\*([\s\S]+?)\*\*/g, '<strong>$1</strong>').replace(/\*\*/g, '')
-  const text = bolded.replace(/\[S(\d+)\]/g, (_match, number: string) => {
-    const id = `S${number}`
-    if (!known.has(id)) return `<span class="chat-cite is-missing" title="这条引用未核对">${number}</span>`
-    return `<button type="button" class="chat-cite" data-cite="${id}" title="查看笔记出处">${number}</button>`
+  // Consecutive markers collapse into one chip: [S2][S14] -> [2,14].
+  const text = bolded.replace(/\[S(\d+)\](?:\s*\[S(\d+)\])*/g, (match) => {
+    const ids = [...match.matchAll(/\[S(\d+)\]/g)].map((item) => `S${item[1]}`)
+    const label = ids.map((id) => id.slice(1)).join(',')
+    const knownIds = ids.filter((id) => known.has(id))
+    if (!knownIds.length) {
+      return `<span class="chat-cite is-missing" title="这些引用未核对">${label}</span>`
+    }
+    const titles = knownIds
+      .map((id) => message.citations.find((item) => item.id === id))
+      .filter((item): item is ChatCitation => Boolean(item))
+      .map((item) => `[${item.id.replace(/^S/, '')}] ${item.noteTitle}`)
+      .join('；')
+    const missing = knownIds.length < ids.length ? ' is-missing' : ''
+    return `<button type="button" class="chat-cite${missing}" data-cite="${knownIds[0]}" title="查看出处：${escapeAttr(titles)}">${label}</button>`
   })
   return renderRichText(text)
     .replace(/<table\b([^>]*)>/g, '<div class="chat-table-scroll"><table$1>')
     .replace(/<\/table>/g, '</table></div>')
+}
+
+interface AnswerView {
+  html: string
+  foldable: boolean
+}
+
+function buildAnswerView(message: ViewMessage): AnswerView {
+  const html = baseAnswerHtml(message)
+  if (!html || message.revealing) return { html, foldable: false }
+  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html')
+  const nodes = [...doc.body.children] as HTMLElement[]
+  let concluded = false
+  let units = 0
+  let hidden = 0
+  for (const node of nodes) {
+    const tag = node.tagName
+    const text = (node.textContent || '').trim()
+    if (!text) continue
+    const inferred = concluded && /^(?:[（(【\[]\s*(?:我的)?推断\s*[）)】\]]|(?:我的)?推断\s*[:：])/.test(text)
+    if (inferred) {
+      node.classList.add('chat-inference')
+      continue
+    }
+    if (tag === 'H1' || tag === 'H2' || tag === 'H3' || tag === 'H4') {
+      if (!concluded || units < MAX_VISIBLE_POINTS) {
+        node.classList.add('chat-section-label')
+      } else {
+        node.classList.add('chat-fold-extra')
+        hidden += 1
+      }
+      continue
+    }
+    if (!concluded) {
+      if (tag === 'UL' || tag === 'OL') {
+        // A list-first answer has no prose conclusion; fold its items instead.
+        concluded = true
+      } else {
+        node.classList.add('chat-conclusion')
+        concluded = true
+        continue
+      }
+    }
+    if (tag === 'UL' || tag === 'OL') {
+      node.classList.add('chat-points')
+      const items = [...node.children].filter((child) => child.tagName === 'LI') as HTMLElement[]
+      for (const item of items) {
+        if (units < MAX_VISIBLE_POINTS) {
+          units += 1
+        } else {
+          item.classList.add('chat-point-extra')
+          hidden += 1
+        }
+      }
+      continue
+    }
+    if (units < MAX_VISIBLE_POINTS) {
+      node.classList.add('chat-point')
+      units += 1
+    } else {
+      node.classList.add('chat-fold-extra')
+      hidden += 1
+    }
+  }
+  return { html: doc.body.innerHTML, foldable: hidden > 0 }
+}
+
+function answerView(message: ViewMessage): AnswerView {
+  const source = message.content || ''
+  const key = `${message.revealing ? 1 : 0}|${source.length}|${source.slice(0, 32)}|${source.slice(-32)}`
+  const cached = answerCache.get(message)
+  if (cached && cached.key === key) return cached
+  const view = buildAnswerView(message)
+  answerCache.set(message, { key, ...view })
+  return view
+}
+
+function answerFolded(message: ViewMessage): boolean {
+  const view = answerView(message)
+  return view.foldable && !expandedAnswers.value.includes(message.id)
+}
+
+function toggleAnswer(id: string): void {
+  expandedAnswers.value = expandedAnswers.value.includes(id)
+    ? expandedAnswers.value.filter((item) => item !== id)
+    : [...expandedAnswers.value, id]
+  void nextTick(refreshPinned)
+}
+
+function hasMeta(message: ViewMessage): boolean {
+  return Boolean(message.trace.length || (!message.revealing && message.citations.length))
 }
 
 async function onBodyClick(event: MouseEvent, message: ViewMessage): Promise<void> {
@@ -530,8 +686,8 @@ function decorateCodeBlocks(): void {
 
 function onDocumentPointerDown(event: PointerEvent): void {
   if (!showHistory.value) return
-  const target = event.target as Node | null
-  if (target && (headEl.value?.contains(target) || historyEl.value?.contains(target))) return
+  const target = event.target as Element | null
+  if (target && (target.closest?.('.chat-head-actions') || historyEl.value?.contains(target))) return
   showHistory.value = false
 }
 
@@ -555,6 +711,8 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  loadEpoch += 1
+  threadLoadSeq += 1
   if (sending.value && requestId.value) void api.chatCancel(requestId.value)
   window.clearInterval(revealTimer)
   document.removeEventListener('pointerdown', onDocumentPointerDown, true)
@@ -565,7 +723,12 @@ onBeforeUnmount(() => {
 watch(
   () => props.open,
   (open) => {
-    if (open) void bootstrap()
+    if (!open) {
+      showHistory.value = false
+      return
+    }
+    void bootstrap()
+    if (ready.value) void nextTick(() => inputEl.value?.focus({ preventScroll: true }))
   },
 )
 
@@ -573,30 +736,31 @@ watch(
   () => props.noteId,
   () => {
     if (props.preserveThread) return
+    loadEpoch += 1
+    threadLoadSeq += 1
     if (sending.value && requestId.value) {
       void api.chatCancel(requestId.value)
-      requestId.value = ''
-      sending.value = false
     }
+    requestId.value = ''
+    sending.value = false
+    stopping.value = false
+    booting.value = false
+    resetConversationView(props.noteId ? 'note' : 'library', false)
     if (props.open) void bootstrap()
   },
 )
+
+defineExpose({
+  showHistory,
+  sending,
+  chatModeLabel,
+  toggleHistory,
+  newThread,
+})
 </script>
 
 <template>
-  <div class="chat-panel" aria-label="问笔记">
-    <header ref="headEl" class="chat-head">
-      <span class="chat-head-title" :title="thread?.title || '新对话'">{{ thread?.title || '新对话' }}</span>
-      <div class="chat-head-actions">
-        <button type="button" title="历史对话" aria-label="历史对话" :class="{ 'is-active': showHistory }" @click="showHistory = !showHistory">
-          <History :size="13" />
-        </button>
-        <button type="button" title="新对话" aria-label="新对话" :disabled="sending" @click="newThread">
-          <Plus :size="14" />
-        </button>
-      </div>
-    </header>
-
+  <div class="chat-panel" aria-label="问笔记" :aria-busy="booting">
     <div v-if="showHistory" ref="historyEl" class="chat-history">
       <div class="chat-history-head">
         <b>最近对话</b>
@@ -662,14 +826,12 @@ watch(
         </div>
 
         <div v-if="turn.assistant" class="chat-assistant">
-          <div
-            v-if="turn.assistant.trace.length"
-            class="chat-disclosure chat-activity"
-            :class="{ 'is-open': isActivityOpen(turn.assistant.id) }"
-          >
+          <div v-if="hasMeta(turn.assistant)" class="chat-meta-row">
             <button
+              v-if="turn.assistant.trace.length"
               type="button"
-              class="chat-disclosure-toggle"
+              class="chat-disclosure-toggle chat-activity-toggle"
+              :class="{ 'is-open': isActivityOpen(turn.assistant.id) }"
               :aria-expanded="isActivityOpen(turn.assistant.id)"
               @click="toggleActivity(turn.assistant.id)"
             >
@@ -678,36 +840,11 @@ watch(
               <span v-if="turn.assistant.revealing" class="chat-live-dot" />
               <ChevronDown :size="12" class="chat-disclosure-chevron" />
             </button>
-            <div class="chat-disclosure-body" :aria-hidden="!isActivityOpen(turn.assistant.id)">
-              <div class="chat-disclosure-inner">
-                <ol class="chat-steps">
-                  <li v-for="(step, index) in turn.assistant.trace" :key="`${turn.assistant.id}-step-${index}`" class="chat-step">
-                    <span class="chat-step-dot" />
-                    <span class="chat-step-main">
-                      <span class="chat-step-label">{{ step.label }}</span>
-                      <small v-if="step.detail" class="chat-step-detail">{{ step.detail }}</small>
-                    </span>
-                  </li>
-                </ol>
-              </div>
-            </div>
-          </div>
-
-          <div class="chat-answer" @click="onBodyClick($event, turn.assistant)" v-html="renderAnswer(turn.assistant)" />
-
-          <p v-if="turn.assistant.warning" class="chat-warning">
-            <AlertTriangle :size="12" />
-            <span>{{ turn.assistant.warning }}</span>
-          </p>
-
-          <div
-            v-if="!turn.assistant.revealing && turn.assistant.citations.length"
-            class="chat-disclosure chat-source-block"
-            :class="{ 'is-open': isSourcesOpen(turn.assistant.id) }"
-          >
             <button
+              v-if="!turn.assistant.revealing && turn.assistant.citations.length"
               type="button"
-              class="chat-disclosure-toggle"
+              class="chat-disclosure-toggle chat-source-toggle"
+              :class="{ 'is-open': isSourcesOpen(turn.assistant.id) }"
               :aria-expanded="isSourcesOpen(turn.assistant.id)"
               @click="toggleSources(turn.assistant.id)"
             >
@@ -715,25 +852,74 @@ watch(
               <span class="chat-disclosure-label">依据 {{ turn.assistant.citations.length }} 段</span>
               <ChevronDown :size="12" class="chat-disclosure-chevron" />
             </button>
-            <div class="chat-disclosure-body" :aria-hidden="!isSourcesOpen(turn.assistant.id)">
-              <div class="chat-disclosure-inner">
-                <button
-                  v-for="citation in turn.assistant.citations"
-                  :key="`${turn.assistant.id}-${citation.id}`"
-                  type="button"
-                  class="chat-source"
-                  @click="openCitation(citation)"
-                >
-                  <span class="chat-source-id">{{ citation.id.replace(/^S/, '') }}</span>
-                  <span class="chat-source-main">
-                    <span class="chat-source-title">{{ citation.noteTitle }}</span>
-                    <small v-if="citation.section || citation.date">{{ citation.section || citation.date }}</small>
-                    <em>{{ citation.quote }}</em>
+          </div>
+
+          <div
+            v-if="turn.assistant.trace.length"
+            class="chat-disclosure-body chat-activity-body"
+            :class="{ 'is-open': isActivityOpen(turn.assistant.id) }"
+            :aria-hidden="!isActivityOpen(turn.assistant.id)"
+          >
+            <div class="chat-disclosure-inner chat-activity-inner">
+              <ol class="chat-steps">
+                <li v-for="(step, index) in turn.assistant.trace" :key="`${turn.assistant.id}-step-${index}`" class="chat-step">
+                  <span class="chat-step-dot" />
+                  <span class="chat-step-main">
+                    <span class="chat-step-label">{{ step.label }}</span>
+                    <small v-if="step.detail" class="chat-step-detail">{{ step.detail }}</small>
                   </span>
-                </button>
-              </div>
+                </li>
+              </ol>
             </div>
           </div>
+
+          <div
+            v-if="!turn.assistant.revealing && turn.assistant.citations.length"
+            class="chat-disclosure-body chat-source-body"
+            :class="{ 'is-open': isSourcesOpen(turn.assistant.id) }"
+            :aria-hidden="!isSourcesOpen(turn.assistant.id)"
+          >
+            <div class="chat-disclosure-inner chat-source-inner">
+              <button
+                v-for="citation in turn.assistant.citations"
+                :key="`${turn.assistant.id}-${citation.id}`"
+                type="button"
+                class="chat-source"
+                @click="openCitation(citation)"
+              >
+                <span class="chat-source-id">{{ citation.id.replace(/^S/, '') }}</span>
+                <span class="chat-source-main">
+                  <span class="chat-source-title">{{ citation.noteTitle }}</span>
+                  <small v-if="citation.section || citation.date">{{ citation.section || citation.date }}</small>
+                  <em>{{ citation.quote }}</em>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div
+            class="chat-answer"
+            :class="{ 'is-folded': answerFolded(turn.assistant) }"
+            @click="onBodyClick($event, turn.assistant)"
+            v-html="answerView(turn.assistant).html"
+          />
+
+          <button
+            v-if="answerView(turn.assistant).foldable && !turn.assistant.revealing"
+            type="button"
+            class="chat-fold-toggle"
+            :class="{ 'is-expanded': !answerFolded(turn.assistant) }"
+            :aria-expanded="!answerFolded(turn.assistant)"
+            @click="toggleAnswer(turn.assistant.id)"
+          >
+            <span>{{ answerFolded(turn.assistant) ? '展开全文' : '收起' }}</span>
+            <ChevronDown :size="12" />
+          </button>
+
+          <p v-if="turn.assistant.warning" class="chat-warning">
+            <AlertTriangle :size="12" />
+            <span>{{ turn.assistant.warning }}</span>
+          </p>
 
           <div v-if="!turn.assistant.revealing" class="chat-answer-actions">
             <button
@@ -776,10 +962,6 @@ watch(
       </div>
     </div>
 
-    <button v-if="!pinned && messages.length" type="button" class="chat-jump" title="回到最新" aria-label="回到最新" @click="scrollToBottom(true)">
-      <ArrowDown :size="14" />
-    </button>
-
     <div v-if="ragBlocked" class="chat-rag-block">
       <b>RAG 没有配置完整</b>
       <span>{{ ragStatus?.message }}</span>
@@ -805,7 +987,7 @@ watch(
                 : '问笔记库里的任何事…'
           "
           aria-label="问笔记"
-          :disabled="sending || ragBlocked"
+          :disabled="sending || ragBlocked || !ready"
           @input="onInput"
           @keydown="onKeydown"
         />
@@ -820,9 +1002,13 @@ watch(
             <BookOpen :size="12" />
             <span>{{ scopeLabel }}</span>
           </button>
+          <button v-if="!pinned && messages.length" type="button" class="chat-jump" title="回到最新" aria-label="回到最新" @click="scrollToBottom(true)">
+            <ArrowDown :size="12" />
+            <span>回到最新</span>
+          </button>
           <div class="chat-composer-meta">
-            <span class="chat-mode">{{ ragBlocked ? 'RAG 未配置' : ragDisabled ? 'BM25' : 'RAG' }}</span>
-            <button v-if="!sending" type="button" class="chat-send" :disabled="!question.trim() || ragBlocked" title="发送（Enter）" aria-label="发送" @click="send">
+            <span class="chat-mode">{{ modeLabel }}</span>
+            <button v-if="!sending" type="button" class="chat-send" :disabled="!ready || !question.trim() || ragBlocked" title="发送（Enter）" aria-label="发送" @click="send">
               <ArrowUp :size="15" :stroke-width="2.2" />
             </button>
             <button v-else type="button" class="chat-stop" title="停止生成" aria-label="停止生成" @click="stop">

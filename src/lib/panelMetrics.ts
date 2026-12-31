@@ -39,6 +39,8 @@ export function finishPanelMetric(session: PanelMetricSession | null, error = ''
   if (!session || session.finished) return
   session.finished = true
   const durationMs = Math.max(0, Math.round(performance.now() - session.clock))
+  // Older plugins may never emit pane:hydrated; keep their metric meaningful.
+  if (!session.loadMs) session.loadMs = durationMs
   void (async () => {
     const before = await session.before
     const after = await api.resourceSnapshot(true).catch(() => null)

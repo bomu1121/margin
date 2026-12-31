@@ -1395,15 +1395,13 @@ function updateLogDom(forceScroll = false) {
 }
 
 function render() {
-  if (!state.booted) {
-    root.innerHTML = `<div class="vf-loading">${icon('loader', 16, 'vf-spin')} 正在载入 VibeFather 工作台…</div>`
-    return
-  }
-  const content = state.tab === 'projects'
-    ? renderProjectsView()
-    : state.tab === 'tutorials'
-      ? renderTutorialsView()
-      : renderImportsView()
+  const content = state.loading
+    ? `<div class="vf-loading is-inline">${icon('loader', 16, 'vf-spin')} 正在载入 VibeFather 工作台…</div>`
+    : state.tab === 'projects'
+      ? renderProjectsView()
+      : state.tab === 'tutorials'
+        ? renderTutorialsView()
+        : renderImportsView()
   root.innerHTML = `
     <div class="vf-app">
       ${renderHeader()}
@@ -2260,19 +2258,43 @@ async function bootstrap() {
   window.parent.postMessage({ type: 'pane:ready' }, '*')
   if (!embedded) {
     settleTheme(null)
+    state.loading = false
     state.booted = true
     state.error = '请从文溯的 VibeFather 学习入口打开工作台。'
     render()
     return
   }
+  // Draw the real header, tabs and local loading state before waiting for
+  // host theme or data. The host removes its boot overlay after this frame.
+  state.booted = true
+  render()
+  markPainted()
   window.setTimeout(() => settleTheme(null), 700)
   await themeReady
   await loadData()
-  state.booted = true
   render()
-  window.parent.postMessage({ type: 'pane:painted' }, '*')
+  markHydrated()
   window.setInterval(() => void pollTick(), 1100)
   if (state.selectedId) await loadLogs(state.selectedId, true)
+}
+
+let paintedSent = false
+let hydratedSent = false
+
+function markPainted() {
+  if (!embedded || paintedSent) return
+  paintedSent = true
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    window.parent.postMessage({ type: 'pane:painted' }, '*')
+  }))
+}
+
+function markHydrated() {
+  if (!embedded || hydratedSent) return
+  hydratedSent = true
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    window.parent.postMessage({ type: 'pane:hydrated' }, '*')
+  }))
 }
 
 void bootstrap()

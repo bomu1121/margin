@@ -192,6 +192,27 @@ pub const SYNCED_TABLES: &[TableSpec] = &[
         pk: &["video_key"],
         kind: TableKind::Plain,
     },
+    // WeekPane's report library (weekly/daily records, hand edits, folder,
+    // tags and pin state). Recent projects and the selected project paths are
+    // machine-local filesystem paths and stay in weekpane/recent.json.
+    TableSpec {
+        table: "weekpane_reports",
+        pk: &["id"],
+        kind: TableKind::Plain,
+    },
+    // Official schedule pool: documents and the tasks extracted from them.
+    // The original xlsx/image binaries stay in the local weekpane/schedules
+    // folder; the parsed text, tasks and edit state sync with the rest.
+    TableSpec {
+        table: "weekpane_schedule_docs",
+        pk: &["id"],
+        kind: TableKind::Plain,
+    },
+    TableSpec {
+        table: "weekpane_schedule_items",
+        pk: &["id"],
+        kind: TableKind::Plain,
+    },
 ];
 
 /// Settings that describe this machine, not the user's content, stay local.
@@ -300,5 +321,25 @@ mod tests {
                 .iter()
                 .any(|spec| spec.table == "watch_folders")
         );
+    }
+
+    #[test]
+    fn weekpane_reports_are_synced() {
+        let reports = SYNCED_TABLES
+            .iter()
+            .find(|spec| spec.table == "weekpane_reports")
+            .expect("weekpane reports should sync");
+        assert_eq!(reports.pk, &["id"]);
+    }
+
+    #[test]
+    fn weekpane_schedule_tables_are_synced() {
+        for table in ["weekpane_schedule_docs", "weekpane_schedule_items"] {
+            let spec = SYNCED_TABLES
+                .iter()
+                .find(|spec| spec.table == table)
+                .unwrap_or_else(|| panic!("{table} should sync"));
+            assert_eq!(spec.pk, &["id"]);
+        }
     }
 }

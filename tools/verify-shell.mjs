@@ -9,6 +9,7 @@ const results = []
 let failed = false
 const storedRailWidth = await cdp.evaluate(`localStorage.getItem('yebian.rail.width.v4')`)
 const storedSidebarWidth = await cdp.evaluate(`localStorage.getItem('yebian.shell.sidebar.width')`)
+const storedSidebarCollapsed = await cdp.evaluate(`localStorage.getItem('yebian.shell.sidebar.collapsed')`)
 const storedRailCollapsed = await cdp.evaluate(`localStorage.getItem('yebian.rail.collapsed.v2')`)
 
 function check(name, ok, detail = '') {
@@ -39,9 +40,14 @@ const press = (key, options = {}) => cdp.evaluate(`window.dispatchEvent(new Keyb
 try {
   // Make the default-width assertion independent of the user's persisted
   // resize state, then restore it before the CDP session closes.
-  await cdp.evaluate(`localStorage.setItem('yebian.rail.width.v4', '400'); localStorage.setItem('yebian.shell.sidebar.width', '274'); location.reload()`)
+  await cdp.evaluate(`localStorage.setItem('yebian.rail.width.v4', '400'); localStorage.setItem('yebian.shell.sidebar.width', '274'); localStorage.setItem('yebian.shell.sidebar.collapsed', '0'); location.reload()`)
   await waitFor(`!!document.querySelector('.shell-app')`, 'shell after width reset', 8000)
   await cdp.evaluate(`location.hash = '#/note'`)
+  await waitFor(
+    `!!document.querySelector('.shell-app:not(.no-sidebar) .shell-brand')`,
+    'note sidebar after route switch',
+    8000,
+  )
   await sleep(700)
   // An HTML note renders without the right rail. The checks below need the
   // standard markdown layout, so walk a few visible tree rows if the last
@@ -89,7 +95,7 @@ try {
   )
   check('new-note-chrome-removed', duplicateNewButtons === 0,
     `${duplicateNewButtons} legacy new-note buttons`)
-  const expectedCoreNav = ['笔记', '图谱', '标签', '史料', '制作', '插件', '资源', '常用']
+  const expectedCoreNav = ['笔记', '图谱', '标签', '史料', '制作', '插件', 'VibeFather 学习', '资源', '常用']
   const coreNavLabels = structure.navLabels.slice(0, expectedCoreNav.length)
   check('nav-moved-into-rail',
     JSON.stringify(coreNavLabels) === JSON.stringify(expectedCoreNav),
@@ -103,6 +109,49 @@ try {
     `bottom=${structure.settingsBottom}px left=${structure.settingsLeft}`)
   check('custom-window-controls', structure.windowButtons === 3, `${structure.windowButtons} buttons`)
   check('account-menu-entry', structure.accountButton)
+
+  const headerIcon = await cdp.evaluate(`(() => {
+    const button = document.querySelector('.shell-brand')
+    if (!button) return null
+    const svg = button.querySelector('svg.brand-mark')
+    return {
+      icons: button.querySelectorAll('svg').length,
+      text: button.textContent.trim(),
+      label: button.getAttribute('aria-label'),
+      expanded: button.getAttribute('aria-expanded'),
+      size: Number(svg?.getAttribute('width')),
+      variant: svg?.classList.contains('is-simple') ? 'simple' : svg?.classList.contains('is-badge') ? 'badge' : '',
+      mode: document.documentElement.dataset.mode,
+      separateToggle: !!document.querySelector('.shell-titlebar-left > .shell-icon-btn'),
+      logoLeft: !!document.querySelector('.shell-rail .shell-logo'),
+    }
+  })()`)
+  check('header-icon-is-sole-sidebar-toggle',
+    Boolean(headerIcon)
+      && headerIcon.icons === 1
+      && headerIcon.text === ''
+      && headerIcon.label === '收起侧栏'
+      && headerIcon.expanded === 'true'
+      && headerIcon.size >= 24
+      && !headerIcon.separateToggle
+      && headerIcon.logoLeft === false,
+    JSON.stringify(headerIcon))
+  check('header-icon-matches-theme',
+    headerIcon?.variant === (headerIcon?.mode === 'dark' ? 'badge' : 'simple'),
+    `${headerIcon?.mode}:${headerIcon?.variant}`)
+  await cdp.evaluate(`document.querySelector('.shell-brand').click()`)
+  await waitFor(`document.querySelector('.shell-app')?.classList.contains('is-sidebar-collapsed')`, 'header icon collapses sidebar')
+  const collapsedHeaderIcon = await cdp.evaluate(`(() => {
+    const button = document.querySelector('.shell-brand')
+    return { label: button?.getAttribute('aria-label'), expanded: button?.getAttribute('aria-expanded') }
+  })()`)
+  check('header-icon-collapses-sidebar',
+    collapsedHeaderIcon.label === '展开侧栏' && collapsedHeaderIcon.expanded === 'false',
+    JSON.stringify(collapsedHeaderIcon))
+  await cdp.evaluate(`document.querySelector('.shell-brand').click()`)
+  await waitFor(`!document.querySelector('.shell-app')?.classList.contains('is-sidebar-collapsed')`, 'header icon restores sidebar')
+  await waitFor(`!document.querySelector('.shell-app')?.classList.contains('is-sidebar-animating')`, 'sidebar restore settles')
+  check('header-icon-restores-sidebar', true)
 
   await cdp.evaluate(`document.querySelector('[aria-label="账户与笔记库菜单"]')?.click()`)
   await waitFor(`!!document.querySelector('.shell-account-menu')`, 'account menu open')
@@ -143,6 +192,29 @@ try {
     `${graphTheme.viewBg} / ${graphTheme.surfaceBg}`)
   check('graph-toolbar-height', Math.abs(graphTheme.hudHeight - 52) <= 1,
     `${graphTheme.hudHeight}px`)
+  const noSidebarBrand = await cdp.evaluate(`(() => {
+    const app = document.querySelector('.shell-app')
+    const button = document.querySelector('.shell-brand')
+    return {
+      noSidebar: app?.classList.contains('no-sidebar'),
+      icons: button?.querySelectorAll('svg').length || 0,
+      text: button?.textContent.trim() || '',
+      label: button?.getAttribute('aria-label'),
+      expanded: button?.getAttribute('aria-expanded') ?? null,
+      crumbs: [...document.querySelectorAll('.shell-crumb-part')].map((part) => part.textContent.trim()),
+    }
+  })()`)
+  check('brand-icon-stays-without-sidebar',
+    noSidebarBrand.noSidebar
+      && noSidebarBrand.icons === 1
+      && noSidebarBrand.text === ''
+      && noSidebarBrand.label === '回到笔记'
+      && noSidebarBrand.expanded === null
+      && !noSidebarBrand.crumbs.includes('文溯'),
+    JSON.stringify(noSidebarBrand))
+  await cdp.evaluate(`document.querySelector('.shell-brand').click()`)
+  await waitFor(`location.hash.startsWith('#/note')`, 'brand returns to note from sidebarless route')
+  check('brand-icon-returns-to-note-without-sidebar', true)
 
   await press('8', { ctrlKey: true })
   await waitFor(`location.hash.startsWith('#/common')`, 'Ctrl+8 common')
@@ -229,7 +301,7 @@ try {
     })()`
     const tipBefore = await cdp.evaluate(readTip)
     const tipCollapsedBefore = await cdp.evaluate(`document.querySelector('.shell-app')?.classList.contains('is-sidebar-collapsed')`)
-    await cdp.evaluate(`document.querySelector('.shell-titlebar .shell-icon-btn').click()`)
+    await cdp.evaluate(`document.querySelector('.shell-brand').click()`)
     await sleep(90)
     const tipMid = await cdp.evaluate(readTip)
     await waitFor(`document.querySelector('.shell-app')?.classList.contains('is-sidebar-collapsed') === ${!tipCollapsedBefore}`,
@@ -247,7 +319,7 @@ try {
         && Math.abs(tipAfter.y - tipBefore.y) <= 0.75
         && tipMid.opacity === 1 && tipAfter.opacity === 1,
       JSON.stringify({ before: tipBefore, mid: tipMid, after: tipAfter }))
-    await cdp.evaluate(`document.querySelector('.shell-titlebar .shell-icon-btn').click()`)
+    await cdp.evaluate(`document.querySelector('.shell-brand').click()`)
     await waitFor(`document.querySelector('.shell-app')?.classList.contains('is-sidebar-collapsed') === ${tipCollapsedBefore}`,
       'tooltip sidebar restore')
     await waitFor(`document.querySelector('.shell-sidebar')?.getBoundingClientRect().width > 200`,
@@ -574,17 +646,6 @@ try {
   await press(',', { ctrlKey: true })
   await waitFor(`location.hash.startsWith('#/settings')`, 'Ctrl+, settings')
   check('ctrl-comma-settings', true)
-  const brand = await cdp.evaluate(`(() => {
-    const el = document.querySelector('.shell-brand')
-    return el ? { icon: !!el.querySelector('svg.brand-mark'), text: el.textContent.trim(), logoLeft: !!document.querySelector('.shell-rail .shell-logo') } : null
-  })()`)
-  check('brand-is-platform-icon', Boolean(brand?.icon) && brand?.text === '文溯', JSON.stringify(brand))
-  check('rail-logo-removed', brand?.logoLeft === false)
-  await cdp.evaluate(`document.querySelector('.shell-brand').click()`)
-  await waitFor(`location.hash.startsWith('#/note')`, 'brand returns to note')
-  check('brand-returns-to-note', true)
-  await press(',', { ctrlKey: true })
-  await waitFor(`location.hash.startsWith('#/settings')`, 'Ctrl+, settings again')
   await press('1', { ctrlKey: true })
   await waitFor(`location.hash.startsWith('#/note')`, 'return from settings')
   check('settings-keeps-shell', true)
@@ -650,6 +711,9 @@ try {
   await cdp.evaluate(storedSidebarWidth === null
     ? `localStorage.removeItem('yebian.shell.sidebar.width')`
     : `localStorage.setItem('yebian.shell.sidebar.width', ${JSON.stringify(storedSidebarWidth)})`).catch(() => {})
+  await cdp.evaluate(storedSidebarCollapsed === null
+    ? `localStorage.removeItem('yebian.shell.sidebar.collapsed')`
+    : `localStorage.setItem('yebian.shell.sidebar.collapsed', ${JSON.stringify(storedSidebarCollapsed)})`).catch(() => {})
   await cdp.evaluate(storedRailCollapsed === null
     ? `localStorage.removeItem('yebian.rail.collapsed.v2')`
     : `localStorage.setItem('yebian.rail.collapsed.v2', ${JSON.stringify(storedRailCollapsed)})`).catch(() => {})
@@ -657,14 +721,17 @@ try {
   // alone leaves the live Vue state at the test width until the next reload.
   const liveWidths = await cdp.evaluate(`({
     sidebar: Math.round(document.querySelector('.shell-sidebar')?.getBoundingClientRect().width || 0),
+    sidebarCollapsed: document.querySelector('.shell-app')?.classList.contains('is-sidebar-collapsed') ?? null,
     rail: Math.round(document.querySelector('.rail')?.getBoundingClientRect().width || 0),
     railCollapsed: document.querySelector('.note-layout')?.classList.contains('rail-collapsed') ?? null,
   })`).catch(() => null)
   const expectedSidebar = Number(storedSidebarWidth || 274)
+  const expectedSidebarCollapsed = storedSidebarCollapsed === '1'
   const expectedRail = Number(storedRailWidth || 400)
   const expectedCollapsed = storedRailCollapsed === '1'
   if (liveWidths && (
-    Math.abs(liveWidths.sidebar - expectedSidebar) > 2
+    liveWidths.sidebarCollapsed !== expectedSidebarCollapsed
+    || (liveWidths.sidebarCollapsed === false && Math.abs(liveWidths.sidebar - expectedSidebar) > 2)
     || (liveWidths.railCollapsed !== null && liveWidths.railCollapsed !== expectedCollapsed)
     || (liveWidths.railCollapsed === false && Math.abs(liveWidths.rail - expectedRail) > 2)
   )) {

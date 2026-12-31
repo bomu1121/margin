@@ -26,6 +26,15 @@ body.is-moving-window * {
   cursor: grabbing !important;
 }
 
+/* Edge/WebView2 on Windows rubber-bands the whole document when a touchpad
+ * or touch gesture reaches the end of a scroll chain. Keep the root and the
+ * note shell's own panes from bouncing at their edges; nested scrollers still
+ * hand their remaining delta to these boundaries, where it is dropped. */
+html,
+body {
+  overscroll-behavior: none;
+}
+
 .shell-app {
   display: grid;
   grid-template-rows: var(--shell-titlebar) minmax(0, 1fr);
@@ -73,19 +82,18 @@ body.is-moving-window * {
 }
 
 .shell-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
+  display: grid;
+  place-items: center;
   flex: none;
-  height: 28px;
-  padding: 0 7px 0 5px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: 9px;
   background: transparent;
   color: var(--shell-ink);
-  font: 600 13px/1 var(--sans);
-  letter-spacing: -0.012em;
   cursor: pointer;
+  transition: background-color 0.13s ease, color 0.13s ease;
 }
 
 .shell-brand svg {
@@ -1030,6 +1038,7 @@ body.is-resizing-panel .shell-body {
 .note-layout .doc-scroll {
   grid-column: 1;
   min-width: 0;
+  overscroll-behavior: none;
 }
 
 .note-layout .rail {
@@ -1165,6 +1174,7 @@ body.is-resizing-panel .shell-body {
   min-height: 0;
   padding: 10px 12px 20px;
   overflow: auto;
+  overscroll-behavior: none;
   background: transparent;
 }
 
@@ -3670,6 +3680,13 @@ body.is-resizing-panel .shell-body {
 .note-layout .rail-body {
   padding: 14px 16px 24px;
   font-size: 12.5px;
+  scrollbar-gutter: stable;
+}
+
+.note-layout .rail-body.is-chat,
+.note-layout .rail-body.is-browser,
+.note-layout .rail-body.is-anno-margin {
+  scrollbar-gutter: auto;
 }
 
 @container (max-width: 352px) {

@@ -119,6 +119,8 @@ pub struct ArtifactExpand {
     pub why: String,
     #[serde(default)]
     pub depth: u32,
+    #[serde(default)]
+    pub order: i64,
 }
 
 /// The sidecar format. Every field is optional so a partially written or older

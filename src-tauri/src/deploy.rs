@@ -378,6 +378,66 @@ struct PreparedPlan<'a> {
     file_count: usize,
 }
 
+/// A frozen copy of the local release packages used by one deploy operation.
+/// Later builds may overwrite `dist.zip` at its fixed path; the snapshot keeps
+/// the validated bytes stable until the upload finishes, then cleans itself up.
+struct ArtifactSnapshot {
+    dir: PathBuf,
+    artifacts: packrunner::DeployArtifacts,
+}
+
+impl ArtifactSnapshot {
+    fn create(root: &Path, source: &packrunner::DeployArtifacts) -> Result<Self, String> {
+        let dir = root
+            .join("snapshots")
+            .join(Uuid::new_v4().simple().to_string());
+        fs::create_dir_all(&dir).map_err(|error| format!("创建产物快照目录失败：{error}"))?;
+        let result = (|| -> Result<Self, String> {
+            let main_name = source
+                .main_zip
+                .file_name()
+                .ok_or_else(|| "主站包文件名异常".to_string())?;
+            let main_zip = dir.join(main_name);
+            fs::copy(&source.main_zip, &main_zip)
+                .map_err(|error| format!("复制主站包到快照失败：{error}"))?;
+            let sdk_zip = match &source.sdk_zip {
+                Some(sdk) => {
+                    let sdk_name = sdk
+                        .file_name()
+                        .ok_or_else(|| "SDK 包文件名异常".to_string())?;
+                    let target = dir.join(sdk_name);
+                    fs::copy(sdk, &target)
+                        .map_err(|error| format!("复制 SDK 包到快照失败：{error}"))?;
+                    Some(target)
+                }
+                None => None,
+            };
+            Ok(Self {
+                dir: dir.clone(),
+                artifacts: packrunner::DeployArtifacts {
+                    project_name: source.project_name.clone(),
+                    main_zip,
+                    sdk_zip,
+                },
+            })
+        })();
+        if result.is_err() {
+            let _ = fs::remove_dir_all(&dir);
+        }
+        result
+    }
+
+    fn artifacts(&self) -> packrunner::DeployArtifacts {
+        self.artifacts.clone()
+    }
+}
+
+impl Drop for ArtifactSnapshot {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
 struct LocalWorkDir {
     path: PathBuf,
 }
@@ -605,10 +665,20 @@ pub struct DeployService {
     cancels: Mutex<HashMap<String, CancellationToken>>,
     run_lock: tokio::sync::Mutex<()>,
     config_lock: Mutex<()>,
+    artifact_lock: Arc<Mutex<()>>,
 }
 
 impl DeployService {
     pub fn new(root: PathBuf, pack_root: PathBuf, app: Option<AppHandle>) -> Self {
+        Self::new_with_artifact_lock(root, pack_root, app, Arc::new(Mutex::new(())))
+    }
+
+    pub fn new_with_artifact_lock(
+        root: PathBuf,
+        pack_root: PathBuf,
+        app: Option<AppHandle>,
+        artifact_lock: Arc<Mutex<()>>,
+    ) -> Self {
         Self {
             root,
             pack_root,
@@ -616,7 +686,17 @@ impl DeployService {
             cancels: Mutex::new(HashMap::new()),
             run_lock: tokio::sync::Mutex::new(()),
             config_lock: Mutex::new(()),
+            artifact_lock,
         }
+    }
+
+    /// Must be called while holding `artifact_lock`, after the source artifacts
+    /// have been resolved and validated.
+    fn snapshot_artifacts(
+        &self,
+        source: &packrunner::DeployArtifacts,
+    ) -> Result<ArtifactSnapshot, String> {
+        ArtifactSnapshot::create(&self.root, source)
     }
 
     pub async fn rpc(
@@ -1458,9 +1538,22 @@ impl DeployService {
             return Err("当前阶段不能执行正式发布。".into());
         }
 
+        // One frozen snapshot per selected project, shared by both ports and
+        // kept alive until every formal release step for that run finishes.
+        let mut snapshots: Vec<ArtifactSnapshot> = Vec::new();
         let mut jobs = HashMap::new();
         for project_id in &selected {
-            let project_artifacts = artifacts_for(project_id, &self.pack_root)?;
+            let project_artifacts = {
+                let _guard = self
+                    .artifact_lock
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                let source = artifacts_for(project_id, &self.pack_root)?;
+                let snapshot = self.snapshot_artifacts(&source)?;
+                let artifacts = snapshot.artifacts();
+                snapshots.push(snapshot);
+                artifacts
+            };
             for port in PRODUCTION_PORTS {
                 let target = self.production_target(project_id, port)?;
                 let secret = self.read_secret(&target.id)?;
@@ -2048,7 +2141,15 @@ impl DeployService {
         let project_id = require_str(params, "projectId")?.to_string();
         let target = self.target(&target_id)?;
         validate_target_project(&project_id, target.project_id.as_deref())?;
-        let artifacts = packrunner::deploy_artifacts(&project_id, &self.pack_root)?;
+        let snapshot = {
+            let _guard = self
+                .artifact_lock
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let source = packrunner::deploy_artifacts(&project_id, &self.pack_root)?;
+            self.snapshot_artifacts(&source)?
+        };
+        let artifacts = snapshot.artifacts();
         if target.host_key_fingerprint.is_empty() {
             return Err("部署目标还没有确认 SSH 主机指纹".into());
         }

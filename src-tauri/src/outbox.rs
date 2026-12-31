@@ -676,6 +676,9 @@ fn render_note(file: &ArtifactFile, raw_body: &str) -> String {
         if expand.depth > 0 {
             lines.push(format!("分支层级: {}", expand.depth));
         }
+        if expand.order > 0 {
+            lines.push(format!("分支顺序: {}", expand.order));
+        }
         if let Some(run_id) = file
             .run
             .as_ref()
@@ -919,6 +922,7 @@ mod tests {
                 block_id: "block-7".into(),
                 why: "把判断变成可观察指标".into(),
                 depth: 2,
+                order: 3,
             }),
             ..Default::default()
         };
@@ -934,6 +938,7 @@ mod tests {
         assert!(note.contains("分支引用块: \"block-7\""));
         assert!(note.contains("分支理由: \"把判断变成可观察指标\""));
         assert!(note.contains("分支层级: 2"));
+        assert!(note.contains("分支顺序: 3"));
         assert!(note.contains("来源任务: \"run_expand\""));
     }
 

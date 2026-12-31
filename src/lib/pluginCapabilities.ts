@@ -72,15 +72,30 @@ const GIT_WRITE_METHODS = [
 
 const WEEK_READ_METHODS = [
   'listRecent',
+  'listSelected',
+  'saveSelection',
+  'getAuthorFilter',
+  'saveAuthorFilter',
   'inspect',
   'scan',
   'pickRepo',
   'pickRepos',
+  'pickScheduleFiles',
   'listReports',
   'loadReport',
   'saveReportDraft',
   'updateReportMeta',
   'deleteReport',
+  'previewScheduleImport',
+  'saveScheduleSource',
+  'listScheduleSources',
+  'getScheduleSource',
+  'updateScheduleSource',
+  'deleteScheduleSource',
+  'createScheduleItem',
+  'updateScheduleItem',
+  'deleteScheduleItem',
+  'listNextWeekPlanCandidates',
 ]
 
 const WEEK_ARCHIVE_METHODS = ['listFolders', 'saveArchive']
@@ -413,6 +428,8 @@ const REGISTRY: Record<string, PanelCapability> = {
         ? api.weekpanePickRepos()
         : method === 'pickRepo'
           ? api.weekpanePickRepo()
+          : method === 'pickScheduleFiles'
+            ? api.weekpanePickScheduleFiles()
           : api.weekpaneRpc(method, params),
   },
   'week.ai': {

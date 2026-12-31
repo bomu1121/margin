@@ -1090,8 +1090,30 @@ try {
   // list appear to shake or rebound near the end. Drive one continuous trusted
   // gesture past the bottom and assert the rows never move backwards, jump, or
   // leave the viewport uncovered while the window stays bucketed.
-  const overscrollY = await page(`return getComputedStyle(document.querySelector('.tree-scroll')).overscrollBehaviorY`)
-  check('continuous-scroll: overscroll rebound disabled', overscrollY === 'none', overscrollY)
+  const overscroll = await page(`
+    const read = (sel) => {
+      const el = sel === 'html' ? document.documentElement : document.querySelector(sel)
+      return el ? getComputedStyle(el).overscrollBehavior : 'missing'
+    }
+    return {
+      html: read('html'),
+      body: read('body'),
+      tree: read('.tree-scroll'),
+      doc: read('.doc-scroll'),
+      rail: read('.rail-body'),
+    }
+  `)
+  check('continuous-scroll: tree overscroll rebound disabled', overscroll.tree === 'none', overscroll.tree)
+  check(
+    'continuous-scroll: document overscroll rebound disabled',
+    overscroll.html === 'none' && overscroll.body === 'none',
+    `html=${overscroll.html} body=${overscroll.body}`,
+  )
+  check(
+    'continuous-scroll: note panes overscroll rebound disabled',
+    overscroll.doc === 'none' && overscroll.rail === 'none',
+    `doc=${overscroll.doc} rail=${overscroll.rail}`,
+  )
   await page(`const s = document.querySelector('.tree-scroll'); s.scrollTop = 0; await new Promise((resolve) => setTimeout(resolve, 450))`)
   const scrollBox = await page(`
     const rect = document.querySelector('.tree-scroll').getBoundingClientRect()

@@ -57,7 +57,7 @@ tags:
 >
 > Ant Design 的主战场在 React 生态，**Element Plus**则是 Vue 后台开发的老牌顶流，文档全、踩坑资料多。如果你写 Vue 又眼馋源码复制和 Tailwind 的灵活手感，社区维护的**\`shadcn-vue\`**把这套工作流完整搬进了 Vue 生态，用起来同样丝滑。
 
-![shadcn/ui 官方清爽现代后台仪表盘组件实拍图](/vibefather-media/shadcn-ui-zh.webp)
+![shadcn/ui 官方清爽现代后台仪表盘组件实拍图](../../媒体/shadcn-ui-zh.webp)
 
 <small>配图说明：shadcn/ui 成品实拍：按钮、卡片、侧边栏和弹窗全部直接拷贝源码进你自己的项目，既克制耐看又方便 AI 任意二次魔改。</small>
 

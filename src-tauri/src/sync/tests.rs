@@ -188,6 +188,17 @@ fn init_db(path: &Path) {
           updated_at INTEGER NOT NULL,
           UNIQUE(vault_path, mid)
         );
+        CREATE TABLE weekpane_reports (
+          id TEXT PRIMARY KEY,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          title TEXT NOT NULL DEFAULT '',
+          kind TEXT NOT NULL DEFAULT 'weekly',
+          report_date TEXT NOT NULL DEFAULT '',
+          folder TEXT NOT NULL DEFAULT '待整理',
+          pinned INTEGER NOT NULL DEFAULT 0,
+          record_json TEXT NOT NULL
+        );
         ",
     )
     .unwrap();
@@ -893,6 +904,40 @@ fn images_sync_in_attachments_and_whiteboard_and_delete() {
 }
 
 #[test]
+fn vibefather_note_images_inside_the_vault_sync_with_their_notes() {
+    let root = temp_root("vibefather-media");
+    let a = Device::new(&root, "a");
+    let b = Device::new(&root, "b");
+    let transport = MemoryTransport::new();
+
+    let note_dir = a.vault.join("VibeFather学习/教程/01-基础与思维");
+    let media_dir = a.vault.join("VibeFather学习/媒体");
+    std::fs::create_dir_all(&note_dir).unwrap();
+    std::fs::create_dir_all(&media_dir).unwrap();
+    let webp = b"RIFF\x1c\x00\x00\x00WEBPVP8 ";
+    std::fs::write(media_dir.join("compare-zh-v3.webp"), webp).unwrap();
+    let note = "![对比图](../../媒体/compare-zh-v3.webp)\n";
+    std::fs::write(note_dir.join("01 什么是 Vibe Coding-.md"), note).unwrap();
+
+    a.sync(&transport);
+    b.sync(&transport);
+    assert_eq!(
+        std::fs::read(b.vault.join("VibeFather学习/媒体/compare-zh-v3.webp")).unwrap(),
+        webp
+    );
+    assert_eq!(
+        std::fs::read_to_string(
+            b.vault
+                .join("VibeFather学习/教程/01-基础与思维/01 什么是 Vibe Coding-.md")
+        )
+        .unwrap(),
+        note
+    );
+    assert_eq!(a.conflicts().len(), 0);
+    assert_eq!(b.conflicts().len(), 0);
+}
+
+#[test]
 fn directories_sync_create_rename_move_and_delete() {
     let root = temp_root("dirs");
     let a = Device::new(&root, "a");
@@ -1206,4 +1251,78 @@ fn remote_directory_delete_keeps_a_non_empty_local_folder_and_resurrects_it() {
     );
     assert!(a.vault.join("folder").is_dir());
     assert!(b.vault.join("folder").is_dir());
+}
+
+#[test]
+fn weekpane_reports_converge_edit_and_delete() {
+    let root = temp_root("weekpane-reports");
+    let a = Device::new(&root, "a");
+    let b = Device::new(&root, "b");
+    let transport = MemoryTransport::new();
+
+    let insert = |db: &Path, updated_at: i64, folder: &str, pinned: i64, body: &str| {
+        let conn = Connection::open(db).unwrap();
+        conn.execute(
+            "INSERT INTO weekpane_reports
+               (id, created_at, updated_at, title, kind, report_date, folder, pinned, record_json)
+             VALUES ('wr-1', 10, ?1, '第一周', 'weekly', '', ?2, ?3, ?4)",
+            rusqlite::params![updated_at, folder, pinned, body],
+        )
+        .unwrap();
+    };
+    let read = |db: &Path| -> Option<(i64, String, i64, String)> {
+        Connection::open(db)
+            .unwrap()
+            .query_row(
+                "SELECT updated_at, folder, pinned, record_json
+                 FROM weekpane_reports WHERE id = 'wr-1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .ok()
+    };
+
+    insert(&a.db, 10, "待整理", 0, r#"{"id":"wr-1","markdown":"first"}"#);
+    a.sync(&transport);
+    b.sync(&transport);
+    assert_eq!(
+        read(&b.db),
+        Some((
+            10,
+            "待整理".into(),
+            0,
+            r#"{"id":"wr-1","markdown":"first"}"#.into()
+        ))
+    );
+
+    let conn = Connection::open(&b.db).unwrap();
+    conn.execute(
+        "UPDATE weekpane_reports
+         SET updated_at = 20, folder = '归档', pinned = 1,
+             record_json = '{\"id\":\"wr-1\",\"markdown\":\"edited on b\"}'
+         WHERE id = 'wr-1'",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+    b.sync(&transport);
+    a.sync(&transport);
+    assert_eq!(
+        read(&a.db),
+        Some((
+            20,
+            "归档".into(),
+            1,
+            r#"{"id":"wr-1","markdown":"edited on b"}"#.into()
+        ))
+    );
+
+    Connection::open(&a.db)
+        .unwrap()
+        .execute("DELETE FROM weekpane_reports WHERE id = 'wr-1'", [])
+        .unwrap();
+    a.sync(&transport);
+    b.sync(&transport);
+    assert_eq!(read(&a.db), None);
+    assert_eq!(read(&b.db), None);
 }

@@ -55,7 +55,7 @@ tags:
 >
 > 在项目最外层建一个简短的`AGENTS.md`或`CLAUDE.md`文件，写清楚构建命令、配色规范和禁止乱动的目录。以后每次新开对话，智能体都会自动先读这份家规，省得你一遍遍叮嘱。
 
-![Claude Code 智能体自动读源码、定位根因并验证修复的界面截图](/vibefather-media/claude-code-zh.webp)
+![Claude Code 智能体自动读源码、定位根因并验证修复的界面截图](../../媒体/claude-code-zh.webp)
 
 <small>配图说明：典型的 Agentic Coding 现场：你只描述「用户双击支付按钮重复扣款」，智能体自己读 3 个文件、跑测试复现，再定位根因修改。</small>
 

@@ -33,25 +33,52 @@ export interface ParsedNote {
 
 marked.setOptions({ gfm: true, breaks: false })
 
-// Packaged VibeFather media is rendered from Markdown without intrinsic HTML
-// dimensions. Declaring the ratio up front keeps the reading column from
-// reflowing when the bitmap decodes (or when a local file is missing).
+// VibeFather media is rendered from Markdown without intrinsic HTML dimensions.
+// Declaring the ratio up front keeps the reading column from reflowing when the
+// bitmap decodes (or when a local file is missing).
 const VIBEFATHER_MEDIA_SIZE: Record<string, { width: number; height: number }> = {
-  '/vibefather-media/bolt-ui-zh.webp': { width: 1360, height: 800 },
-  '/vibefather-media/claude-code-zh.webp': { width: 1360, height: 800 },
-  '/vibefather-media/compare-zh-v3.webp': { width: 1280, height: 720 },
-  '/vibefather-media/flow-zh-v3.webp': { width: 1280, height: 720 },
+  'bolt-ui-zh.webp': { width: 1360, height: 800 },
+  'claude-code-zh.webp': { width: 1360, height: 800 },
+  'compare-zh-v3.webp': { width: 1280, height: 720 },
+  'flow-zh-v3.webp': { width: 1280, height: 720 },
 }
 const VIBEFATHER_MEDIA_FALLBACK = { width: 1280, height: 720 }
 
+function decodeAssetPath(value: string): string {
+  const clean = value.trim().split(/[?#]/, 1)[0] ?? ''
+  try {
+    return decodeURIComponent(clean)
+  } catch {
+    return clean
+  }
+}
+
+function vibeFatherMediaSize(value: string): { width: number; height: number } | null {
+  const normalized = decodeAssetPath(value).replace(/\\/g, '/')
+  const packaged = /(^|\/)vibefather-media\//i.test(normalized)
+  const vaultMedia = /(^|\/)媒体\//.test(normalized)
+  if (!packaged && !vaultMedia) return null
+  const name = normalized.split('/').pop()?.toLowerCase() ?? ''
+  return VIBEFATHER_MEDIA_SIZE[name] ?? VIBEFATHER_MEDIA_FALLBACK
+}
+
+function vibeFatherMediaStyle(size: { width: number; height: number }): string {
+  // `auto` keeps the intrinsic ratio once the bitmap decodes; the explicit
+  // ratio only reserves height for the loading placeholder.
+  return `aspect-ratio:auto ${size.width}/${size.height};`
+}
+
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   if (node.tagName !== 'IMG') return
-  const src = node.getAttribute('src') || ''
-  if (!src.startsWith('/vibefather-media/')) return
-  const size = VIBEFATHER_MEDIA_SIZE[src] ?? VIBEFATHER_MEDIA_FALLBACK
+  const src = node.getAttribute('src') || node.getAttribute('data-note-src') || ''
+  const size = vibeFatherMediaSize(src)
+  if (!size) return
   if (!node.hasAttribute('width')) node.setAttribute('width', String(size.width))
   if (!node.hasAttribute('height')) node.setAttribute('height', String(size.height))
   if (!node.hasAttribute('decoding')) node.setAttribute('decoding', 'async')
+  if (!node.hasAttribute('style')) {
+    node.setAttribute('style', vibeFatherMediaStyle(size))
+  }
 })
 
 function normalize(text: string): string {
@@ -123,7 +150,12 @@ interface MarkedToken {
 function isLocalImageSource(value: string): boolean {
   const href = value.trim()
   if (!href) return false
-  if (href.startsWith('/') || href.startsWith('//')) return false
+  if (href.startsWith('//')) return false
+  if (href.startsWith('/')) {
+    // Root-relative images belong to the vault, except the legacy packaged
+    // VibeFather media path that is still served from the app bundle.
+    return !href.startsWith('/vibefather-media/')
+  }
   if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return false
   return true
 }
@@ -147,7 +179,11 @@ function imageTag(token: MarkedToken, extraClass = ''): string {
   const src = mode === 'external' ? ` src="${escapeHtml(href)}"` : ''
   const local = mode === 'local' ? ` data-note-src="${escapeHtml(href)}"` : ''
   const titleAttr = title ? ` title="${escapeHtml(title)}"` : ''
-  return `<img${src}${local} class="${className}" alt="${escapeHtml(alt)}"${titleAttr} loading="lazy" decoding="async">`
+  const size = vibeFatherMediaSize(href)
+  const sizeAttrs = size
+    ? ` width="${size.width}" height="${size.height}" style="${vibeFatherMediaStyle(size)}"`
+    : ''
+  return `<img${src}${local} class="${className}" alt="${escapeHtml(alt)}"${titleAttr} loading="lazy" decoding="async"${sizeAttrs}>`
 }
 
 function figureHtml(token: MarkedToken): string {

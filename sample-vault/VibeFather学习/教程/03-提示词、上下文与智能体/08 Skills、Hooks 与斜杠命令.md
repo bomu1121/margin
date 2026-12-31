@@ -40,7 +40,7 @@ tags:
 >
 > 你可以把代码仓库想象成一家忙碌的烘焙店厨房。全局规则文件（`CLAUDE.md`）贴在冰箱门上，只写「进厨房戴帽子、食材归位」这类简短店规。**Agent Skills**是书架上塑封好的配方手册，只有客人点单抹茶千层时，烘焙师才抽出来照着做。**斜杠命令**像柜台上的快捷单据，拍一张`/morning-open`就能立刻触发整套开店动作。**Hooks 钩子**则是微波炉门锁和漏电保护器，门一打开立刻物理断电，根本不用指望店员靠脑子记。
 
-![Agent Skills 按需从工具箱抽取技能包与 Hooks 自动化门禁配合白板图](/vibefather-media/skills-hooks-zh-v1.webp)
+![Agent Skills 按需从工具箱抽取技能包与 Hooks 自动化门禁配合白板图](../../媒体/skills-hooks-zh-v1.webp)
 
 <small>配图说明：Skills 是用到才从工具箱抽出来的专业说明书（极省 Token）；Hooks 是改完代码或提交前强制触发的安全门禁。</small>
 

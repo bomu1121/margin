@@ -1,10 +1,19 @@
 import { useEffect, useState } from 'preact/hooks'
 import { applyThemeTokens, type PaneTheme } from './lib/wensu-pane'
 import { createDevPaneClient } from './lib/wensu-pane-mock'
+import { QuietLoad } from './lib/quiet-load'
 import { defaultItems, type ReadingItem } from './fixture'
 
 const pane = createDevPaneClient()
 const STORAGE_KEY = 'reading.items.v1'
+
+type FilterId = 'all' | 'open' | 'done'
+
+const filterOptions: Array<{ id: FilterId; label: string }> = [
+  { id: 'all', label: '全部' },
+  { id: 'open', label: '未完成' },
+  { id: 'done', label: '已完成' },
+]
 
 export function App() {
   const [theme, setTheme] = useState<PaneTheme | null>(null)
@@ -12,9 +21,13 @@ export function App() {
   const [items, setItems] = useState<ReadingItem[]>([])
   const [draft, setDraft] = useState('')
   const [status, setStatus] = useState('正在读取插件私有存储…')
+  const [filter, setFilter] = useState<FilterId>('all')
+  const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
     let disposed = false
+    // The complete workbench shell is ready on the first frame; storage fills only the list.
+    pane.markPainted()
     const apply = (next: PaneTheme) => {
       applyThemeTokens(next)
       if (!disposed) setTheme(next)
@@ -23,9 +36,8 @@ export function App() {
       .ready()
       .then((next) => {
         apply(next)
-        pane.markPainted()
       })
-      .catch(() => pane.markPainted())
+      .catch(() => undefined)
     const stopTheme = pane.onTheme(apply)
     const stopActive = pane.onActive(setActive)
 
@@ -39,6 +51,8 @@ export function App() {
             if (Array.isArray(parsed)) {
               setItems(parsed as ReadingItem[])
               setStatus('已从插件私有存储恢复')
+              setLoaded(true)
+              pane.markHydrated()
               return
             }
           } catch {
@@ -47,11 +61,15 @@ export function App() {
         }
         setItems(defaultItems)
         setStatus('首次打开，已载入示例数据')
+        setLoaded(true)
+        pane.markHydrated()
       })
       .catch((error: unknown) => {
         if (disposed) return
         setItems(defaultItems)
         setStatus(`读取失败：${String(error)}`)
+        setLoaded(true)
+        pane.markHydrated()
       })
 
     return () => {
@@ -74,9 +92,10 @@ export function App() {
   function addItem(event: Event): void {
     event.preventDefault()
     const title = draft.trim()
-    if (!title) return
+    if (!title || !loaded) return
     void save([{ id: crypto.randomUUID(), title, done: false }, ...items])
     setDraft('')
+    setFilter('all')
   }
 
   function toggleItem(id: string): void {
@@ -87,59 +106,132 @@ export function App() {
     void save(items.filter((item) => item.id !== id))
   }
 
-  const open = items.filter((item) => !item.done).length
+  const openCount = items.filter((item) => !item.done).length
+  const doneCount = items.length - openCount
+  const counts: Record<FilterId, number> = {
+    all: items.length,
+    open: openCount,
+    done: doneCount,
+  }
+  const visibleItems = items.filter((item) => {
+    if (filter === 'open') return !item.done
+    if (filter === 'done') return item.done
+    return true
+  })
+  const currentFilter = filterOptions.find((option) => option.id === filter) ?? filterOptions[0]
+  const emptyMessage =
+    items.length === 0
+      ? '清单为空。添加一条，然后重开面板确认它被持久化。'
+      : filter === 'open'
+        ? '没有未完成条目。'
+        : filter === 'done'
+          ? '还没有已完成条目。'
+          : '当前筛选下没有条目。'
 
   return (
-    <main class="shell wf-pane">
-      <header class="hero">
-        <p class="eyebrow">Wensu example panel</p>
-        <h1>Example Workbench</h1>
-        <p class="meta">
-          {active ? 'active' : 'inactive'} · theme {theme?.theme ?? 'loading'} · {open} 项未完成 · 只读写自己的存储
-        </p>
+    <main class="wf-workbench wf-pane">
+      <header class="wf-commandbar">
+        <h1 class="wf-commandbar-title">Example Workbench</h1>
+        <div class="wf-commandbar-context" aria-live="polite">
+          {status} · {theme?.mode === 'dark' ? '深色' : theme?.mode === 'light' ? '浅色' : '主题同步中'}
+        </div>
+        <div class="wf-commandbar-actions">
+          <button type="button" class="wf-btn wf-btn-sm" disabled={!loaded} onClick={() => void save(defaultItems)}>
+            恢复示例数据
+          </button>
+        </div>
       </header>
 
-      <section class="status" aria-live="polite">
-        <span>{status}</span>
-        <button type="button" class="wf-btn" onClick={() => void save(defaultItems)}>
-          恢复示例数据
-        </button>
-      </section>
-
-      <form class="add" onSubmit={addItem}>
-        <label for="new-item">添加一条只保存在插件私有存储里的条目</label>
-        <div>
-          <input
-            class="wf-input"
-            id="new-item"
-            value={draft}
-            maxLength={80}
-            placeholder="例如：跑一遍 npm run verify"
-            onInput={(event) => setDraft((event.currentTarget as HTMLInputElement).value)}
-          />
-          <button type="submit" class="wf-btn wf-btn-primary">添加</button>
+      <aside class="wf-sidebar" aria-label="清单筛选">
+        <div class="wf-sidebar-head">
+          <span>阅读清单</span>
+          <span class="sidebar-total">{items.length}</span>
         </div>
-      </form>
+        <div class="wf-sidebar-label">状态</div>
+        <nav class="wf-sidebar-nav">
+          {filterOptions.map((option) => {
+            const selected = filter === option.id
+            return (
+              <button
+                type="button"
+                class={`wf-sidebar-row${selected ? ' is-active' : ''}`}
+                aria-current={selected ? 'page' : undefined}
+                key={option.id}
+                onClick={() => setFilter(option.id)}
+              >
+                <span>{option.label}</span>
+                <span class="wf-sidebar-count">{counts[option.id]}</span>
+              </button>
+            )
+          })}
+        </nav>
+        <div class="wf-sidebar-footer">
+          <span>仅插件私有存储</span>
+          <span>{active ? '面板活动' : '面板隐藏'}</span>
+        </div>
+      </aside>
 
-      <ul class="list">
-        {items.map((item) => (
-          <li class={item.done ? 'is-done' : ''} key={item.id}>
-            <label class="wf-check">
-              <input type="checkbox" checked={item.done} onChange={() => toggleItem(item.id)} />
-              <span>{item.title}</span>
-            </label>
-            <button type="button" class="remove wf-btn wf-btn-sm wf-btn-ghost" onClick={() => removeItem(item.id)} aria-label={`删除 ${item.title}`}>
-              删除
-            </button>
-          </li>
-        ))}
-        {items.length === 0 && <li class="empty">清单为空。添加一条，然后重开面板确认它被持久化。</li>}
-      </ul>
+      <section class="wf-main">
+        <div class="wf-page">
+          <div class="wf-page-head">
+            <div>
+              <h2>{currentFilter.label}</h2>
+              <p>{loaded ? `${visibleItems.length} 条记录 · 只读写当前插件的私有存储` : '正在准备本地清单'}</p>
+            </div>
+          </div>
 
-      <footer>
-        这个示例声明了 <code>storage:readwrite</code>，只调用 <code>pane.storage</code> 和主题协议；不读取笔记、Git 或网络。
-        独立页面会自动切到 SDK fixtures 与浏览器本地存储。
-      </footer>
+          <section class="wf-workspace-section" aria-label="新增条目">
+            <form class="task-form wf-card" onSubmit={addItem}>
+              <div class="wf-field task-field">
+                <span id="new-item-label">添加一条记录</span>
+                <div class="task-form-row">
+                  <input
+                    class="wf-input"
+                    id="new-item"
+                    aria-labelledby="new-item-label"
+                    value={draft}
+                    maxLength={80}
+                    disabled={!loaded}
+                    placeholder="例如：跑一遍 npm run verify"
+                    onInput={(event) => setDraft((event.currentTarget as HTMLInputElement).value)}
+                  />
+                  <button type="submit" class="wf-btn wf-btn-primary" disabled={!loaded || !draft.trim()}>
+                    添加
+                  </button>
+                </div>
+              </div>
+            </form>
+          </section>
+
+          <section class="wf-workspace-section" aria-labelledby="task-list-heading">
+            <h2 id="task-list-heading">条目</h2>
+            {!loaded ? (
+              <QuietLoad label="正在读取清单…" compact />
+            ) : visibleItems.length > 0 ? (
+              <ul class="task-list">
+                {visibleItems.map((item) => (
+                  <li class={`task-row wf-card${item.done ? ' is-done' : ''}`} key={item.id}>
+                    <label class="wf-check">
+                      <input type="checkbox" checked={item.done} onChange={() => toggleItem(item.id)} />
+                      <span class="task-title">{item.title}</span>
+                    </label>
+                    <button
+                      type="button"
+                      class="task-remove wf-btn wf-btn-sm wf-btn-ghost"
+                      onClick={() => removeItem(item.id)}
+                      aria-label={`删除 ${item.title}`}
+                    >
+                      删除
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div class="task-empty wf-card">{emptyMessage}</div>
+            )}
+          </section>
+        </div>
+      </section>
     </main>
   )
 }

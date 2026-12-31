@@ -269,6 +269,7 @@ export interface ProductionOptions {
   expandBlockId?: string
   expandWhy?: string
   expandDepth?: number
+  expandOrder?: number
 }
 
 export interface ProductionUsage {
@@ -948,6 +949,8 @@ export interface ExpandNode {
   depth: number
   createdAt: number
   jobId: string
+  state: 'open' | 'progress' | 'resolved' | string
+  order: number
   isCurrent: boolean
 }
 
@@ -956,6 +959,38 @@ export interface ExpandTree {
   rootTitle: string
   currentId: string
   nodes: ExpandNode[]
+}
+
+export interface ExpandPromotedChild {
+  id: string
+  relPath: string
+  previousParentId: string
+}
+
+export interface ExpandDeleteResult {
+  deleted: DeletedEntry[]
+  promoted: ExpandPromotedChild[]
+}
+
+export interface ExpandCreated {
+  id: string
+  relPath: string
+  title: string
+  parentId: string
+  depth: number
+  order: number
+}
+
+export interface ExpandSearchHit {
+  id: string
+  relPath: string
+  title: string
+  question: string
+  state: 'open' | 'progress' | 'resolved' | string
+  snippet: string
+  matchedIn: 'title' | 'body' | 'question' | string
+  isCurrent: boolean
+  depth: number
 }
 
 export interface ProductionSettings {

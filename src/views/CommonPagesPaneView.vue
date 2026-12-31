@@ -7,7 +7,6 @@ import {
   ExternalLink,
   Globe2,
   LoaderCircle,
-  Pin,
   Plus,
   Puzzle,
   RotateCw,
@@ -34,6 +33,8 @@ interface CommonTab {
   fixed: boolean
   fixedKey: string
   favicon: string
+  faviconFor: string
+  faviconBroken: boolean
 }
 
 interface BrowserPanelApi {
@@ -72,16 +73,20 @@ let dragStartX = 0
 let dragStartWidth = 0
 let tabSequence = 0
 
-const RAIL_MIN = 224
+const RAIL_MIN = 208
 const RAIL_MAX = 420
-const RAIL_DEFAULT = 300
+const RAIL_DEFAULT = 232
 const BROWSER_MIN = 320
-const RAIL_KEY = 'commonpages.rail-width.v2'
+const RAIL_KEY = 'commonpages.rail-width.v3'
 
 const faviconCache = new Map<string, string | null>()
 const faviconPending = new Map<string, Promise<string | null>>()
 
 const activeTab = computed(() => tabs.value.find((tab) => tab.id === activeTabId.value) || null)
+const activeBrowserLabel = computed(() => {
+  const tab = activeTab.value
+  return props.active && tab?.url ? tab.label : null
+})
 
 const blocked = computed(() => {
   if (!plugins.loaded) return null
@@ -200,10 +205,6 @@ function tabTitle(tab: CommonTab): string {
   return tab.title.trim() || (tab.url ? titleFromUrl(tab.url) : '新标签页')
 }
 
-function tabInitial(tab: CommonTab): string {
-  return Array.from(tabTitle(tab))[0]?.toUpperCase() || '•'
-}
-
 function normalizeAddress(value: string): string {
   const raw = value.trim()
   if (!raw) return ''
@@ -233,6 +234,8 @@ function createTab(url = '', fixed = false, title = ''): CommonTab {
     fixed,
     fixedKey: fixed ? pageKey(url) : '',
     favicon: '',
+    faviconFor: '',
+    faviconBroken: false,
   }
   tabs.value.push(tab)
   activeTabId.value = tab.id
@@ -246,9 +249,15 @@ function createTab(url = '', fixed = false, title = ''): CommonTab {
 // the first frame; only the fixed-page rail waits for the plugin.
 createTab()
 
-function ensureFavicon(tab: CommonTab): void {
+function ensureFavicon(target: CommonTab): void {
+  const tab = tabs.value.find((item) => item.id === target.id) || target
   if (!tab.url || !plugin.value) return
   const key = faviconKey(tab.url)
+  if (tab.faviconFor !== key) {
+    tab.favicon = ''
+    tab.faviconFor = key
+  }
+  tab.faviconBroken = false
   const cached = faviconCache.get(key)
   if (cached !== undefined) {
     tab.favicon = cached || ''
@@ -271,7 +280,11 @@ function ensureFavicon(tab: CommonTab): void {
   }
   void pending.then((value) => {
     const live = tabs.value.find((item) => item.id === tab.id)
-    if (live && faviconKey(live.url) === key) live.favicon = value || ''
+    if (live && faviconKey(live.url) === key) {
+      live.favicon = value || ''
+      live.faviconFor = key
+      live.faviconBroken = false
+    }
   })
 }
 
@@ -479,7 +492,7 @@ watch(
   () => {
     if (!addressFocused.value) address.value = activeTab.value?.url || ''
     syncBrowserState()
-    void api.browserSyncCommon(props.active ? activeTab.value?.label || null : null)
+    void api.browserSyncCommon(activeBrowserLabel.value)
     void nextTick(scrollActiveTabIntoView)
   },
 )
@@ -491,7 +504,7 @@ watch(
       void api.browserSyncCommon(null)
       return
     }
-    void nextTick(() => api.browserSyncCommon(activeTab.value?.label || null))
+    void nextTick(() => api.browserSyncCommon(activeBrowserLabel.value))
   },
   { immediate: true },
 )
@@ -555,51 +568,49 @@ function close(): void {
               @click="activateTab(tab.id)"
               @auxclick.middle.prevent="closeTab(tab.id)"
             >
-              <span class="cp-tab-shape" aria-hidden="true">
-                <svg class="cp-tab-shape-chip" viewBox="0 0 256 41" preserveAspectRatio="none">
-                  <path d="M22 6H234A10 10 0 0 1 244 16V24A10 10 0 0 1 234 34H22A10 10 0 0 1 12 24V16A10 10 0 0 1 22 6Z" />
-                </svg>
-                <svg class="cp-tab-shape-active" viewBox="0 0 256 41" preserveAspectRatio="none">
-                  <path class="cp-tab-shape-fill" d="M0 41V40A12 12 0 0 0 12 28V16A10 10 0 0 1 22 6H234A10 10 0 0 1 244 16V28A12 12 0 0 0 256 40V41Z" />
-                  <path class="cp-tab-shape-line" d="M0 41V40A12 12 0 0 0 12 28V16A10 10 0 0 1 22 6H234A10 10 0 0 1 244 16V28A12 12 0 0 0 256 40V41" />
-                </svg>
+              <span class="cp-tab-favicon" aria-hidden="true">
+                <LoaderCircle v-if="tab.loading" :size="13" :stroke-width="2" class="cp-spin" />
+                <img
+                  v-else-if="tab.favicon && !tab.faviconBroken"
+                  :src="tab.favicon"
+                  alt=""
+                  draggable="false"
+                  decoding="async"
+                  @error="tab.faviconBroken = true"
+                />
+                <Globe2 v-else :size="14" :stroke-width="1.6" />
               </span>
-              <span class="cp-tab-divider" aria-hidden="true"></span>
-              <span class="cp-tab-hit">
-                <span class="cp-tab-favicon">
-                  <LoaderCircle v-if="tab.loading" :size="12" class="cp-spin" />
-                  <img v-else-if="tab.favicon" :src="tab.favicon" alt="" draggable="false" />
-                  <Globe2 v-else-if="!tab.url" :size="14" :stroke-width="1.6" />
-                  <span v-else>{{ tabInitial(tab) }}</span>
-                </span>
-                <span class="cp-tab-title">{{ tabTitle(tab) }}</span>
-                <span class="cp-tab-close" title="关闭标签" @click.stop="closeTab(tab.id)">
-                  <svg viewBox="0 0 14 14" aria-hidden="true">
-                    <path d="M3.5 3.5l7 7m0-7l-7 7" />
-                  </svg>
-                </span>
+              <span class="cp-tab-title">{{ tabTitle(tab) }}</span>
+              <span
+                class="cp-tab-close"
+                title="关闭标签"
+                aria-hidden="true"
+                @click.stop="closeTab(tab.id)"
+                @auxclick.middle.stop.prevent="closeTab(tab.id)"
+              >
+                <X :size="12" :stroke-width="1.8" />
               </span>
             </button>
           </div>
           <button type="button" class="cp-newtab" title="新建标签页" aria-label="新建标签页" @click="newTab">
-            <Plus :size="18" :stroke-width="1.7" />
+            <Plus :size="16" :stroke-width="1.8" />
           </button>
         </div>
         <div class="cp-toolbar">
           <div class="cp-nav">
             <button type="button" title="后退" aria-label="后退" :disabled="!activeTab?.url" @click="goBack">
-              <ArrowLeft :size="14" />
+              <ArrowLeft :size="15" />
             </button>
             <button type="button" title="前进" aria-label="前进" :disabled="!activeTab?.url" @click="goForward">
-              <ArrowRight :size="14" />
+              <ArrowRight :size="15" />
             </button>
             <button type="button" title="刷新" aria-label="刷新" :disabled="!activeTab?.url" @click="reload">
-              <RotateCw :size="13" />
+              <RotateCw :size="14" />
             </button>
           </div>
 
           <form class="cp-address" :class="{ 'is-error': addressError }" @submit.prevent="submitAddress">
-            <Globe2 :size="13" aria-hidden="true" />
+            <Globe2 :size="14" aria-hidden="true" />
             <input
               ref="addressInput"
               v-model="address"
@@ -624,7 +635,7 @@ function close(): void {
               :disabled="!activeTab?.url"
               @click="openExternal"
             >
-              <ExternalLink :size="13" />
+              <ExternalLink :size="14" />
             </button>
             <button
               type="button"
@@ -633,7 +644,7 @@ function close(): void {
               :disabled="!activeTab"
               @click="activeTab && closeTab(activeTab.id)"
             >
-              <X :size="14" />
+              <X :size="15" />
             </button>
           </div>
         </div>
@@ -696,13 +707,9 @@ function close(): void {
               @close="closeTab(tab.id)"
             />
             <div v-else class="cp-newtab-page">
-              <span class="cp-newtab-mark"><Globe2 :size="22" /></span>
+              <Globe2 :size="24" :stroke-width="1.5" aria-hidden="true" />
               <h2>新标签页</h2>
-              <p>从左侧固定页直接打开，或在上方输入网址。固定页导航不会因切换网页而消失。</p>
-              <div class="cp-newtab-hints">
-                <span><Pin :size="11" /> 固定页入口常驻左侧栏</span>
-                <span><Globe2 :size="11" /> 打开的网页都是普通标签</span>
-              </div>
+              <p>在上方输入网址，或从左侧固定页打开。</p>
             </div>
           </section>
         </main>

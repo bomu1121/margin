@@ -55,7 +55,7 @@ tags:
 >
 > 很多小白一听「代码归自己」就发怵，担心以后要自己改语法。其实拥有代码仓库的意义在于保住主权，今天你用 Lovable 搭初版，下个月随时可以把仓库拉进 Cursor 或 Claude Code 继续升级，完全不受单一平台拿捏。
 
-![新一代 AI 网页建站平台支持导入 Figma、GitHub 并输出真实代码的界面](/vibefather-media/bolt-ui-zh.webp)
+![新一代 AI 网页建站平台支持导入 Figma、GitHub 并输出真实代码的界面](../../媒体/bolt-ui-zh.webp)
 
 <small>配图说明：新一代 AI 建站工坊可以直接导入 Figma 或 GitHub 仓库，输出的是你能带走的真实代码，彻底打破传统拖拽工具的功能天花板。</small>
 

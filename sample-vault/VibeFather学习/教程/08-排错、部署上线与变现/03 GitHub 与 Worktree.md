@@ -40,7 +40,7 @@ Git 就是专门终结这种焦虑的工具，它直接住在你的项目文件�
 >
 > 你可以把 Vibe Coding 想象成打单机游戏。每次准备进 Boss 房（比如让 AI 大改首页布局）前，先在篝火旁按一次保存，这就是本地**Git 存档**。把存档同步到云端账号、换台电脑也能接着玩，这就是**GitHub**。至于**Git Worktree**，就像餐厅后厨虽然共用同一个冷库食材，但热菜师傅和甜品师各自拥有一块独立案板，切菜绝对不会切到对方手里。
 
-![Git 版本存档回滚与 Worktree 多智能体并行开发隔离白板图](/vibefather-media/git-worktree-zh-v1.webp)
+![Git 版本存档回滚与 Worktree 多智能体并行开发隔离白板图](../../媒体/git-worktree-zh-v1.webp)
 
 <small>配图说明：勤打 Commit 存档让 AI 改崩页面也能一秒时光倒流；进阶用 Git Worktree 给多个 AI 各开独立文件夹，并行开发互不打架。</small>
 
@@ -100,7 +100,7 @@ Git 就是专门终结这种焦虑的工具，它直接住在你的项目文件�
 
 把这段话直接发给 Cursor、Claude Code 或 Codex，既能帮零基础项目筑起防改崩底线，又能顺手把多 Agent 并行环境准备好。
 
-![GitHub 开源代码仓库真实界面截图：分支、提交历史、Pull Requests 与 Skills 目录](/vibefather-media/github-repo-zh.webp)
+![GitHub 开源代码仓库真实界面截图：分支、提交历史、Pull Requests 与 Skills 目录](../../媒体/github-repo-zh.webp)
 
 <small>配图说明：真实 GitHub 仓库实拍：上方可以切换分支（main）、查看 2,700+ 次历史提交记录与 Pull Requests，连现代 AI 项目的`.claude`和`skills`目录都一目了然。</small>
 

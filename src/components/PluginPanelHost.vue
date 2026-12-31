@@ -160,15 +160,30 @@ const GITPANE_WRITE_METHODS = new Set([
 ])
 const WEEKPANE_READ_METHODS = new Set([
   'listRecent',
+  'listSelected',
+  'saveSelection',
+  'getAuthorFilter',
+  'saveAuthorFilter',
   'inspect',
   'scan',
   'pickRepo',
   'pickRepos',
+  'pickScheduleFiles',
   'listReports',
   'loadReport',
   'saveReportDraft',
   'updateReportMeta',
   'deleteReport',
+  'previewScheduleImport',
+  'saveScheduleSource',
+  'listScheduleSources',
+  'getScheduleSource',
+  'updateScheduleSource',
+  'deleteScheduleSource',
+  'createScheduleItem',
+  'updateScheduleItem',
+  'deleteScheduleItem',
+  'listNextWeekPlanCandidates',
 ])
 const WEEKPANE_AI_METHODS = new Set(['generate'])
 const WEEKPANE_ARCHIVE_METHODS = new Set(['listFolders', 'saveArchive'])
@@ -531,8 +546,11 @@ async function handleWorkbenchMessage(event: MessageEvent): Promise<void> {
     return
   }
   if (data.type === `${prefix}:painted`) {
-    markPanelMetricLoaded(metricSession)
     emit('painted')
+    return
+  }
+  if (data.type === `${prefix}:hydrated`) {
+    markPanelMetricLoaded(metricSession)
     return
   }
   if (data.type === `${prefix}:close`) {
@@ -626,6 +644,8 @@ async function handleWorkbenchMessage(event: MessageEvent): Promise<void> {
         ? await api.weekpanePickRepos()
         : method === 'pickRepo'
           ? await api.weekpanePickRepo()
+          : method === 'pickScheduleFiles'
+            ? await api.weekpanePickScheduleFiles()
           : await api.weekpaneRpc(method, params)
       postToWorkbench({ type: `${prefix}:rpc-result`, id, ok: true, result })
     } catch (cause) {
@@ -746,7 +766,9 @@ function schedulePaintWatchdog(): void {
 function frameLoaded(): void {
   window.clearTimeout(loadTimer)
   loading.value = false
-  markPanelMetricLoaded(metricSession)
+  // Workbench panels report data readiness separately through pane:hydrated.
+  // Frame load only proves the iframe document arrived, not that content did.
+  if (!isWorkbench.value) markPanelMetricLoaded(metricSession)
   postWorkbenchTheme()
   postWorkbenchActive()
   schedulePaintWatchdog()

@@ -82,6 +82,9 @@ import type {
   BiliUpProfile,
   ExpandStartInput,
   ExpandTree,
+  ExpandDeleteResult,
+  ExpandCreated,
+  ExpandSearchHit,
   ProductionSubscription,
   SaveAutoSettings,
   SeenVideo,
@@ -357,6 +360,59 @@ export function productionExpandTree(noteId: string, notePath = ''): Promise<Exp
   return invoke<ExpandTree>('production_expand_tree', { noteId, notePath })
 }
 
+export function productionExpandCreate(input: {
+  parentId: string
+  parentPath: string
+  title: string
+  question: string
+  quote: string
+  blockId: string
+  requestKey: string
+}): Promise<ExpandCreated> {
+  return invoke<ExpandCreated>('production_expand_create', { input })
+}
+
+export function productionExpandRename(noteId: string, notePath: string, title: string): Promise<string> {
+  return invoke<string>('production_expand_rename', { noteId, notePath, title })
+}
+
+export function productionExpandSearch(
+  noteId: string,
+  notePath: string,
+  query: string,
+): Promise<ExpandSearchHit[]> {
+  return invoke<ExpandSearchHit[]>('production_expand_search', { noteId, notePath, query })
+}
+
+export function productionExpandSetStatus(
+  noteId: string,
+  notePath: string,
+  resolved: boolean,
+): Promise<void> {
+  return invoke<void>('production_expand_set_status', { noteId, notePath, resolved })
+}
+
+export function productionExpandReorder(parentId: string, noteIds: string[]): Promise<void> {
+  return invoke<void>('production_expand_reorder', { parentId, noteIds })
+}
+
+export function productionExpandReparent(input: {
+  noteId: string
+  notePath: string
+  newParentId: string
+  newParentPath: string
+}): Promise<void> {
+  return invoke<void>('production_expand_reparent', input)
+}
+
+export function productionExpandDelete(
+  noteId: string,
+  notePath: string,
+  cascade: boolean,
+): Promise<ExpandDeleteResult> {
+  return invoke<ExpandDeleteResult>('production_expand_delete', { noteId, notePath, cascade })
+}
+
 export function productionCancel(id: string): Promise<void> {
   return invoke<void>('production_cancel', { id })
 }
@@ -575,6 +631,10 @@ export function weekpanePickRepo(): Promise<string | null> {
 
 export function weekpanePickRepos(): Promise<string[]> {
   return invoke<string[]>('weekpane_pick_repos')
+}
+
+export function weekpanePickScheduleFiles(): Promise<string[]> {
+  return invoke<string[]>('weekpane_pick_schedule_files')
 }
 
 export function packrunnerRpc(

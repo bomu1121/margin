@@ -250,6 +250,7 @@ pub fn publish_with_layout(
                 block_id: input.job.options.expand_block_id.clone(),
                 why: input.job.options.expand_why.clone(),
                 depth: input.job.options.expand_depth,
+                order: input.job.options.expand_order,
             })
         } else {
             None

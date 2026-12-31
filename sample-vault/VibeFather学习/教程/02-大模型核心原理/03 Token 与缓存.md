@@ -40,7 +40,7 @@ tags:
 >
 > 你可以把**Token**想象成拼句子用的乐高积木，把**Prompt Caching**想象成你请了一位按页数收阅读费的资深编辑。没有缓存时，你每提一个新问题，都要付全款让他把 200 页品牌手册从头重新读一遍；开启缓存后，他会把刚读完的手册摊在桌面上贴好便签，只要你在有效时间内继续追问，他压根儿不用重读，阅读费直接降到原来的一折左右，答复还快得多。
 
-![Token 切片计费与 Prompt Caching 复用固定前缀最高省 90% 费用原理白板图](/vibefather-media/tokens-caching-zh-v1.webp)
+![Token 切片计费与 Prompt Caching 复用固定前缀最高省 90% 费用原理白板图](../../媒体/tokens-caching-zh-v1.webp)
 
 <small>配图说明：大模型按 Token 块计费；把固定规则和背景文档放前面命中 Prompt Caching 后，后续每轮只按新问题付费，最高能省 90%。</small>
 

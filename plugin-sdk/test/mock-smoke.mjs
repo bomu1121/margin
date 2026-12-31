@@ -13,6 +13,11 @@ await build({ entryPoints: [entry], bundle: true, format: 'esm', platform: 'neut
 const mod = await import(`${pathToFileURL(outfile).href}?v=${Date.now()}`)
 const pane = mod.createMockPaneClient({ latencyMs: 0 })
 
+assert.equal(typeof pane.markPainted, 'function')
+assert.equal(typeof pane.markHydrated, 'function')
+assert.equal(pane.markPainted(), undefined)
+assert.equal(pane.markHydrated(), undefined)
+
 assert.equal((await pane.ready()).theme, 'neutral')
 assert.equal((await pane.call('git.read', 'listRepos')).length, 3)
 assert.equal((await pane.call('git.read', 'status', { id: 'plugin-demo' })).id, 'plugin-demo')

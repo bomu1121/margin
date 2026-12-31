@@ -55,7 +55,7 @@ tags:
 >
 > Supabase 项目设置里有两类核心密钥。**公开密钥**（Publishable Key，旧称`anon`，前缀常为`sb_publishable_`）专门放在浏览器前端用，每一条请求都会老老实实接受 RLS 权限安检；而**机密密钥**（Secret Key，旧称`service_role`，前缀常为`sb_secret_`）拥有最高管理员权限，会直接绕过所有 RLS 拦截，只允许藏在服务端环境变量里，绝对不能写进前端代码中。
 
-![Supabase 开源 BaaS 平台全家桶能力展示实拍图：Postgres 数据库、用户认证、边缘函数与向量检索](/vibefather-media/supabase-ui-zh.webp)
+![Supabase 开源 BaaS 平台全家桶能力展示实拍图：Postgres 数据库、用户认证、边缘函数与向量检索](../../媒体/supabase-ui-zh.webp)
 
 <small>配图说明：Supabase 实拍：把 Postgres 数据库、用户登录鉴权（RLS）、文件存储、实时订阅和向量检索打包成开箱即用的后端底座。</small>
 

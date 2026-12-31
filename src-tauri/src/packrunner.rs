@@ -555,6 +555,8 @@ pub struct PackRunner {
     app: Option<AppHandle>,
     pids: Mutex<HashMap<String, u32>>,
     cancelled: Mutex<HashSet<String>>,
+    project_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    artifact_lock: Arc<Mutex<()>>,
 }
 
 impl PackRunner {
@@ -565,6 +567,8 @@ impl PackRunner {
             app,
             pids: Mutex::new(HashMap::new()),
             cancelled: Mutex::new(HashSet::new()),
+            project_locks: Mutex::new(HashMap::new()),
+            artifact_lock: Arc::new(Mutex::new(())),
         }
     }
 
@@ -576,7 +580,26 @@ impl PackRunner {
             app: None,
             pids: Mutex::new(HashMap::new()),
             cancelled: Mutex::new(HashSet::new()),
+            project_locks: Mutex::new(HashMap::new()),
+            artifact_lock: Arc::new(Mutex::new(())),
         }
+    }
+
+    /// Shared with DeployService so a build cannot rewrite dist.zip while a
+    /// deploy is validating or copying the current release artifacts.
+    pub(crate) fn artifact_lock(&self) -> Arc<Mutex<()>> {
+        self.artifact_lock.clone()
+    }
+
+    fn project_lock(&self, project_id: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self
+            .project_locks
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        locks
+            .entry(project_id.to_string())
+            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+            .clone()
     }
 
     fn project(&self, id: &str) -> Result<&PackProject, String> {
@@ -628,7 +651,7 @@ impl PackRunner {
                 let project = self.project(require_str(&params, "projectId")?)?;
                 Ok(json!(self.branches(project)?))
             }
-            "switchBranch" => self.switch_branch(&params),
+            "switchBranch" => self.switch_branch(&params).await,
             "build" => {
                 let request_id = request_id
                     .filter(|value| !value.trim().is_empty())
@@ -739,8 +762,10 @@ impl PackRunner {
         })
     }
 
-    fn switch_branch(&self, params: &Value) -> Result<Value, String> {
+    async fn switch_branch(&self, params: &Value) -> Result<Value, String> {
         let project = self.project(require_str(params, "projectId")?)?;
+        let project_lock = self.project_lock(&project.id);
+        let _project_guard = project_lock.lock().await;
         let branch = require_str(params, "branch")?.trim();
         if branch.is_empty() {
             return Err("分支名不能为空".into());
@@ -805,6 +830,8 @@ impl PackRunner {
 
     async fn build(&self, params: &Value, request_id: &str) -> Result<BuildResult, String> {
         let project = self.project(require_str(params, "projectId")?)?;
+        let project_lock = self.project_lock(&project.id);
+        let _project_guard = project_lock.lock().await;
         let preset = self.preset(project, require_str(params, "presetId")?)?;
         if !project.path.is_dir() {
             return Err(format!("项目目录不存在：{}", project.path.display()));
@@ -963,6 +990,10 @@ impl PackRunner {
         percent.store(80, Ordering::Relaxed);
         self.emit(request_id, "finalize", 80, "整理 dist 目录");
         let rename_to = optional_str(params, "renameTo");
+        let artifact_guard = self
+            .artifact_lock
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         let finalized = self.finalize(project, preset, rename_to, prune, &stamp)?;
         warnings.extend(finalized.warnings);
 
@@ -1025,6 +1056,7 @@ impl PackRunner {
                 sdk: sdk_marker,
             },
         )?;
+        drop(artifact_guard);
 
         let log_path = self.write_log(project, &stamp, &log);
         percent.store(100, Ordering::Relaxed);
@@ -2407,6 +2439,24 @@ mod tests {
             portal_auth_sdk_state(&root, "admin", &root),
             PortalAuthSdkState::NotApplicable
         );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn project_locks_serialize_same_project_but_not_different_projects() {
+        let root = temp_dir("project-locks");
+        let runner = PackRunner::for_test(root.join("state"), Vec::new());
+        let admin_lock = runner.project_lock("admin");
+        let admin_again = runner.project_lock("admin");
+        let portal_lock = runner.project_lock("portal");
+        assert!(Arc::ptr_eq(&admin_lock, &admin_again));
+        assert!(!Arc::ptr_eq(&admin_lock, &portal_lock));
+
+        let held = admin_lock.lock().await;
+        assert!(admin_again.try_lock().is_err());
+        assert!(portal_lock.try_lock().is_ok());
+        drop(held);
+        assert!(admin_again.try_lock().is_ok());
         let _ = fs::remove_dir_all(&root);
     }
 }

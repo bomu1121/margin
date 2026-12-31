@@ -599,6 +599,34 @@ async fn weekpane_pick_repos(app: AppHandle) -> Result<Vec<String>, String> {
     }
 }
 
+#[tauri::command(async)]
+async fn weekpane_pick_schedule_files(app: AppHandle) -> Result<Vec<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("选择排期文档（Excel / CSV / 文本 / 图片 / PDF，可多选）")
+        .add_filter(
+            "排期文档",
+            &[
+                "xlsx", "xlsm", "csv", "tsv", "txt", "md", "pdf", "png", "jpg", "jpeg", "webp",
+                "bmp",
+            ],
+        )
+        .blocking_pick_files();
+    match picked {
+        Some(paths) => {
+            let mut result = Vec::with_capacity(paths.len());
+            for path in paths {
+                let path = path.into_path().map_err(|error| error.to_string())?;
+                result.push(path.to_string_lossy().to_string());
+            }
+            Ok(result)
+        }
+        None => Ok(Vec::new()),
+    }
+}
+
 #[tauri::command]
 fn mcp_config_read(app: AppHandle) -> Result<mcp::McpConfigView, String> {
     mcp::config_view(&app)
@@ -2222,6 +2250,123 @@ fn production_expand_tree(
 }
 
 #[tauri::command(async)]
+fn production_expand_create(
+    state: State<'_, AppState>,
+    input: production::expand::ExpandCreateInput,
+) -> Result<production::expand::ExpandCreated, String> {
+    let root = vault_root(&state)?;
+    let root_path = Path::new(&root);
+    let created = production::expand::create_child(root_path, &input)?;
+    let abs = root_path.join(created.rel_path.replace('/', std::path::MAIN_SEPARATOR_STR));
+    if let Err(error) = state.index.delta_wait(root_path, vec![abs]) {
+        log::warn!("index after expand create failed: {error}");
+    }
+    Ok(created)
+}
+
+#[tauri::command(async)]
+fn production_expand_rename(
+    state: State<'_, AppState>,
+    note_id: String,
+    note_path: String,
+    title: String,
+) -> Result<String, String> {
+    let root = vault_root(&state)?;
+    let root_path = Path::new(&root);
+    let renamed = production::expand::rename_title(root_path, &note_id, &note_path, &title)?;
+    if !note_path.trim().is_empty() {
+        let abs = root_path.join(note_path.replace('/', std::path::MAIN_SEPARATOR_STR));
+        if let Err(error) = state.index.delta_wait(root_path, vec![abs]) {
+            log::warn!("index after expand rename failed: {error}");
+        }
+    }
+    Ok(renamed)
+}
+
+#[tauri::command(async)]
+fn production_expand_search(
+    state: State<'_, AppState>,
+    note_id: String,
+    note_path: String,
+    query: String,
+) -> Result<Vec<production::expand::ExpandSearchHit>, String> {
+    let root = vault_root(&state)?;
+    production::expand::search(Path::new(&root), &note_id, &note_path, &query)
+}
+
+#[tauri::command(async)]
+fn production_expand_set_status(
+    state: State<'_, AppState>,
+    note_id: String,
+    note_path: String,
+    resolved: bool,
+) -> Result<(), String> {
+    let root = vault_root(&state)?;
+    production::expand::set_status(Path::new(&root), &note_id, &note_path, resolved)
+}
+
+#[tauri::command(async)]
+fn production_expand_reorder(
+    state: State<'_, AppState>,
+    parent_id: String,
+    note_ids: Vec<String>,
+) -> Result<(), String> {
+    let root = vault_root(&state)?;
+    production::expand::reorder_children(Path::new(&root), &parent_id, &note_ids)
+}
+
+#[tauri::command(async)]
+fn production_expand_reparent(
+    state: State<'_, AppState>,
+    note_id: String,
+    note_path: String,
+    new_parent_id: String,
+    new_parent_path: String,
+) -> Result<(), String> {
+    let root = vault_root(&state)?;
+    production::expand::reparent(
+        Path::new(&root),
+        &note_id,
+        &note_path,
+        &new_parent_id,
+        &new_parent_path,
+    )
+}
+
+#[tauri::command(async)]
+fn production_expand_delete(
+    state: State<'_, AppState>,
+    note_id: String,
+    note_path: String,
+    cascade: bool,
+) -> Result<production::expand::ExpandDeleteResult, String> {
+    let root = vault_root(&state)?;
+    let root_path = Path::new(&root);
+    let result = production::expand::delete(root_path, &note_id, &note_path, cascade)?;
+    if !result.deleted.is_empty() {
+        let affected: Vec<String> = result
+            .deleted
+            .iter()
+            .map(|entry| entry.rel_path.clone())
+            .collect();
+        if let Err(error) = state.index.remove_wait(root_path, affected) {
+            log::warn!("index after expand delete failed: {error}");
+        }
+    }
+    if !result.promoted.is_empty() {
+        let promoted: Vec<std::path::PathBuf> = result
+            .promoted
+            .iter()
+            .map(|child| root_path.join(child.rel_path.replace('/', std::path::MAIN_SEPARATOR_STR)))
+            .collect();
+        if let Err(error) = state.index.delta_wait(root_path, promoted) {
+            log::warn!("index after expand promote failed: {error}");
+        }
+    }
+    Ok(result)
+}
+
+#[tauri::command(async)]
 fn production_cancel(state: State<'_, AppState>, id: String) -> Result<(), String> {
     state.production.cancel(&id)
 }
@@ -3359,24 +3504,30 @@ pub fn run() {
                     .with_site_source(site_source),
             );
             let gitpane = Arc::new(gitpane::GitPaneService::open(data_dir.join("gitpane")));
-            let weekpane = Arc::new(weekpane::WeekPaneService::open(data_dir.join("weekpane")));
+            let weekpane = Arc::new(
+                weekpane::WeekPaneService::open(data_dir.join("weekpane"), &db_path)
+                    .map_err(std::io::Error::other)?,
+            );
             let groupferry = Arc::new(
                 groupferry::GroupFerryService::open(data_dir.join("groupferry"))
                     .map_err(std::io::Error::other)?,
             );
             groupferry.start_http();
             let sites = plugin_site::SiteServer::start(data_dir.join("plugins")).ok();
-            let packrunner = Arc::new(packrunner::PackRunner::new(
+            let packrunner = packrunner::PackRunner::new(
                 data_dir.join("packrunner"),
                 Some(app.handle().clone()),
-            ));
+            );
+            let artifact_lock = packrunner.artifact_lock();
+            let packrunner = Arc::new(packrunner);
             let vibefather = Arc::new(vibefather::VibeFatherLauncher::new(
                 data_dir.join("vibefather"),
             ));
-            let deploy = Arc::new(deploy::DeployService::new(
+            let deploy = Arc::new(deploy::DeployService::new_with_artifact_lock(
                 data_dir.join("deploy"),
                 data_dir.join("packrunner"),
                 Some(app.handle().clone()),
+                artifact_lock,
             ));
             let chat = Arc::new(
                 research_chat::ResearchChatService::open(
@@ -3528,6 +3679,7 @@ pub fn run() {
             weekpane_rpc,
             weekpane_pick_repo,
             weekpane_pick_repos,
+            weekpane_pick_schedule_files,
             weekpane_cancel,
             groupferry_rpc,
             mcp_config_read,
@@ -3634,6 +3786,13 @@ pub fn run() {
             production_start,
             production_expand_start,
             production_expand_tree,
+            production_expand_create,
+            production_expand_rename,
+            production_expand_search,
+            production_expand_set_status,
+            production_expand_reorder,
+            production_expand_reparent,
+            production_expand_delete,
             production_cancel,
             production_resume_info,
             production_resume,

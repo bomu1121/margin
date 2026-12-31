@@ -335,12 +335,19 @@
 }
 
 .tag-empty {
+  --ei-paper: var(--shell-surface, var(--surface, #fff));
   display: grid;
   justify-items: center;
-  gap: 4px;
-  padding: 30px 18px;
+  gap: 3px;
+  padding: 24px 16px 20px;
   color: var(--tag-muted);
   text-align: center;
+}
+
+.tag-empty .empty-illus {
+  width: 68px;
+  margin-bottom: 8px;
+  color: var(--tag-muted);
 }
 
 .tag-empty b {
@@ -350,24 +357,26 @@
 }
 
 .tag-empty span {
-  font: 400 11.5px/1.55 var(--sans);
+  max-width: 200px;
+  font: 400 11px/1.55 var(--sans);
 }
 
 .tag-empty button {
-  margin-top: 3px;
-  padding: 5px 9px;
-  border: 1px solid var(--shell-border);
+  height: 28px;
+  margin-top: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--shell-border-strong, var(--shell-border));
   border-radius: 6px;
   background: var(--shell-surface);
   color: var(--shell-ink-2);
-  font: 500 11.5px/1.4 var(--sans);
+  font: 500 11px/1 var(--sans);
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
 
-.tag-empty-copy {
-  padding: 28px 12px;
-  color: var(--tag-muted);
-  font: 400 12px/1.7 var(--sans);
-  text-align: center;
+.tag-empty button:hover {
+  border-color: var(--blue-line, var(--shell-border-strong));
+  background: var(--blue-soft);
+  color: var(--blue);
 }
 
 .tag-board-mobile-action,
@@ -913,53 +922,58 @@
 }
 
 .empty-state {
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-  min-height: 230px;
-  align-content: center;
-  padding: 30px 20px;
-  border: 1px dashed var(--shell-border-strong);
-  border-radius: 8px;
+  --ei-paper: var(--shell-surface, var(--surface, #fff));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 320px;
+  padding: 40px 20px 48px;
   color: var(--tag-muted);
   text-align: center;
 }
 
-.empty-state-icon {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border: 1px solid var(--shell-border);
-  border-radius: 7px;
-  background: var(--shell-sidebar-bg);
+.empty-state .empty-illus {
+  width: 126px;
+  margin-bottom: 12px;
   color: var(--tag-muted);
 }
 
 .empty-state b {
-  margin-top: 2px;
   color: var(--shell-ink);
-  font: 600 13px/1.45 var(--sans);
+  font: 600 14px/1.45 var(--sans);
+  letter-spacing: 0;
 }
 
 .empty-state p {
+  max-width: 340px;
   color: var(--tag-muted);
-  font: 400 11.5px/1.65 var(--sans);
+  font: 400 11.5px/1.7 var(--sans);
 }
 
 .empty-state button {
-  margin-top: 4px;
-  padding: 5px 10px;
+  height: 32px;
+  margin-top: 10px;
+  padding: 0 14px;
   border: 1px solid var(--shell-border-strong);
   border-radius: 6px;
   background: var(--shell-surface);
   color: var(--shell-ink-2);
-  font: 500 11.5px/1.4 var(--sans);
+  font: 500 11.5px/1 var(--sans);
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
 
 .empty-state button:hover {
   background: var(--shell-hover);
   color: var(--shell-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tag-empty button,
+  .empty-state button {
+    transition: none;
+  }
 }
 
 /* ---------- compact and overlay layouts ---------- */

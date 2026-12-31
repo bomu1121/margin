@@ -14,12 +14,10 @@ const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true }
 const plugin = computed(() => plugins.items.find((item) => item.id === 'vibefather.workbench'))
 const panel = computed(() => plugin.value?.panels.find((item) => item.id === 'workbench'))
 const painted = ref(false)
-const overlayVisible = ref(false)
 const granting = ref(false)
 const grantError = ref('')
 const installing = ref(false)
 let paintFallback = 0
-let overlayTimer = 0
 
 const permissionNames: Record<string, string> = {
   'vibefather:read': '读取教程笔记索引与本地项目状态',
@@ -70,21 +68,10 @@ watch(
   [hostReady, painted],
   ([ready, done]) => {
     window.clearTimeout(paintFallback)
-    window.clearTimeout(overlayTimer)
-    if (!ready || done) {
-      overlayVisible.value = false
-      return
-    }
+    if (!ready || done) return
     paintFallback = window.setTimeout(() => {
       painted.value = true
-      overlayVisible.value = false
     }, 12_000)
-    // Warm iframe loads finish in ~100ms. Showing the boot header for only
-    // a couple of frames reads as a flash; reveal it only when the wait is
-    // long enough to look like a real loading state.
-    overlayTimer = window.setTimeout(() => {
-      if (!painted.value) overlayVisible.value = true
-    }, 180)
   },
   { immediate: true },
 )
@@ -102,14 +89,11 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.clearTimeout(paintFallback)
-  window.clearTimeout(overlayTimer)
 })
 
 function markPainted(): void {
   window.clearTimeout(paintFallback)
-  window.clearTimeout(overlayTimer)
   painted.value = true
-  overlayVisible.value = false
 }
 
 function manage(): void {
@@ -186,7 +170,7 @@ function close(): void {
         @close="close"
         @painted="markPainted"
       />
-      <VibeFatherBoot v-if="overlayVisible" overlay />
+      <VibeFatherBoot v-if="!painted" overlay />
     </template>
   </section>
 </template>

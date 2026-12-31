@@ -1,75 +1,65 @@
-/* CommonPages host chrome.
- * Geometry follows current Chromium instead of the old chrome-tabs demo:
- *   chrome/browser/ui/tabs/tab_style.cc
- *     standard tab 256 DIP (232 body + 2x12 bottom extension),
- *     top radius 10, bottom radius 12, overlap 18,
- *     separator 2x16 with 1px radius and 2px margins.
- *   chrome/browser/ui/layout_constants.cc
- *     tab strip height 41, strip padding 6, toolbar overlap 1,
- *     content inset 20, close button 14.
- *   chrome/browser/ui/views/tabs/common/horizontal_tab_style_views.cc
- *     active tab = body with feet; hover/selected = detached 232x28 squircle.
- * Colors map onto WenSu --shell-* tokens. */
+/* CommonPages workspace chrome.
+ *
+ * The browser shell follows the WenSu workspace skeleton:
+ *   38px command bar + 36px content toolbar
+ *   7px controls, neutral selection, blue reserved for focus
+ *   a rail-toned persistent shelf that matches the embedded plugin iframe
+ *
+ * The host owns the tab strip, address row and page surface. The plugin owns
+ * only the fixed-page rail below the chrome. */
 
 .commonpages-window {
-  --cp-tab-strip-height: 41px;
-  --cp-tab-width: 256px;
-  --cp-tab-overlap: 18px;
-  --cp-tab-content-inset: 20px;
-  --cp-tab-strip: color-mix(in srgb, var(--shell-canvas) 92%, #000);
-  --cp-tab-active: var(--shell-surface);
-  --cp-tab-hover: color-mix(in srgb, var(--shell-surface) 64%, var(--cp-tab-strip));
-  --cp-tab-line: color-mix(in srgb, var(--shell-ink) 32%, transparent);
-  --cp-tab-stroke: color-mix(in srgb, var(--shell-ink) 13%, transparent);
-  --cp-tab-ink: var(--shell-ink-2);
-  --cp-tab-ink-active: var(--shell-ink);
-  --cp-tab-close: color-mix(in srgb, var(--shell-ink) 65%, transparent);
-  --cp-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial,
-    "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
-  background: var(--shell-canvas);
+  --cp-tabbar-height: var(--wf-commandbar-h, 38px);
+  --cp-toolbar-height: var(--wf-content-toolbar-h, 36px);
+  --cp-tab-height: 30px;
+  --cp-tab-width: 204px;
+  --cp-tab-min: 112px;
+  --cp-radius: var(--wf-radius, 7px);
+  --cp-rail: var(--wf-workspace-rail, var(--shell-sidebar-bg));
+  --cp-font: var(--sans);
+  background: var(--shell-surface);
+  color: var(--shell-ink);
 }
 
 .commonpages-window .cp-chrome {
+  position: relative;
+  z-index: 3;
   display: flex;
+  width: 100%;
+  min-width: 0;
   flex: none;
   flex-direction: column;
-  background: var(--shell-canvas);
+  border-bottom: 0;
+  background: var(--cp-rail);
 }
+
+/* ---------- tab strip ---------- */
 
 .commonpages-window .cp-tabbar {
   position: relative;
   display: flex;
-  height: var(--cp-tab-strip-height);
+  width: 100%;
+  height: var(--cp-tabbar-height);
   min-width: 0;
-  align-items: flex-start;
-  gap: 0;
-  padding: 0 4px;
-  background: var(--cp-tab-strip);
-}
-
-/* Chromium's toolbar separator is 1px; only the active tab's feet cover it. */
-.commonpages-window .cp-tabbar::after {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 1;
-  height: 1px;
-  background: var(--cp-tab-stroke);
-  content: "";
-  pointer-events: none;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: var(--cp-rail);
 }
 
 .commonpages-window .cp-tabstrip {
   display: flex;
   height: 100%;
   min-width: 0;
-  max-width: calc(100% - 28px);
+  max-width: calc(100% - 32px);
   flex: 0 1 auto;
-  align-items: flex-start;
-  gap: 0;
+  align-items: flex-end;
+  gap: 2px;
   overflow-x: auto;
   overflow-y: hidden;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
 
@@ -81,121 +71,51 @@
   position: relative;
   display: flex;
   width: var(--cp-tab-width);
-  min-width: 86px;
+  min-width: var(--cp-tab-min);
   max-width: var(--cp-tab-width);
-  height: 100%;
+  height: var(--cp-tab-height);
   flex: 0 1 var(--cp-tab-width);
-  align-items: flex-start;
+  align-items: center;
+  gap: 8px;
   margin: 0;
-  padding: 0;
+  padding: 0 5px 0 8px;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--cp-radius) var(--cp-radius) 0 0;
+  outline: 0;
   background: transparent;
-  color: var(--cp-tab-ink);
+  color: var(--shell-ink-2);
+  font: 400 12px/1 var(--cp-font);
   text-align: left;
-  cursor: default;
-  pointer-events: none;
+  white-space: nowrap;
+  appearance: none;
+  cursor: pointer;
+  pointer-events: auto;
   user-select: none;
+  transition:
+    background-color 0.13s ease,
+    color 0.13s ease,
+    box-shadow 0.13s ease;
 }
 
-.commonpages-window .cp-tab:focus-visible .cp-tab-hit {
-  border-radius: 8px;
-  outline: 2px solid var(--blue);
-  outline-offset: -6px;
-}
-
-.commonpages-window .cp-tab + .cp-tab {
-  margin-left: calc(-1 * var(--cp-tab-overlap));
-}
-
-.commonpages-window .cp-tab:not(.is-active):hover {
+.commonpages-window .cp-tab:hover:not(.is-active) {
+  background: var(--shell-hover);
   color: var(--shell-ink);
 }
 
+.commonpages-window .cp-tab:not(.is-active):active {
+  background: var(--shell-pressed);
+}
+
 .commonpages-window .cp-tab.is-active {
-  z-index: 4;
-  color: var(--cp-tab-ink-active);
+  background: var(--shell-surface);
+  color: var(--shell-ink);
+  box-shadow: inset 0 1px 0 var(--shell-border-light);
 }
 
-.commonpages-window .cp-tab:hover {
-  z-index: 2;
-}
-
-.commonpages-window .cp-tab-shape {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.commonpages-window .cp-tab-shape > svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-}
-
-.commonpages-window .cp-tab-shape-chip {
-  opacity: 0;
-  transition: opacity 0.12s ease;
-}
-
-.commonpages-window .cp-tab-shape-chip path {
-  fill: var(--cp-tab-hover);
-}
-
-.commonpages-window .cp-tab:not(.is-active):hover .cp-tab-shape-chip {
-  opacity: 1;
-}
-
-.commonpages-window .cp-tab-shape-active {
-  display: none;
-}
-
-.commonpages-window .cp-tab.is-active .cp-tab-shape-active {
-  display: block;
-}
-
-.commonpages-window .cp-tab-shape-fill {
-  fill: var(--cp-tab-active);
-}
-
-.commonpages-window .cp-tab-shape-line {
-  fill: none;
-  stroke: var(--cp-tab-stroke);
-  stroke-width: 1;
-}
-
-.commonpages-window .cp-tab-hit {
-  position: absolute;
-  inset: 0 var(--cp-tab-content-inset);
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 0;
-  padding: 6px 0 7px;
-  box-sizing: border-box;
-  pointer-events: auto;
-}
-
-.commonpages-window .cp-tab-divider {
-  position: absolute;
-  top: calc((var(--cp-tab-strip-height) - 16px) / 2);
-  left: 8px;
-  width: 2px;
-  height: 16px;
-  border-radius: 1px;
-  background: var(--cp-tab-line);
-  pointer-events: none;
-  transition: opacity 0.12s ease;
-}
-
-.commonpages-window .cp-tab:first-child .cp-tab-divider,
-.commonpages-window .cp-tab.is-active .cp-tab-divider,
-.commonpages-window .cp-tab.is-active + .cp-tab .cp-tab-divider,
-.commonpages-window .cp-tab:hover .cp-tab-divider,
-.commonpages-window .cp-tab:hover + .cp-tab .cp-tab-divider {
-  opacity: 0;
+.commonpages-window .cp-tab:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+  border-radius: var(--cp-radius);
 }
 
 .commonpages-window .cp-tab-favicon {
@@ -206,61 +126,79 @@
   place-items: center;
   overflow: hidden;
   color: var(--shell-ink-3);
-  font: 600 8px/1 var(--sans);
-  text-transform: uppercase;
+  line-height: 0;
+  transition: color 0.13s ease;
+}
+
+.commonpages-window .cp-tab:hover .cp-tab-favicon,
+.commonpages-window .cp-tab.is-active .cp-tab-favicon {
+  color: var(--shell-ink-2);
 }
 
 .commonpages-window .cp-tab-favicon img {
+  display: block;
   width: 16px;
   height: 16px;
   object-fit: contain;
-  image-rendering: -webkit-optimize-contrast;
+}
+
+.commonpages-window .cp-tab-favicon > svg {
+  display: block;
+  width: 14px;
+  height: 14px;
 }
 
 .commonpages-window .cp-tab-title {
   min-width: 0;
   flex: 1;
-  margin-left: 8px;
   overflow: hidden;
   color: inherit;
   font: 400 12px/16px var(--cp-font);
+  letter-spacing: 0;
+  text-overflow: ellipsis;
   white-space: nowrap;
-  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 24px), transparent);
-  mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 24px), transparent);
+}
+
+.commonpages-window .cp-tab.is-active .cp-tab-title {
+  font-weight: 500;
 }
 
 .commonpages-window .cp-tab-close {
   display: grid;
-  width: 14px;
-  height: 14px;
+  width: 22px;
+  height: 22px;
   flex: none;
   place-items: center;
-  border-radius: 50%;
-  color: var(--cp-tab-close);
+  border-radius: 6px;
+  color: var(--shell-ink-3);
   opacity: 0;
-  transition: background-color 0.1s ease, opacity 0.1s ease;
+  pointer-events: auto;
+  transition:
+    background-color 0.13s ease,
+    color 0.13s ease,
+    opacity 0.13s ease;
 }
 
 .commonpages-window .cp-tab-close svg {
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.4;
-  stroke-linecap: round;
+  display: block;
+  width: 12px;
+  height: 12px;
 }
 
 .commonpages-window .cp-tab:hover .cp-tab-close,
 .commonpages-window .cp-tab.is-active .cp-tab-close,
-.commonpages-window .cp-tab:focus-within .cp-tab-close {
+.commonpages-window .cp-tab:focus-visible .cp-tab-close {
   opacity: 1;
 }
 
 .commonpages-window .cp-tab-close:hover {
-  background: color-mix(in srgb, var(--shell-ink) 10%, transparent);
+  background: var(--shell-hover);
   color: var(--shell-ink);
 }
 
+.commonpages-window .cp-tab:not(.is-active) .cp-tab-close:hover {
+  background: var(--shell-pressed);
+}
 
 .commonpages-window .cp-newtab {
   display: grid;
@@ -268,14 +206,24 @@
   height: 28px;
   flex: none;
   place-items: center;
-  align-self: flex-start;
-  margin: calc((var(--cp-tab-strip-height) - 28px) / 2) 0 0 2px;
+  align-self: flex-end;
+  margin: 0 0 1px;
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--cp-radius);
+  outline: 0;
   background: transparent;
   color: var(--shell-ink-3);
+  line-height: 0;
+  appearance: none;
   cursor: pointer;
+  transition:
+    background-color 0.13s ease,
+    color 0.13s ease;
+}
+
+.commonpages-window .cp-newtab svg {
+  display: block;
 }
 
 .commonpages-window .cp-newtab:hover {
@@ -283,19 +231,30 @@
   color: var(--shell-ink);
 }
 
+.commonpages-window .cp-newtab:active {
+  background: var(--shell-pressed);
+}
+
 .commonpages-window .cp-newtab:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: -2px;
 }
+
+/* ---------- address toolbar ---------- */
+
 .commonpages-window .cp-toolbar {
   display: flex;
-  height: 40px;
+  width: 100%;
+  height: var(--cp-toolbar-height);
+  min-width: 0;
   flex: none;
   align-items: center;
   gap: 6px;
-  padding: 0 10px 6px;
-  border-bottom: 1px solid var(--shell-border);
+  padding: 4px 10px;
+  box-sizing: border-box;
+  border: 0;
   background: var(--shell-surface);
+  box-shadow: inset 0 -1px 0 var(--shell-border);
 }
 
 .commonpages-window .cp-nav,
@@ -303,7 +262,7 @@
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 1px;
+  gap: 2px;
 }
 
 .commonpages-window .cp-toolbar button {
@@ -311,21 +270,38 @@
   width: 28px;
   height: 28px;
   place-items: center;
+  margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--cp-radius);
+  outline: 0;
   background: transparent;
   color: var(--shell-ink-3);
+  line-height: 0;
+  appearance: none;
   cursor: pointer;
+  transition:
+    background-color 0.13s ease,
+    color 0.13s ease;
 }
 
-.commonpages-window .cp-toolbar button:hover {
+.commonpages-window .cp-toolbar button svg {
+  display: block;
+}
+
+.commonpages-window .cp-toolbar button:hover:not(:disabled) {
   background: var(--shell-hover);
+  color: var(--shell-ink);
+}
+
+.commonpages-window .cp-toolbar button:active:not(:disabled) {
+  background: var(--shell-pressed);
   color: var(--shell-ink);
 }
 
 .commonpages-window .cp-toolbar button:disabled {
   background: transparent;
+  color: var(--shell-ink-3);
   opacity: 0.32;
   cursor: default;
 }
@@ -339,39 +315,46 @@
   position: relative;
   display: flex;
   min-width: 0;
-  height: 30px;
+  height: 28px;
   max-width: none;
   flex: 1;
   align-items: center;
   gap: 7px;
-  padding: 0 11px;
+  padding: 0 9px;
+  box-sizing: border-box;
   border: 1px solid transparent;
-  border-radius: 999px;
-  background: var(--shell-sidebar-bg);
+  border-radius: var(--cp-radius);
+  background: var(--cp-rail);
   color: var(--shell-ink-3);
-  transition: border-color 0.1s ease, background-color 0.1s ease, box-shadow 0.1s ease;
+  transition:
+    border-color 0.13s ease,
+    background-color 0.13s ease,
+    box-shadow 0.13s ease;
 }
 
 .commonpages-window .cp-address:hover {
-  background: color-mix(in srgb, var(--shell-ink) 5%, var(--shell-sidebar-bg));
+  background: color-mix(in srgb, var(--shell-ink) 4%, var(--cp-rail));
 }
 
 .commonpages-window .cp-address:focus-within {
-  border-color: color-mix(in srgb, var(--blue) 38%, var(--shell-border));
+  border-color: var(--shell-border-strong);
   background: var(--shell-surface);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 9%, transparent);
+  box-shadow: var(--wf-focus-ring, 0 0 0 2px var(--shell-border-light));
 }
 
-.commonpages-window .cp-address.is-error {
-  border-color: color-mix(in srgb, #b4232f 38%, var(--shell-border));
+.commonpages-window .cp-address.is-error,
+.commonpages-window .cp-address.is-error:focus-within {
+  border-color: color-mix(in srgb, var(--red, #b4232f) 55%, var(--shell-border));
 }
 
 .commonpages-window .cp-address > svg {
+  display: block;
   flex: none;
   opacity: 0.72;
 }
 
 .commonpages-window .cp-address input {
+  width: 100%;
   min-width: 0;
   flex: 1;
   padding: 0;
@@ -379,8 +362,13 @@
   outline: 0;
   background: transparent;
   color: var(--shell-ink-2);
-  font: 400 11.25px/1 var(--sans);
+  font: 400 12px/1.2 var(--cp-font);
+  letter-spacing: 0;
   text-overflow: ellipsis;
+}
+
+.commonpages-window .cp-address input::placeholder {
+  color: var(--shell-ink-3);
 }
 
 .commonpages-window .cp-address input:focus {
@@ -389,24 +377,29 @@
 
 .commonpages-window .cp-address-error {
   position: absolute;
-  top: calc(100% + 5px);
-  left: 20px;
-  z-index: 6;
-  padding: 4px 7px;
-  border: 1px solid color-mix(in srgb, #b4232f 24%, var(--shell-border));
-  border-radius: 5px;
+  top: calc(100% + 6px);
+  left: 4px;
+  z-index: 8;
+  max-width: min(280px, calc(100vw - 32px));
+  padding: 5px 8px;
+  border: 1px solid color-mix(in srgb, var(--red, #b4232f) 30%, var(--shell-border));
+  border-radius: 6px;
   background: var(--shell-surface);
-  color: #a21d2a;
-  box-shadow: 0 5px 16px color-mix(in srgb, var(--shell-ink) 10%, transparent);
-  font: 400 9.5px/1.2 var(--sans);
+  color: color-mix(in srgb, var(--red, #b4232f) 86%, var(--shell-ink));
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--shell-ink) 10%, transparent);
+  font: 400 11px/1.25 var(--cp-font);
   white-space: nowrap;
 }
+
+/* ---------- workspace + persistent shelf ---------- */
 
 .commonpages-window .cp-workspace {
   display: flex;
   min-width: 0;
   min-height: 0;
   flex: 1;
+  overflow: hidden;
+  background: var(--shell-surface);
 }
 
 .commonpages-window .commonpages-fixed-pane {
@@ -416,13 +409,14 @@
   min-height: 0;
   flex: none;
   flex-direction: column;
-  background: var(--shell-sidebar-bg);
+  background: var(--cp-rail);
 }
 
 .commonpages-window .commonpages-fixed-pane > .plugin-panel-overlay.is-embedded {
   align-items: stretch;
   justify-content: flex-start;
   overflow: hidden;
+  background: var(--cp-rail);
 }
 
 .commonpages-window .commonpages-fixed-pane .plugin-panel.is-embedded {
@@ -431,15 +425,16 @@
   max-height: 100%;
   min-height: 0;
   align-self: stretch;
-  background: var(--shell-sidebar-bg);
+  background: var(--cp-rail);
 }
 
 .commonpages-window .commonpages-fixed-pane .plugin-panel-frame,
 .commonpages-window .commonpages-fixed-pane .plugin-panel-iframe {
   width: 100%;
   height: 100%;
+  min-width: 0;
   min-height: 0;
-  background: var(--shell-sidebar-bg);
+  background: var(--cp-rail);
 }
 
 .commonpages-window .cp-page-area {
@@ -447,8 +442,11 @@
   min-width: 0;
   min-height: 0;
   flex: 1;
+  overflow: hidden;
   background: var(--shell-surface);
 }
+
+/* ---------- quiet new-tab surface ---------- */
 
 .commonpages-window .cp-newtab-page {
   display: flex;
@@ -458,91 +456,88 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 9px;
-  padding: 38px;
+  gap: 6px;
+  padding: 32px 24px;
+  box-sizing: border-box;
   background: var(--shell-surface);
+  color: var(--shell-ink);
   text-align: center;
 }
 
-.commonpages-window .cp-newtab-mark {
-  display: grid;
-  width: 44px;
-  height: 44px;
+.commonpages-window .cp-newtab-page > svg {
+  display: block;
+  flex: none;
   margin-bottom: 4px;
-  place-items: center;
-  border: 1px solid var(--shell-border);
-  border-radius: 12px;
-  background: var(--shell-sidebar-bg);
   color: var(--shell-ink-3);
+  opacity: 0.86;
 }
 
 .commonpages-window .cp-newtab-page h2 {
   margin: 0;
   color: var(--shell-ink);
-  font: 520 18px/1.3 var(--sans);
-  letter-spacing: -0.02em;
+  font: 500 15px/1.35 var(--cp-font);
+  letter-spacing: 0;
 }
 
 .commonpages-window .cp-newtab-page p {
-  max-width: 390px;
+  max-width: 340px;
   margin: 0;
   color: var(--shell-ink-3);
-  font-size: 11.5px;
-  line-height: 1.65;
+  font: 400 12px/1.6 var(--cp-font);
+  letter-spacing: 0;
 }
 
-.commonpages-window .cp-newtab-hints {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  margin-top: 7px;
-  color: var(--shell-ink-3);
-  font-size: 9.75px;
+/* ---------- motion ---------- */
+
+.commonpages-window .cp-spin {
+  animation: cp-chrome-spin 0.8s linear infinite;
 }
 
-.commonpages-window .cp-newtab-hints span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
+@keyframes cp-chrome-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 @media (max-width: 720px) {
-  .commonpages-window .cp-tab {
-    width: 186px;
-    min-width: 86px;
-    flex-basis: 186px;
+  .commonpages-window {
+    --cp-tab-width: 176px;
+    --cp-tab-min: 104px;
   }
-
 
   .commonpages-window .cp-toolbar {
     gap: 4px;
-    padding-right: 7px;
-    padding-left: 7px;
+    padding-right: 8px;
+    padding-left: 8px;
   }
 
-  .commonpages-window .cp-toolbar button {
-    width: 26px;
-    height: 26px;
+  .commonpages-window .cp-nav,
+  .commonpages-window .cp-toolbar-actions {
+    gap: 1px;
   }
 }
 
 @media (max-width: 560px) {
-  .commonpages-window .cp-tab {
-    width: 156px;
-    min-width: 86px;
-    flex-basis: 156px;
+  .commonpages-window {
+    --cp-tab-width: 156px;
+    --cp-tab-min: 96px;
   }
 
   .commonpages-window .cp-toolbar-actions {
     display: none;
   }
+}
 
-  .commonpages-window .cp-newtab-hints {
-    flex-direction: column;
-    gap: 5px;
+@media (prefers-reduced-motion: reduce) {
+  .commonpages-window .cp-tab,
+  .commonpages-window .cp-tab-close,
+  .commonpages-window .cp-newtab,
+  .commonpages-window .cp-toolbar button,
+  .commonpages-window .cp-address {
+    transition: none;
+  }
+
+  .commonpages-window .cp-spin {
+    animation: none;
   }
 }

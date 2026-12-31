@@ -57,7 +57,7 @@ Tailwind CSS 直接省掉了「起名再查表」的折腾。它把每项视觉�
 >
 > 设计师非要某个局部卡片宽`340px`或用特定色号`#FAF8F5`时，直接套方括号写`w-[340px]`、`bg-[#FAF8F5]`，Tailwind 会当场生成对应规则。偶尔救急用方括号很爽，全站反复用到的品牌色记得收进`@theme`统一管。
 
-![Tailwind CSS 官方原子类名代码与右侧实时卡片样式对应实拍图](/vibefather-media/tailwind-ui-zh.webp)
+![Tailwind CSS 官方原子类名代码与右侧实时卡片样式对应实拍图](../../媒体/tailwind-ui-zh.webp)
 
 <small>配图说明：Tailwind CSS 实拍：左侧直接把`flex`、`p-7`、`rounded-2xl`写在标签上，右侧立刻呈现精致排版，AI 写和改都极稳。</small>
 

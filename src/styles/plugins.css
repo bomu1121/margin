@@ -162,10 +162,10 @@
   max-height: calc(100vh - 44px);
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--line-2);
-  border-radius: 10px;
-  background: var(--paper);
-  box-shadow: 0 28px 80px rgba(24, 18, 10, 0.24);
+  border: 1px solid var(--shell-border-strong);
+  border-radius: var(--shell-radius);
+  background: var(--shell-surface);
+  box-shadow: 0 28px 80px rgb(0 0 0 / 0.24);
 }
 
 .plugin-panel-head {
@@ -173,63 +173,74 @@
   flex: none;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  min-height: 54px;
-  padding: 8px 10px 8px 16px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
+  gap: 12px;
+  min-height: 46px;
+  padding: 0 8px 0 14px;
+  border-bottom: 1px solid var(--shell-border);
+  background: var(--shell-surface);
 }
 
-.plugin-panel-title { min-width: 0; }
-.plugin-panel-kicker {
-  display: block;
-  margin-bottom: 2px;
-  color: var(--ink-3);
-  font-family: var(--sans);
-  font-size: 9.5px;
-  letter-spacing: 0.1em;
+.plugin-panel-title {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
 }
-.plugin-panel-heading { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.plugin-panel-kicker {
+  flex: none;
+  color: var(--shell-ink-3);
+  font-family: var(--shell-font);
+  font-size: 10.5px;
+}
+.plugin-panel-heading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
 .plugin-panel-heading h2 {
   margin: 0;
-  color: var(--ink);
-  font-family: var(--serif);
-  font-size: 16px;
-  font-weight: 400;
+  overflow: hidden;
+  color: var(--shell-ink);
+  font-family: var(--shell-font);
+  font-size: 12.5px;
+  font-weight: 600;
   line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .plugin-panel-domain {
   max-width: 240px;
   overflow: hidden;
-  color: var(--ink-3);
-  font-family: var(--mono);
-  font-size: 9.5px;
+  color: var(--shell-ink-3);
+  font-family: var(--shell-font);
+  font-size: 10.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .plugin-panel-isolation {
   flex: none;
   padding: 1px 5px;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  color: var(--ink-3);
-  font-family: var(--sans);
-  font-size: 9px;
+  border: 1px solid var(--shell-border);
+  border-radius: 4px;
+  color: var(--shell-ink-3);
+  font-family: var(--shell-font);
+  font-size: 9.5px;
 }
 
 .plugin-panel-actions { display: flex; flex: none; align-items: center; gap: 2px; }
 .plugin-panel-action {
   display: grid;
-  width: 30px;
+  width: 28px;
   height: 28px;
   place-items: center;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--wf-radius, 7px);
   background: transparent;
-  color: var(--ink-3);
+  color: var(--shell-ink-3);
 }
-.plugin-panel-action:hover { background: var(--paper); color: var(--ink); }
-.plugin-panel-action.is-close:hover { background: color-mix(in srgb, var(--red) 10%, var(--surface)); color: var(--red); }
+.plugin-panel-action:hover { background: var(--shell-hover); color: var(--shell-ink); }
+.plugin-panel-action.is-close:hover { background: color-mix(in srgb, var(--red) 10%, var(--shell-surface)); color: var(--red); }
 
 .map-launcher-btn {
   display: inline-flex;
@@ -306,10 +317,9 @@
 
 /* 地点清单做成地图上方的一条横向 chip 条：竖排 218px 会吃掉 1024 面板 21%
    的宽度，而地图本身右侧还有上游信息卡。横条只占约 46px 高度，地图宽度回到满宽。 */
-/* 地图面板头部只留标题和三个操作；上游的域名/“跨域沙箱”标签和重复的
-   kicker 已在 AtlasPanel 里移除，这里再把高度压到 44px。 */
-.map-panel .plugin-panel-head { min-height: 44px; padding: 6px 8px 6px 14px; }
-.map-panel .plugin-panel-heading h2 { font-size: 15px; }
+/* 地图面板复用同一个宿主模态外框；地图自己的工具留在 iframe 内容里。 */
+.map-panel .plugin-panel-head { min-height: 46px; padding: 0 8px 0 14px; }
+.map-panel .plugin-panel-heading h2 { font-size: 12.5px; }
 
 .map-panel-body {
   display: flex;
@@ -749,15 +759,16 @@ body.is-resizing-commonpages-rail * {
 .plugin-panel.is-git-workbench .plugin-panel-loading,
 .plugin-panel.is-week-workbench .plugin-panel-loading { display: none; }
 
-/* Quiet workbench boot: only the brand header and one thin indeterminate
- * line while an iframe paints. The old row skeletons replayed on every mount
- * and read as a second page load, especially after a warm iframe was ready. */
+/* Quiet workbench boot: only the brand header and one thin static line while
+ * an iframe paints its own shell. Header height and background match each
+ * workbench's real first frame so removing the overlay does not shift it. */
 .pane-boot {
   display: flex;
   width: 100%;
   height: 100%;
   min-height: 0;
   flex-direction: column;
+  overflow: hidden;
   background: var(--shell-surface);
 }
 .pane-boot.is-overlay {
@@ -773,6 +784,7 @@ body.is-resizing-commonpages-rail * {
   align-items: center;
   gap: 10px;
   padding: 0 10px 0 14px;
+  border-bottom: 1px solid var(--shell-border-light);
   background: var(--shell-surface);
 }
 .pane-boot-brand {
@@ -827,37 +839,13 @@ body.is-resizing-commonpages-rail * {
   height: 2px;
   flex: none;
   overflow: hidden;
-  background: var(--shell-border-light);
+  background: var(--shell-border);
 }
 .pane-boot-line::after {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 32%;
-  border-radius: 999px;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    color-mix(in srgb, var(--blue) 45%, transparent) 30%,
-    var(--blue) 50%,
-    color-mix(in srgb, var(--blue) 45%, transparent) 70%,
-    transparent
-  );
+  inset: 0;
+  background: color-mix(in srgb, var(--shell-ink-3) 16%, transparent);
   content: '';
-  transform: translateX(-140%);
-  animation: pane-boot-sweep 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-@keyframes pane-boot-sweep {
-  to { transform: translateX(440%); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .pane-boot-line::after {
-    width: 100%;
-    opacity: 0.5;
-    animation: none;
-    transform: none;
-  }
 }
 .pane-boot-quiet {
   display: flex;
@@ -873,22 +861,107 @@ body.is-resizing-commonpages-rail * {
   font-size: 11.5px;
 }
 .weekpane-boot { background: var(--shell-canvas); }
-.packpane-boot { background: var(--shell-canvas); }
-.watchpane-boot { background: var(--shell-canvas); }
-.resourcepane-boot {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--shell-surface) 62%, var(--shell-canvas)) 0,
-    var(--shell-canvas) 240px
-  ) fixed;
+.weekpane-boot .pane-boot-head {
+  height: 56px;
+  padding: 0 24px;
+  background: var(--shell-surface);
 }
-.commonpages-boot { background: var(--shell-sidebar-bg); }
-.commonpages-boot .pane-boot-head {
-  height: 42px;
-  padding: 0 8px 0 12px;
+.packpane-boot { background: var(--shell-canvas); }
+.packpane-boot .pane-boot-head { background: var(--shell-sidebar-bg); }
+.groupferry-boot { background: var(--shell-canvas); }
+.groupferry-boot .pane-boot-head {
+  height: 40px;
+  background: var(--shell-sidebar-bg);
+}
+.vibefather-boot { background: var(--shell-canvas); }
+.vibefather-boot .pane-boot-head {
+  height: 52px;
+  padding: 0 18px;
+  background: var(--shell-surface);
+}
+.resourcepane-boot {
+  background: var(--shell-canvas);
+}
+.resourcepane-boot .pane-boot-head {
+  width: 100%;
+  max-width: 1280px;
+  height: auto;
+  min-height: 76px;
+  margin: 26px auto 0;
+  padding: 0 clamp(18px, 2.6vw, 34px) 16px;
+  border-bottom: 1px solid var(--shell-border);
+  align-items: flex-end;
   background: transparent;
 }
-.commonpages-boot .pane-boot-name { flex: 1; }
+.resourcepane-boot .pane-boot-line {
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+}
+.watchpane-boot {
+  display: grid;
+  grid-template-columns: 228px minmax(0, 1fr);
+  background: var(--shell-canvas);
+}
+.watch-boot-side {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  border-right: 1px solid var(--shell-border);
+  background: var(--shell-sidebar-bg);
+}
+.watch-boot-side-head {
+  display: flex;
+  height: 60px;
+  flex: none;
+  align-items: center;
+  padding: 0 18px;
+}
+.watch-boot-side .pane-boot-quiet.is-rail {
+  padding: 0 18px;
+  justify-content: flex-start;
+}
+.watch-boot-main {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--shell-canvas);
+}
+.watchpane-boot .pane-boot-head {
+  height: 56px;
+  padding: 0 22px;
+  background: var(--shell-canvas);
+}
+@media (max-width: 920px) {
+  .watchpane-boot { grid-template-columns: 204px minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .watchpane-boot {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .watch-boot-side {
+    border-right: 0;
+    border-bottom: 1px solid var(--shell-border-light);
+  }
+  .watch-boot-side-head { height: 38px; padding: 0 14px; }
+  .watch-boot-side .pane-boot-quiet { display: none; }
+  .watchpane-boot .pane-boot-head { height: 46px; padding: 0 14px; }
+}
+.commonpages-boot { background: var(--wf-workspace-rail, var(--shell-sidebar-bg)); }
+.commonpages-boot .pane-boot-head {
+  height: 36px;
+  padding: 4px 10px;
+  border-bottom: 0;
+  background: transparent;
+}
+.commonpages-boot .pane-boot-name {
+  flex: 1;
+  font: 500 12px/1.3 var(--sans);
+  letter-spacing: 0;
+}
 .commonpages-boot .pane-boot-line { background: var(--shell-border); }
 @media (max-width: 760px) {
   .pane-boot-sub { display: none; }

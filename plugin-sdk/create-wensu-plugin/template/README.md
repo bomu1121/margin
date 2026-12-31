@@ -24,7 +24,30 @@ Refresh Wensu, open **插件**, enable this plugin, then open the panel.
 
 ## Visual base
 
-`src/styles/workbench-base.css` is a byte-identical copy of the main app's control layer, imported before `src/styles.css`. It provides the shell tokens and the real controls (`.wf-input`, `.wf-btn`, `.wf-tabs`, `.wf-seg`, `.wf-check`) so inputs, tabs and buttons match the host instead of being restyled per plugin. Keep `src/styles.css` for layout and business accents only, and run `npm run styles:check` before publishing.
+`src/styles/workbench-base.css` is a byte-identical copy of the main app's control layer, imported before `src/styles.css`. It provides the shell tokens, the workspace skeleton (`.wf-commandbar`, `.wf-sidebar`, `.wf-main`, `.wf-page`, plus the single-column, canvas and embedded-navigation variants) and the real controls (`.wf-input`, `.wf-btn`, `.wf-tabs`, `.wf-seg`, `.wf-check`) so inputs, tabs and buttons match the host instead of being restyled per plugin.
+
+`src/App.tsx` starts from the standard skeleton:
+
+```tsx
+<main class="wf-workbench wf-pane">
+  <header class="wf-commandbar">…</header>
+  <aside class="wf-sidebar">…</aside>
+  <section class="wf-main">
+    <div class="wf-page">…</div>
+  </section>
+</main>
+```
+
+- Host shell: app identity, `46px` titlebar, `52px` global activity rail, host sidebar, global commands, window controls, tabs or address-bar chrome and modal frames. Never duplicate it in a plugin.
+- `.wf-commandbar`: current workspace title, context and local actions, fixed `38px`. It sits inside the host shell and is lighter than its titlebar. `.wf-topbar*` exists only as a compatibility alias for older panels; new panels use `.wf-commandbar*`.
+- `.wf-sidebar`: destinations, filters or lists inside the current workspace, fixed `232px`, independently scrolling, `32px` rows and `24px` group labels. It uses `--wf-workspace-rail` and is not global app navigation.
+- `.wf-main`: the only primary scroll container. Do not nest a second vertical scroll area or set page heights per view.
+- No internal navigation? Drop `<aside>` and use `<main class="wf-workbench is-single wf-pane">` with only `.wf-commandbar` and `.wf-main`.
+- Canvas workspace? Use `.wf-workbench.is-canvas` with `.wf-canvas-stage` and optional `.wf-dock` / `.wf-inspector`. The `248px` inspector belongs to the workspace, not to the host sidebar.
+- Host already draws tabs, an address bar or page switching? Render only a fixed-page list with `.wf-embed-rail`; do not add a commandbar or another outer frame.
+- Below `680px`, the host titlebar and `52px` global rail remain. A two-column workspace stacks into commandbar, a sidebar strip capped at `min(34vh, 220px)`, then main. A canvas stacks stage, dock and a `min(32vh, 210px)` inspector.
+
+Keep `src/styles.css` for layout and business styles only; tokens, skeleton geometry and control rules belong to the shared base. Run `npm run styles:check` before publishing.
 
 ## Loading states
 
@@ -33,6 +56,7 @@ Refresh Wensu, open **插件**, enable this plugin, then open the panel.
 - Loads under 250ms render nothing.
 - Slower loads render one 2px indeterminate line plus one low-contrast status line.
 - Never re-render row skeletons on refresh, tab switch, or minimize/restore; keep the previous content and scroll position.
+- Render the real shell on the first frame and call `pane.markPainted()` right after mount so the host removes its Boot overlay; call `pane.markHydrated()` after the first real data renders (metrics only, never controls the overlay).
 - Inline status text in a table cell or button is fine and does not need this block.
 
 ## Debug with HMR

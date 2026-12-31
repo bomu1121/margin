@@ -22,7 +22,15 @@ const reposRoot = path.resolve(process.env.PLUGIN_REPOS_ROOT || path.join(root, 
 const check = process.argv.includes('--check')
 const onlyArg = process.argv.find((arg) => arg.startsWith('--only='))
 const only = onlyArg ? onlyArg.slice('--only='.length).split(',').map((item) => item.trim()).filter(Boolean) : []
-const REPOS = ['gitpane', 'resourcepane', 'weekpane'].filter((name) => !only.length || only.includes(name))
+const REPOS = ['gitpane', 'resourcepane', 'weekpane', 'packrunner', 'groupferry-pane']
+  .filter((name) => !only.length || only.includes(name))
+const LOCAL_TARGETS = [
+  { name: 'plugin-example', repo: path.join(root, 'plugin-sdk', 'examples', 'example.workbench') },
+].filter((item) => !only.length || only.includes(item.name))
+const TARGETS = [
+  ...REPOS.map((name) => ({ name, repo: path.join(reposRoot, name) })),
+  ...LOCAL_TARGETS,
+]
 
 const sourceText = fs.readFileSync(source, 'utf8')
 const versionMatch = sourceText.match(/export const SDK_VERSION = '([^']+)'/)
@@ -35,8 +43,7 @@ const sha256 = crypto.createHash('sha256').update(sourceText).digest('hex')
 const lock = { version, sha256, source: 'margin/plugin-sdk/wensu-pane.ts' }
 
 let failed = 0
-for (const name of REPOS) {
-  const repo = path.join(reposRoot, name)
+for (const { name, repo } of TARGETS) {
   const target = path.join(repo, 'src', 'lib', 'wensu-pane.ts')
   const lockPath = path.join(repo, 'sdk.lock.json')
   if (!fs.existsSync(repo)) {

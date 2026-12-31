@@ -123,6 +123,12 @@ code {
   color: var(--shell-ink-3);
   font-size: 12px;
 }
+.vf-loading.is-inline {
+  flex: 1;
+  min-height: 0;
+  align-content: start;
+  padding-top: clamp(40px, 12vh, 112px);
+}
 
 .vf-header {
   display: flex;

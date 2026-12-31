@@ -40,7 +40,7 @@ Vibe Coding 彻底换了玩法。这个词由知名 AI 研究者 Andrej Karpathy
 >
 > 传统写代码相当于你自己和水泥、拉电线、一块块贴瓷砖，手艺差一点墙面就会歪。Vibe Coding 更像你请了一位手脚麻利的全能装修队长，你说「墙面刷成暖纸白、灯光柔和一点、收银台挪到左侧」，他几分钟就能搭出样板给你看，不满意就当场改。
 
-![传统一行行手写代码与 Vibe Coding 用自然语言指挥 AI 生成网站对比白板图](/vibefather-media/compare-zh-v3.webp)
+![传统一行行手写代码与 Vibe Coding 用自然语言指挥 AI 生成网站对比白板图](../../媒体/compare-zh-v3.webp)
 
 <small>配图说明：传统编程像一块块手搬砖头，Vibe Coding 更像说清楚需求，让 AI 先搭出成品再一轮轮微调。</small>
 
@@ -61,7 +61,7 @@ Vibe Coding 彻底换了玩法。这个词由知名 AI 研究者 Andrej Karpathy
 >
 > 纯空白起步时，AI 很容易偷懒套用千篇一律的深色背景配紫蓝霓虹渐变，一眼就能看出廉价模板味。做新项目我更建议先从 VibeFather 精选的 685+ 套高质感网站模板里挑一套顺眼的底子，比如结构清爽的 Bento 网格页，让 AI 基于好审美去改文案和功能，成品质感直接拉开一大截。
 
-![Vibe Coding 日常三步循环：说清楚需求、看预览检查、挑问题继续改](/vibefather-media/flow-zh-v3.webp)
+![Vibe Coding 日常三步循环：说清楚需求、看预览检查、挑问题继续改](../../媒体/flow-zh-v3.webp)
 
 <small>配图说明：不管是做个人主页还是复杂 SaaS，本质上都是在「说需求 → 看效果 → 提修改」这三步里循环。</small>
 

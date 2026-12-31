@@ -18,6 +18,7 @@ import { useModalDialog } from '../lib/modalDialog'
 import { compareVibeFatherNotes, isVibeFatherModuleNote } from '../lib/vibefather'
 import { library, refreshNotes } from '../stores/library'
 import type { NoteMeta } from '../types'
+import EmptyIllustration from './EmptyIllustration.vue'
 
 const props = withDefaults(defineProps<{ notes: NoteMeta[]; activeId?: string; active?: boolean }>(), {
   active: true,
@@ -33,7 +34,7 @@ const CONTEXT_KEY = 'yebian.sidebar.contextFolder'
 const PINNED_OPEN_KEY = 'yebian.sidebar.pinnedOpen'
 const UP_COLLAPSED_KEY = 'yebian.sidebar.upCollapsed'
 
-type Grouping = 'folder' | 'up'
+type Grouping = 'folder' | 'up' | 'recent'
 type UpOrder = 'desc' | 'asc'
 type TargetKind = 'note' | 'folder' | 'root'
 type Target = { kind: TargetKind; relPath: string; name: string; noteId?: string }
@@ -65,7 +66,11 @@ const pinnedOpen = ref(readJson<boolean>(PINNED_OPEN_KEY, true) !== false)
 const sort = ref<SortMode>(
   SORT_MODES.includes(readJson<SortMode>(SORT_KEY, 'time')) ? readJson<SortMode>(SORT_KEY, 'time') : 'time',
 )
-const grouping = ref<Grouping>(readJson<Grouping>(GROUPING_KEY, 'folder') === 'up' ? 'up' : 'folder')
+function readGrouping(): Grouping {
+  const stored = readJson<Grouping>(GROUPING_KEY, 'folder')
+  return stored === 'up' || stored === 'recent' ? stored : 'folder'
+}
+const grouping = ref<Grouping>(readGrouping())
 const upOrder = ref<UpOrder>(readJson<UpOrder>(UP_ORDER_KEY, 'desc') === 'asc' ? 'asc' : 'desc')
 const contextFolder = ref(String(localStorage.getItem(CONTEXT_KEY) ?? ''))
 const upCollapsed = ref<Set<string>>(new Set(readJson<string[]>(UP_COLLAPSED_KEY, [])))
@@ -205,6 +210,39 @@ function markSeen(id: string): void {
 }
 
 const newNotes = computed(() => props.notes.filter((note) => isNew(note)))
+// The "更新" view is a single flat list ordered only by the file's real
+// updated-at timestamp, newest first. Ties fall back to the path so the order
+// is deterministic across reloads.
+const recentNotes = computed(() =>
+  props.notes
+    .slice()
+    .sort((a, b) => b.mtime - a.mtime || a.relPath.localeCompare(b.relPath, 'zh-Hans-CN')),
+)
+
+function padClock(value: number): string {
+  return String(value).padStart(2, '0')
+}
+
+function formatUpdatedAt(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return ''
+  const date = new Date(ms)
+  const now = new Date()
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const clock = `${padClock(date.getHours())}:${padClock(date.getMinutes())}`
+  if (ms >= startOfToday) return `今天 ${clock}`
+  if (ms >= startOfToday - 86_400_000) return `昨天 ${clock}`
+  if (date.getFullYear() === now.getFullYear()) {
+    return `${date.getMonth() + 1}月${date.getDate()}日 ${clock}`
+  }
+  return `${date.getFullYear()}-${padClock(date.getMonth() + 1)}-${padClock(date.getDate())}`
+}
+
+function formatUpdatedTitle(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return '更新时间未知'
+  const date = new Date(ms)
+  return `更新于 ${date.getFullYear()}-${padClock(date.getMonth() + 1)}-${padClock(date.getDate())} ${padClock(date.getHours())}:${padClock(date.getMinutes())}`
+}
+
 const filtering = computed(() => query.value.trim().length > 0)
 const tree = computed(() => buildTree(props.notes, sort.value, folders.value))
 const treeReady = computed(() => library.loaded && foldersLoaded.value)
@@ -1335,7 +1373,8 @@ function setGrouping(value: Grouping): void {
   suppressTreeAnchor()
   grouping.value = value
   persist(GROUPING_KEY, value)
-  if (value === 'up') newOnly.value = false
+  if (value !== 'folder') newOnly.value = false
+  sortOpen.value = false
   clearSelection()
   if (treeScrollRef.value) treeScrollRef.value.scrollTop = 0
   treeScrollTop.value = 0
@@ -2264,6 +2303,16 @@ watch(
         >
           <Users :size="13" :stroke-width="1.8" />UP 主
         </button>
+        <button
+          type="button"
+          :class="{ 'is-active': grouping === 'recent' }"
+          :aria-selected="grouping === 'recent'"
+          role="tab"
+          title="按更新时间从新到旧"
+          @click="setGrouping('recent')"
+        >
+          <Clock3 :size="13" :stroke-width="1.8" />更新
+        </button>
       </div>
       <div class="side-utility">
         <div v-if="grouping === 'folder'" class="side-sort-wrap" @click.stop>
@@ -2447,8 +2496,10 @@ watch(
         </div>
 
         <div v-else class="search-empty">
+          <EmptyIllustration variant="search" />
           <p>没有找到「{{ query.trim() }}」</p>
           <span>试试更短的关键词，或正文里的原句。</span>
+          <button type="button" @click="query = ''">清除搜索</button>
         </div>
       </div>
 
@@ -2506,7 +2557,12 @@ watch(
             </button>
           </span>
         </div>
-        <p v-if="!newNotes.length" class="side-empty">没有未读笔记</p>
+        <div v-if="!newNotes.length" class="side-empty side-empty-rich">
+          <EmptyIllustration variant="unread" />
+          <b>没有未读笔记</b>
+          <span>新加入或还没看过的笔记会出现在这里。</span>
+          <button type="button" @click="toggleNewOnly">显示全部文件</button>
+        </div>
       </div>
 
       <div
@@ -2632,8 +2688,10 @@ watch(
         </div>
       </div>
 
-      <div v-if="treeReady && !filtering && !newOnly && grouping === 'folder' && !rows.length" class="side-empty">
-        <span>这个文件夹还是空的。</span>
+      <div v-if="treeReady && !filtering && !newOnly && grouping === 'folder' && !rows.length" class="side-empty side-empty-rich">
+        <EmptyIllustration variant="folder" />
+        <b>这里还没有笔记</b>
+        <span>新建一篇，或把现有的笔记拖进来。</span>
         <button type="button" @click="createNote()">新建第一篇</button>
       </div>
 
@@ -2694,7 +2752,64 @@ watch(
             </div>
           </template>
         </section>
-        <p v-if="!upGroups.length" class="side-empty">没有笔记</p>
+        <div v-if="!upGroups.length" class="side-empty side-empty-rich">
+          <EmptyIllustration variant="up" />
+          <b>还没有 UP 主的笔记</b>
+          <span>带有来源信息的笔记会按 UP 主归类到这里。</span>
+        </div>
+      </div>
+
+      <div v-if="treeReady && !filtering && grouping === 'recent'" class="recent-view">
+        <div class="tree-section-head recent-section-head">
+          <span class="section-title">最近更新</span>
+          <span class="section-count">{{ recentNotes.length }}</span>
+          <span class="recent-order-hint" title="按文件更新时间从新到旧">
+            <Clock3 :size="11" :stroke-width="1.8" aria-hidden="true" />新 → 旧
+          </span>
+        </div>
+        <div v-if="recentNotes.length" class="recent-list" role="tree" aria-label="按更新时间排序的笔记">
+          <div
+            v-for="note in recentNotes"
+            :key="`recent:${note.id}`"
+            :data-key="`n:${note.id}`"
+            :data-note-id="note.id"
+            :data-mtime="note.mtime"
+            class="tree-row note-row recent-row"
+            :class="{ 'is-active': note.id === activeId }"
+            role="treeitem"
+            tabindex="0"
+            @click="openNote(note)"
+            @keydown.enter.prevent="openNote(note)"
+            @contextmenu.prevent.stop="openMenu($event, { kind: 'note', relPath: note.relPath, name: baseName(note.relPath), noteId: note.id }, `n:${note.id}`)"
+          >
+            <span class="tree-text">
+              <span class="tree-title" :title="note.title">{{ note.title }}</span>
+            </span>
+            <span class="tree-meta recent-meta">
+              <span v-if="isNew(note)" class="tree-new" title="尚未查看" aria-label="尚未查看"></span>
+              <span class="recent-time" :title="formatUpdatedTitle(note.mtime)">{{ formatUpdatedAt(note.mtime) }}</span>
+            </span>
+            <span class="tree-actions">
+              <button type="button" class="tree-action" :title="isPinned(note.id) ? '取消收藏' : '收藏'" @click.stop="togglePin(note.id)">
+                <Pin :size="13" :stroke-width="1.8" />
+              </button>
+              <button
+                type="button"
+                class="tree-action"
+                title="更多操作"
+                @click.stop="openMenu($event, { kind: 'note', relPath: note.relPath, name: baseName(note.relPath), noteId: note.id }, `n:${note.id}`)"
+              >
+                <MoreHorizontal :size="14" :stroke-width="1.8" />
+              </button>
+            </span>
+          </div>
+        </div>
+        <div v-else class="side-empty side-empty-rich">
+          <EmptyIllustration variant="recent" />
+          <b>还没有笔记</b>
+          <span>新建或导入后的笔记会按更新时间排在这里。</span>
+          <button type="button" @click="createNote()">新建第一篇</button>
+        </div>
       </div>
     </div>
 

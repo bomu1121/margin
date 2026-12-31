@@ -1100,13 +1100,95 @@ impl GateWorld {
 
 fn fake_artifacts(
     project_id: &str,
-    _state_root: &Path,
+    state_root: &Path,
 ) -> Result<packrunner::DeployArtifacts, String> {
+    let dir = state_root.join("fake-artifacts").join(project_id);
+    fs::create_dir_all(&dir).map_err(|error| format!("创建测试产物目录失败：{error}"))?;
+    let main_zip = dir.join("dist.zip");
+    fs::write(&main_zip, format!("fake-{project_id}-main"))
+        .map_err(|error| format!("写入测试主包失败：{error}"))?;
     Ok(packrunner::DeployArtifacts {
         project_name: format!("fake-{project_id}"),
-        main_zip: PathBuf::from(format!("{project_id}/dist.zip")),
+        main_zip,
         sdk_zip: None,
     })
+}
+
+#[test]
+fn artifact_snapshot_freezes_bytes_and_cleans_up_on_drop() {
+    let root = temp_dir("snapshot-freeze");
+    let source_dir = root.join("packrunner");
+    fs::create_dir_all(&source_dir).unwrap();
+    let source_main = source_dir.join("dist.zip");
+    fs::write(&source_main, b"main-version-one").unwrap();
+    let source_sdk = source_dir.join("dist-portal-auth-sdk.zip");
+    fs::write(&source_sdk, b"sdk-version-one").unwrap();
+    let source = packrunner::DeployArtifacts {
+        project_name: "算力端".into(),
+        main_zip: source_main.clone(),
+        sdk_zip: Some(source_sdk.clone()),
+    };
+
+    let snapshot = ArtifactSnapshot::create(&root.join("deploy"), &source).unwrap();
+    let artifacts = snapshot.artifacts();
+    let snapshot_dir = artifacts.main_zip.parent().unwrap().to_path_buf();
+    assert_ne!(artifacts.main_zip, source_main);
+    assert!(snapshot_dir.starts_with(root.join("deploy").join("snapshots")));
+
+    fs::write(&source_main, b"main-version-two").unwrap();
+    fs::write(&source_sdk, b"sdk-version-two").unwrap();
+    assert_eq!(fs::read(&artifacts.main_zip).unwrap(), b"main-version-one");
+    assert_eq!(
+        fs::read(artifacts.sdk_zip.as_ref().unwrap()).unwrap(),
+        b"sdk-version-one"
+    );
+
+    drop(snapshot);
+    assert!(!snapshot_dir.exists());
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn production_run_freezes_one_snapshot_per_project_for_both_ports() {
+    let world = GateWorld::both_enabled("prod-snapshot");
+    world.open_gate().await;
+    let source = world
+        .service
+        .pack_root
+        .join("fake-artifacts/admin/dist.zip");
+    let mut seen_paths: Vec<PathBuf> = Vec::new();
+    let mut seen_bytes: Vec<Vec<u8>> = Vec::new();
+    world
+        .service
+        .production_run_with(
+            &json!({ "projectIds": ["admin"] }),
+            Some("req-snapshot".into()),
+            false,
+            fake_artifacts,
+            |job, _request_id, _token| {
+                let path = job.artifacts.main_zip.clone();
+                seen_bytes.push(fs::read(&path).unwrap());
+                seen_paths.push(path);
+                if job.target.port == 20122 {
+                    // Simulate a later build overwriting the fixed source ZIP
+                    // while the first port is still uploading.
+                    fs::write(&source, b"newer-build").unwrap();
+                }
+                let outcome = step_outcome(&job.project_id, job.target.port);
+                std::future::ready((Ok(outcome), Vec::new()))
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(seen_paths.len(), 2);
+    assert_eq!(seen_paths[0], seen_paths[1]);
+    assert!(seen_paths[0].starts_with(world.service.root.join("snapshots")));
+    assert_eq!(seen_bytes[0], b"fake-admin-main");
+    assert_eq!(seen_bytes[1], b"fake-admin-main");
+    assert_eq!(fs::read(&source).unwrap(), b"newer-build");
+    assert!(!seen_paths[0].parent().unwrap().exists());
+    let _ = fs::remove_dir_all(&world.root);
 }
 
 fn step_outcome(project_id: &str, port: u16) -> ProductionStepOutcome {

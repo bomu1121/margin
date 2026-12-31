@@ -38,7 +38,9 @@ VibeFather 学习模块分成两条线：
 
 `VibeFather学习/` 目录下或带 `模块/VibeFather学习` 标签的笔记会自动使用专属阅读模板（`src/styles/vibefather.css` 中的 `.vf-study-layout` / `.vf-study-note`）：标题与正文采用源文章页的 Bricolage Grotesque 标题、Inter 正文（Sora 回退）和 JetBrains Mono 等宽字体，浅灰底、白色面板、青绿强调色与圆角卡片；H2/H3、对比表、提示框、提示词代码卡、FAQ 卡、Pro 指令包卡、关联概念卡片和文末标签区分别排版，并支持应用深色模式。其他模块或普通笔记不会命中这些样式。文末「顺便把这些关联概念也搞明白」直接复用教程入口的概念卡片样式（标题、字数、进入箭头；待补全时显示状态），两者都来自 `src/lib/vibefather.ts` 的同一套概念元信息。
 
-模板笔记的配图放在 `public/vibefather-media/`，正文用 `/vibefather-media/<文件名>` 引用，图片随应用本地打包，不请求外网；文章里的长标题和顶部元信息可通过 HTML 注释 `vf-title`、`vf-kicker` 提供，阅读模板会分别渲染为标题和标题上方的信息行。
+模板笔记的配图放在笔记库的 `VibeFather学习/媒体/`，正文用相对路径引用，不请求外网；这些图片在 vault 文件面内，会随笔记一起云同步。旧版 `public/vibefather-media/` 仅作历史回退，不再作为新配图的存放位置；`tools/migrate-vibefather-media.mjs --write` 可把旧引用迁移进笔记库。文章里的长标题和顶部元信息可通过 HTML 注释 `vf-title`、`vf-kicker` 提供，阅读模板会分别渲染为标题和标题上方的信息行。
+
+`tools/vibefather-html-to-markdown.py` 默认把本地 HTML 引用的图片复制到 `--vault` 下的 `媒体/` 目录，并写入相对该笔记的 Markdown 图片路径，所以新整理的概念笔记不需要再依赖应用安装包里的图片资源。
 
 提示词/指令用围栏代码块 ```` ```vf-prompt 标题 | 徽标 | 复制按钮文字 ```` 包裹，模板会渲染成带卡片头部、徽标、复制图标和可用复制按钮的指令卡；紧跟在卡片后的说明段落会自动收进卡片底部作为 footer（也可写在第四个 `|` 参数里）。模板命令用 ```` ```vf-command 说明 | 复制按钮文字 ````，渲染为终端命令条。`复制提示词`、`复制完整指令`、`复制命令` 都走应用内剪贴板，不发起网络请求。
 
