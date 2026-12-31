@@ -3,23 +3,23 @@
   "tolerancePercent": 2,
   "runtimeTolerancePercent": 15,
   "staticBudget": {
-    "capturedAt": "2026-12-28T10:39:33.788Z",
+    "capturedAt": "2026-12-31T09:12:06.116Z",
     "samples": {
       "mainJs": {
-        "rawBytes": 1079913,
-        "gzipBytes": 344995
+        "rawBytes": 1131493,
+        "gzipBytes": 360141
       },
       "mainCss": {
-        "rawBytes": 733031,
-        "gzipBytes": 109002
+        "rawBytes": 781628,
+        "gzipBytes": 115636
       },
       "allJs": {
-        "rawBytes": 1330278,
-        "gzipBytes": 430937
+        "rawBytes": 1383556,
+        "gzipBytes": 446445
       },
       "allCss": {
-        "rawBytes": 866797,
-        "gzipBytes": 132592
+        "rawBytes": 916517,
+        "gzipBytes": 139082
       }
     }
   },
